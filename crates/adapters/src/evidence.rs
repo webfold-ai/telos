@@ -12,6 +12,7 @@
 //! hashed and stored in the ledger's `evidence_ids` field.
 
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use uuid::Uuid;
 
 // ---------------------------------------------------------------------------
@@ -187,10 +188,20 @@ pub struct MemoryEvidenceStore {
     inner: ArcInner,
 }
 
+/// Arc-wrapped inner state. Arc makes cloning the store cheap (shared ownership).
+/// RwLock gives concurrent read access with exclusive write.
 #[derive(Debug)]
 struct ArcInner {
-    /// The shared mutable store. RwLock allows concurrent readers.
-    records: std::sync::RwLock<std::collections::HashMap<Uuid, Evidence>>,
+    records: Arc<std::sync::RwLock<std::collections::HashMap<Uuid, Evidence>>>,
+}
+
+/// Manual Clone: ArcInner's records are shared, not copied.
+impl Clone for ArcInner {
+    fn clone(&self) -> Self {
+        Self {
+            records: Arc::clone(&self.records),
+        }
+    }
 }
 
 impl Default for MemoryEvidenceStore {
@@ -204,7 +215,9 @@ impl MemoryEvidenceStore {
     pub fn new() -> Self {
         Self {
             inner: ArcInner {
-                records: std::sync::RwLock::new(std::collections::HashMap::new()),
+                records: Arc::new(std::sync::RwLock::new(
+                    std::collections::HashMap::new(),
+                )),
             },
         }
     }
@@ -215,7 +228,7 @@ impl MemoryEvidenceStore {
             records.into_iter().map(|e| (e.evidence_id, e)).collect();
         Self {
             inner: ArcInner {
-                records: std::sync::RwLock::new(map),
+                records: Arc::new(std::sync::RwLock::new(map)),
             },
         }
     }

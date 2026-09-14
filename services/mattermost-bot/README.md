@@ -8,14 +8,14 @@ Mattermost plugin (or any other client) calls.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/health` | None | Liveness probe. Returns `{"status":"ok","service":"mattermost-bot"}`. |
+| `GET`  | `/health` | None | Liveness probe. Returns `{"status":"ok","service":"mattermost-bot"}`. |
 | `POST` | `/propose` | `MM_WEBHOOK_SECRET` | Accepts a `SpendIntent` JSON body, runs the Planner then the PolicyEngine, returns a `Decision`. |
 | `POST` | `/events` | `MM_WEBHOOK_SECRET` | Appends an economic `Event` to the ledger, enforcing all invariants. |
 
 ## Configuration (env vars)
 
 | Variable | Required | Default | Description |
-|----------|----------|--------|-------------|
+|----------|----------|---------|-------------|
 | `MM_WEBHOOK_SECRET` | **Yes** | — | Bearer token expected in the `Authorization` header. |
 | `LISTEN_ADDR` | No | `0.0.0.0:8080` | TCP address to bind. |
 | `REPO_ROOT` | No | derived from `CARGO_MANIFEST_DIR` | Path to the margin repo root (used to locate policy files). |
@@ -25,10 +25,12 @@ Mattermost plugin (or any other client) calls.
 ## Build
 
 ```bash
-# Workspace build
 cargo build -p mattermost-bot
+```
 
-# Run
+## Run
+
+```bash
 MM_WEBHOOK_SECRET=my-secret cargo run -p mattermost-bot
 ```
 
@@ -52,11 +54,11 @@ HTTP client (Mattermost plugin / curl)
         ▼
 ┌───────────────────────────────────────┐
 │  AppState                              │
-│    ├─ Arc<Planner<'static>>            │
-│    ├─ Arc<PolicyEngine>                │
-│    ├─ Arc<Mutex<Ledger>>               │
-│    ├─ AgentContext                     │
-│    └─ webhook_secret                    │
+│    ├─ Arc<Planner<'static>>           │
+│    ├─ Arc<PolicyEngine>               │
+│    ├─ Arc<Mutex<Ledger>>              │
+│    ├─ AgentContext                    │
+│    └─ webhook_secret                   │
 └───────────────────────────────────────┘
         │
         ├── POST /propose ──────────────► Planner::plan()
