@@ -26,7 +26,8 @@ impl Rescale18 for Decimal {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LedgerError {
     /// Invariant 2: a forecast-class event tried to post into a realized lane.
     ForecastPostedAsSettled,

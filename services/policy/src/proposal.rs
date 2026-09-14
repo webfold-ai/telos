@@ -3,7 +3,7 @@
 use super::types::{dec, Capability};
 use margin_ledger::Dec;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct AgentContext {
     pub tenant_id: String,
     pub earned_budget_available: Dec,
@@ -24,7 +24,7 @@ impl AgentContext {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ActionProposal {
     pub capability: Capability,
     pub purpose: String,

@@ -14,6 +14,7 @@ const DEFAULT_TENANT: &str = "00000000-0000-0000-0000-000000000000";
 
 /// The core shared state — clone is cheap because the inner engines are
 /// read-only after construction.
+#[derive(Clone)]
 pub struct AppState {
     /// The read-only planner (borrows the policy engine).
     pub planner: Arc<Planner<'static>>,
@@ -41,7 +42,9 @@ impl AppState {
     pub fn from_env() -> Result<Self, String> {
         let repo_root = std::env::var("REPO_ROOT")
             .map(std::path::PathBuf::from)
-            .or_else(|_| std::env::var("CARGO_MANIFEST_DIR"))
+            .or_else(|_| {
+                std::env::var("CARGO_MANIFEST_DIR").map(std::path::PathBuf::from)
+            })
             .map(|d| std::path::PathBuf::from(d).join("../.."))
             .and_then(|p| {
                 std::fs::canonicalize(&p).map_err(|e| format!("repo root {p:?}: {e}"))

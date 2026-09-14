@@ -49,9 +49,9 @@ pub async fn handler(
     // The ledger enforces all 7 invariants at append time.
     ledger
         .append(req.event)
-        .map_err(|e: LedgerError| ApiError::BadRequest(e.to_string()))?;
+        .map_err(|e: LedgerError| ApiError::BadRequest(format!("{e:?}")))?;
 
-    let snapshot = ledger.snapshot().map_err(ApiError::Internal)?;
+    let snapshot = ledger.snapshot();
 
     Ok(Json(EventsResponse { snapshot }))
 }

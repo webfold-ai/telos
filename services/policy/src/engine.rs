@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use std::str::FromStr;
 
 /// Where in the stack a decision was made.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DecisionLayer {
     Cedar,
     Zen,
@@ -24,7 +25,7 @@ impl DecisionLayer {
 }
 
 /// Authorization decision — always carried into the decision receipt.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Decision {
     pub allowed: bool,
     pub layer: Option<DecisionLayer>,

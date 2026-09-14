@@ -7,7 +7,7 @@ pub fn dec(s: &str) -> Dec {
     Dec::from_strict(s).unwrap_or(Dec::ZERO)
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Capability {
     pub name: String,
     pub side_effects: Vec<String>,

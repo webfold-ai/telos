@@ -3,8 +3,8 @@
 use crate::error::ApiError;
 use crate::state::AppState;
 use axum::{extract::State, http::HeaderMap, Json};
-use margin_planner::{ActionProposal, Planner, SpendIntent};
-use margin_policy::{Decision, PolicyEngine};
+use margin_planner::{Planner, SpendIntent};
+use margin_policy::{ActionProposal, Decision, PolicyEngine};
 use serde::Deserialize;
 
 /// Request body for `/propose`.
@@ -49,7 +49,7 @@ pub async fn handler(
     let proposal = state
         .planner
         .plan(req.intent)
-        .map_err(|e| ApiError::BadRequest(format!("plan error: {e}")))?;
+        .map_err(|e| ApiError::BadRequest(format!("plan error: {e:?}")))?;
 
     // Authorize the proposal against the policy engine.
     let decision = state.policy_engine.authorize(&state.agent, &proposal);

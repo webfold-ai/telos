@@ -8,4 +8,5 @@ description = "Intent-to-proposal planner for Margin: turns goals into ActionPro
 margin-ledger = { path = "../ledger" }
 margin-policy = { path = "../policy" }
 rust_decimal = "1"
+serde = { version = "1", features = ["derive"] }
 uuid = { version = "1", features = ["v4", "serde"] }

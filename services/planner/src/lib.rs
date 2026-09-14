@@ -22,7 +22,7 @@ pub const ATTRIBUTION_METHODS: &[&str] = &[
 ];
 
 /// What the agent wants to spend on, before policy arithmetic.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SpendIntent {
     pub purpose: String,
     pub capability: margin_policy::Capability,
@@ -41,7 +41,8 @@ pub struct SpendIntent {
 
 /// Why a plan was refused. Planning-time honesty: each variant names a
 /// condition the policy stack would have denied anyway.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PlanError {
     /// Cedar rejects this attribution method.
     AttributionMethodRejected { method: String },

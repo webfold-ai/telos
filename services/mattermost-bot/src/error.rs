@@ -30,9 +30,3 @@ impl IntoResponse for ApiError {
         (status, Json(json!({ "error": msg }))).into_response()
     }
 }
-
-impl<T: std::fmt::Display> From<T> for ApiError {
-    fn from(e: T) -> Self {
-        Self::Internal(e.to_string())
-    }
-}
