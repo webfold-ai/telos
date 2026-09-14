@@ -363,7 +363,9 @@ fn event_day() -> f64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    ((now.saturating_sub(START_EPOCH)) as f64) / 86_400.0
+    // Signed: pre-event days are negative (true elapsed vs event start), so
+    // receipts carry the honest value instead of a saturating 0.0 clamp.
+    ((now as i64 - START_EPOCH as i64) as f64) / 86_400.0
 }
 
 fn stop_flag() -> bool {
