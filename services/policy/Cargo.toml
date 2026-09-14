@@ -1,0 +1,10 @@
+[package]
+name = "margin-policy"
+version = "0.1.0"
+edition = "2021"
+description = "Authorization stack for Margin: Cedar (identity) + ZEN bands (commercial) + P&L gates (solvency)"
+
+[dependencies]
+margin-ledger = { path = "../ledger" }
+cedar-policy = "4"
+serde_json = "1"
