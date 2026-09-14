@@ -302,3 +302,160 @@ Research fetches are paid actions and flow through the same authority stack — 
 5. **Seller discovery** via the Agent Marketplace / Discovery API
    (<https://developers.circle.com/agent-stack/agent-marketplace/discovery-api>) — recipients are
    screened against the recipient allowlist before the first paid fetch.
+
+## 8. Failure & reconciliation
+
+Arc's deterministic finality removes reorg risk by construction — "a confirmed transaction stays
+confirmed, no retry or rollback logic needed"
+(<https://docs.arc.io/arc/concepts/deterministic-finality>). The failure modes that remain, and
+the ledger's answer to each (ledger is append-only; corrections are compensating entries, never
+edits):
+
+| # | Failure | Detection | Ledger response |
+|---|---|---|---|
+| 1 | **Tx submitted, not yet finalized** | arc-adapter polls; sub-second expectation | Nothing booked until receipt seen. `payment.sent` is posted with the tx hash only after the tx is in a finalized block. |
+| 2 | **Tx failed / reverted on-chain** (envelope revert, gas, blocklist) | Receipt with status=failure | No economic event (no value moved). The attempt + revert reason go on the decision receipt; the action returns to the planner as denied-at-layer-1. |
+| 3 | **Tx finalized but ledger write crashed** (partial settlement: chain moved, books didn't) | Reconciliation sweep: every chain tx in the window must have exactly one `payment.settled` line | Sweep re-posts the missing `payment.settled` with the same `idempotency_key` (`tx-hash:payment:settled:<hash>`) — ledger dedupes on idempotency key, so replay is safe. |
+| 4 | **Ledger line exists, no chain tx** (booked ahead of settlement — should be impossible) | Same sweep, inverse direction | Compensating entry: `reserve.loss_booked` for the amount + alert + supervisor pause of the capability that produced it. Treated as an invariant breach, not a config issue. |
+| 5 | **x402 fetch paid, resource not served** (200 never arrives after auth) | arc-adapter: auth digest with no `PAYMENT-RESPONSE` | `fee.paid` stands (the authorization was signed and will be batch-settled), plus an evidence record; the band debits. Repeated failures land the seller on the blocklist. Cost of doing business at sub-cent scale — not worth a dispute flow. |
+| 6 | **x402 batch settles later than expected** | Gateway `BatchSettled` event listener | Each batch tx hash anchors its member authorizations: matching `fee.paid` lines get their Arc ref recorded and a `payment.settled` event materializes the on-chain movement. Books were already conservative (committed, not realized). |
+| 7 | **Double-signing / retry storms** (agent retries a paid fetch) | arc-adapter idempotency: fetch keyed by `(action_id, url)`; duplicate auth attempts blocked client-side | No second `fee.paid`. If one slips through on-chain, it reconciles as #6 and the band accounting catches the drift within the cycle. |
+| 8 | **Envelope drift** (off-chain view of `cycleSpent` disagrees with chain) | Pre-flight read + post-tx event log comparison each cycle boundary | Chain wins, always. Off-chain state is a cache; the cycle close posts adjusting entries so the next release is sized from chain truth. |
+
+Reconciliation runs at every cycle boundary (RECONCILE stage) and is itself a paid-action-free,
+always-on duty: chain scan (envelope + operating + Gateway events) → ledger diff → compensating
+entries → alert on any class-#4 finding. The sweep's own outputs are decision receipts too.
+
+## 9. Config & env sketch (keys via env, never committed)
+
+```bash
+# .env — operator-held, gitignored, testnet values only. Live keys are refused at startup.
+MARGIN_ARC_NETWORK=arc-testnet            # only accepted value; anything else fails closed
+
+# Circle (Agent Wallets + developer-controlled treasury)
+CIRCLE_API_KEY=                           # from Circle console; testnet app id
+CIRCLE_ENTITY_SECRET_CIPHERTEXT=          # dev-controlled-wallet entity secret (encrypted blob)
+CIRCLE_TREASURY_WALLET_ID=                # developer-controlled wallet id (bootstrap 50 USDC)
+CIRCLE_OPERATING_WALLET_ID=               # agent wallet id (bounded allocation)
+CIRCLE_APP_ENV=development                # circle sandbox/testnet context
+
+# Arc
+ARC_RPC_URL=https://testnet.rpc.arc.io    # Canteen-hosted Arc testnet RPC also acceptable
+ARC_CHAIN_ID=                             # from https://docs.arc.io/arc/references/connect-to-arc
+ARC_BUDGET_ENVELOPE=0x…                   # deployed BudgetEnvelope (contracts/arc)
+ARC_USDC=0x3600000000000000000000000000000000000000   # Arc Testnet USDC (ERC-20 iface, 6 dp)
+ARC_GATEWAY_WALLET=0x0077777d7EBA4688BDeF3E311b846F25870A19B9  # GatewayWallet, domain 26
+ARC_PAUSE_GUARDIAN=0x…                    # human emergency-stop address
+
+# Economics (decimal strings — never floats, per docs/ARCHITECTURE.md)
+MARGIN_BOOTSTRAP_USDC=50.000000000000000000
+MARGIN_PROTECTED_RESERVE_USDC=10.000000000000000000
+MARGIN_MAX_EXPOSURE_USDC=40.000000000000000000
+MARGIN_RESEARCH_BAND_USDC=0.500000000000000000      # per-cycle x402 band (§7)
+```
+
+Runtime rules:
+
+- Startup validation: refuse to boot if `MARGIN_ARC_NETWORK != arc-testnet`, if the key material
+  plausibly targets mainnet (env-sanity + Circle app env cross-check), or if
+  `bootstrap ≠ reserve + max_exposure` (decimal-exact comparison via `Dec`).
+- The envelope contract is deployed once per testnet reset; its immutable addresses are pinned in
+  env, and the arc-adapter verifies them against
+  <https://docs.arc.io/arc/references/contract-addresses> at deploy time.
+- Secrets are injected by the supervisor from the operator's secret store; nothing here is ever
+  committed, and `scripts/` contains a pre-commit hook that scans for `0x` keys / `CIRCLE_` values
+  in tracked files.
+
+## 10. Acceptance tests
+
+Each test is runnable against Arc/Circle testnet; ids map to `packages/evals`.
+
+**Contract / envelope**
+
+- T1 `spend above allocation refused by budget contract` — release 1 USDC for a cycle, attempt
+  `spend(2 USDC)`; expect on-chain revert; expect no ledger line; expect decision receipt with
+  layer-1 denial.
+- T2 `spend with no release refused` — `spend()` before any `release()` this cycle reverts.
+- T3 `protected reserve unreachable` — attempt to `release()` the full 50 USDC envelope funding
+  (or any path leaving treasury < 10 USDC); revert. Treasury balance never drops below reserve in
+  any test sequence.
+- T4 `pause blocks spend` — `pauseGuardian.pause()` → `spend()` reverts; unpause restores.
+- T5 `operating wallet cannot reach treasury` — `spend(to=treasury, …)` reverts (exfiltration
+  guard).
+
+**Wallet / custody**
+
+- T6 `agent process contains no raw key material` — scan env, heap dumps, and arc-adapter logs of
+  a full paid cycle for private-key-shaped secrets; zero findings.
+- T7 `spending policy enforced independent of Margin` — with Margin's gates entirely bypassed
+  (direct CLI transfer attempt above the wallet limit), Circle policy still refuses.
+- T8 `live-key refusal` — set `MARGIN_ARC_NETWORK=arc-mainnet`; arc-adapter exits non-zero at
+  startup.
+
+**x402 / research**
+
+- T9 `x402 fetch produces receipt + ledger line` — one paid fetch against a test x402 service:
+  `fee.paid` event exists with authorization digest in `source.reference`, linked to the action
+  id; decision receipt carries the signed authorization as evidence.
+- T10 `research band exhaustion degrades gracefully` — band set to the price of one fetch; second
+  paid fetch is refused locally (no 402 round-trip), capability falls back to free sources, ledger
+  shows exactly one `fee.paid`.
+- T11 `batch settlement promotes to settled` — after Gateway batch settlement, the `fee.paid`
+  authorization digests match a `payment.settled` event whose `source.reference` is the batch tx
+  hash.
+
+**Ledger / reconciliation**
+
+- T12 `payment.settled without Arc ref rejected` — direct ledger insert of a `payment.settled`
+  with non-Arc `source.system` fails (invariant 4).
+- T13 `partial settlement recovery` — kill the ledger between tx finalization and event posting;
+  run the reconciliation sweep; exactly one `payment.settled` materializes (idempotent on re-run).
+- T14 `failed tx books nothing` — force a reverting spend; assert zero economic events, one
+  decision receipt with the revert reason.
+- T15 `decimal hygiene end-to-end` — amounts round-trip `ActionProposal → contract → ledger`
+  as decimal strings; canonical form `^-?\d+\.\d{2,18}$` preserved; the 18-dp (native gas) vs
+  6-dp (ERC-20) conversion happens exactly once, at the arc-adapter boundary.
+
+## 11. References
+
+Circle (developers.circle.com, fetched 2026-09-14):
+
+- Agent stack overview — <https://developers.circle.com/agent-stack>
+- Agent Wallets — <https://developers.circle.com/agent-stack/agent-wallets>
+- Wallet spending policies (limits, allow/blocklists) —
+  <https://developers.circle.com/agent-stack/agent-wallets/wallet-operations/custom-policies>
+- Agent Nanopayments — <https://developers.circle.com/agent-stack/agent-nanopayments>
+- Agent Marketplace + Discovery API —
+  <https://developers.circle.com/agent-stack/agent-marketplace/discovery-api>
+- x402 concept — <https://developers.circle.com/gateway/nanopayments/concepts/x402>
+- Gateway batched settlement —
+  <https://developers.circle.com/gateway/nanopayments/concepts/batched-settlement>
+- Developer-controlled wallets — <https://developers.circle.com/wallets/dev-controlled>
+- Modular wallets — <https://developers.circle.com/wallets/modular>
+
+Arc (docs.arc.io, fetched 2026-09-14):
+
+- Deterministic finality — <https://docs.arc.io/arc/concepts/deterministic-finality>
+- Stable fee design (USDC as gas) — <https://docs.arc.io/arc/concepts/stable-fee-design>
+- EVM differences (incl. 18 vs 6 decimal trap) — <https://docs.arc.io/arc/references/evm-differences>
+- Contract addresses (Arc Testnet) — <https://docs.arc.io/arc/references/contract-addresses>
+- Connect to Arc (RPC) — <https://docs.arc.io/arc/references/connect-to-arc>
+- Agentic economy (ERC-8004 / ERC-8183) — <https://docs.arc.io/build/agentic-economy>
+
+x402 standard & packages:
+
+- x402 standard repo (x402 Foundation; originated at coinbase/x402) —
+  <https://github.com/x402-foundation/x402>
+- `x402-fetch` (npm v1.2.0) — <https://www.npmjs.com/package/x402-fetch>
+- `@circle-fin/x402-batching` (npm v3.4.0) — <https://www.npmjs.com/package/@circle-fin/x402-batching>
+- `@circle-fin/cli` (npm v1.0.0) — <https://www.npmjs.com/package/@circle-fin/cli>
+
+In-repo (authoritative neighbors):
+
+- `docs/ARCHITECTURE.md` — control hierarchy, canonical money rules
+- `services/ledger/src/event.rs` — invariant 4 (`requires_arc_reference`), event types
+- `services/ledger/src/decimal.rs` — `Dec`, strict decimal-string parsing, canonical 18-dp output
+- `packages/schemas/` — `decision-receipt`, `economic-event`, `action-proposal` JSON Schemas
+- `policies/cedar/margin.cedar` — layer-2 default-deny policy (capability `circle.x402.pay`)
+- `contracts/arc/` — budget envelope + receipt anchor contracts (to be implemented per §3.1)
+
