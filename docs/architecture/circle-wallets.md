@@ -186,3 +186,119 @@ settlement for x402 payments via Circle Gateway"); protocol client `x402-fetch` 
 agent-side surface is Circle CLI `circle pay` / Agent Marketplace discovery
 (<https://developers.circle.com/agent-stack/agent-nanopayments>,
 <https://developers.circle.com/agent-stack/agent-marketplace>).
+
+## 5. Wallet architecture for Margin
+
+```text
+                    human operator (emergency stop, custody of record)
+                          │ configures policies, holds no per-action role
+                          ▼
+   ┌────────────────────────────────────────────────────────────────┐
+   │ TREASURY  (developer-controlled wallet, Circle MPC + entity    │
+   │  secret)  50 USDC bootstrap  ·  10 USDC protected reserve      │
+   │            never spends except release() into the envelope     │
+   └───────────────┬────────────────────────────────────────────────┘
+                   │ release(cycle, allocation, cedarDecisionId)   ← layer-1 tx
+                   ▼
+   ┌────────────────────────────────────────────────────────────────┐
+   │ BUDGET ENVELOPE CONTRACT (Arc, §3.1)                           │
+   │  cycleCeiling / cycleSpent / maxExposure / PROTECTED_RESERVE   │
+   └───────────────┬────────────────────────────────────────────────┘
+                   │ funds callable only by ↓ (onlyOperating)
+                   ▼
+   ┌────────────────────────────────────────────────────────────────┐
+   │ OPERATING WALLET (Circle Agent Wallet, user-controlled 2-of-2  │
+   │  MPC; spending policies: per-tx limit, recipient-allowlist,    │
+   │  contract-allowlist = {USDC, BudgetEnvelope, GatewayWallet})   │
+   │   ├─ on-chain spends  → BudgetEnvelope.spend() → tx hash       │
+   │   └─ Gateway deposit  → x402 nanopayment balance (§4, §7)      │
+   └───────────────┬────────────────────────────────────────────────┘
+                   │ every result: tx hash / authorization digest
+                   ▼
+   ┌────────────────────────────────────────────────────────────────┐
+   │ LEDGER (services/ledger) — payment.settled / payment.sent /    │
+   │  fee.paid events; Arc tx ref mandatory on payment.* (inv. 4);  │
+   │  decision receipt (hash anchored on Arc) per EXECUTE step      │
+   └────────────────────────────────────────────────────────────────┘
+```
+
+### 5.1 Policy mapping — the authority stack for one paid action
+
+The chain of custody from "planner picked an action" to "ledger line exists", with the refusing
+layer named for each failure mode:
+
+```text
+ActionProposal (packages/schemas/action-proposal.schema.json; estimated_cost.base/worst_case
+ as decimal strings, lower_bound_profit > 0)
+   │
+   1. On-chain envelope   cycleSpent + worst_case ≤ cycleCeiling? else REVERT
+   │                       (checked pre-flight via arc-adapter read, enforced on spend)
+   2. Cedar (default-deny) may this agent invoke capability `circle.x402.pay` /
+   │                       `arc.transfer` on this resource? records decision id
+   3. GoRules ZEN         commercial bands: price ceiling per fetch, vendor terms
+   │
+   4. P&L constraint eng. lower_confidence_bound(profit) > 0 · reserve intact ·
+   │                       max loss bounded · attribution method chosen · stop
+   │                       conditions + rollback plan present
+   5. BUDGET CONTRACT     release(allocation) moves cycle funds inside the
+   │                       envelope to the operating wallet's callable balance
+   6. OPERATING WALLET    executes: spend() for transfers, or EIP-3009 signature
+   │                       for x402 fetches — produces tx hash / auth digest
+   7. LEDGER              payment.settled (Arc tx hash in source.reference) or
+                           fee.paid (auth digest); receipt emitted; hash → Arc
+```
+
+Notes on the mapping:
+
+- **Release granularity:** one `release()` per authorization cycle, sized
+  `Σ worst_case_cost` of admissible actions + research band, capped by remaining envelope. Not
+  per-action — per-action releases would burn gas and add tx surface without adding control (the
+  per-action bound is Cedar + constraint engine + per-transaction wallet limit).
+- **Denied at any layer → replan.** The planner never sees a bypass; layers 1 and 5 are on-chain
+  and layers 2–4 are versioned in the decision receipt (`rule_versions`), so a denied action is
+  auditable after the fact.
+- **Ledger invariant 4 hookup:** `EconomicEvent.source = { system: "arc", reference: <tx hash> }`
+  for `payment.settled` / `payment.sent` — exactly what `requires_arc_reference()` demands
+  (`services/ledger/src/event.rs`). x402 fetches post as `fee.paid` (no Arc ref required by the
+  invariant) until their batch settles (§8).
+
+## 6. Key custody
+
+- **The agent never holds raw keys.** Treasury is a developer-controlled wallet whose key
+  operations go through the Circle Wallets API gated by the entity secret; the operating wallet is
+  user-controlled 2-of-2 MPC where the second share sits with the human operator. No private key,
+  mnemonic, or root key material ever enters Margin's process space, env, or memory dumps.
+- **Policy-engine control:** only `services/policy` (via `services/arc-adapter` as the sole
+  transport) may request a treasury signature, and only after a recorded Cedar decision id.
+  The arc-adapter refuses signing requests that arrive without one (belt to the contract's braces).
+- **Entity secret & API key** live in the operator's secret store, injected as env vars at deploy
+  (§9). They are not commited, never logged, and rotated on any suspicion of exposure.
+- **Testnet only:** `MARGIN_ARC_NETWORK=arc-testnet` is the default and, in the arc-adapter,
+  the only accepted value — a mainnet/live key in `CIRCLE_API_KEY` is refused at startup
+  (fail-closed), matching the hackathon rule and Arc's current testnet-only status.
+- **Emergency stop:** `pauseGuardian` on the envelope (on-chain) + Circle wallet freeze
+  (custodial) + supervisor kill (process). Three independent stops; none requires per-action
+  human approval.
+
+## 7. x402 in the RESEARCH stage
+
+Research fetches are paid actions and flow through the same authority stack — they are not
+"too small to govern". Per cycle:
+
+1. **Band, not per-fetch approval:** the constraint engine grants a research spend band (decimal
+   USDC, e.g. `0.50`/cycle) inside the cycle allocation; Cedar authorizes capability
+   `circle.x402.pay` against that band. Individual fetches (typically $0.001–$0.01) execute
+   within the band without further approvals — asking a human per fetch is exactly what Margin
+   must not do.
+2. **Per-fetch flow:** GET → `402 Payment Required` → arc-adapter checks price ≤ per-fetch ceiling
+   (ZEN band) and band remaining → signs EIP-3009 authorization → retry → `200` + resource +
+   `PAYMENT-RESPONSE` confirmation.
+3. **Receipt + attribution:** every paid fetch emits a ledger `fee.paid` line with
+   `source = { system: "arc", reference: <authorization digest> }`, linked to the hypothesis and
+   action id that caused it (attribution: `direct_reconciliation` at fetch granularity). The
+   signed authorization is evidence; it is stored with the decision receipt.
+4. **Band exhaustion:** band spent → fetches degrade to free sources for the rest of the cycle;
+   the planner sees the band as a constraint, not a suggestion.
+5. **Seller discovery** via the Agent Marketplace / Discovery API
+   (<https://developers.circle.com/agent-stack/agent-marketplace/discovery-api>) — recipients are
+   screened against the recipient allowlist before the first paid fetch.
