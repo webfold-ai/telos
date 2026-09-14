@@ -46,3 +46,46 @@ when {
   resource.name == "cedar.edit" ||
   resource.name == "contract.upgrade_without_timelock"
 };
+
+// ---------------------------------------------------------------------------
+// Layer 5: publish action (diligence/claims integrity).
+// The integrity engine (services/diligence/src/integrity.rs) is the primary
+// publish gate; this section is its Cedar mirror for Action::"publish" on
+// Margin::Capability::"diligence.publish". Money NEVER appears here — only
+// the integrity booleans: has_overrides, discloses_overrides,
+// all_evidence_verified. Identity/tenant binding is layer 2's concern.
+// ---------------------------------------------------------------------------
+
+// Publish only when every claim byte-verified AND overrides are disclosed.
+permit (
+  principal is Margin::Agent,
+  action == Action::"publish",
+  resource is Margin::Capability
+)
+when {
+  context.all_evidence_verified == true &&
+  context.discloses_overrides == true
+};
+
+// Hard denial: silent overrides can never publish (fundlens: overrides are
+// disclosed, never silent).
+forbid (
+  principal is Margin::Agent,
+  action == Action::"publish",
+  resource is Margin::Capability
+)
+when {
+  context.has_overrides == true &&
+  !(context.discloses_overrides == true)
+};
+
+// Hard denial: unverified evidence can never publish (kalsin: a claim
+// without evidence is refuse).
+forbid (
+  principal is Margin::Agent,
+  action == Action::"publish",
+  resource is Margin::Capability
+)
+when {
+  context.all_evidence_verified == false
+};

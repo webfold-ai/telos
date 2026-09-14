@@ -1047,6 +1047,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "margin-diligence"
+version = "0.1.0"
+dependencies = [
+ "cedar-policy",
+ "margin-ledger",
+ "margin-policy",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "margin-feedgen"
 version = "0.1.0"
 dependencies = [

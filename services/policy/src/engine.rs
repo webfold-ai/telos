@@ -12,6 +12,9 @@ pub enum DecisionLayer {
     Cedar,
     Zen,
     PnlGate,
+    /// Diligence/claims integrity: evidence-verified, non-superseded,
+    /// honest about enforced vs stored features (services/diligence).
+    Integrity,
 }
 
 impl DecisionLayer {
@@ -20,6 +23,7 @@ impl DecisionLayer {
             DecisionLayer::Cedar => "cedar",
             DecisionLayer::Zen => "zen",
             DecisionLayer::PnlGate => "pnl_gate",
+            DecisionLayer::Integrity => "integrity",
         }
     }
 }
