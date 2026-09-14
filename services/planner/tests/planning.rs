@@ -133,6 +133,9 @@ fn worst_case_cost_is_exact_decimal_arithmetic() {
     let engine = PolicyEngine::from_repo(&repo_root()).unwrap();
     let planner = Planner::new(agent(), &engine);
     let mut i = intent();
+    // settlement band (per-action cap 50.00) so the rounding proof below is
+    // not confounded by the research band's 0.50 per-action cap.
+    i.purpose = "settlement".into();
     i.estimated_cost_nominal = d("1.234");
     i.cost_overrun_factor = d("1.25");
     i.expected_revenue_low = d("5.00");

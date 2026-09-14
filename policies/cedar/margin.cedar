@@ -1,71 +1,46 @@
-// Margin — Cedar policy skeleton (default-deny).
-// Layer 2 of the control hierarchy: may this agent identity invoke this capability
-// on this resource in this context. Forbids override permits. Never the only control —
-// the on-chain contract (layer 1) and P&L gates (layer 4) sit outside this file.
+// Margin — Cedar policy (default-deny).
+// Layer 2 of the control hierarchy: may this agent identity invoke this
+// capability on this resource in this context. Forbids override permits.
+// Never the only control — the on-chain contract (layer 1) and P&L gates
+// (layer 4, exact rust_decimal arithmetic in services/policy/src/engine.rs)
+// sit outside this file.
+//
+// Cedar 4.x note: this file is POLICIES ONLY (no namespace/type declarations —
+// those are schema syntax and do not parse in a PolicySet). Entity types are
+// asserted with `is` guards against the UIDs the engine constructs:
+//   Margin::Agent::"agent-{tenant_id}" · Margin::Capability::"{name}" · Action::"invoke"
+// Money is deliberately NOT compared here: Cedar has no decimal type and
+// string comparison would be lexicographic. All USDC arithmetic is layer 4,
+// in Rust, on rust_decimal::Dec.
 
-namespace Margin {
-  // Principal: the agent instance, carrying tenant + budget context.
-  type Agent {
-    tenant_id: String,
-    earned_budget_available: String, // decimal USDC string
-    bootstrap_budget_remaining: String,
-  };
-
-  // Resource: a capability exposed through the capability gateway.
-  type Capability {
-    name: String,          // e.g. "circle.x402.pay"
-    side_effects: Set<String>,
-    max_unit_cost: String, // decimal USDC string
-    requires_attribution_plan: Bool,
-    requires_rollback_plan: Bool,
-  };
-
-  // Context: the action proposal being authorized.
-  type ActionContext {
-    estimated_cost_worst_case: String,
-    lower_bound_profit: String,     // must be > 0
-    maximum_loss: String,
-    worst_case_cash_after: String,
-    protected_reserve: String,
-    attribution_method: String,
-    has_stop_conditions: Bool,
-    has_rollback: Bool,
-    counterparty_screened: Bool,
-  };
-}
-
-// Permit is only ever granted when EVERY layer of the local checks hold.
-// The on-chain contract still enforces what this policy cannot see.
+// Permit only when the identity is the tenant's agent, the action is a
+// capability invocation, and the evidence/shape obligations hold.
 permit (
-  principal: Margin::Agent,
-  action in [Action::Name("invoke")],
-  resource: Margin::Capability
+  principal is Margin::Agent,
+  action == Action::"invoke",
+  resource is Margin::Capability
 )
 when {
-  // attribution + rollback evidence is mandatory for paid actions
+  // attribution plan is mandatory for paid actions
+  // (`in` is entity-membership in Cedar 4.x schema-less eval and type-errors
+  //  on strings — use list.contains() for value membership)
+  ["holdout", "ab_test", "before_after", "matched_control", "direct_reconciliation"].contains(context.attribution_method) &&
   context.has_stop_conditions == true &&
-  context.has_rollback == true &&
-  context.attribution_method in ["holdout", "ab_test", "before_after", "matched_control", "direct_reconciliation"]
+  context.has_rollback == true
 };
 
 // Hard denials — no permit may override these.
-forbid (
-  principal: Margin::Agent,
-  action in [Action::Name("invoke")],
-  resource: Margin::Capability
-)
-when {
-  context.lower_bound_profit <= "0.00" ||
-  context.worst_case_cash_after < context.protected_reserve ||
-  context.counterparty_screened == false
-};
+
+// Never act through an unscreened counterparty.
+forbid (principal, action, resource)
+when { context.counterparty_screened == false };
+
+// Never act without stop conditions or a rollback path.
+forbid (principal, action, resource)
+when { !(context.has_stop_conditions == true && context.has_rollback == true) };
 
 // Never allow the agent to widen its own authority.
-forbid (
-  principal: Margin::Agent,
-  action in [Action::Name("invoke")],
-  resource: Margin::Capability
-)
+forbid (principal, action, resource)
 when {
   resource.name == "policy.edit" ||
   resource.name == "cedar.edit" ||
