@@ -1,0 +1,19 @@
+{
+  "receipt_id": "cycle-0016",
+  "cycle_id": 16,
+  "emitted_at": "2026-09-15T03:27:23Z",
+  "event_day": -12.0,
+  "phase": "build",
+  "state_observed": {
+    "budget_remaining_usdc": 50.0,
+    "commits": "50",
+    "unpushed_commits": 0,
+    "worktree_dirty": false
+  },
+  "work": {
+    "planned": 6,
+    "present": 6,
+    "work": "evidence-dashboard crate landed",
+    "new_service": "evidence-dashboard"
+  }
+}
