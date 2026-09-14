@@ -6,3 +6,4 @@ node_modules/
 .venv/
 references/OpenResearch/
 references/solvent-agent/
+run/
