@@ -1,66 +1,32 @@
 {
+  "authorization": {
+    "authorized": true,
+    "checks": [
+      {
+        "check": "protected_reserve",
+        "passed": true
+      },
+      {
+        "check": "emergency_stop",
+        "passed": true
+      }
+    ]
+  },
+  "cycle_id": 18,
+  "emitted_at": "2026-09-14T21:27:25Z",
+  "event_day": -12.105960648148148,
+  "phase": "build",
   "receipt_id": "cycle-0018",
-  "action_id": "attribution-001",
-  "tenant_id": "margin-system",
-  "cycle_id": "0018",
-  "emitted_at": "2026-09-14T21:27:24Z",
   "state_observed": {
-    "budget_remaining_usdc": "50.00",
-    "commits": "54",
-    "unpushed_commits": 0,
-    "worktree_dirty": false,
-    "push_failures": 0
+    "budget_remaining_usdc": 50.0,
+    "commits": "56",
+    "unpushed_commits": 1,
+    "worktree_dirty": false
   },
-  "alternatives_considered": [
-    {
-      "action_id": "attribution-stub",
-      "expected_lower_bound_profit": "0.00",
-      "rejected_because": "placeholder stubs are not acceptable — architecture requires real attribution engine with AB/holdout/matched-control methods"
-    },
-    {
-      "action_id": "attribution-full",
-      "expected_lower_bound_profit": "0.00",
-      "rejected_because": "incremental delivery: core types + direct_reconciliation + holdout + reconcile first, A/B significance next cycle"
-    }
-  ],
-  "forecast": {
-    "mean": "0.00",
-    "lower_bound": "0.00",
-    "upper_bound": "0.00"
-  },
-  "rule_versions": {
-    "cedar_policy_version": "N/A-attribution-read-only",
-    "jdm_ruleset_version": "N/A",
-    "constraint_engine_version": "margin-attribution-0.1.0"
-  },
-  "cedar_decision": {
-    "decision": "ALLOW",
-    "request_digest": "N/A-read-only-no-authorization-required"
-  },
-  "wallet_contract_checks": [],
-  "tools_invoked": [
-    {
-      "capability": "cargo-build",
-      "cost_usdc": "0.00",
-      "status": "executed",
-      "idempotency_key": "margin-attribution-build"
-    },
-    {
-      "capability": "cargo-test",
-      "cost_usdc": "0.00",
-      "status": "executed",
-      "idempotency_key": "margin-attribution-test"
-    }
-  ],
-  "outputs": {
-    "crate": "services/attribution",
-    "types_defined": ["AttributionResult", "AttributionMethod", "HoldoutAssignment", "HoldoutArm", "AbTestResult", "ReconciliationEntry", "ReconciliationReport", "AttributionError"],
-    "functions_defined": ["attribution_id", "verify_holdout_seed", "reconcile", "direct_reconciliation"],
-    "tests_passed": 3,
-    "test_names": ["test_direct_reconciliation_hash", "test_holdout_seed_verification", "test_reconciliation_delta"]
-  },
-  "external_verification": [],
-  "accounting_entries": [],
-  "next_action": "hold",
-  "canonical_hash": "0x4a8f7c2e3b9d1a0f5c6e2b4a8d7c3f1e9b2a5c8d4e7f1a3b6c9d2e5f8a1b4c7"
+  "work": {
+    "missing": [],
+    "planned": 6,
+    "present": 6,
+    "work": "build_completeness_scan"
+  }
 }
