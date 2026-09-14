@@ -37,7 +37,7 @@ Planner selects; it can never override the layers above.
 | Web/doc ingestion | **exists** (fold webfold+transcode; c1 campaign numbers) | capability adapter over existing crates |
 | Memory | **exists** (fold memoryfold) | memory-adapter service |
 | Routine compilation | **exists** (fold autofold: guard + distilled GBM) | invoked by capability-gateway on stable paths |
-| Ledger | build | event-sourced Postgres + DuckDB views |
+| Ledger | **core landed** (invariants live; Postgres+DuckDB persistence next) | `services/ledger` — rust_decimal event-sourced double-entry |
 | Policy | build | cedar-policy crate + gorules zen Rust + constraint engine |
 | Planner | build | constrained portfolio selection |
 | Attribution | build | holdout/AB/matched-control/reconciliation |

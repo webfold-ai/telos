@@ -6,4 +6,9 @@ node_modules/
 .venv/
 references/OpenResearch/
 references/solvent-agent/
-run/
+run/*
+!run/receipts/
+!run/dogfood/
+!run/SUBMISSION.md
+!run/BLOCKED.md
+!run/README.md

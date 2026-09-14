@@ -1,6 +1,8 @@
-# Ledger service — event-sourced double-entry (stub landing zone)
+# Ledger service — event-sourced double-entry
 
-Status: PLANNED. Implements docs/tameion-build-brief.md Ledger layer.
+Status: **CORE LANDED** (cycle 3, build phase). `cargo test` → 9/9 invariants green.
+In-memory event store with every invariant enforced at the append boundary.
+Next: Postgres event store + DuckDB projection views, JSON-Schema wire validation.
 
 ## Invariants (the tests will be written first)
 
