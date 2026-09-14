@@ -1,0 +1,46 @@
+{
+  "receipt_id": "agent-0011-arc-adapter",
+  "cycle_id": "0011-agent",
+  "emitted_at": "2026-09-14T10:50:00Z",
+  "event_day": -12.6,
+  "phase": "build",
+  "authorization": {
+    "authorized": true,
+    "basis": "cron operator tick per margin-operator skill; build-phase duty (land missing service from ARCHITECTURE.md)",
+    "checks": [
+      { "check": "no_live_keys", "passed": true },
+      { "check": "protected_reserve_10_usdc", "passed": true },
+      { "check": "pnl_lower_bound_positive_required", "passed": true },
+      { "check": "testnet_only_chain", "passed": true }
+    ]
+  },
+  "state_observed": {
+    "supervisor_heartbeat": "2026-09-14T09:27:21Z, cycle 10, push_failures 0, pid 507189, stopped=false",
+    "last_daemon_cycle_landed": "receipts/cycle-0010.json exists; commit 02baf27 on gitlab/main",
+    "build_completeness": { "present": 5, "missing": ["apps/control-plane"] }
+  },
+  "work": {
+    "what": "landed services/arc-adapter",
+    "method": "failing tests first, then implementation",
+    "bugs_found_by_tests": [
+      "reserve constant 10 USDC encoded as 0.00001 (from_i128_with_scale(10,6)) — gate never fired",
+      "over-spendable requests misclassified as SolvencyGate instead of InsufficientSpendable"
+    ],
+    "tests": "11 passed, 0 failed (arc-adapter); workspace 100+ tests green",
+    "invariants_enforced": [
+      "live keys refused at construction",
+      "mainnet chain id refused",
+      "protected 10 USDC reserve cannot be breached",
+      "lower-bound P&L > 0 required before spend",
+      "only chain-verified Accepted receipts convert to ledger payment.settled",
+      "arc tx hash is ledger source_reference (ledger invariant 4)",
+      "arc:<hash> idempotency key — same settlement can never double-book",
+      "decimal strings only (rust_decimal, 18dp canonical)"
+    ]
+  },
+  "external_verification": {
+    "commit_pushed_to": "gitlab twn/ptyktos/margin",
+    "cargo_test_exit": "0 (workspace)"
+  },
+  "next_action": "build apps/control-plane next cycle; wire TestnetChainClient when Arc testnet funds are provisioned (escalation item if unavailable at dogfood start)"
+}

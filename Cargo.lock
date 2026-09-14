@@ -1019,6 +1019,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "margin-arc-adapter"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "margin-ledger",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sha2",
+ "uuid",
+]
+
+[[package]]
 name = "margin-feedgen"
 version = "0.1.0"
 dependencies = [
