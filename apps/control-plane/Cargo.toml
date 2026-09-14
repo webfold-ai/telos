@@ -1,0 +1,19 @@
+[package]
+name = "margin-control-plane"
+version = "0.1.0"
+edition = "2021"
+description = "Control plane for Margin: owns the OBSERVE→…→EXECUTE→VERIFY loop. Plans via margin-planner, authorizes via margin-policy, executes via the Executor port (arc-adapter in prod), verifies external state, posts to the ledger, and emits keccak256-hashed decision receipts. Never authorizes anything itself."
+license = "MIT"
+
+[dependencies]
+margin-ledger = { path = "../../services/ledger" }
+margin-policy = { path = "../../services/policy" }
+margin-planner = { path = "../../services/planner" }
+rust_decimal = { version = "1", features = ["serde-with-str"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+sha3 = "0.10"
+hex = "0.4"
+
+[dev-dependencies]

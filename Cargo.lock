@@ -1032,6 +1032,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "margin-control-plane"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "margin-ledger",
+ "margin-planner",
+ "margin-policy",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sha3",
+ "uuid",
+]
+
+[[package]]
 name = "margin-feedgen"
 version = "0.1.0"
 dependencies = [
