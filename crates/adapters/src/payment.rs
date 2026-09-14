@@ -18,6 +18,8 @@
 
 use margin_ledger::Dec;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::Mutex;
 use uuid::Uuid;
 
 /// Minimum scale for a valid x402 payment amount (6 dp for USDC on Arc ERC-20).
@@ -152,14 +154,14 @@ pub trait PaymentAdapter: Send + Sync {
 ///
 /// Production use: replace with a real Circle SDK client that signs
 /// EIP-3009 authorizations against the operating wallet's MPC key shares.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct CircleTestnet {
     /// Wallet balances keyed by checksummed address (no 0x prefix).
-    balances: std::collections::HashMap<String, Dec>,
+    balances: Mutex<HashMap<String, Dec>>,
     /// Issued authorizations keyed by the client's idempotency key.
-    authorizations: std::collections::HashMap<String, PaymentAuth>,
+    authorizations: Mutex<HashMap<String, PaymentAuth>>,
     /// Idempotency log: maps idempotency_key → canonical request fingerprint.
-    idempotency_log: std::collections::HashMap<String, String>,
+    idempotency_log: Mutex<HashMap<String, String>>,
     /// The allowed network — always "arc-testnet".
     allowed_network: String,
     /// Canonical testnet payee address used for mock x402 settlements.
@@ -172,33 +174,47 @@ impl CircleTestnet {
     /// Each balance `Dec` is in 18-dp canonical form (same as `Dec` internally);
     /// conversion to 6-dp USDC ERC-20 representation happens at the RPC boundary
     /// per the settlement spec.
-    pub fn new(
-        balances: impl IntoIterator<Item = (String, Dec)>,
-        testnet_payee: String,
-    ) -> Self {
+    pub fn new(balances: impl IntoIterator<Item = (String, Dec)>, testnet_payee: String) -> Self {
         Self {
-            balances: balances.into_iter().collect(),
-            authorizations: std::collections::HashMap::new(),
-            idempotency_log: std::collections::HashMap::new(),
+            balances: Mutex::new(balances.into_iter().collect()),
+            authorizations: Mutex::new(HashMap::new()),
+            idempotency_log: Mutex::new(HashMap::new()),
             allowed_network: "arc-testnet".into(),
             testnet_payee,
         }
     }
 
+    /// Clone the mock, including all committed state (balances, auths,
+    /// idempotency log). Test-only convenience; production code shares one
+    /// instance behind an `Arc` instead of cloning.
+    pub fn deep_clone(&self) -> Self {
+        Self {
+            balances: Mutex::new(self.balances.lock().unwrap().clone()),
+            authorizations: Mutex::new(self.authorizations.lock().unwrap().clone()),
+            idempotency_log: Mutex::new(self.idempotency_log.lock().unwrap().clone()),
+            allowed_network: self.allowed_network.clone(),
+            testnet_payee: self.testnet_payee.clone(),
+        }
+    }
+
     /// Add a wallet with an initial balance.
     pub fn with_wallet(mut self, address: String, balance: Dec) -> Self {
-        self.balances.insert(address, balance);
+        self.balances.lock().unwrap().insert(address, balance);
         self
     }
 
     /// Retrieve a previously issued authorization by its idempotency key.
-    pub fn get_auth(&self, idempotency_key: &str) -> Option<&PaymentAuth> {
-        self.authorizations.get(idempotency_key)
+    pub fn get_auth(&self, idempotency_key: &str) -> Option<PaymentAuth> {
+        self.authorizations
+            .lock()
+            .unwrap()
+            .get(idempotency_key)
+            .cloned()
     }
 
     /// Total authorizations issued (for test inspection).
     pub fn auth_count(&self) -> usize {
-        self.authorizations.len()
+        self.authorizations.lock().unwrap().len()
     }
 
     /// Convert a Dec (18 dp) to a 6-dp USDC string for the ERC-20 interface.
@@ -214,13 +230,7 @@ impl CircleTestnet {
     /// TransferWithAuthorization payload signed by the operating wallet's MPC
     /// key shares. Here we produce a deterministic sha256-based placeholder
     /// that is unique per request and non-reversible.
-    fn mock_auth_digest(
-        from: &str,
-        to: &str,
-        amount: &str,
-        chain: &str,
-        nonce: &str,
-    ) -> String {
+    fn mock_auth_digest(from: &str, to: &str, amount: &str, chain: &str, nonce: &str) -> String {
         use std::collections::hash_map::DefaultHasher;
         use std::hash::{Hash, Hasher};
         let mut h = DefaultHasher::new();
@@ -250,6 +260,8 @@ impl CircleTestnet {
     fn validate_balance(&self, from: &str, amount: Dec) -> Result<(), PaymentError> {
         let available = self
             .balances
+            .lock()
+            .unwrap()
             .get(from)
             .copied()
             .unwrap_or(Dec::ZERO);
@@ -285,8 +297,14 @@ impl PaymentAdapter for CircleTestnet {
         // Idempotency check: same key + same fingerprint = safe replay.
         // Same key + different fingerprint = conflict (duplicate submission with
         // changed amount/destination).
-        if let Some(prev) = self.idempotency_log.get(idempotency_key) {
-            if prev != &fingerprint {
+        if let Some(prev) = self
+            .idempotency_log
+            .lock()
+            .unwrap()
+            .get(idempotency_key)
+            .cloned()
+        {
+            if prev != fingerprint {
                 return Err(PaymentError::IdempotencyConflict {
                     key: idempotency_key.into(),
                 });
@@ -294,9 +312,12 @@ impl PaymentAdapter for CircleTestnet {
             // Safe replay: return the previously issued auth.
             let auth = self
                 .authorizations
+                .lock()
+                .unwrap()
                 .get(idempotency_key)
-                .expect("idempotency log present implies auth present");
-            return Ok(PaymentResult::authorized(auth.clone()));
+                .expect("idempotency log present implies auth present")
+                .clone();
+            return Ok(PaymentResult::authorized(auth));
         }
 
         // Balance check.
@@ -305,7 +326,7 @@ impl PaymentAdapter for CircleTestnet {
         // Deduct from payer (mock: in-memory only, no real on-chain move yet).
         // Actual on-chain settlement happens at batch. This mirrors the
         // committed-not-yet-realized state described in circle-wallets.md §4.
-        if let Some(bal) = self.balances.get_mut(payer) {
+        if let Some(bal) = self.balances.lock().unwrap().get_mut(payer) {
             *bal = *bal - amount;
         }
 
@@ -331,8 +352,12 @@ impl PaymentAdapter for CircleTestnet {
 
         // Commit to logs.
         self.idempotency_log
+            .lock()
+            .unwrap()
             .insert(idempotency_key.into(), fingerprint);
         self.authorizations
+            .lock()
+            .unwrap()
             .insert(idempotency_key.into(), auth.clone());
 
         Ok(PaymentResult::authorized(auth))
@@ -342,6 +367,8 @@ impl PaymentAdapter for CircleTestnet {
         self.ensure_testnet()?;
         Ok(self
             .balances
+            .lock()
+            .unwrap()
             .get(wallet_address)
             .copied()
             .unwrap_or(Dec::ZERO))
@@ -414,7 +441,10 @@ mod tests {
         assert_eq!(auth.idempotency_key, "idem-1");
         // Digest is 64 hex chars (sha256 of request fields).
         assert_eq!(auth.authorization_digest.len(), 64);
-        assert!(auth.authorization_digest.chars().all(|c| c.is_ascii_hexdigit()));
+        assert!(auth
+            .authorization_digest
+            .chars()
+            .all(|c| c.is_ascii_hexdigit()));
     }
 
     #[test]
@@ -449,7 +479,12 @@ mod tests {
     fn authorize_unknown_wallet() {
         let m = mock();
         let result = m
-            .authorize("0000000000000000000000000000000000000000", PAYEE, d("1.00"), "idem-4")
+            .authorize(
+                "0000000000000000000000000000000000000000",
+                PAYEE,
+                d("1.00"),
+                "idem-4",
+            )
             .unwrap_err();
         assert!(matches!(
             result,
@@ -463,12 +498,8 @@ mod tests {
     #[test]
     fn idempotent_replay_returns_same_auth() {
         let m = mock();
-        let r1 = m
-            .authorize(PAYER, PAYEE, d("2.00"), "idem-same")
-            .unwrap();
-        let r2 = m
-            .authorize(PAYER, PAYEE, d("2.00"), "idem-same")
-            .unwrap();
+        let r1 = m.authorize(PAYER, PAYEE, d("2.00"), "idem-same").unwrap();
+        let r2 = m.authorize(PAYER, PAYEE, d("2.00"), "idem-same").unwrap();
         assert!(r1.is_authorized());
         assert!(r2.is_authorized());
         assert_eq!(
@@ -505,8 +536,7 @@ mod tests {
     #[test]
     fn balance_after_authorize() {
         let m = mock();
-        m.authorize(PAYER, PAYEE, d("5.00"), "idem-bal")
-            .unwrap();
+        m.authorize(PAYER, PAYEE, d("5.00"), "idem-bal").unwrap();
         let bal = m.balance(PAYER).unwrap();
         // 50 - 5 = 45
         assert_eq!(bal, d("45.000000000000000000"));

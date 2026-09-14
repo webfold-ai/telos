@@ -107,8 +107,8 @@ impl TreasurySnapshotProvider {
     }
 
     /// Returns the tenant ID.
-    pub fn tenant_id(&self) -> &str {
-        &self.ledger.tenant_id().to_string()
+    pub fn tenant_id(&self) -> String {
+        self.ledger.tenant_id().to_string()
     }
 
     /// Pre-flight check: can a spend of `amount` be covered by available budget?
@@ -172,7 +172,7 @@ mod tests {
             source_system: "arc".into(),
             source_reference: "0x5a1f00000000000000000000000000000000000000000000000000000000000"
                 .into(),
-            evidence_ids: vec![],
+            evidence_ids: vec![uuid::Uuid::new_v4()], // Invariant 7: evidence required.
             idempotency_key: format!("cap-{}", uuid::Uuid::new_v4()),
         };
         l.append(ev).unwrap();
@@ -203,7 +203,10 @@ mod tests {
         let l = ledger_with_capital();
         let provider = TreasurySnapshotProvider::new(Arc::new(l));
         let snap = provider.snapshot().unwrap();
-        assert_eq!(snap.bootstrap_budget_remaining, Dec::from_strict("50.000000000000000000").unwrap());
+        assert_eq!(
+            snap.bootstrap_budget_remaining,
+            Dec::from_strict("50.000000000000000000").unwrap()
+        );
         assert!(snap.solvent);
         assert_eq!(provider.tenant_id(), TENANT);
     }
@@ -216,7 +219,10 @@ mod tests {
         assert!(result.is_ok());
         let remaining = result.unwrap();
         // 50 - 40 = 10
-        assert_eq!(remaining, Dec::from_strict("10.000000000000000000").unwrap());
+        assert_eq!(
+            remaining,
+            Dec::from_strict("10.000000000000000000").unwrap()
+        );
     }
 
     #[test]
@@ -289,7 +295,9 @@ mod tests {
         let p1 = TreasurySnapshotProvider::new(Arc::new(l));
         let p2 = p1.clone();
         // Both see the same ledger.
-        assert_eq!(p1.snapshot().unwrap().bootstrap_budget_remaining,
-                   p2.snapshot().unwrap().bootstrap_budget_remaining);
+        assert_eq!(
+            p1.snapshot().unwrap().bootstrap_budget_remaining,
+            p2.snapshot().unwrap().bootstrap_budget_remaining
+        );
     }
 }

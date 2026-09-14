@@ -7,18 +7,12 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
-use margin_ledger::{
-    AccountId, AccountingClass, Currency, Dec, Event, EventType, Realization,
-};
-use margin_planner::Planner;
+use margin_ledger::{AccountingClass, Currency, Dec, Event, EventType, Realization};
 use margin_policy::{AgentContext, PolicyEngine};
 use serde_json::json;
-use std::sync::Arc;
-use tokio::sync::Mutex;
-use tower::ServiceExt;
 use uuid::Uuid;
 
-use mattermost_bot::{events, health, propose};
+use mattermost_bot::health;
 use mattermost_bot::state::AppState;
 
 // ---------------------------------------------------------------------------
@@ -27,18 +21,16 @@ use mattermost_bot::state::AppState;
 
 fn test_state() -> AppState {
     // Use the real workspace policy files (repo root for policy).
+    // CARGO_MANIFEST_DIR = <repo>/services/mattermost-bot → two parents = repo root.
+    // PolicyEngine::from_repo joins "policies/cedar/margin.cedar" itself.
     let repo_root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
         .parent()
         .unwrap()
-        .parent()
-        .unwrap()
-        .join("services")
-        .join("policy");
+        .to_path_buf();
 
-    let policy_engine =
-        PolicyEngine::from_repo(&repo_root).expect("failed to load policy engine");
+    let policy_engine = PolicyEngine::from_repo(&repo_root).expect("failed to load policy engine");
 
     let agent = AgentContext {
         tenant_id: "00000000-0000-0000-0000-000000000000".into(),
@@ -46,27 +38,8 @@ fn test_state() -> AppState {
         bootstrap_budget_remaining: Dec::from_strict("50.00").unwrap(),
     };
 
-    let tenant_uuid: Uuid = "00000000-0000-0000-0000-000000000000"
-        .parse()
-        .unwrap();
-    let ledger = margin_ledger::Ledger::new(tenant_uuid);
-
-    // Planner needs a 'static PolicyEngine reference.
-    // SAFETY: PolicyEngine is immutable after construction (no borrowed pointers).
-    #[allow(unsafe_code)]
-    let engine_static: &PolicyEngine =
-        unsafe { std::mem::transmute::<&PolicyEngine, &'static PolicyEngine>(&policy_engine) };
-
-    let planner = Planner::new(agent.clone(), engine_static);
-
-    AppState {
-        planner: Arc::new(planner),
-        policy_engine: Arc::new(policy_engine),
-        ledger: Arc::new(Mutex::new(ledger)),
-        agent,
-        webhook_secret: "test-secret".into(),
-        repo_root,
-    }
+    // from_parts does the Arc/planner dance safely (no transmute of a local).
+    AppState::from_parts(policy_engine, agent, "test-secret".into(), repo_root)
 }
 
 // ---------------------------------------------------------------------------
@@ -89,17 +62,24 @@ async fn propose_accepts_valid_intent() {
     let state = test_state();
     let req = json!({
         "intent": {
-            "purpose": "test-campaign",
-            "amount": "10.00",
-            "attribution_method": "email_open_tracking",
-            "stop_conditions": ["opens < 50", "cost_per_open > 0.50"],
-            "beneficiary": "test@margin.dev"
+            "purpose": "research",
+            "capability": {
+                "name": "circle.x402.pay",
+                "side_effects": ["payment", "external_state"],
+                "max_unit_cost": "2.00"
+            },
+            "estimated_cost_nominal": "0.40",
+            "cost_overrun_factor": "1.10",
+            "expected_revenue_low": "1.00",
+            "attribution_method": "holdout",
+            "counterparty_screened": true,
+            "stop_conditions": ["stop if cost > 0.50"],
+            "rollback": "refund path via vendor credit",
+            "evidence_ids": ["22222222-2222-4222-8222-222222222221"]
         }
     });
 
-    let mut app = axum::Router::new()
-        .route("/propose", axum::routing::post(propose::handler))
-        .with_state(state.clone());
+    let mut app = mattermost_bot::router(state.clone());
 
     let response = tower::ServiceExt::oneshot(
         &mut app,
@@ -118,15 +98,14 @@ async fn propose_accepts_valid_intent() {
         response.status(),
         StatusCode::OK,
         "body = {:?}",
-        hyper::body::to_bytes(response.into_body()).await
+        axum::body::to_bytes(response.into_body(), usize::MAX).await
     );
 
-    let body = hyper::body::to_bytes(response.into_body()).await.unwrap();
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
     let resp: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert!(
-        resp.get("decision").is_some(),
-        "response = {resp}"
-    );
+    assert!(resp.get("decision").is_some(), "response = {resp}");
 }
 
 // ---------------------------------------------------------------------------
@@ -146,9 +125,7 @@ async fn propose_refuses_bad_auth() {
         }
     });
 
-    let mut app = axum::Router::new()
-        .route("/propose", axum::routing::post(propose::handler))
-        .with_state(state.clone());
+    let mut app = mattermost_bot::router(state.clone());
 
     let response = tower::ServiceExt::oneshot(
         &mut app,
@@ -192,9 +169,7 @@ async fn events_append_valid_event() {
 
     let req_body = serde_json::to_string(&serde_json::json!({ "event": event })).unwrap();
 
-    let mut app = axum::Router::new()
-        .route("/events", axum::routing::post(events::handler))
-        .with_state(state.clone());
+    let mut app = mattermost_bot::router(state.clone());
 
     let response = tower::ServiceExt::oneshot(
         &mut app,
@@ -240,9 +215,7 @@ async fn events_rejects_bad_auth() {
     };
     let req_body = serde_json::to_string(&serde_json::json!({ "event": event })).unwrap();
 
-    let mut app = axum::Router::new()
-        .route("/events", axum::routing::post(events::handler))
-        .with_state(state.clone());
+    let mut app = mattermost_bot::router(state.clone());
 
     let response = tower::ServiceExt::oneshot(
         &mut app,

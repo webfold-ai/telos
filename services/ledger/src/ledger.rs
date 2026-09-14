@@ -71,6 +71,7 @@ fn is_debit_nature(a: AccountId) -> bool {
     )
 }
 
+#[derive(Debug)]
 pub struct Ledger {
     tenant_id: Uuid,
     events: Vec<Event>,
@@ -101,6 +102,11 @@ impl Ledger {
 
     pub fn get(&self, id: Uuid) -> Option<&Event> {
         self.events.iter().find(|e| e.event_id == id)
+    }
+
+    /// This ledger's tenant.
+    pub fn tenant_id(&self) -> Uuid {
+        self.tenant_id
     }
 
     /// Append an event after enforcing every invariant. This is the only way

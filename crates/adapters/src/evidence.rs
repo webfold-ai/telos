@@ -215,9 +215,7 @@ impl MemoryEvidenceStore {
     pub fn new() -> Self {
         Self {
             inner: ArcInner {
-                records: Arc::new(std::sync::RwLock::new(
-                    std::collections::HashMap::new(),
-                )),
+                records: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
             },
         }
     }
@@ -245,7 +243,12 @@ impl MemoryEvidenceStore {
 
     /// Retrieve an evidence record by ID (read lock).
     pub fn get(&self, evidence_id: Uuid) -> Option<Evidence> {
-        self.inner.records.read().unwrap().get(&evidence_id).cloned()
+        self.inner
+            .records
+            .read()
+            .unwrap()
+            .get(&evidence_id)
+            .cloned()
     }
 
     /// Returns all evidence records from the given source system (read lock).
@@ -466,7 +469,13 @@ mod tests {
         // Both clones point to the same underlying store.
         assert_eq!(store2.len(), 1);
         store2
-            .store(Evidence::new("added-via-clone", "text/plain", "y", "sys", "ref-clone2"))
+            .store(Evidence::new(
+                "added-via-clone",
+                "text/plain",
+                "y",
+                "sys",
+                "ref-clone2",
+            ))
             .unwrap();
         // Original sees the update too.
         assert_eq!(store.len(), 2);

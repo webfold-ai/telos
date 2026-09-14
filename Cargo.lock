@@ -1035,6 +1035,7 @@ dependencies = [
  "margin-ledger",
  "margin-policy",
  "rust_decimal",
+ "serde",
  "uuid",
 ]
 
@@ -1044,6 +1045,7 @@ version = "0.1.0"
 dependencies = [
  "cedar-policy",
  "margin-ledger",
+ "serde",
  "serde_json",
 ]
 

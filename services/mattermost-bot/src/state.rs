@@ -40,27 +40,29 @@ impl AppState {
     /// `AGENT_BOOTSTRAP_BUDGET` — optional (default "50.00")
     /// `AGENT_EARNED_BUDGET`    — optional (default "0.00")
     pub fn from_env() -> Result<Self, String> {
-        let repo_root = std::env::var("REPO_ROOT")
-            .map(std::path::PathBuf::from)
-            .or_else(|_| {
-                std::env::var("CARGO_MANIFEST_DIR").map(std::path::PathBuf::from)
-            })
-            .map(|d| std::path::PathBuf::from(d).join("../.."))
-            .and_then(|p| {
-                std::fs::canonicalize(&p).map_err(|e| format!("repo root {p:?}: {e}"))
-            })
-            .map_err(|e: String| format!("REPO_ROOT / CARGO_MANIFEST_DIR: {e}"))?;
+        let repo_root = {
+            let base = match std::env::var("REPO_ROOT") {
+                Ok(v) => std::path::PathBuf::from(v),
+                Err(_) => match std::env::var("CARGO_MANIFEST_DIR") {
+                    Ok(v) => std::path::PathBuf::from(v).join("../.."),
+                    Err(e) => {
+                        return Err(format!("REPO_ROOT / CARGO_MANIFEST_DIR: neither set: {e}"))
+                    }
+                },
+            };
+            std::fs::canonicalize(&base)
+                .map_err(|e| format!("repo root {}: {e}", base.display()))?
+        };
 
         tracing::info!("repo_root = {}", repo_root.display());
 
         let webhook_secret =
             std::env::var("MM_WEBHOOK_SECRET").map_err(|_| "MM_WEBHOOK_SECRET is not set")?;
 
-        let policy_engine =
-            PolicyEngine::from_repo(&repo_root).map_err(|e| format!("PolicyEngine::from_repo: {e}"))?;
+        let policy_engine = PolicyEngine::from_repo(&repo_root)
+            .map_err(|e| format!("PolicyEngine::from_repo: {e}"))?;
 
-        let bootstrap =
-            std::env::var("AGENT_BOOTSTRAP_BUDGET").unwrap_or_else(|_| "50.00".into());
+        let bootstrap = std::env::var("AGENT_BOOTSTRAP_BUDGET").unwrap_or_else(|_| "50.00".into());
         let earned = std::env::var("AGENT_EARNED_BUDGET").unwrap_or_else(|_| "0.00".into());
 
         let agent = AgentContext {
@@ -69,30 +71,40 @@ impl AppState {
             bootstrap_budget_remaining: Dec::from_strict(&bootstrap).unwrap_or(Dec::ZERO),
         };
 
-        let tenant_uuid: Uuid = DEFAULT_TENANT
-            .parse()
-            .map_err(|_| "DEFAULT_TENANT is not a valid UUID")?;
+        Ok(Self::from_parts(
+            policy_engine,
+            agent,
+            webhook_secret,
+            repo_root,
+        ))
+    }
 
+    /// Assemble an `AppState` from already-loaded components.
+    ///
+    /// Shared by `from_env` (production) and the integration tests. The engine
+    /// is placed in its `Arc` FIRST and the planner's `'static` reference is
+    /// derived from the Arc's heap allocation — never from a stack local,
+    /// which would dangle as soon as the local was moved or dropped.
+    pub fn from_parts(
+        policy_engine: PolicyEngine,
+        agent: AgentContext,
+        webhook_secret: String,
+        repo_root: std::path::PathBuf,
+    ) -> Self {
+        let tenant_uuid: Uuid = agent.tenant_id.parse().unwrap_or_else(|_| Uuid::nil());
         let ledger = Ledger::new(tenant_uuid);
 
-        // PolicyEngine is held in an Arc and lives for the lifetime of AppState.
-        // Planner requires a 'static reference to PolicyEngine, which is satisfied
-        // because the Arc-owned PolicyEngine is guaranteed to live long enough.
-        // SAFETY: PolicyEngine is immutable after construction (no borrowed refs).
         let policy_arc = Arc::new(policy_engine);
-        let planner = Planner::new(
-            agent.clone(),
-            Self::as_static(Arc::as_ref(&policy_arc)),
-        );
+        let planner = Planner::new(agent.clone(), Self::as_static(Arc::as_ref(&policy_arc)));
 
-        Ok(Self {
+        Self {
             planner: Arc::new(planner),
             policy_engine: policy_arc,
             ledger: Arc::new(Mutex::new(ledger)),
             agent,
             webhook_secret,
             repo_root,
-        })
+        }
     }
 
     /// Promote a borrowed PolicyEngine reference to a 'static lifetime.
