@@ -778,6 +778,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "margin-planner"
+version = "0.1.0"
+dependencies = [
+ "margin-ledger",
+ "margin-policy",
+ "rust_decimal",
+ "uuid",
+]
+
+[[package]]
 name = "margin-policy"
 version = "0.1.0"
 dependencies = [

@@ -10,4 +10,4 @@ pub mod types;
 
 pub use engine::{Decision, DecisionLayer, PolicyEngine, SpendBand};
 pub use proposal::{ActionProposal, AgentContext};
-pub use types::Capability;
+pub use types::{dec, Capability};

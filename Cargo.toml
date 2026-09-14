@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["services/ledger", "services/policy", "supervisor"]
+members = ["services/ledger", "services/policy", "services/planner", "supervisor"]
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

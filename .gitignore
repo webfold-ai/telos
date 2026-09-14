@@ -12,3 +12,8 @@ run/*
 !run/SUBMISSION.md
 !run/BLOCKED.md
 !run/README.md
+
+# build artifacts
+apps/marketing/.next/
+apps/marketing/node_modules/
+apps/marketing/out/

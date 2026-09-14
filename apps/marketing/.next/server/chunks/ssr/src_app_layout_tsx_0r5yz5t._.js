@@ -1,3 +1,0 @@
-module.exports=[27572,a=>{"use strict";var b=a.i(7997);a.s(["default",0,function({children:a}){return(0,b.jsx)("html",{lang:"en",className:"h-full antialiased",children:(0,b.jsx)("body",{className:"min-h-full flex flex-col",children:a})})},"metadata",0,{title:"Margin — the Autonomous P&L Business Operator",description:"An autonomous CFO/COO with a bounded testnet-USDC treasury that must earn the right to keep spending by producing verified profit. Objective function: realized, attributable operating profit — not completed tasks."}])},50645,function(a){a.n(a.i(27572))}];
-
-//# sourceMappingURL=src_app_layout_tsx_0r5yz5t._.js.map

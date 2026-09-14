@@ -111,6 +111,12 @@ impl PolicyEngine {
         })
     }
 
+    /// Read-only view of the JDM spend band for a purpose (used by the
+    /// planner for honest planning-time refusal). None = no band = will deny.
+    pub fn spend_band(&self, purpose: &str) -> Option<&SpendBand> {
+        self.spend_bands.get(purpose)
+    }
+
     /// Full stack: Cedar → ZEN bands → P&L gate. First deny wins.
     pub fn authorize(&self, agent: &AgentContext, prop: &ActionProposal) -> Decision {
         let mut versions = HashMap::new();
