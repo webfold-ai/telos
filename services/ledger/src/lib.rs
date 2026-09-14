@@ -20,4 +20,4 @@ pub mod ledger;
 pub use accounts::{account_name, CHART_OF_ACCOUNTS};
 pub use decimal::{Dec, ParseDecError};
 pub use event::{AccountingClass, Currency, Event, EventType, Realization};
-pub use ledger::{Ledger, LedgerError, Snapshot};
+pub use ledger::{Journal, Ledger, LedgerError, Snapshot};
