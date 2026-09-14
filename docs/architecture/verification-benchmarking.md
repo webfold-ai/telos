@@ -1,6 +1,6 @@
 # Verification & Benchmarking — the loop's evidence layer
 
-> **Status:** architecture spec. Sibling docs: `llm-gateway.md` (Bifrost, five plans), `context-management.md` (headroom, in flight), `circle-wallets.md` (Arc/x402, in flight), `security-evals.md` (strix + DeepEval, in flight), `plan/solvent-vs-margin-ab-test.md` (A/B protocol, in flight).
+> **Status:** architecture spec. Sibling docs: `llm-gateway.md` (Bifrost, five plans), `context-management.md` (headroom-style compression, stage budgets), `circle-wallets.md` (Arc/x402, in flight), `security-evals.md` (strix + DeepEval, in flight), `plan/solvent-vs-margin-ab-test.md` (A/B protocol, in flight).
 > **Principle:** an unverified claim is a liability, not an asset. Every number Margin reports must trace to a command that ran, a receipt that exists, or a signed policy verdict. Nothing is claimed that a reviewer cannot replay.
 
 ## 1. The three verification rings
