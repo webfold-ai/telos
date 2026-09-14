@@ -77,7 +77,10 @@ impl AppState {
         // because the Arc-owned PolicyEngine is guaranteed to live long enough.
         // SAFETY: PolicyEngine is immutable after construction (no borrowed refs).
         let policy_arc = Arc::new(policy_engine);
-        let planner = Planner::new(agent.clone(), Self::as_static(Arc::as_ref(&policy_arc)));
+        let planner = Planner::new(
+            agent.clone(),
+            Self::as_static(Arc::as_ref(&policy_arc)),
+        );
 
         Ok(Self {
             planner: Arc::new(planner),

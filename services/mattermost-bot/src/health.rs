@@ -1,4 +1,4 @@
-//! Health check endpoint.
+//! `GET /health` — liveness probe (no auth required).
 
 use axum::Json;
 use serde::Serialize;
@@ -9,7 +9,8 @@ pub struct HealthResponse {
     pub service: &'static str,
 }
 
-pub fn health() -> Json<HealthResponse> {
+/// `GET /health` — always returns 200 OK with a JSON body.
+pub async fn handler() -> Json<HealthResponse> {
     Json(HealthResponse {
         status: "ok",
         service: "mattermost-bot",
