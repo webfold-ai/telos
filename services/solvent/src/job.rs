@@ -62,14 +62,14 @@ impl JobStage {
     /// True if this stage is terminal (no further forward transitions).
     pub fn is_terminal(&self) -> bool {
         matches!(
-            Self::Completed | Self::Declined | Self::Failed | Self::Refunded,
-            *self
+            *self,
+            Self::Completed | Self::Declined | Self::Failed | Self::Refunded
         )
     }
 
     /// True if the job was accepted (has moved past the quote stage).
     pub fn is_accepted(&self) -> bool {
-        !matches!(Self::PendingQuote | Self::Declined, *self)
+        !matches!(*self, Self::PendingQuote | Self::Declined)
     }
 }
 

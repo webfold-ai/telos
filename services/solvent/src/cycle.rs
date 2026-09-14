@@ -65,20 +65,14 @@ impl CycleShim {
 
         let snap = self.agent.ledger_snapshot();
 
-        // Collect job stage counts for the snapshot.
-        use crate::job::JobStage;
-        let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-        for job in self.agent.jobs.values() {
-            let name = format!("{:?}", job.stage);
-            *counts.entry(name).or_insert(0) += 1;
-        }
-        let jobs_by_stage: Vec<(String, usize)> = counts.into_iter().collect();
+        let jobs_by_stage: Vec<(String, usize)> = self.agent.jobs_by_stage();
 
         let treasury = snap.cash_bootstrap + snap.cash_earned;
         let treasury_cents = dec_to_cents(&treasury);
         let revenue_cents = dec_to_cents(&snap.cash_earned);
-        // COGS lives in the expense account
-        let cost_cents = dec_to_cents(&snap.total_debits); // debits == absolute COGS
+        // COGS lives in the expense account — read the actual expense balance,
+        // not total_debits (which also counts bootstrap capital and revenue legs).
+        let cost_cents = dec_to_cents(&snap.expense);
         let capital_cents = dec_to_cents(&snap.cash_bootstrap);
         let pnl_cents = revenue_cents.saturating_sub(cost_cents);
 
@@ -98,13 +92,7 @@ impl CycleShim {
     /// This is called once per cycle to push jobs through the pipeline.
     pub fn tick_fulfilment(&mut self, cycle_id: &str) -> Vec<DecisionReceipt> {
         let mut extra_receipts = Vec::new();
-        let job_ids: Vec<Uuid> = self
-            .agent
-            .jobs
-            .iter()
-            .filter(|(_, j)| j.stage == crate::job::JobStage::PaidPendingFulfill)
-            .map(|(id, _)| *id)
-            .collect();
+        let job_ids: Vec<Uuid> = self.agent.paid_pending_job_ids();
         for job_id in job_ids {
             if let Some(r) = self.agent.start_fulfilment(&job_id, cycle_id) {
                 extra_receipts.push(r);
@@ -126,7 +114,7 @@ impl CycleShim {
     /// Expose job map for test assertions.
     #[cfg(test)]
     pub fn jobs(&self) -> &std::collections::HashMap<Uuid, crate::job::Job> {
-        &self.agent.jobs
+        self.agent.jobs_test_view()
     }
 }
 
@@ -164,8 +152,10 @@ mod tests {
             "0001",
             vec![FeedEvent::JobNew(JobNewEvent {
                 job_id,
-                customer_budget_cents: 10_000,
-                estimated_cogs_cents: 7_000,
+                // Feed-scale job (feedgen budgets run 8–24 USDC) — must stay
+                // under the 50 USDC per-tx spend cap, unlike the old 100/70 data.
+                customer_budget_cents: 20_00,
+                estimated_cogs_cents: 15_00,
                 vendor_id: "vendor_research_alpha".to_string(),
             })],
         );
@@ -188,7 +178,7 @@ mod tests {
             "0004",
             vec![FeedEvent::JobFulfilled(JobFulfilledEvent {
                 job_id,
-                actual_cogs_cents: 7_000,
+                actual_cogs_cents: 15_00,
                 vendor_id: "vendor_research_alpha".to_string(),
             })],
         );
@@ -198,10 +188,10 @@ mod tests {
         }));
         assert_eq!(outcome.jobs_by_stage.iter().find(|(k, _)| k == "Completed"),
                    Some(&("Completed".to_string(), 1)));
-        // P&L: revenue 100 - COGS 70 = 30
-        assert_eq!(outcome.revenue_cents, 100_00);
-        assert_eq!(outcome.cost_cents, 70_00);
-        assert_eq!(outcome.realized_pnl_cents, 30_00);
+        // P&L: revenue 20 - COGS 15 = 5
+        assert_eq!(outcome.revenue_cents, 20_00);
+        assert_eq!(outcome.cost_cents, 15_00);
+        assert_eq!(outcome.realized_pnl_cents, 5_00);
     }
 
     /// Declined job: no receipt with tools_invoked.

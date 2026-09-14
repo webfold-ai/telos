@@ -18,8 +18,8 @@ pub const SPEND_MAX_DAILY_CENTS: i64 = 200_00; // 200 USDC
 pub const MARGIN_MIN_CENTS: i64 = 1; // 1 cent — must be > 0
 
 /// Vendor allowlist — only these vendor IDs may receive payment.
-pub static VENDOR_ALLOWLIST: once_cell::sync::Lazy<Vec<String>> =
-    once_cell::sync::Lazy::new(|| {
+pub static VENDOR_ALLOWLIST: std::sync::LazyLock<Vec<String>> =
+    std::sync::LazyLock::new(|| {
         vec![
             "vendor_research_alpha".to_string(),
             "vendor_research_beta".to_string(),
@@ -148,11 +148,12 @@ mod tests {
 
     #[test]
     fn test_spend_guard_daily_cap() {
-        // 150 USDC existing + 60 USDC new > 200 USDC daily cap
+        // 160 USDC existing + 45 USDC new = 205 > 200 USDC daily cap.
+        // spend stays under the 50 USDC per-tx cap so check 3 is what fires.
         let r = SpendGuard::evaluate(
             "vendor_research_alpha",
-            60_00,
-            150_00,
+            45_00,
+            160_00,
             100_00,
             1_000,
         );

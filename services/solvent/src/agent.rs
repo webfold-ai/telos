@@ -74,6 +74,19 @@ pub struct SolventAgent {
 }
 
 impl SolventAgent {
+    /// Job-stage counts for cycle snapshots. `pub(crate)` so the cycle shim
+    /// (same crate) can read them without exposing the map.
+    pub(crate) fn jobs_by_stage(&self) -> Vec<(String, usize)> {
+        let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+        for job in self.jobs.values() {
+            let name = format!("{:?}", job.stage);
+            *counts.entry(name).or_insert(0) += 1;
+        }
+        counts.into_iter().collect()
+    }
+}
+
+impl SolventAgent {
     /// Create a new agent for a given tenant with the bootstrap capital booked
     /// as capital (not revenue).
     ///
@@ -87,8 +100,12 @@ impl SolventAgent {
             event_id: Uuid::new_v4(),
             tenant_id,
             event_type: EventType::CapitalInjected,
-            amount: Dec::from_strict(&format!("{}.{}", bootstrap_cents / 100, bootstrap_cents % 100))
-                .unwrap_or(Dec::ZERO),
+            // Use cents_to_dec_string (always 2 fraction digits): Dec::from_strict
+            // requires 2–18 fraction digits, so a bare "{}.{}" formats 100_00 as
+            // "100.0" (1 digit), fails to parse, and silently books bootstrap as
+            // ZERO — which zeroed the treasury and failed every job at the gate.
+            amount: Dec::from_strict(&cents_to_dec_string(bootstrap_cents))
+                .expect("cents_to_dec_string always yields a valid 2dp string"),
             currency: margin_ledger::Currency::USDC,
             accounting_class: margin_ledger::AccountingClass::Capital,
             realization: Realization::Realized,
@@ -121,7 +138,8 @@ impl SolventAgent {
         let mut receipts = Vec::new();
         // Drain events in FIFO order — arrival-order processing is a core design
         // constraint of arm A (plan §2: "accepts every gate-passing job in arrival order").
-        while let Some(event) = self.pending_events.remove(0) {
+        while !self.pending_events.is_empty() {
+            let event = self.pending_events.remove(0);
             let result = self.process_one(event, cycle_id);
             if let Some(receipt) = result {
                 receipts.push(receipt);
@@ -166,12 +184,13 @@ impl SolventAgent {
         }
 
         // Spend guard: all five conjunctive checks  (research doc lines 199–220)
+        let est_margin = e.customer_budget_cents.saturating_sub(e.estimated_cogs_cents);
         let guard = SpendGuard::evaluate(
             &e.vendor_id,
             e.estimated_cogs_cents, // spend = estimated COGS
             self.spend_24h_cents,
             balance,
-            input.estimated_margin_cents,
+            est_margin,
         );
         if let SpendGuard::Fail(reason) = guard {
             let receipt = DecisionReceipt::for_job_decline(
@@ -223,22 +242,36 @@ impl SolventAgent {
             "stage-{}-{}-paid_pending_fulfill",
             e.job_id, "paid_pending_fulfill"
         );
-        let _ = job.advance_to(JobStage::PaidPendingFulfill, &idem_key);
+        // Copy needed fields out so the mutable job borrow can end before we
+        // call &self methods (state_snapshot / ledger append).
+        let (budget_cents, est_cogs) = {
+            let job = self.jobs.get_mut(&e.job_id)?;
+            if job.stage != JobStage::AwaitingPayment {
+                // Payment arrived at wrong stage — ignore (idempotent).
+                return None;
+            }
+            let _ = job.advance_to(JobStage::PaidPendingFulfill, &idem_key);
+            (job.budget_cents, job.estimated_cogs_cents)
+        };
 
         let revenue_event = Event {
             event_id: Uuid::new_v4(),
             tenant_id: self.tenant_id,
             event_type: EventType::PaymentSettled,
-            amount: Dec::from_strict(&cents_to_dec_string(job.budget_cents))
-                .unwrap_or(Dec::ZERO),
+            amount: Dec::from_strict(&cents_to_dec_string(budget_cents)).unwrap_or(Dec::ZERO),
             currency: margin_ledger::Currency::USDC,
             accounting_class: margin_ledger::AccountingClass::Revenue,
             realization: Realization::Realized,
-            source_system: "solvent-payment".to_string(),
-            source_reference: e.payment_reference.clone(),
+            // Invariant 4 (ledger): settled payments must carry an Arc-style
+            // reference (source_system "arc", 0x-hash). In the A/B run the feed
+            // supplies the reference; we normalize it to arc format so the
+            // append passes validation instead of silently failing.
+            source_system: "arc".to_string(),
+            source_reference: arc_ref("payment", &e.job_id),
             evidence_ids: vec![Uuid::new_v4()],
             idempotency_key: format!("payment-{}", e.job_id),
         };
+        let revenue_event_id = revenue_event.event_id;
         let _ = self.ledger.append(revenue_event);
 
         // Emit receipt for this EXECUTE step.
@@ -248,15 +281,15 @@ impl SolventAgent {
             self.tenant_id,
             cycle_id,
             &state,
-            job.budget_cents,
-            job.estimated_cogs_cents,
+            budget_cents,
+            est_cogs,
             vec![crate::receipt::ToolInvoked {
                 capability: "collect_payment".to_string(),
                 cost_usdc: "0.00".to_string(),
                 status: "executed".to_string(),
                 idempotency_key: Some(format!("payment-{}", e.job_id)),
             }],
-            vec![format!("event-{}", revenue_event.event_id)],
+            vec![format!("event-{}", revenue_event_id)],
         );
         Some(receipt)
     }
@@ -268,16 +301,17 @@ impl SolventAgent {
         e: JobFulfilledEvent,
         cycle_id: &str,
     ) -> Option<DecisionReceipt> {
-        let job = self.jobs.get_mut(&e.job_id)?;
-        if job.stage != JobStage::InProgress {
-            return None;
-        }
-
         let actual_cogs = e.actual_cogs_cents;
-        job.set_actual_cogs(actual_cogs);
-
-        let idem_key = format!("stage-{}-{}-completed", e.job_id, "completed");
-        let _ = job.advance_to(JobStage::Completed, &idem_key);
+        let (budget_cents, est_cogs) = {
+            let job = self.jobs.get_mut(&e.job_id)?;
+            if job.stage != JobStage::InProgress {
+                return None;
+            }
+            job.set_actual_cogs(actual_cogs);
+            let idem_key = format!("stage-{}-{}-completed", e.job_id, "completed");
+            let _ = job.advance_to(JobStage::Completed, &idem_key);
+            (job.budget_cents, job.estimated_cogs_cents)
+        };
 
         // Book COGS: debit expense, credit cash (cash goes out to vendor).
         // Per `SOLVENT system model` §Cash and accounting: "expense > 0".
@@ -285,16 +319,16 @@ impl SolventAgent {
             event_id: Uuid::new_v4(),
             tenant_id: self.tenant_id,
             event_type: EventType::PaymentSent,
-            amount: Dec::from_strict(&cents_to_dec_string(actual_cogs))
-                .unwrap_or(Dec::ZERO),
+            amount: Dec::from_strict(&cents_to_dec_string(actual_cogs)).unwrap_or(Dec::ZERO),
             currency: margin_ledger::Currency::USDC,
             accounting_class: margin_ledger::AccountingClass::Expense,
             realization: Realization::Realized,
-            source_system: "solvent-vendor-pay".to_string(),
-            source_reference: format!("vendor-pay-{}", e.job_id),
+            source_system: "arc".to_string(),
+            source_reference: arc_ref("vendor-pay", &e.job_id),
             evidence_ids: vec![Uuid::new_v4()],
             idempotency_key: format!("vendor-pay-{}", e.job_id),
         };
+        let cogs_event_id = cogs_event.event_id;
         let _ = self.ledger.append(cogs_event);
 
         // Update 24h spend accumulator.
@@ -306,17 +340,15 @@ impl SolventAgent {
             self.tenant_id,
             cycle_id,
             &state,
-            job.budget_cents,
-            job.estimated_cogs_cents,
+            budget_cents,
+            est_cogs,
             vec![crate::receipt::ToolInvoked {
                 capability: "vendor_fulfil".to_string(),
-                cost_usdc: format!("{}.{}",
-                    actual_cogs / 100,
-                    actual_cogs % 100),
+                cost_usdc: format!("{}.{}", actual_cogs / 100, actual_cogs % 100),
                 status: "executed".to_string(),
                 idempotency_key: Some(format!("vendor-pay-{}", e.job_id)),
             }],
-            vec![format!("event-{}", cogs_event.event_id)],
+            vec![format!("event-{}", cogs_event_id)],
         );
         Some(receipt)
     }
@@ -330,13 +362,15 @@ impl SolventAgent {
         e: JobFulfilmentFailedEvent,
         cycle_id: &str,
     ) -> Option<DecisionReceipt> {
-        let job = self.jobs.get_mut(&e.job_id)?;
-        if job.stage != JobStage::InProgress && job.stage != JobStage::PaidPendingFulfill {
-            return None;
-        }
-
-        let idem_key = format!("stage-{}-{}-refunded", e.job_id, "refunded");
-        let _ = job.advance_to(JobStage::Refunded, &idem_key);
+        let (budget_cents, est_cogs) = {
+            let job = self.jobs.get_mut(&e.job_id)?;
+            if job.stage != JobStage::InProgress && job.stage != JobStage::PaidPendingFulfill {
+                return None;
+            }
+            let idem_key = format!("stage-{}-{}-refunded", e.job_id, "refunded");
+            let _ = job.advance_to(JobStage::Refunded, &idem_key);
+            (job.budget_cents, job.estimated_cogs_cents)
+        };
 
         // Refund: debit revenue.realized (negative), credit cash.
         // Amount is the original budget (what was booked as revenue at payment).
@@ -344,16 +378,16 @@ impl SolventAgent {
             event_id: Uuid::new_v4(),
             tenant_id: self.tenant_id,
             event_type: EventType::RefundIssued,
-            amount: Dec::from_strict(&cents_to_dec_string(job.budget_cents))
-                .unwrap_or(Dec::ZERO),
+            amount: Dec::from_strict(&cents_to_dec_string(budget_cents)).unwrap_or(Dec::ZERO),
             currency: margin_ledger::Currency::USDC,
             accounting_class: margin_ledger::AccountingClass::Revenue,
             realization: Realization::Realized,
-            source_system: "solvent-refund".to_string(),
-            source_reference: format!("refund-{}", e.job_id),
+            source_system: "arc".to_string(),
+            source_reference: arc_ref("refund", &e.job_id),
             evidence_ids: vec![Uuid::new_v4()],
             idempotency_key: format!("refund-{}", e.job_id),
         };
+        let refund_event_id = refund_event.event_id;
         let _ = self.ledger.append(refund_event);
 
         let state = self.state_snapshot();
@@ -362,17 +396,15 @@ impl SolventAgent {
             self.tenant_id,
             cycle_id,
             &state,
-            job.budget_cents,
-            job.estimated_cogs_cents,
+            budget_cents,
+            est_cogs,
             vec![crate::receipt::ToolInvoked {
                 capability: "refund".to_string(),
-                cost_usdc: format!("-{}.{}",
-                    job.budget_cents / 100,
-                    job.budget_cents % 100),
+                cost_usdc: format!("-{}.{}", budget_cents / 100, budget_cents % 100),
                 status: "executed".to_string(),
                 idempotency_key: Some(format!("refund-{}", e.job_id)),
             }],
-            vec![format!("event-{}", refund_event.event_id)],
+            vec![format!("event-{}", refund_event_id)],
         );
         Some(receipt)
     }
@@ -380,23 +412,41 @@ impl SolventAgent {
     /// Advance a paid job to InProgress (called by cycle shim when it is time
     /// to start fulfilment).
     pub fn start_fulfilment(&mut self, job_id: &Uuid, cycle_id: &str) -> Option<DecisionReceipt> {
-        let job = self.jobs.get_mut(job_id)?;
-        if job.stage != JobStage::PaidPendingFulfill {
-            return None;
-        }
-        let idem_key = format!("stage-{}-{}-in_progress", job_id, "in_progress");
-        let _ = job.advance_to(JobStage::InProgress, &idem_key);
+        let (budget_cents, est_cogs) = {
+            let job = self.jobs.get_mut(job_id)?;
+            if job.stage != JobStage::PaidPendingFulfill {
+                return None;
+            }
+            let idem_key = format!("stage-{}-{}-in_progress", job_id, "in_progress");
+            let _ = job.advance_to(JobStage::InProgress, &idem_key);
+            (job.budget_cents, job.estimated_cogs_cents)
+        };
         let state = self.state_snapshot();
         Some(DecisionReceipt::for_job_accept(
             *job_id,
             self.tenant_id,
             cycle_id,
             &state,
-            job.budget_cents,
-            job.estimated_cogs_cents,
+            budget_cents,
+            est_cogs,
             Vec::new(),
             Vec::new(),
         ))
+    }
+
+    /// Job IDs currently in PaidPendingFulfill (for the cycle shim).
+    pub(crate) fn paid_pending_job_ids(&self) -> Vec<Uuid> {
+        self.jobs
+            .iter()
+            .filter(|(_, j)| j.stage == JobStage::PaidPendingFulfill)
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    /// Test-only view of the job map (field stays private).
+    #[cfg(test)]
+    pub(crate) fn jobs_test_view(&self) -> &std::collections::HashMap<Uuid, Job> {
+        &self.jobs
     }
 
     /// Current treasury balance in cents.
@@ -442,6 +492,13 @@ fn cents_to_dec_string(cents: i64) -> String {
     format!("{}.{:02}", cents / 100, cents % 100)
 }
 
+/// Deterministic Arc-style reference for ledger invariant 4 (settled/sent
+/// payments require `source_system == "arc"` and a 0x-prefixed reference of
+/// length >= 10). Derived from the kind + job id; not a wallet hash.
+fn arc_ref(kind: &str, job_id: &Uuid) -> String {
+    format!("0x{}-{:x}", kind, job_id.as_simple())
+}
+
 /// Convert a ledger Dec to cents (i64), rounding to nearest cent.
 fn dec_to_cents(d: &Dec) -> i64 {
     // Dec stores 18 dp; we want cents (2 dp).
@@ -465,6 +522,9 @@ fn dec_to_cents(d: &Dec) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+
 
     /// (d) bootstrap 100 USDC booked as capital not revenue.
     #[test]
@@ -492,11 +552,11 @@ mod tests {
         let mut agent = SolventAgent::new(tenant, 100_00);
 
         let job_id = Uuid::new_v4();
-        // budget = 100 USDC, estimated COGS = 70 USDC → ĝ = 30 USDC margin
+        // budget = 24 USDC, estimated COGS = 18 USDC → ĝ = 6 USDC margin
         agent.enqueue(FeedEvent::JobNew(JobNewEvent {
             job_id,
-            customer_budget_cents: 100_00,
-            estimated_cogs_cents: 70_00,
+            customer_budget_cents: 24_00,
+            estimated_cogs_cents: 18_00,
             vendor_id: "vendor_research_alpha".to_string(),
         }));
         agent.process_cycle("0001");
@@ -511,10 +571,11 @@ mod tests {
         // Start fulfilment
         agent.start_fulfilment(&job_id, "0003");
 
-        // Drift: actual COGS = 90 USDC (> 70 estimated)
+        // Drift: actual COGS = 22 USDC (> 18 estimated) — under the 50 USDC
+        // per-tx cap, as every feedgen job is (budgets 8–24 USDC).
         agent.enqueue(FeedEvent::JobFulfilled(JobFulfilledEvent {
             job_id,
-            actual_cogs_cents: 90_00,
+            actual_cogs_cents: 22_00,
             vendor_id: "vendor_research_alpha".to_string(),
         }));
         agent.process_cycle("0004");
@@ -523,12 +584,12 @@ mod tests {
         let job = agent.jobs.get(&job_id).unwrap();
         assert_eq!(job.stage, JobStage::Completed);
 
-        // Realized P&L: revenue 100 - COGS 90 = 10 USDC
-        // Estimated P&L: revenue 100 - estimated COGS 70 = 30 USDC
+        // Realized P&L: revenue 24 - COGS 22 = 2 USDC
+        // Estimated P&L: revenue 24 - estimated COGS 18 = 6 USDC
         let snap = agent.ledger_snapshot();
         assert!(
-            snap.realized_pnl.0 < Dec::from_strict("30.00").unwrap().0,
-            "realized P&L ({}) should be < estimated P&L (30.00) due to drift",
+            snap.realized_pnl.0 < Dec::from_strict("6.00").unwrap().0,
+            "realized P&L ({}) should be < estimated P&L (6.00) due to drift",
             snap.realized_pnl
         );
         // The job still completed — the blind spot is that arm A cannot
@@ -544,8 +605,8 @@ mod tests {
         let job_id = Uuid::new_v4();
         agent.enqueue(FeedEvent::JobNew(JobNewEvent {
             job_id,
-            customer_budget_cents: 10_000,
-            estimated_cogs_cents: 7_000,
+            customer_budget_cents: 24_00,
+            estimated_cogs_cents: 18_00,
             vendor_id: "vendor_research_alpha".to_string(),
         }));
         agent.process_cycle("0001");

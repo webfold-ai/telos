@@ -50,6 +50,8 @@ pub struct Snapshot {
     pub cash_bootstrap: Dec,
     pub cash_earned: Dec,
     pub realized_pnl: Dec,
+    /// Absolute posted expense (COGS) — the arm-A cost series for A/B metrics.
+    pub expense: Dec,
     pub forecast_revenue: Dec,
     pub committed_revenue: Dec,
     pub total_debits: Dec,
@@ -244,6 +246,7 @@ impl Ledger {
             cash_bootstrap,
             cash_earned,
             realized_pnl: revenue_realized - expense,
+            expense,
             forecast_revenue: bal(AccountId::RevenueForecast),
             committed_revenue: Dec::ZERO,
             total_debits: self.debits,
