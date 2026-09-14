@@ -19,9 +19,11 @@ use sha2::{Digest, Sha256};
 use std::fmt;
 
 pub mod chain;
+pub mod circle_cli;
 pub mod wallet;
 
 pub use chain::{MockChain, TestnetChainClient};
+pub use circle_cli::CircleCliClient;
 pub use wallet::{SpendingKey, Wallet};
 
 /// Protected reserve, USDC. Hard floor from the money rules.
@@ -130,7 +132,11 @@ impl fmt::Display for ArcError {
 }
 
 /// Chain id for Arc testnet. The adapter refuses anything else.
-pub const ARC_TESTNET_CHAIN_ID: u64 = 241_601_946;
+/// Verified against the Circle blockchain registry 2026-09-14:
+/// ARC-TESTNET → EVM chain id 5042002 (the previous value 241_601_946 was
+/// wrong and would have refused every real broadcast — same bug class as the
+/// supervisor epoch-freeze incident).
+pub const ARC_TESTNET_CHAIN_ID: u64 = 5_042_002;
 
 /// An unsigned, deterministic Arc transaction. Amounts are decimal strings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -296,7 +302,14 @@ impl<C: chain::ChainClient> ArcAdapter<C> {
         if receipt.from != tx.from || receipt.to != tx.to {
             return Err(ArcError::ReceiptMismatch { field: "party" });
         }
-        if receipt.amount_usdc != tx.amount_usdc {
+        // Circle echoes amounts in normalized form ("0.01"), not our canonical
+        // 18dp string ("0.010000000000000000"). Compare as decimals — string
+        // equality would reject every legitimate settlement.
+        let receipt_amt = Dec::from_strict(&receipt.amount_usdc)
+            .map_err(|_| ArcError::MalformedAmount(receipt.amount_usdc.clone()))?;
+        let intent_amt = Dec::from_strict(&tx.amount_usdc)
+            .map_err(|_| ArcError::MalformedAmount(tx.amount_usdc.clone()))?;
+        if receipt_amt != intent_amt {
             return Err(ArcError::ReceiptMismatch { field: "amount" });
         }
         Ok(receipt)
