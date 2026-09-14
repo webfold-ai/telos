@@ -23,6 +23,7 @@ mod helpers;
 mod plane;
 mod port;
 mod receipt;
+mod arc_executor;
 
 pub use plane::ControlPlane;
 pub use port::{ExecutionReport, Executor, Outcome};

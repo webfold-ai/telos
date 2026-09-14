@@ -349,3 +349,16 @@ impl<C: chain::ChainClient> ArcAdapter<C> {
         })
     }
 }
+
+/// Concrete impl for the production Circle CLI path: `confirm_by_hash` calls the
+/// `CircleCliClient::receipt_by_hash` method which re-reads the on-chain receipt.
+impl ArcAdapter<CircleCliClient> {
+    /// Confirm a settlement by on-chain tx hash alone.
+    /// Returns `true` if the tx exists on Arc and settled with status Accepted.
+    pub fn confirm_by_hash(&self, hash: &str) -> bool {
+        self.chain
+            .receipt_by_hash(hash)
+            .map(|r| r.status == SettlementStatus::Accepted)
+            .unwrap_or(false)
+    }
+}

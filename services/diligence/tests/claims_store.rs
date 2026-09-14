@@ -198,8 +198,8 @@ fn registry_typo_suggestion_carry_interest() {
 #[test]
 fn registry_typo_suggestion_milty() {
     let reg = FieldRegistry::new();
-    // "milty" → "tvpi" (very close edit distance)
-    let result = reg.resolve("performance_metrics.milty");
+    // "tvpii" → "tvpi" (1 deletion = distance 1, well within threshold)
+    let result = reg.resolve("performance_metrics.tvpii");
     assert!(result.is_err());
     let err = result.unwrap_err();
     assert!(err
@@ -333,11 +333,11 @@ fn registry_decimal_negative_commitments_refused() {
 
 #[test]
 fn registry_validate_claim_requires_confidence() {
-    // Confidence::High is set in other tests; this is a structural check
+    // Confidence::None triggers the confidence-must-be-set error
     let claim = Claim {
         field: "fund_profile.name".into(),
         value: ValueType::Text("Acme PE".into()),
-        confidence: Confidence::High, // explicitly set
+        confidence: Confidence::None,
         evidence: EvidenceRef {
             document_id: "fake".into(),
             quote: "x".into(),
@@ -408,7 +408,7 @@ fn apply_override_non_overridable_refused() {
         overridden_by: "admin".into(),
         reason: "test".into(),
     };
-    let result = call_lib_apply_override(claim, ov);
+    let result = call_lib_apply_override(claim, ov, &reg2);
     assert!(result.is_err());
     let msg = result.unwrap_err();
     assert!(msg.contains("non-overridable"), "got: {msg}");
@@ -436,7 +436,7 @@ fn apply_override_unknown_field_refused() {
         overridden_by: "admin".into(),
         reason: "test".into(),
     };
-    let result = call_lib_apply_override(claim, ov);
+    let result = call_lib_apply_override(claim, ov, &reg);
     assert!(result.is_err());
     assert!(result.unwrap_err().contains("unknown field"));
 }
@@ -463,7 +463,7 @@ fn apply_override_appends_and_replaces_value() {
         overridden_by: "John Smith".into(),
         reason: "side letter".into(),
     };
-    let result = call_lib_apply_override(claim, ov).unwrap();
+    let result = call_lib_apply_override(claim, ov, &reg).unwrap();
     assert_eq!(result.overrides.len(), 1);
     assert_eq!(result.overrides[0].override_value, "18%");
     // Value is replaced
@@ -476,11 +476,11 @@ fn apply_override_appends_and_replaces_value() {
 }
 
 // apply_override is imported at module scope; use a distinct name for the test helper
-fn call_lib_apply_override(claim: Claim, override_: ManualOverride) -> Result<Claim, String> {
+fn call_lib_apply_override(claim: Claim, override_: ManualOverride, registry: &FieldRegistry) -> Result<Claim, String> {
     // Fully-qualified call — the outer `use margin_diligence::claims::apply_override`
     // is shadowed by this function's name, so `use` inside doesn't help; use the
     // full path instead.
-    margin_diligence::claims::apply_override(claim, override_, &FieldRegistry::new())
+    margin_diligence::claims::apply_override(claim, override_, registry)
 }
 
 // ── claims: claim without evidence refused ─────────────────────────────────

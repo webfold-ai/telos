@@ -338,6 +338,45 @@ impl ChainClient for CircleCliClient {
 }
 
 impl CircleCliClient {
+    /// Look up a verified receipt by on-chain tx hash alone.
+    /// Requires the hash was recorded at broadcast time (digest → record).
+    /// This is the `Executor::confirm` path: we only have the reference
+    /// string (Arc tx hash), not the full action digest.
+    pub fn receipt_by_hash(&self, hash: &str) -> Result<VerifiedReceipt, ArcError> {
+        let source = {
+            let map = self.tx_map.lock().unwrap();
+            map.iter()
+                .find(|(_, rec)| rec.hash == hash)
+                .map(|(_, rec)| rec.from.clone())
+                .ok_or_else(|| {
+                    ArcError::UnverifiedReceipt(format!(
+                        "no broadcast record for hash {} — cannot verify",
+                        hash
+                    ))
+                })?
+        };
+        let txs = self.list_transactions(&source)?;
+        let found = txs
+            .iter()
+            .find(|t| t.tx_hash.as_deref() == Some(hash))
+            .ok_or_else(|| {
+                ArcError::UnverifiedReceipt(format!("tx {} not found on-chain", hash))
+            })?;
+        let chain_id = ARC_TESTNET_CHAIN_ID;
+        Ok(VerifiedReceipt {
+            tx_hash: TxHash(format!("0x{}", hash.trim_start_matches("0x"))),
+            chain_id,
+            from: found.source_address.clone(),
+            to: found.destination_address.clone(),
+            amount_usdc: found
+                .amounts
+                .first()
+                .cloned()
+                .ok_or_else(|| ArcError::UnverifiedReceipt("no amount in receipt".into()))?,
+            status: state_to_status(&found.state),
+        })
+    }
+
     /// Verify by re-reading the transaction list for the source wallet and
     /// matching the on-chain hash — the external verification path.
     pub fn receipt_for(&self, tx: &ArcTransaction) -> Result<VerifiedReceipt, ArcError> {

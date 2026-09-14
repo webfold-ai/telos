@@ -13,13 +13,16 @@ use margin_ledger::Dec;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Confidence {
+    /// No confidence was set — used by the verification law to refuse
+    /// claims where confidence was not explicitly assigned.
+    None,
     High,
     Medium,
     Low,
 }
 
 impl Confidence {
-    /// Publishable without human review? Low-confidence claims need review.
+    /// Publishable without human review? Low/None-confidence claims need review.
     pub fn publishable(&self) -> bool {
         matches!(self, Confidence::High | Confidence::Medium)
     }
