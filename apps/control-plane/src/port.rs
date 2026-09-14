@@ -22,7 +22,8 @@ impl ExecutionReport {
     pub fn to_tool_invoked(&self, status: &str) -> ToolInvoked {
         ToolInvoked {
             capability: self.capability.clone(),
-            cost_usdc: self.cost_usdc.to_string(),
+            // Receipt wire form: 2dp decimal string (planner's rounding band).
+            cost_usdc: format!("{:.2}", self.cost_usdc.0),
             status: status.to_string(),
             idempotency_key: Some(self.idempotency_key.clone()),
         }

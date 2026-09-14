@@ -38,8 +38,9 @@ Planner selects; it can never override the layers above.
 | Memory | **exists** (fold memoryfold) | memory-adapter service |
 | Routine compilation | **exists** (fold autofold: guard + distilled GBM) | invoked by capability-gateway on stable paths |
 | Ledger | **core landed** (invariants live; Postgres+DuckDB persistence next) | `services/ledger` — rust_decimal event-sourced double-entry |
-| Policy | build | cedar-policy crate + gorules zen Rust + constraint engine |
-| Planner | build | constrained portfolio selection |
+| Policy | **core landed** (Cedar default-deny + ZEN bands + P&L gates) | `services/policy` — cedar-policy + gorules zen Rust + constraint engine |
+| Planner | **core landed** (constructive submittability; solvency before commercial) | `services/planner` — constrained portfolio selection |
+| Control-plane | **core landed** (loop: plan→authorize→execute→verify→post→receipt; idempotent actions; unverified ⇒ compensated) | `apps/control-plane` — Executor port (arc-adapter in prod) |
 | Attribution | build | holdout/AB/matched-control/reconciliation |
 | Arc adapter | build | Circle CLI + agent wallets + x402 + contracts |
 | Interfaces | build | Mattermost bot; Evidence-style dashboard |

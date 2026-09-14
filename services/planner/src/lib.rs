@@ -93,7 +93,20 @@ impl<'a> Planner<'a> {
         // --- Money arithmetic: exact decimals, worst case rounded to 2dp ---
         let worst = round2(mul(intent.estimated_cost_nominal, intent.cost_overrun_factor));
 
-        // --- ZEN spend band (per-action cap) ---
+        // --- Solvency FIRST: treasury AFTER the action must keep the reserve ---
+        // Control hierarchy: identity → solvency → commercial. A reserve
+        // breach must never be masked by (or race) a commercial-band refusal.
+        let reserve = dec("10.00");
+        let treasury =
+            self.agent.bootstrap_budget_remaining + self.agent.earned_budget_available;
+        let cash_after = treasury - worst;
+        if cash_after < reserve {
+            return Err(PlanError::ReserveBreach {
+                would_leave: cash_after,
+            });
+        }
+
+        // --- ZEN spend band (per-action cap) — commercial layer, after solvency ---
         let band = self
             .engine
             .spend_band(&intent.purpose)
@@ -105,17 +118,6 @@ impl<'a> Planner<'a> {
                 worst,
                 cap: band.per_action_cap_usdc,
                 purpose: intent.purpose.clone(),
-            });
-        }
-
-        // --- Solvency: treasury AFTER the action must keep the reserve ---
-        let reserve = dec("10.00");
-        let treasury =
-            self.agent.bootstrap_budget_remaining + self.agent.earned_budget_available;
-        let cash_after = treasury - worst;
-        if cash_after < reserve {
-            return Err(PlanError::ReserveBreach {
-                would_leave: cash_after,
             });
         }
 

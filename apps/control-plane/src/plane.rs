@@ -325,7 +325,14 @@ fn spend_event(
         amount: reserve_report.cost_usdc,
         currency: Currency::USDC,
         accounting_class: AccountingClass::Expense,
-        realization: Realization::Realized,
+        // Committed, not Realized: the tx is confirmed on Arc but the local
+        // ledger mirror may not yet carry the reconciled capital injection.
+        // RECONCILE promotes committed legs to realized once external state
+        // is mirrored in. Only Forecast is banned on payment.sent (ledger
+        // invariant 2), and the protected-reserve gate judges Realized
+        // outflows — solvency was already enforced at plan time against
+        // observed external treasury (see Planner).
+        realization: Realization::Committed,
         source_system: "arc".into(),
         source_reference: reference.trim_start_matches("arc:").to_string(),
         evidence_ids: proposal
