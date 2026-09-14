@@ -1,11 +1,18 @@
-//! The Ledger — in-memory event-sourced store enforcing all invariants at the
-//! append boundary. Persistence lands as a projection over this core in a
-//! later cycle (Postgres event store + DuckDB views per ARCHITECTURE.md).
+//! The Ledger — event-sourced store enforcing all invariants at the append
+//! boundary. Optional disk persistence via a hash-chained JSONL journal
+//! (replay-on-boot recomputes the chain and re-validates every event);
+//! consumers keep using the in-memory core exactly as before.
+//! (Postgres event store + DuckDB views remain the later-cycle projection
+//! per ARCHITECTURE.md.)
 
 use crate::decimal::Dec;
 use crate::event::{AccountId, Event, EventType, Realization};
 use rust_decimal::Decimal;
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::fs::{File, OpenOptions};
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 /// The protected reserve floor. Money rule: after any action the treasury must
@@ -41,6 +48,16 @@ pub enum LedgerError {
     ProtectedReserveBreach { would_leave: Dec },
     /// Compensation target not found.
     UnknownEvent(Uuid),
+    /// Journal/persistence layer: the on-disk event chain fails to verify —
+    /// a line's recomputed hash does not match its recorded predecessor hash.
+    ChainMismatch {
+        /// The (1-based) journal line where recomputation diverged.
+        line: usize,
+    },
+    /// Journal/persistence layer: a journal line is not valid UTF-8/JSON.
+    CorruptJournalLine { line: usize },
+    /// Journal/persistence layer: I/O failure on the journal file.
+    JournalIo(String),
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
