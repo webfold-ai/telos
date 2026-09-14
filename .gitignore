@@ -1,0 +1,4 @@
+references/
+target/
+.env
+*.log
