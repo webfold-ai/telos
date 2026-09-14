@@ -20,7 +20,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 /// Cycle length. 90 min awake per cycle keeps the run inside rate limits while
 /// still producing ~14 cycles/day × 14 days ≈ 196 cycles over the event.
 const CYCLE_SECS: u64 = 90 * 60;
-const START_EPOCH: u64 = 1_792_000_000; // 2026-09-27T00:00:00Z (event start, UTC)
+const START_EPOCH: u64 = 1_790_467_200; // 2026-09-27T00:00:00Z (event start, UTC)
 
 #[derive(Serialize, Deserialize, Clone)]
 struct Phase {
@@ -114,10 +114,54 @@ fn iso_from_unix(secs: u64) -> String {
 }
 
 fn phase_for_day(day: f64) -> &'static Phase {
+    // Pre-event (day < 0): clamp to build — the sprint before the event is
+    // build work. Post-event (day >= 14): the last phase (submit) stands.
+    if day < 0.0 {
+        return PHASES.first().expect("non-empty");
+    }
     PHASES
         .iter()
         .find(|p| day >= p.days.0 && day < p.days.1)
         .unwrap_or(PHASES.last().expect("non-empty"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pre_event_clamps_to_build() {
+        assert_eq!(phase_for_day(-13.0).name, "build");
+        assert_eq!(phase_for_day(-0.01).name, "build");
+    }
+
+    #[test]
+    fn event_days_map_to_phases() {
+        assert_eq!(phase_for_day(0.0).name, "build");
+        assert_eq!(phase_for_day(3.99).name, "build");
+        assert_eq!(phase_for_day(4.0).name, "dogfood");
+        assert_eq!(phase_for_day(8.99).name, "dogfood");
+        assert_eq!(phase_for_day(9.0).name, "scale");
+        assert_eq!(phase_for_day(11.99).name, "scale");
+        assert_eq!(phase_for_day(12.0).name, "submit");
+        assert_eq!(phase_for_day(14.0).name, "submit"); // post-event: submit stands
+    }
+
+    #[test]
+    fn start_epoch_is_event_start_not_oct14() {
+        // 1_792_000_000 is 2026-10-14T17:46:40Z — a past bug that froze the
+        // daemon in build phase for the entire event window. The event starts
+        // 2026-09-27T00:00:00Z = 1_790_467_200.
+        assert_eq!(START_EPOCH, 1_790_467_200);
+        // Submission deadline Oct 10 23:59 ET = Oct 11 03:59 UTC falls inside
+        // the submit phase window: day = (Oct11 03:59 - Sep27) ≈ 14.17
+        let submit_deadline = 1_791_674_340u64; // 2026-10-11T03:59:00Z
+        let day = ((submit_deadline - START_EPOCH) as f64) / 86_400.0;
+        assert!(
+            day >= 12.0,
+            "deadline must land in submit phase, got day {day}"
+        );
+    }
 }
 
 fn read_json<T: for<'de> Deserialize<'de>>(path: &PathBuf) -> Option<T> {
