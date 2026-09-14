@@ -119,7 +119,7 @@ impl DecisionReceipt {
                 lower_bound: "0.00".to_string(),
                 upper_bound: format!("{}", margin_cents as f64 / 100.0),
             },
-            rule_versions: None, // arm A has no Cedar layer
+            rule_versions: None,  // arm A has no Cedar layer
             cedar_decision: None, // arm A has no Cedar layer
             wallet_contract_checks: vec![WalletContractCheck {
                 check: "margin_gate_passed".to_string(),
@@ -134,7 +134,10 @@ impl DecisionReceipt {
             canonical_hash: String::new(),   // filled below
         };
         let hash = sha256_canonical_json(&receipt);
-        Self { canonical_hash: hash, ..receipt }
+        Self {
+            canonical_hash: hash,
+            ..receipt
+        }
     }
 
     /// Build a receipt for a job decline event (margin gate or spend guard failure).
@@ -174,7 +177,10 @@ impl DecisionReceipt {
             canonical_hash: String::new(),
         };
         let hash = sha256_canonical_json(&receipt);
-        Self { canonical_hash: hash, ..receipt }
+        Self {
+            canonical_hash: hash,
+            ..receipt
+        }
     }
 }
 

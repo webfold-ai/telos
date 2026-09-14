@@ -12,11 +12,11 @@
 //! - `receipt.rs`: `packages/schemas/decision-receipt.schema.json`; policy fields null per plan §2
 //! - `cycle.rs`: plan §5 cycle alignment
 
-pub mod job;
-pub mod gate;
 pub mod agent;
-pub mod receipt;
 pub mod cycle;
+pub mod gate;
+pub mod job;
+pub mod receipt;
 
 // Re-export for convenience.
 pub use agent::{FeedEvent, SolventAgent};

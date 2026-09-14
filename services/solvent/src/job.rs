@@ -110,16 +110,11 @@ pub struct Job {
 impl Job {
     /// Create a new job in the PendingQuote stage.
     pub fn new(input: &JobInput) -> Self {
-        let estimated_margin_cents =
-            input.customer_budget_cents - input.estimated_cogs_cents;
+        let estimated_margin_cents = input.customer_budget_cents - input.estimated_cogs_cents;
         Self {
             job_id: input.job_id,
             stage: JobStage::PendingQuote,
-            stage_idem_key: format!(
-                "stage-{}-{}-pending_quote",
-                input.job_id,
-                "pending_quote"
-            ),
+            stage_idem_key: format!("stage-{}-{}-pending_quote", input.job_id, "pending_quote"),
             estimated_cogs_cents: input.estimated_cogs_cents,
             actual_cogs_cents: None,
             budget_cents: input.customer_budget_cents,
@@ -184,8 +179,10 @@ mod tests {
         let input = make_input();
         let mut job = Job::new(&input);
 
-        let key =
-            format!("stage-{}-{}-awaiting_payment", job.job_id, "awaiting_payment");
+        let key = format!(
+            "stage-{}-{}-awaiting_payment",
+            job.job_id, "awaiting_payment"
+        );
         job.advance_to(JobStage::AwaitingPayment, &key).unwrap();
 
         let key = format!(
@@ -213,8 +210,10 @@ mod tests {
         assert!(job.stage.is_terminal());
 
         // Cannot advance past declined.
-        let key =
-            format!("stage-{}-{}-awaiting_payment", job.job_id, "awaiting_payment");
+        let key = format!(
+            "stage-{}-{}-awaiting_payment",
+            job.job_id, "awaiting_payment"
+        );
         assert!(job.advance_to(JobStage::AwaitingPayment, &key).is_err());
     }
 
@@ -223,8 +222,10 @@ mod tests {
         let input = make_input();
         let mut job = Job::new(&input);
 
-        let key =
-            format!("stage-{}-{}-awaiting_payment", job.job_id, "awaiting_payment");
+        let key = format!(
+            "stage-{}-{}-awaiting_payment",
+            job.job_id, "awaiting_payment"
+        );
 
         // First advance: succeeds.
         job.advance_to(JobStage::AwaitingPayment, &key).unwrap();
@@ -236,8 +237,10 @@ mod tests {
 
         // Replay with different key on same stage: rejected — same→same is not a
         // legal transition.
-        let key2 =
-            format!("stage-{}-{}-awaiting_payment-ALT", job.job_id, "awaiting_payment");
+        let key2 = format!(
+            "stage-{}-{}-awaiting_payment-ALT",
+            job.job_id, "awaiting_payment"
+        );
         assert!(job.advance_to(JobStage::AwaitingPayment, &key2).is_err());
     }
 
@@ -246,8 +249,10 @@ mod tests {
         let input = make_input();
         let mut job = Job::new(&input);
 
-        let key1 =
-            format!("stage-{}-{}-awaiting_payment", job.job_id, "awaiting_payment");
+        let key1 = format!(
+            "stage-{}-{}-awaiting_payment",
+            job.job_id, "awaiting_payment"
+        );
         job.advance_to(JobStage::AwaitingPayment, &key1).unwrap();
 
         let key2 = format!(

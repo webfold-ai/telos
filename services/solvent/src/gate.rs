@@ -18,15 +18,14 @@ pub const SPEND_MAX_DAILY_CENTS: i64 = 200_00; // 200 USDC
 pub const MARGIN_MIN_CENTS: i64 = 1; // 1 cent — must be > 0
 
 /// Vendor allowlist — only these vendor IDs may receive payment.
-pub static VENDOR_ALLOWLIST: std::sync::LazyLock<Vec<String>> =
-    std::sync::LazyLock::new(|| {
-        vec![
-            "vendor_research_alpha".to_string(),
-            "vendor_research_beta".to_string(),
-            "vendor_data_market".to_string(),
-            "vendor_web_search".to_string(),
-        ]
-    });
+pub static VENDOR_ALLOWLIST: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+    vec![
+        "vendor_research_alpha".to_string(),
+        "vendor_research_beta".to_string(),
+        "vendor_data_market".to_string(),
+        "vendor_web_search".to_string(),
+    ]
+});
 
 /// The margin gate predicate: accept iff estimated margin is strictly positive.
 ///
@@ -123,54 +122,42 @@ mod tests {
     /// (c) spend guard — each conjunction arm independently rejects.
     #[test]
     fn test_spend_guard_vendor_not_allowlisted() {
-        let r = SpendGuard::evaluate(
-            "unknown_vendor",
-            1_00,
-            0,
-            100_00,
-            1_000,
-        );
-        assert!(matches!(r, SpendGuard::Fail(SpendGuardReason::VendorNotAllowlisted)));
+        let r = SpendGuard::evaluate("unknown_vendor", 1_00, 0, 100_00, 1_000);
+        assert!(matches!(
+            r,
+            SpendGuard::Fail(SpendGuardReason::VendorNotAllowlisted)
+        ));
     }
 
     #[test]
     fn test_spend_guard_per_tx_cap() {
         // 51 USDC > 50 USDC cap
-        let r = SpendGuard::evaluate(
-            "vendor_research_alpha",
-            51_00,
-            0,
-            100_00,
-            1_000,
-        );
-        assert!(matches!(r, SpendGuard::Fail(SpendGuardReason::PerTxCapBreached)));
+        let r = SpendGuard::evaluate("vendor_research_alpha", 51_00, 0, 100_00, 1_000);
+        assert!(matches!(
+            r,
+            SpendGuard::Fail(SpendGuardReason::PerTxCapBreached)
+        ));
     }
 
     #[test]
     fn test_spend_guard_daily_cap() {
         // 160 USDC existing + 45 USDC new = 205 > 200 USDC daily cap.
         // spend stays under the 50 USDC per-tx cap so check 3 is what fires.
-        let r = SpendGuard::evaluate(
-            "vendor_research_alpha",
-            45_00,
-            160_00,
-            100_00,
-            1_000,
-        );
-        assert!(matches!(r, SpendGuard::Fail(SpendGuardReason::DailyCapBreached)));
+        let r = SpendGuard::evaluate("vendor_research_alpha", 45_00, 160_00, 100_00, 1_000);
+        assert!(matches!(
+            r,
+            SpendGuard::Fail(SpendGuardReason::DailyCapBreached)
+        ));
     }
 
     #[test]
     fn test_spend_guard_reserve_breach() {
         // balance=15 USDC, spend=10 USDC → 5 USDC < 10 USDC reserve
-        let r = SpendGuard::evaluate(
-            "vendor_research_alpha",
-            10_00,
-            0,
-            15_00,
-            1_000,
-        );
-        assert!(matches!(r, SpendGuard::Fail(SpendGuardReason::ReserveBreach)));
+        let r = SpendGuard::evaluate("vendor_research_alpha", 10_00, 0, 15_00, 1_000);
+        assert!(matches!(
+            r,
+            SpendGuard::Fail(SpendGuardReason::ReserveBreach)
+        ));
     }
 
     #[test]
@@ -182,7 +169,10 @@ mod tests {
             100_00,
             0, // ĝ_j = 0 — not > 0
         );
-        assert!(matches!(r, SpendGuard::Fail(SpendGuardReason::NegativeEstimatedRoi)));
+        assert!(matches!(
+            r,
+            SpendGuard::Fail(SpendGuardReason::NegativeEstimatedRoi)
+        ));
     }
 
     #[test]

@@ -184,7 +184,9 @@ impl SolventAgent {
         }
 
         // Spend guard: all five conjunctive checks  (research doc lines 199–220)
-        let est_margin = e.customer_budget_cents.saturating_sub(e.estimated_cogs_cents);
+        let est_margin = e
+            .customer_budget_cents
+            .saturating_sub(e.estimated_cogs_cents);
         let guard = SpendGuard::evaluate(
             &e.vendor_id,
             e.estimated_cogs_cents, // spend = estimated COGS
@@ -205,8 +207,7 @@ impl SolventAgent {
         }
 
         // Gate passed — accept: advance to AwaitingPayment and record job.
-        let idem_key =
-            format!("stage-{}-{}-awaiting_payment", e.job_id, "awaiting_payment");
+        let idem_key = format!("stage-{}-{}-awaiting_payment", e.job_id, "awaiting_payment");
         let mut job = job;
         let _ = job.advance_to(JobStage::AwaitingPayment, &idem_key);
         self.jobs.insert(e.job_id, job);
@@ -459,13 +460,16 @@ impl SolventAgent {
     /// A snapshot of the current agent state for receipts.
     fn state_snapshot(&self) -> StateObserved {
         let snap = self.ledger.snapshot();
-        let (in_progress, completed) = self.jobs.values().fold((0usize, 0usize), |(i, c), j| {
-            match j.stage {
-                JobStage::InProgress | JobStage::PaidPendingFulfill | JobStage::AwaitingPayment => (i + 1, c),
-                JobStage::Completed => (i, c + 1),
-                _ => (i, c),
-            }
-        });
+        let (in_progress, completed) =
+            self.jobs
+                .values()
+                .fold((0usize, 0usize), |(i, c), j| match j.stage {
+                    JobStage::InProgress
+                    | JobStage::PaidPendingFulfill
+                    | JobStage::AwaitingPayment => (i + 1, c),
+                    JobStage::Completed => (i, c + 1),
+                    _ => (i, c),
+                });
         StateObserved {
             treasury_balance_cents: dec_to_cents(&(snap.cash_bootstrap + snap.cash_earned)),
             reserve_floor_cents: dec_to_cents(&snap.reserve_floor),
@@ -522,9 +526,6 @@ fn dec_to_cents(d: &Dec) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-
-
 
     /// (d) bootstrap 100 USDC booked as capital not revenue.
     #[test]

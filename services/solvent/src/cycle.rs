@@ -138,7 +138,6 @@ fn dec_to_cents(d: &margin_ledger::Dec) -> i64 {
 mod tests {
     use super::*;
     use crate::agent::{JobFulfilledEvent, JobNewEvent, JobPaymentReceivedEvent};
-    use crate::receipt;
 
     /// Full cycle: bootstrap -> job arrive -> pay -> fulfil -> complete.
     #[test]
@@ -184,10 +183,14 @@ mod tests {
         );
 
         assert!(outcome.receipts.iter().any(|r| {
-            r.tools_invoked.iter().any(|t| t.capability == "vendor_fulfil")
+            r.tools_invoked
+                .iter()
+                .any(|t| t.capability == "vendor_fulfil")
         }));
-        assert_eq!(outcome.jobs_by_stage.iter().find(|(k, _)| k == "Completed"),
-                   Some(&("Completed".to_string(), 1)));
+        assert_eq!(
+            outcome.jobs_by_stage.iter().find(|(k, _)| k == "Completed"),
+            Some(&("Completed".to_string(), 1))
+        );
         // P&L: revenue 20 - COGS 15 = 5
         assert_eq!(outcome.revenue_cents, 20_00);
         assert_eq!(outcome.cost_cents, 15_00);
@@ -211,7 +214,11 @@ mod tests {
             })],
         );
 
-        let decline = outcome.receipts.iter().find(|r| r.action_id == job_id).unwrap();
+        let decline = outcome
+            .receipts
+            .iter()
+            .find(|r| r.action_id == job_id)
+            .unwrap();
         assert!(decline.tools_invoked.is_empty());
         assert!(decline.next_action == "kill");
         assert!(decline.cedar_decision.is_none());
