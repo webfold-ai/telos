@@ -1040,6 +1040,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "margin-attribution"
+version = "0.1.0"
+dependencies = [
+ "margin-ledger",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 1.0.69",
+ "uuid",
+]
+
+[[package]]
 name = "margin-control-plane"
 version = "0.1.0"
 dependencies = [
