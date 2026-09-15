@@ -941,8 +941,12 @@ impl VerifierReport {
 
         // Check 1: All required artifacts exist on disk.
         for artifact in &report.artifacts_created {
-            let path = std::path::Path::new("/home/hermes/projects/margin")
-                .join(artifact);
+            let base = std::env::var("MARGIN_REPO_DIR")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|_| {
+                    std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))
+                });
+            let path = base.join(artifact);
             let exists = path.exists();
             checks.push(VerifierCheck {
                 name: format!("artifact_exists:{}", artifact),

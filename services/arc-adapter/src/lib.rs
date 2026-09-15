@@ -23,7 +23,7 @@ pub mod circle_cli;
 pub mod wallet;
 
 pub use chain::{MockChain, TestnetChainClient};
-pub(crate) use circle_cli::CircleCliClient;
+pub use circle_cli::CircleCliClient;
 pub use wallet::{SpendingKey, Wallet};
 
 /// Protected reserve, USDC. Hard floor from the money rules.

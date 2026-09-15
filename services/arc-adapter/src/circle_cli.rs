@@ -140,7 +140,7 @@ pub(crate) struct BroadcastRecord {
 /// Real Arc testnet settlement via the Circle CLI. Holds no key material —
 /// signing happens inside Circle's MPC. `digest → record` map lets
 /// verify_settlement find the on-chain receipt for an intent.
-pub(crate) struct CircleCliClient {
+pub struct CircleCliClient {
     pub chain_arg: &'static str,
     pub(crate) tx_map: Mutex<HashMap<String, BroadcastRecord>>,
     pub(crate) timeout: Duration,
