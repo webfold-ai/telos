@@ -1,26 +1,32 @@
 {
-  "receipt_id": "cycle-0032",
-  "cycle_id": 32,
-  "emitted_at": "2026-09-16T02:38:00Z",
-  "event_day": -10.418402777777779,
-  "phase": "build",
-  "work": {
-    "service": "evidence-dashboard",
-    "what": "binary entry point with HTML/CSV/JSON export, 3 integration tests, dev-dep tempfile"
-  },
-  "state_observed": {
-    "budget_remaining_usdc": 50.0,
-    "commits": "80",
-    "unpushed_commits": 0,
-    "worktree_dirty": false
-  },
-  "actions_executed": 0,
-  "actions_denied": 0,
   "authorization": {
     "authorized": true,
     "checks": [
-      { "check": "protected_reserve", "passed": true },
-      { "check": "emergency_stop", "passed": true }
+      {
+        "check": "protected_reserve",
+        "passed": true
+      },
+      {
+        "check": "emergency_stop",
+        "passed": true
+      }
     ]
+  },
+  "cycle_id": 32,
+  "emitted_at": "2026-09-15T15:27:30Z",
+  "event_day": -11.355902777777779,
+  "phase": "build",
+  "receipt_id": "cycle-0032",
+  "state_observed": {
+    "budget_remaining_usdc": 50.0,
+    "commits": "82",
+    "unpushed_commits": 1,
+    "worktree_dirty": false
+  },
+  "work": {
+    "missing": [],
+    "planned": 6,
+    "present": 6,
+    "work": "build_completeness_scan"
   }
 }
