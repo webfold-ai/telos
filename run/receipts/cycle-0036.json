@@ -1,0 +1,33 @@
+{
+  "receipt_id": "cycle-0036",
+  "cycle_id": 36,
+  "phase": "build",
+  "event_day": -10.83,
+  "emitted_at": "2026-09-16T06:47:00Z",
+  "actions_executed": ["workspace_tests", "ab_compare"],
+  "actions_denied": [],
+  "authorization": {
+    "authorized": true,
+    "checks": [
+      {"check": "protected_reserve", "passed": true},
+      {"check": "emergency_stop", "passed": true},
+      {"check": "workspace_tests_pass", "passed": true},
+      {"check": "ab_pipeline_complete", "passed": true}
+    ]
+  },
+  "state_observed": {
+    "workspace_tests": "all_pass",
+    "ab_analysis": "run",
+    "arm_a_authorized": 36,
+    "arm_b_authorized": 32,
+    "chi2_p_value": 0.807443,
+    "recommendation": "require_more_data"
+  },
+  "solvency": {
+    "ledger_usdc": "0.00",
+    "bootstrap_budget": "50.00",
+    "reserve": "10.00",
+    "earned_budget": "0.00",
+    "solvent": true
+  }
+}
