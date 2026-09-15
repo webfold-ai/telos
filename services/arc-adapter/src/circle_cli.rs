@@ -43,7 +43,7 @@ fn circle_bin() -> String {
 }
 
 /// Run the CLI and capture stdout, failing loudly with stderr on non-zero.
-fn run_circle(args: &[&str]) -> Result<String, ArcError> {
+pub(crate) fn run_circle(args: &[&str]) -> Result<String, ArcError> {
     let out = Command::new(circle_bin())
         .args(args)
         .env(
@@ -132,19 +132,18 @@ pub fn idempotency_uuid_from_digest(digest: &str) -> String {
 /// Broadcast record: on-chain hash + source wallet, so verification can
 /// independently re-read the source wallet's history by hash.
 #[derive(Debug, Clone)]
-struct BroadcastRecord {
-    hash: String,
-    from: String,
+pub(crate) struct BroadcastRecord {
+    pub(crate) hash: String,
+    pub(crate) from: String,
 }
 
 /// Real Arc testnet settlement via the Circle CLI. Holds no key material —
 /// signing happens inside Circle's MPC. `digest → record` map lets
 /// verify_settlement find the on-chain receipt for an intent.
-pub struct CircleCliClient {
+pub(crate) struct CircleCliClient {
     pub chain_arg: &'static str,
-    /// Cache: action digest → broadcast record (populated at broadcast).
-    tx_map: Mutex<HashMap<String, BroadcastRecord>>,
-    timeout: Duration,
+    pub(crate) tx_map: Mutex<HashMap<String, BroadcastRecord>>,
+    pub(crate) timeout: Duration,
 }
 
 impl CircleCliClient {
@@ -156,7 +155,7 @@ impl CircleCliClient {
         }
     }
 
-    fn list_transactions(&self, address: &str) -> Result<Vec<CircleTx>, ArcError> {
+    pub(crate) fn list_transactions(&self, address: &str) -> Result<Vec<CircleTx>, ArcError> {
         let stdout = run_circle(&[
             "transaction",
             "list",

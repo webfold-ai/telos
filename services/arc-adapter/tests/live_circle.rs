@@ -11,7 +11,7 @@
 //!   - operating (funded): 0xe6928a87bd3ac95ff4ed9a78128176f662f5bcad
 //!   - treasury:            0x677ff0dd1e3187e6f4359e604145b5a8c2f9e2cd
 
-use margin_arc_adapter::{ArcAdapter, SolvencySnapshot, Wallet, ARC_TESTNET_CHAIN_ID};
+use margin_arc_adapter::{ArcAdapter, SolvencySnapshot, TestnetChainClient, Wallet, ARC_TESTNET_CHAIN_ID};
 use margin_ledger::Dec;
 
 const OPERATING: &str = "0xe6928a87bd3ac95ff4ed9a78128176f662f5bcad";
@@ -20,11 +20,11 @@ const TREASURY: &str = "0x677ff0dd1e3187e6f4359e604145b5a8c2f9e2cd";
 #[test]
 #[ignore = "moves real testnet USDC via Circle"]
 fn live_send_verify_settle() {
-    let client = margin_arc_adapter::CircleCliClient::new();
+    let client = TestnetChainClient::new(ARC_TESTNET_CHAIN_ID);
 
     // Pre-flight: real on-chain balance through the same read path the
     // supervisor will use.
-    let bal = client.usdc_balance(OPERATING).expect("balance read");
+    let bal = client.preflight_balance(OPERATING).expect("balance read");
     println!("operating wallet native USDC balance: {bal}");
     assert!(
         bal.parse::<f64>().unwrap_or(0.0) >= 0.02,

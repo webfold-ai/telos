@@ -6,7 +6,14 @@
 //! seeded demo mode (clearly synthetic). `TestnetChainClient` is the real
 //! Arc testnet RPC path.
 
-use crate::{ArcError, ArcTransaction, SettlementStatus, TxHash, VerifiedReceipt};
+use crate::{
+    ArcError, ArcTransaction, CircleCliClient, SettlementStatus, TxHash, VerifiedReceipt,
+    ARC_TESTNET_CHAIN_ID,
+};
+use crate::circle_cli::{
+    run_circle, BroadcastRecord, CircleTx, idempotency_uuid_from_digest,
+};
+use serde::Deserialize;
 
 pub trait ChainClient {
     fn next_nonce(&self, address: &str) -> Result<u64, ArcError>;
@@ -138,34 +145,95 @@ impl ChainClient for MockChain {
     }
 }
 
-/// Real Arc testnet RPC client. Stub: wired in dogfood phase when testnet
-/// funds + endpoint are provisioned; refuses non-testnet chain ids at the
-/// adapter constructor already.
+/// Real Arc testnet RPC client via Circle CLI.
+/// Uses `circle transaction` commands to query on-chain state.
+/// Chain ID is enforced at the adapter constructor; this client refuses
+/// anything that isn't `ARC_TESTNET_CHAIN_ID` at the RPC layer.
 pub struct TestnetChainClient {
-    pub rpc_url: String,
+    pub(crate) cli: CircleCliClient,
     pub chain_id: u64,
 }
 
+impl TestnetChainClient {
+    /// Construct from the configured Arc testnet chain ID.
+    /// The CLI path is discovered from the `circle` binary on `PATH`.
+    pub fn new(chain_id: u64) -> Self {
+        Self {
+            cli: CircleCliClient::new(),
+            chain_id,
+        }
+    }
+
+    /// Pre-flight balance check used by the smoke test. Exposes the raw
+    /// USDC balance read so the test can assert sufficient funds exist
+    /// before attempting a real send.
+    pub fn preflight_balance(&self, address: &str) -> Result<String, ArcError> {
+        self.cli.usdc_balance(address)
+    }
+}
+
 impl ChainClient for TestnetChainClient {
-    fn next_nonce(&self, _address: &str) -> Result<u64, ArcError> {
-        Err(ArcError::BroadcastFailed(
-            "testnet RPC not provisioned until dogfood phase".into(),
+    fn next_nonce(&self, address: &str) -> Result<u64, ArcError> {
+        // Circle manages real nonces MPC-side; we use the outbound-tx count
+        // as a stable intent sequencer for digests (deterministic per wallet).
+        self.cli
+            .list_transactions(address)
+            .map(|txs| {
+                txs.iter()
+                    .filter(|t| t.transaction_type.as_deref() == Some("OUTBOUND"))
+                    .count() as u64
+            })
+    }
+
+    fn broadcast(&self, signed: SignedTx) -> Result<ArcTransaction, ArcError> {
+        if signed.tx.chain_id != ARC_TESTNET_CHAIN_ID {
+            return Err(ArcError::MainnetRefused(signed.tx.chain_id));
+        }
+        let idem = idempotency_uuid_from_digest(&signed.tx.action_digest);
+        let stdout = run_circle(&[
+            "wallet",
+            "transfer",
+            &signed.tx.to,
+            "--amount",
+            &signed.tx.amount_usdc,
+            "--address",
+            &signed.tx.from,
+            "--chain",
+            self.cli.chain_arg,
+            "--idempotency-key",
+            &idem,
+            "-o",
+            "json",
+        ])?;
+        #[derive(Debug, Deserialize)]
+        struct TransferEnv {
+            data: CircleTx,
+        }
+        let env: TransferEnv = serde_json::from_str(&stdout)
+            .map_err(|e| ArcError::BroadcastFailed(format!("transfer parse: {e}")))?;
+        let ctx = env.data;
+        if let Some(h) = &ctx.tx_hash {
+            self.cli.tx_map.lock().unwrap().insert(
+                signed.tx.action_digest.clone(),
+                BroadcastRecord {
+                    hash: h.clone(),
+                    from: signed.tx.from.clone(),
+                },
+            );
+        }
+        Ok(signed.tx)
+    }
+
+    fn transaction_hash(&self, action_digest: &str) -> Result<TxHash, ArcError> {
+        if let Some(rec) = self.cli.tx_map.lock().unwrap().get(action_digest) {
+            return TxHash::from_hex(&rec.hash);
+        }
+        Err(ArcError::UnverifiedReceipt(
+            "no broadcast record for digest — cannot map to on-chain tx".into(),
         ))
     }
-    fn broadcast(&self, _signed: SignedTx) -> Result<ArcTransaction, ArcError> {
-        Err(ArcError::BroadcastFailed(
-            "testnet RPC not provisioned until dogfood phase".into(),
-        ))
-    }
-    fn transaction_hash(&self, _action_digest: &str) -> Result<TxHash, ArcError> {
-        Err(ArcError::BroadcastFailed(
-            "testnet RPC not provisioned until dogfood phase".into(),
-        ))
-    }
+
     fn receipt(&self, hash: &TxHash) -> Result<VerifiedReceipt, ArcError> {
-        let _ = hash;
-        Err(ArcError::BroadcastFailed(
-            "testnet RPC not provisioned until dogfood phase".into(),
-        ))
+        self.cli.receipt_by_hash(&hash.0)
     }
 }
