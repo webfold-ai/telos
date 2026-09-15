@@ -3,6 +3,105 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::fmt::Write as FmtWrite;
+
+/// Supported export formats for dashboard snapshots.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExportFormat {
+    Json,
+    Csv,
+    Html,
+}
+
+impl ExportFormat {
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s.trim().to_lowercase().as_str() {
+            "json" => Some(ExportFormat::Json),
+            "csv" => Some(ExportFormat::Csv),
+            "html" => Some(ExportFormat::Html),
+            _ => None,
+        }
+    }
+}
+
+/// Export a dashboard snapshot to the given format.
+pub fn export_snapshot(snapshot: &DashboardSnapshot, format: ExportFormat) -> Result<String, String> {
+    match format {
+        ExportFormat::Json => export_json(snapshot),
+        ExportFormat::Csv => export_csv(snapshot),
+        ExportFormat::Html => export_html(snapshot),
+    }
+}
+
+fn export_json(snapshot: &DashboardSnapshot) -> Result<String, String> {
+    serde_json::to_string_pretty(snapshot)
+        .map_err(|e| format!("JSON serialization failed: {}", e))
+}
+
+fn export_csv(snapshot: &DashboardSnapshot) -> Result<String, String> {
+    let mut out = String::new();
+    writeln!(out, "cycle_id,phase,receipts,actions_executed,actions_denied,budget_remaining_usdc")
+        .map_err(|e| e.to_string())?;
+    for c in &snapshot.cycles {
+        writeln!(
+            out,
+            "{},{},{},{},{},{}",
+            c.cycle_id,
+            c.phase,
+            c.receipts,
+            c.actions_executed,
+            c.actions_denied,
+            c.budget_remaining,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    // summary footer
+    writeln!(out, "TOTAL,,{},{},{},---", snapshot.total_receipts, snapshot.total_actions_executed, snapshot.total_actions_denied)
+        .map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+fn export_html(snapshot: &DashboardSnapshot) -> Result<String, String> {
+    let mut out = String::new();
+    writeln!(out, "<!DOCTYPE html>").map_err(|e| e.to_string())?;
+    writeln!(out, "<html lang=\"en\">").map_err(|e| e.to_string())?;
+    writeln!(out, "<head>").map_err(|e| e.to_string())?;
+    writeln!(out, r#"<meta charset="utf-8">"#).map_err(|e| e.to_string())?;
+    writeln!(out, "<title>Margin Evidence Dashboard</title>").map_err(|e| e.to_string())?;
+    writeln!(out, "<style>").map_err(|e| e.to_string())?;
+    writeln!(out, "body{{font-family:monospace;margin:2rem;background:#0d1117;color:#c9d1d9}}").map_err(|e| e.to_string())?;
+    writeln!(out, "table{{border-collapse:collapse;width:100%;max-width:900px}}").map_err(|e| e.to_string())?;
+    writeln!(out, "th,td{{border:1px solid #30363d;padding:6px 12px;text-align:left}}").map_err(|e| e.to_string())?;
+    writeln!(out, "th{{background:#161b22}}").map_err(|e| e.to_string())?;
+    writeln!(out, "tr:nth-child(even){{background:#161b22}}").map_err(|e| e.to_string())?;
+    writeln!(out, ".phase-build{{color:#58a6ff}}.phase-dogfood{{color:#3fb950}}.phase-scale{{color:#d29922}}.phase-submit{{color:#bc8cff}}").map_err(|e| e.to_string())?;
+    writeln!(out, "h1,h2{{color:#f0f6fc}}</style>").map_err(|e| e.to_string())?;
+    writeln!(out, "</head>").map_err(|e| e.to_string())?;
+    writeln!(out, "<body>").map_err(|e| e.to_string())?;
+    writeln!(out, "<h1>Margin Evidence Dashboard</h1>").map_err(|e| e.to_string())?;
+    writeln!(out, r#"<p>Phase: <strong>{}</strong> | Total receipts: {} | Executed: {} | Denied: {}</p>"#,
+        snapshot.phase, snapshot.total_receipts, snapshot.total_actions_executed, snapshot.total_actions_denied)
+        .map_err(|e| e.to_string())?;
+    writeln!(out, "<table>").map_err(|e| e.to_string())?;
+    writeln!(out, "<thead><tr><th>Cycle</th><th>Phase</th><th>Receipts</th><th>Executed</th><th>Denied</th><th>Budget (USDC)</th></tr></thead>").map_err(|e| e.to_string())?;
+    writeln!(out, "<tbody>").map_err(|e| e.to_string())?;
+    for c in &snapshot.cycles {
+        let phase_class = match c.phase.as_str() {
+            "build" => "phase-build",
+            "dogfood" => "phase-dogfood",
+            "scale" => "phase-scale",
+            "submit" => "phase-submit",
+            _ => "",
+        };
+        writeln!(out, r#"<tr><td>{}</td><td class="{}">{}</td><td>{}</td><td>{}</td><td>{}</td><td>{:.2}</td></tr>"#,
+            c.cycle_id, phase_class, c.phase, c.receipts, c.actions_executed, c.actions_denied, c.budget_remaining)
+            .map_err(|e| e.to_string())?;
+    }
+    writeln!(out, "</tbody>").map_err(|e| e.to_string())?;
+    writeln!(out, "</table>").map_err(|e| e.to_string())?;
+    writeln!(out, "</body></html>").map_err(|e| e.to_string())?;
+    Ok(out)
+}
 
 /// Dashboard snapshot of all receipts for a given cycle window.
 #[derive(Debug, Clone, Serialize, Deserialize)]
