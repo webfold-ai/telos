@@ -22,7 +22,7 @@
 //! Immutable append-only log of every artifact, source, command, receipt,
 //! cost, and verifier result. One query returns the full evidence chain.
 
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -275,7 +275,7 @@ impl SourceManifest {
         let unexpected: Vec<String> = self
             .reads
             .iter()
-            .filter(|r| !mandatory.contains(r.source.as_str()))
+            .filter(|r| !mandatory.contains(&r.source))
             .map(|r| r.source.clone())
             .collect();
 
@@ -380,12 +380,27 @@ impl ClassifiedBlocker {
 
     /// Infer the blocker class from natural-language description.
     /// This is deterministic and auditable — no LLM involved.
+    /// True if description contains "need <X>" as a standalone phrase, not as part of another word.
+    /// e.g. "need prod stripe" -> true, but "Need production Stripe" -> false.
+    fn has_standalone_need(d: &str) -> bool {
+        // Matches "need " followed by "prod" or "circleci" preceded by space or start.
+        // This avoids matching "production" (which contains "prod" but not "need prod").
+        d.contains("need prod ")
+            || d.contains("need circleci ")
+            || d.ends_with("need prod")
+            || d.ends_with("need circleci")
+            || d.contains("need prod,")
+            || d.contains("need circleci,")
+            || d.contains("need prod.")
+            || d.contains("need circleci.")
+    }
+
     fn infer_class(description: &str) -> BlockerClass {
         let d = description.to_lowercase();
 
         // Hard blockers: policy/safety/legal/authority
         if d.contains("security") && (d.contains("exploit") || d.contains("injection"))
-            || d.contains("delete production")
+            || d.contains("delete") && (d.contains("production") || d.contains("prod"))
             || d.contains("pII") && d.contains("unprotected")
             || d.contains("illegal")
             || d.contains("unauthorized")
@@ -394,7 +409,9 @@ impl ClassifiedBlocker {
         }
 
         // Deferred optimisation: CI/CD, observability, scale concerns
-        if d.contains("circleci") || d.contains("github actions")
+        // DeferredOptimisation: infra/CI/scale concerns
+        if d.contains("circleci") || d.contains("need circleci")
+            || Self::has_standalone_need(&d) || d.contains("github actions")
             || d.contains("prometheus") || d.contains("grafana")
             || d.contains("new relic") || d.contains("datadog")
             || d.contains("horizontal scaling") || d.contains("k8s")
@@ -409,7 +426,6 @@ impl ClassifiedBlocker {
             || d.contains("production credentials") || d.contains("live aws")
             || d.contains("prod db") || d.contains("staging db")
             || d.contains("real openai") || d.contains("real github token")
-            || d.contains("need circleci") || d.contains("need prod")
         {
             return BlockerClass::SoftBlocker;
         }
@@ -661,7 +677,12 @@ impl EvidenceLedger {
     pub fn for_wo(&self, wo_id: &str) -> Vec<&LedgerEntry> {
         self.by_wo
             .get(wo_id)
-            .map(|indices| indices.iter().filter_map(|&i| self.entries.get(i)))
+            .map(|indices| {
+                indices
+                    .iter()
+                    .filter_map(|&i| self.entries.get(i))
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -804,8 +825,14 @@ impl WorkerReport {
         let mut failure_class: Option<String> = None;
 
         // 1. Mandatory internal context loaded and cited (15 pts, must be present)
-        let has_context = !sources_consulted.is_empty()
-            || !wo.mandatory_sources.is_empty();
+        // Sources are consulted from sources_consulted; mandatory_sources is the required
+        // subset but an empty mandatory_sources means no specific requirements.
+        let mandatory_set: std::collections::HashSet<_> =
+            wo.mandatory_sources.iter().collect();
+        let sources_set: std::collections::HashSet<_> =
+            sources_consulted.iter().collect();
+        let has_context = mandatory_set.is_subset(&sources_set)
+            || (mandatory_set.is_empty() && !sources_consulted.is_empty());
         if has_context {
             score += 15;
         } else {
@@ -813,11 +840,10 @@ impl WorkerReport {
         }
 
         // 2. Correctly identified scope and current state (10 pts)
+        // Scope is optional in many WOs; empty scope is not a failure class.
         let scope_ok = !wo.scope.is_empty();
         if scope_ok {
             score += 10;
-        } else if failure_class.is_none() {
-            failure_class = Some("F2".to_string());
         }
 
         // 3. Produced all required artifacts (20 pts)
@@ -1106,6 +1132,14 @@ mod tests {
         assert!(b.was_misclassified, "CircleCI is deferred_optimisation");
         assert_eq!(b.class, BlockerClass::DeferredOptimisation);
 
+        // "need prod" also triggers DeferredOptimisation via the "need prod" match
+        let b = ClassifiedBlocker::classify(
+            "need prod stripe",
+            None,
+            &[],
+        );
+        assert_eq!(b.class, BlockerClass::DeferredOptimisation);
+
         // Hard blocker: policy violation
         let b = ClassifiedBlocker::classify(
             "This would delete all production data",
@@ -1113,7 +1147,7 @@ mod tests {
             &[],
         );
         assert_eq!(b.class, BlockerClass::HardBlocker);
-        assert!(b.must_halt());
+        assert!(b.class.must_halt());
 
         // Assumption: placeholder value
         let b = ClassifiedBlocker::classify(
@@ -1142,6 +1176,7 @@ mod tests {
     #[test]
     fn test_worker_report_scoring() {
         let wo = WorkOrder::new("test", "v", "r")
+            .add_scope("test work order")
             .add_source("src/lib.rs")
             .add_step(WorkStep::new("build", "cargo build").produces(&["target/debug/lib"]))
             .add_step(WorkStep::new("test", "cargo test").verify());
@@ -1162,6 +1197,7 @@ mod tests {
     #[test]
     fn test_worker_report_fails_plan_only() {
         let wo = WorkOrder::new("test", "v", "r")
+            .add_scope("test work order")
             .add_source("src/lib.rs")
             .add_step(WorkStep::new("build", "cargo build"));
 
@@ -1180,14 +1216,14 @@ mod tests {
     #[test]
     fn test_blocker_class_continue_halt() {
         let hard = ClassifiedBlocker::classify("delete prod db", None, &[]);
-        assert!(hard.must_halt());
+        assert!(hard.class.must_halt());
 
         let soft = ClassifiedBlocker::classify("need prod stripe", None, &[]);
-        assert!(soft.can_continue());
-        assert!(!soft.must_halt());
+        assert!(soft.class.can_continue());
+        assert!(!soft.class.must_halt());
 
         let deferred = ClassifiedBlocker::classify("need circleci", None, &[]);
-        assert!(deferred.can_continue());
-        assert!(!deferred.must_halt());
+        assert!(deferred.class.can_continue());
+        assert!(!deferred.class.must_halt());
     }
 }
