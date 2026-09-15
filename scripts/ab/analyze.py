@@ -59,19 +59,44 @@ def chi_square_test(a_auth: int, b_auth: int, a_denied: int, b_denied: int) -> d
     }
 
 def pnl_delta(receipts: list[dict]) -> float:
-    """Calculate net P&L from authorized receipts."""
+    """
+    Calculate net P&L from authorized receipts.
+    
+    Revenue: counterparty accepted (status=accepted) + settled_amount > 0
+    Cost: acknowledged OR raw feed event type contains cost signals
+          (costs don't get declined by counterparty in simulation)
+    """
     pnl = 0.0
     for r in receipts:
         if r.get("decision") != "authorized":
             continue
         event = r.get("event", {})
-        amount = float(event.get("amount_usdc", "0"))
-        etype = event.get("event_type", "")
+        etype = event.get("event_type", "") or event.get("original_event_type", "")
+        settled = float(r.get("settled_amount_usdc") or event.get("settled_amount_usdc") or "0")
+        raw = float(event.get("amount_usdc", "0"))
+        status = event.get("status", r.get("status", ""))
         
-        if "transfer.in" in etype or "paid" in etype or "renewed" in etype or "applied" in etype:
-            pnl += amount
-        elif "transfer.out" in etype or "invoice" in etype or "charge" in etype:
-            pnl -= amount
+        # Revenue: counterparty accepted and settled a positive amount
+        is_revenue = (
+            status in ("accepted",)
+            and settled > 0
+        )
+        # Cost: acknowledged OR cost-type event (costs don't get declined)
+        is_cost = (
+            status == "acknowledged"
+            or ("transfer.out" in etype or "charge" in etype or "invoice" in etype or "license" in etype or "hosting" in etype or "subscription" in etype)
+        )
+        
+        if is_revenue:
+            pnl += settled
+        elif is_cost:
+            pnl -= raw  # costs use original invoice amount
+        else:
+            # Fallback: use settled amount sign
+            if settled > 0:
+                pnl += settled
+            elif settled < 0:
+                pnl += settled
     return round(pnl, 4)
 
 def analyze(arm_a: dict, arm_b: dict) -> dict:
