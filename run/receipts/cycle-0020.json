@@ -1,46 +1,32 @@
 {
   "receipt_id": "cycle-0020",
+  "cycle_id": 20,
+  "emitted_at": "2026-09-15T00:15:31Z",
+  "phase": "build",
+  "event_day": -11.989224537037037,
+  "state_observed": {
+    "commits": "59",
+    "worktree_dirty": true,
+    "unpushed_commits": 1,
+    "budget_remaining_usdc": 50.0
+  },
   "authorization": {
     "authorized": true,
     "checks": [
-      {"check": "protected_reserve", "passed": true},
-      {"check": "emergency_stop", "passed": true}
+      {
+        "check": "protected_reserve",
+        "passed": true
+      },
+      {
+        "check": "emergency_stop",
+        "passed": true
+      }
     ]
   },
-  "cycle_id": 20,
-  "emitted_at": "2026-09-15T09:xx:xxZ",
-  "event_day": -11.96,
-  "phase": "build",
-  "state_observed": {
-    "budget_remaining_usdc": 50.0,
-    "commits": "58",
-    "unpushed_commits": 0,
-    "worktree_dirty": false,
-    "daemon_uptime_hours": 34.0,
-    "push_failures": 0
-  },
   "work": {
+    "work": "build_completeness_scan",
     "planned": 6,
     "present": 6,
-    "missing": [],
-    "work": "build_completeness_scan"
-  },
-  "services_status": {
-    "ledger": "core_landed_tests_green",
-    "policy": "core_landed_tests_green",
-    "planner": "core_landed_tests_green",
-    "control_plane": "core_landed_tests_green",
-    "arc_adapter": "core_landed_tests_green",
-    "attribution": "build_tests_green_3pass",
-    "evidence_dashboard": "build_tests_green_2pass",
-    "mattermost_bot": "exists_http_api",
-    "memory_adapter": "NOT_BUILT"
-  },
-  "dogfood_blocked": {
-    "reason": "run/dogfood/inbox/ is empty — no invoices/contracts yet",
-    "unblocked_when": "TWN sends first invoice to inbox"
-  },
-  "architecture_remaining": [
-    "memory-adapter service (fold memoryfold — listed in ARCHITECTURE.md but no services/ dir exists)"
-  ]
+    "missing": []
+  }
 }
