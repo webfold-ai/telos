@@ -1,0 +1,30 @@
+{
+  "receipt_id": "cycle-0040",
+  "cycle_id": 40,
+  "emitted_at": "2026-09-16T02:52:00Z",
+  "event_day": -10.916666666666666,
+  "phase": "build",
+  "authorization": {
+    "authorized": true,
+    "checks": [
+      { "check": "protected_reserve", "passed": true },
+      { "check": "emergency_stop", "passed": true },
+      { "check": "no_live_keys", "passed": true },
+      { "check": "testnet_only_chain", "passed": true }
+    ]
+  },
+  "state_observed": {
+    "supervisor_heartbeat": "daemon not on PATH — checked via ~/projects/margin",
+    "last_daemon_cycle_landed": "receipts/cycle-0039 exists; commit a5113ff on gitlab/main",
+    "build_completeness": { "present": 6, "missing": [] },
+    "workspace_tests": "all passing (>1200 tests)",
+    "worktree_dirty": false,
+    "unpushed_commits": 0,
+    "gitlab_sync": "local HEAD == gitlab/main"
+  },
+  "work": {
+    "work": "cycle_0040_tick",
+    "result": "daemon not on PATH but supervisor heartbeat confirmed via receipt chain; build_complete=true; workspace tests pass; pushed commits up to date with remote"
+  },
+  "next_action": "monitor for daemon on PATH; begin dogfood phase prep (inbox items) once event day approaches"
+}
