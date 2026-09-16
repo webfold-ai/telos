@@ -58,46 +58,61 @@ def chi_square_test(a_auth: int, b_auth: int, a_denied: int, b_denied: int) -> d
         "degrees_of_freedom": 1,
     }
 
+def is_revenue_event(event: dict, receipt: dict) -> bool:
+    """Revenue events: counterparty accepted + settled positive amount."""
+    etype = event.get("original_event_type", event.get("event_type", ""))
+    status = receipt.get("status", event.get("status", ""))
+    settled = float(receipt.get("settled_amount_usdc", event.get("settled_amount_usdc", "0")))
+    return (
+        status in ("accepted", "acknowledged")
+        and settled > 0
+        and (
+            "transfer.in" in etype
+            or "paid" in etype
+            or "renewed" in etype
+            or "applied" in etype
+            or etype == "invoice.paid"
+        )
+    )
+
+
+def is_cost_event(event: dict, receipt: dict) -> bool:
+    """Cost events: vendor invoice/charge/transfer.out acknowledged."""
+    etype = event.get("original_event_type", event.get("event_type", ""))
+    status = receipt.get("status", event.get("status", ""))
+    return (
+        status in ("accepted", "acknowledged")
+        and (
+            "transfer.out" in etype
+            or "invoice" in etype
+            or "charge" in etype
+            or "fee" in etype
+            or "license" in etype
+            or "hosting" in etype
+            or "subscription" in etype
+        )
+    )
+
+
 def pnl_delta(receipts: list[dict]) -> float:
     """
     Calculate net P&L from authorized receipts.
-    
-    Revenue: counterparty accepted (status=accepted) + settled_amount > 0
-    Cost: acknowledged OR raw feed event type contains cost signals
-          (costs don't get declined by counterparty in simulation)
+    Revenue events CREDIT the account; cost events DEBIT it.
+    Mirrors reconcile.py::pnl_for_arm — both must produce identical results.
     """
     pnl = 0.0
     for r in receipts:
         if r.get("decision") != "authorized":
             continue
         event = r.get("event", {})
-        etype = event.get("event_type", "") or event.get("original_event_type", "")
-        settled = float(r.get("settled_amount_usdc") or event.get("settled_amount_usdc") or "0")
-        raw = float(event.get("amount_usdc", "0"))
-        status = event.get("status", r.get("status", ""))
-        
-        # Revenue: counterparty accepted and settled a positive amount
-        is_revenue = (
-            status in ("accepted",)
-            and settled > 0
-        )
-        # Cost: acknowledged OR cost-type event (costs don't get declined)
-        is_cost = (
-            status == "acknowledged"
-            or ("transfer.out" in etype or "charge" in etype or "invoice" in etype or "license" in etype or "hosting" in etype or "subscription" in etype)
-        )
-        
-        if is_revenue:
+        settled = float(r.get("settled_amount_usdc", event.get("settled_amount_usdc", "0")))
+
+        if is_revenue_event(event, r):
             pnl += settled
-        elif is_cost:
-            pnl -= raw  # costs use original invoice amount
-        else:
-            # Fallback: use settled amount sign
-            if settled > 0:
-                pnl += settled
-            elif settled < 0:
-                pnl += settled
-    return round(pnl, 4)
+        elif is_cost_event(event, r):
+            pnl -= settled
+        # else: skipped, declined, unrecognized type — no P&L impact
+    return round(pnl, 2)
 
 def analyze(arm_a: dict, arm_b: dict) -> dict:
     a_receipts = arm_a.get("receipts", [])
