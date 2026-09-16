@@ -48,20 +48,26 @@ def reconcile(arm_a: dict, arm_b: dict) -> dict:
         elif a_dec != "denied" and b_dec == "denied":
             events_denied_arm_b_only.append(eid)
     
-    # Calculate P&L deltas
-    a_pnl = sum(float(r["event"].get("amount_usdc", "0")) for r in a_receipts.values() 
-                 if r["decision"] == "authorized" and 
-                 ("transfer.in" in r["event"].get("event_type","") or "paid" in r["event"].get("event_type","")))
-    a_pnl -= sum(float(r["event"].get("amount_usdc", "0")) for r in a_receipts.values()
-                  if r["decision"] == "authorized" and
-                  ("transfer.out" in r["event"].get("event_type","") or "invoice" in r["event"].get("event_type","")))
-    
-    b_pnl = sum(float(r["event"].get("amount_usdc", "0")) for r in b_receipts.values()
-                 if r["decision"] == "authorized" and
-                 ("transfer.in" in r["event"].get("event_type","") or "paid" in r["event"].get("event_type","")))
-    b_pnl -= sum(float(r["event"].get("amount_usdc", "0")) for r in b_receipts.values()
-                  if r["decision"] == "authorized" and
-                  ("transfer.out" in r["event"].get("event_type","") or "invoice" in r["event"].get("event_type","")))
+    # Calculate P&L deltas.
+    # After counterparty_sim.py the feed events have settled_amount_usdc (not amount_usdc).
+    # driver.py copies this to receipt.settled_amount_usdc AND event.settled_amount_usdc.
+    # Use the receipt-level field so P&L is never 0 due to missing amount_usdc.
+    def pnl_for_arm(receipts: dict) -> float:
+        total = 0.0
+        for r in receipts.values():
+            if r["decision"] != "authorized":
+                continue
+            # Use receipt-level settled_amount_usdc (set by driver.py from counterparty response)
+            amount = float(r.get("settled_amount_usdc") or r["event"].get("settled_amount_usdc", "0"))
+            etype = r["event"].get("original_event_type", "")
+            if "transfer.in" in etype or "paid" in etype or "renewed" in etype or "applied" in etype:
+                total += amount
+            elif "transfer.out" in etype or "invoice" in etype or "charge" in etype or "fee" in etype or "license" in etype:
+                total -= amount
+        return total
+
+    a_pnl = pnl_for_arm(a_receipts)
+    b_pnl = pnl_for_arm(b_receipts)
     
     return {
         "report_id": f"reconcile-{datetime.utcnow().strftime('%Y%m%d%H%M%S')}",
