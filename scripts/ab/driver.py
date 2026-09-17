@@ -130,7 +130,7 @@ def run_arm_b(events: Iterator[dict]) -> list[dict]:
             # LTV override: if this is a revenue event and we're in a positive relationship,
             # Margin may still credit it. Simulation: 10% of declined revenue gets approved.
             import random
-            if "transfer.in" not in etype and "paid" not in etype and "renewed" not in etype:
+            if "transfer.in" not in etype and "paid" not in etype and "renewed" not in etype and "applied" not in etype:
                 decision = "denied"
                 reason = f"policy=deny counterparty_declined LTV=no_override policy={policy_version}"
             else:
