@@ -1,0 +1,19 @@
+[package]
+name = "telos-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Phase 2: the Intent -> Spec -> Plan -> Task -> DefinitionOfDone -> Check -> Verification pipeline that Phase 1 deliberately left unbuilt. Types per docs/specs/agent-completion-governance-intent.md §4 (the completion loop) and docs/specs/claim-verification-loop.md (the normative source for DefinitionOfDone/Check/VerificationMethod, step 7 of that loop)."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+# Intent.stated_at and receipt/persistence timestamps need a real calendar
+# type, not raw unix seconds -- matches telos-workorder's own chrono use
+# (compiled_at, classified_at, etc.) rather than adding a second time crate.
+chrono = { version = "0.4", features = ["serde"] }
+memoryfold = { git = "https://gitlab.tas.twn.network/twn/ptyktos/memoryfold.git", rev = "9c5aabea98d17f69da0d137c429b3e848859a4cd" }
+
+[dev-dependencies]
+tempfile = "3"

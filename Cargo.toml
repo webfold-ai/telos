@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["telos-workorder", "telos-policy", "telos-receipt", "telos-client"]
+members = ["telos-workorder", "telos-policy", "telos-receipt", "telos-client", "telos-core"]
 
 [workspace.package]
 version = "0.1.0"
