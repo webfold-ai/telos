@@ -8,4 +8,4 @@ description = "The facade both syndesi and margin import: TelosEngine::gate(...)
 [dependencies]
 telos-policy = { path = "../telos-policy" }
 telos-receipt = { path = "../telos-receipt" }
-memoryfold = { git = "https://gitlab.tas.twn.network/twn/ptyktos/memoryfold.git", rev = "9c5aabea98d17f69da0d137c429b3e848859a4cd" }
+memoryfold = { git = "https://gitlab.tas.twn.network/twn/ptyktos/memoryfold.git", rev = "eefea13f426971ff1f4713813b878e41bf497ce0" }

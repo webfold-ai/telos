@@ -1,4 +1,4 @@
-# Harness — Scaffold Telos: a shared agent completion-loop governance engine as a Cargo workspace of telos-workorder, telos-policy, telos-receipt, telos-client crates, per the approved plan at /home/ctown/.claude/plans/ancient-swimming-mango.md
+# Harness — Bump memoryfold pin in telos-client and telos-receipt Cargo.toml from the broken commit 9c5aabea (memoryfold's kleis dependency there is a hardcoded local-machine path, path = /home/ctown/projects/kleis, that only resolves on one laptop) to eefea13f (memoryfold's own fix commit, which points kleis at its real published repo instead)
 
 repo: /home/ctown/projects/twn-group/telos · phase: Planning
 
@@ -32,4 +32,6 @@ status: **FRESH**
 
 ## Verification steps
 
-_No executable steps were derived for this repo root (no Cargo.toml orpackage.json). `verify` will report that nothing was verified — it willnot report a pass._
+- **V1** [advisory] rustfmt clean — `cargo fmt --all -- --check`
+- **V2** [advisory] clippy clean — `cargo clippy --all-targets -- -D warnings`
+- **V3** [blocking] tests pass — `cargo test --quiet`

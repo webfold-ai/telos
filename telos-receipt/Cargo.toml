@@ -11,7 +11,7 @@ serde_json = "1"
 sha3 = "0.10"
 hex = "0.4"
 uuid = { version = "1", features = ["v4", "serde"] }
-memoryfold = { git = "https://gitlab.tas.twn.network/twn/ptyktos/memoryfold.git", rev = "9c5aabea98d17f69da0d137c429b3e848859a4cd" }
+memoryfold = { git = "https://gitlab.tas.twn.network/twn/ptyktos/memoryfold.git", rev = "eefea13f426971ff1f4713813b878e41bf497ce0" }
 
 [dev-dependencies]
 jsonschema = "0.56"
