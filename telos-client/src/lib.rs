@@ -41,6 +41,12 @@ impl TelosEngine {
         )?))
     }
 
+    /// Arbitrary caller-supplied Cedar + ZEN sources — the operational knob
+    /// behind e.g. `SYNDESI_TELOS_CEDAR_PATH`/`SYNDESI_TELOS_ZEN_PATH`.
+    pub fn from_sources(cedar_src: &str, zen_src: &str) -> Result<Self, String> {
+        Ok(Self::new(PolicyEngine::from_sources(cedar_src, zen_src)?))
+    }
+
     /// Full Cedar -> ZEN -> P&L gate, per `telos-policy::PolicyEngine::authorize`.
     pub async fn gate(&self, agent: &AgentContext, prop: &ActionProposal) -> Decision {
         self.policy.authorize(agent, prop).await
