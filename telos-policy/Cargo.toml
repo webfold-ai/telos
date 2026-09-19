@@ -1,0 +1,17 @@
+[package]
+name = "telos-policy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Cedar (identity) + real GoRules ZEN JDM (commercial rules) + P&L gate authorization stack. Generalized from margin's services/policy, with the fake JSON-reader ZEN layer replaced by real zen-engine evaluation."
+
+[dependencies]
+cedar-policy = "4"
+zen-engine = { version = "2", features = ["arbitrary_precision"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rust_decimal = "1"
+tokio = { version = "1", features = ["rt", "macros"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

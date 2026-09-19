@@ -1,0 +1,11 @@
+[package]
+name = "telos-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The facade both syndesi and margin import: TelosEngine::gate(...) / persist_receipt(...). Insulates callers from telos-policy/telos-receipt internal restructuring, the way bedrock plays that role for the fold repo."
+
+[dependencies]
+telos-policy = { path = "../telos-policy" }
+telos-receipt = { path = "../telos-receipt" }
+memoryfold = { git = "https://gitlab.tas.twn.network/twn/ptyktos/memoryfold.git", rev = "9c5aabea98d17f69da0d137c429b3e848859a4cd" }
