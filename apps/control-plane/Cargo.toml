@@ -16,5 +16,17 @@ serde_json = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
 sha3 = "0.10"
 hex = "0.4"
+# Telos -- shared agent completion-loop governance engine, per
+# docs/specs/agent-completion-governance-intent.md (Ptyktos/syndesi). margin's
+# first external git dependency: every other margin-internal crate today is a
+# workspace `path` dependency.
+telos-client = { git = "https://github.com/Ptyktos/telos", rev = "d0e72da532159566703e12e632c341eb2e629696" }
+memoryfold = { git = "https://gitlab.tas.twn.network/twn/ptyktos/memoryfold.git", rev = "9c5aabea98d17f69da0d137c429b3e848859a4cd" }
+# run_intent_for bridges to TelosEngine::gate (async) from margin's currently-
+# fully-sync control-plane loop. No existing runtime anywhere in this crate's
+# call chain (confirmed: no #[tokio::test], no tokio dep before this) -- a
+# fresh one-shot Runtime is the correct bridge here (unlike syndesi's
+# block_in_place, which requires already being inside a runtime).
+tokio = { version = "1", features = ["rt"] }
 
 [dev-dependencies]

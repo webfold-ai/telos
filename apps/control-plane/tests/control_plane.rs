@@ -86,8 +86,14 @@ impl Executor for FakeExecutor {
 
 fn plane_with(executor: FakeExecutor) -> (ControlPlane<FakeExecutor>, Ledger) {
     let engine = PolicyEngine::from_repo(&repo_root()).expect("policy sources parse");
+    let telos = telos_client::TelosEngine::from_repo(&repo_root()).expect("telos policy sources parse");
+    let telos_room_dir = std::env::temp_dir().join(format!(
+        "margin-telos-test-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
     let ledger = Ledger::new(TENANT.parse().unwrap());
-    let plane = ControlPlane::new(agent(), engine, executor);
+    let plane = ControlPlane::new(agent(), engine, executor, telos, &telos_room_dir);
     (plane, ledger)
 }
 

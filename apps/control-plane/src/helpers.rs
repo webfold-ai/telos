@@ -3,11 +3,16 @@
 use sha3::{Digest, Keccak256};
 
 pub fn now_iso() -> String {
-    let secs = std::time::SystemTime::now()
+    iso_from_unix(now_unix())
+}
+
+/// Unix-epoch seconds -- the `at: u64` memoryfold's `RoomStore` (and
+/// therefore Telos's `persist_receipt`) takes for every write.
+pub fn now_unix() -> u64 {
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
-        .unwrap_or(0);
-    iso_from_unix(secs)
+        .unwrap_or(0)
 }
 
 /// Civil-from-days (Howard Hinnant's algorithm), public domain.
