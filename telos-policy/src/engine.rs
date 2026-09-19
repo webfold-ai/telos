@@ -6,8 +6,16 @@
 //! with plain `serde_json` and only ever consulted a `currency_limits` table
 //! by hand; the file's `decisions[].logic` JsonLogic blocks were dead, and no
 //! `zen-engine`/`gorules` crate was a dependency anywhere. This version
-//! evaluates a real JDM decision table (`spend_bands.jdm.json`) through the
-//! real `zen-engine` crate.
+//! evaluates a real JDM decision table through the real `zen-engine` crate.
+//!
+//! The ZEN ruleset is caller-supplied (see `PolicyEngine::from_sources`), not
+//! hardcoded to margin's purpose-scoped dollar bands: discovered wiring
+//! syndesi as Telos's second real caller (2026-09-19) -- syndesi's tool calls
+//! (`read`/`bash`/`write`/...) have no "purpose" in margin's
+//! research/marketing/tooling/settlement sense, so evaluating them against
+//! margin's spend-band table would deny every normal syndesi action outright.
+//! `unlimited.jdm.json` is the real (not faked) JDM table for callers with no
+//! purpose-scoped spend limits configured yet.
 
 use crate::dec::Dec;
 use crate::proposal::{ActionProposal, AgentContext};
@@ -16,10 +24,21 @@ use std::str::FromStr;
 use zen_engine::model::DecisionContent;
 use zen_engine::DecisionEngine;
 
-/// The real JDM decision table bundled with Telos (see module doc). Encodes
-/// the same purpose -> {daily_cap, per_action_cap} spend bands margin's
-/// `currency_limits` table held, now as an actually-evaluated JDM graph.
-const SPEND_BANDS_JDM: &str = include_str!("spend_bands.jdm.json");
+/// margin's real JDM decision table: purpose -> {daily_cap, per_action_cap}
+/// spend bands, the same content its `currency_limits` table held, now
+/// actually evaluated as a JDM graph. Use via `from_repo`/`MARGIN_SPEND_BANDS_JDM`.
+pub const MARGIN_SPEND_BANDS_JDM: &str = include_str!("spend_bands.jdm.json");
+
+/// A real, unconditional-allow JDM table for callers with no purpose-scoped
+/// dollar limits configured. Still a real decision table evaluated through
+/// `zen-engine` -- not a bypass of the ZEN layer, just an honest "no limits
+/// configured yet" ruleset rather than reusing margin's, which doesn't apply.
+pub const UNLIMITED_JDM: &str = include_str!("unlimited.jdm.json");
+
+/// A permit-by-default Cedar ruleset for callers outside margin's money
+/// domain (see the file's own header comment for why margin.cedar's hard
+/// forbids don't apply to e.g. syndesi's coding-agent tool calls).
+pub const DEFAULT_PERMIT_CEDAR: &str = include_str!("../policies/cedar/default-permit.cedar");
 
 /// Where in the stack a decision was made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -88,19 +107,21 @@ pub struct PolicyEngine {
 }
 
 impl PolicyEngine {
-    /// Build the engine from repo files (Cedar source at the given path).
+    /// Build the engine from repo files (Cedar source at the given path),
+    /// using margin's real purpose-scoped spend bands for the ZEN layer.
     /// Fails closed: any parse error is a construction failure — there is no
     /// "degraded allow" mode.
     pub fn from_repo(repo_root: &std::path::Path) -> Result<Self, String> {
         let cedar_src = std::fs::read_to_string(repo_root.join("policies/cedar/margin.cedar"))
             .map_err(|e| format!("cedar source unreadable: {e}"))?;
-        Self::from_sources(&cedar_src)
+        Self::from_sources(&cedar_src, MARGIN_SPEND_BANDS_JDM)
     }
 
-    /// Build from the bundled Cedar source; the ZEN spend-band table is
-    /// always Telos's own bundled `spend_bands.jdm.json` (real JDM, evaluated
-    /// through `zen-engine`, not read ad hoc).
-    pub fn from_sources(cedar_src: &str) -> Result<Self, String> {
+    /// Build from caller-supplied Cedar + ZEN sources. Both are real,
+    /// actually-evaluated rulesets (Cedar via `cedar-policy`, ZEN via
+    /// `zen-engine`) — a caller with no purpose-scoped spend limits should
+    /// pass `UNLIMITED_JDM`, not reuse margin's bands for an unrelated domain.
+    pub fn from_sources(cedar_src: &str, zen_src: &str) -> Result<Self, String> {
         let cedar =
             cedar_policy::PolicySet::from_str(cedar_src).map_err(|e| format!("cedar parse: {e}"))?;
         let zen_engine = DecisionEngine::default();
@@ -108,7 +129,7 @@ impl PolicyEngine {
             cedar,
             cedar_src: cedar_src.into(),
             zen_engine,
-            zen_src: SPEND_BANDS_JDM.into(),
+            zen_src: zen_src.into(),
         })
     }
 
@@ -191,10 +212,10 @@ impl PolicyEngine {
         Decision::allow(versions)
     }
 
-    /// Evaluate the real JDM spend-band table via `zen-engine`.
+    /// Evaluate this engine's configured ZEN table via `zen-engine`.
     async fn eval_zen(&self, prop: &ActionProposal) -> Result<ZenSpendResult, String> {
         let content: DecisionContent =
-            serde_json::from_str(SPEND_BANDS_JDM).map_err(|e| format!("jdm parse: {e}"))?;
+            serde_json::from_str(&self.zen_src).map_err(|e| format!("jdm parse: {e}"))?;
         let decision = self
             .zen_engine
             .create_decision(content.into())
@@ -405,7 +426,7 @@ mod tests {
     /// produces the known-correct decision through zen-engine."
     #[tokio::test]
     async fn zen_evaluates_real_jdm_spend_band() {
-        let engine = PolicyEngine::from_sources(&cedar_src()).unwrap();
+        let engine = PolicyEngine::from_sources(&cedar_src(), MARGIN_SPEND_BANDS_JDM).unwrap();
         let result = engine.eval_zen(&allowed_proposal("research", "0.30")).await.unwrap();
         assert!(result.allowed);
         assert_eq!(result.per_action_cap_usdc, Dec::from_strict("0.50").unwrap());
@@ -419,14 +440,14 @@ mod tests {
 
     #[tokio::test]
     async fn full_stack_allows_within_band() {
-        let engine = PolicyEngine::from_sources(&cedar_src()).unwrap();
+        let engine = PolicyEngine::from_sources(&cedar_src(), MARGIN_SPEND_BANDS_JDM).unwrap();
         let decision = engine.authorize(&agent(), &allowed_proposal("research", "0.30")).await;
         assert!(decision.allowed, "expected allow, got: {}", decision.reason);
     }
 
     #[tokio::test]
     async fn full_stack_denies_over_per_action_cap() {
-        let engine = PolicyEngine::from_sources(&cedar_src()).unwrap();
+        let engine = PolicyEngine::from_sources(&cedar_src(), MARGIN_SPEND_BANDS_JDM).unwrap();
         let decision = engine
             .authorize(&agent(), &allowed_proposal("research", "5.00"))
             .await;
@@ -436,7 +457,7 @@ mod tests {
 
     #[tokio::test]
     async fn full_stack_denies_unscreened_counterparty() {
-        let engine = PolicyEngine::from_sources(&cedar_src()).unwrap();
+        let engine = PolicyEngine::from_sources(&cedar_src(), MARGIN_SPEND_BANDS_JDM).unwrap();
         let mut prop = allowed_proposal("research", "0.30");
         prop.counterparty_screened = false;
         let decision = engine.authorize(&agent(), &prop).await;
@@ -444,5 +465,18 @@ mod tests {
         // Cedar's own forbid-on-unscreened-counterparty rule fires before the
         // Rust-side PnlGate re-check of the same field is ever reached.
         assert_eq!(decision.layer, Some(DecisionLayer::Cedar));
+    }
+
+    /// A non-money caller (e.g. syndesi) using `DEFAULT_PERMIT_CEDAR` +
+    /// `UNLIMITED_JDM` should get a real allow for a purpose margin's own
+    /// spend-band table has never heard of, proving the ruleset really is
+    /// caller-supplied end to end (not just accepted and ignored).
+    #[tokio::test]
+    async fn non_money_caller_allows_arbitrary_purpose_under_default_rulesets() {
+        let engine = PolicyEngine::from_sources(DEFAULT_PERMIT_CEDAR, UNLIMITED_JDM).unwrap();
+        let mut prop = allowed_proposal("syndesi.tool.read", "0.00");
+        prop.estimated_cost_worst_case = Dec::ZERO;
+        let decision = engine.authorize(&agent(), &prop).await;
+        assert!(decision.allowed, "expected allow, got: {}", decision.reason);
     }
 }

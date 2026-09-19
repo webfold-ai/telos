@@ -23,10 +23,22 @@ impl TelosEngine {
         Self { policy }
     }
 
-    /// Load the engine from a Cedar source path (bundled or repo-provided;
-    /// the ZEN spend-band table is always Telos's own bundled real JDM).
+    /// margin's engine: real Cedar policy at `<repo_root>/policies/cedar/margin.cedar`
+    /// plus margin's real purpose-scoped ZEN spend bands.
     pub fn from_repo(repo_root: &std::path::Path) -> Result<Self, String> {
         Ok(Self::new(PolicyEngine::from_repo(repo_root)?))
+    }
+
+    /// A caller outside margin's money domain (e.g. syndesi): permit-by-
+    /// default Cedar, no purpose-scoped ZEN spend limits. Still the same
+    /// real Cedar + zen-engine evaluation, just Telos's bundled default
+    /// rulesets instead of margin's (see `telos_policy::engine`'s module doc
+    /// for why margin's rulesets don't apply outside its money domain).
+    pub fn with_default_rulesets() -> Result<Self, String> {
+        Ok(Self::new(PolicyEngine::from_sources(
+            telos_policy::DEFAULT_PERMIT_CEDAR,
+            telos_policy::UNLIMITED_JDM,
+        )?))
     }
 
     /// Full Cedar -> ZEN -> P&L gate, per `telos-policy::PolicyEngine::authorize`.

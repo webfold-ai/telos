@@ -8,6 +8,9 @@ pub mod proposal;
 pub mod types;
 
 pub use dec::Dec;
-pub use engine::{Decision, DecisionLayer, PolicyEngine};
+pub use engine::{
+    Decision, DecisionLayer, PolicyEngine, DEFAULT_PERMIT_CEDAR, MARGIN_SPEND_BANDS_JDM,
+    UNLIMITED_JDM,
+};
 pub use proposal::{ActionProposal, AgentContext};
 pub use types::Capability;
