@@ -95,7 +95,7 @@ mod tests {
         let dod = DefinitionOfDone::new(vec![check]).unwrap();
         let plan_id = Uuid::new_v4();
         let mut task = Task::new(plan_id, "agent-a", dod);
-        task.dod.checks_mut()[0].apply_verification();
+        task.dod.checks_mut()[0].apply_verification().unwrap();
         task.try_mark_done().unwrap();
 
         let pointer = format!("task={} owner={} status=done", task.id, task.owner);

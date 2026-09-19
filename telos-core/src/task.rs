@@ -178,7 +178,7 @@ mod tests {
     fn try_mark_done_succeeds_once_every_check_is_proved() {
         let dod = DefinitionOfDone::new(vec![passing_check()]).unwrap();
         let mut task = Task::new(Uuid::new_v4(), "agent-a", dod);
-        task.dod.checks_mut()[0].apply_verification();
+        task.dod.checks_mut()[0].apply_verification().unwrap();
         task.try_mark_done().unwrap();
         assert_eq!(*task.status(), TaskStatus::Done);
     }
@@ -187,7 +187,7 @@ mod tests {
     fn try_mark_done_fails_when_one_of_several_checks_is_unproved() {
         let dod = DefinitionOfDone::new(vec![passing_check(), passing_check()]).unwrap();
         let mut task = Task::new(Uuid::new_v4(), "agent-a", dod);
-        task.dod.checks_mut()[0].apply_verification();
+        task.dod.checks_mut()[0].apply_verification().unwrap();
         // checks_mut()[1] left Open.
         let err = task.try_mark_done().unwrap_err();
         assert!(matches!(err, TaskError::UnprovedChecks(v) if v.len() == 1));
@@ -197,7 +197,7 @@ mod tests {
     fn fail_on_refutation_moves_task_to_failed_with_located_boundary() {
         let dod = DefinitionOfDone::new(vec![failing_check()]).unwrap();
         let mut task = Task::new(Uuid::new_v4(), "agent-a", dod);
-        task.dod.checks_mut()[0].apply_verification();
+        task.dod.checks_mut()[0].apply_verification().unwrap();
         assert!(task.fail_on_refutation());
         match task.status() {
             TaskStatus::Failed { reason } => {
