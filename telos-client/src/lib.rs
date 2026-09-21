@@ -14,6 +14,9 @@ use memoryfold::room::core::{Decision as RoomDecision, Drawer, RoomError, RoomSt
 use telos_policy::{ActionProposal, AgentContext, Decision, PolicyEngine};
 use telos_receipt::DecisionReceipt;
 
+pub mod agent_loop_gate;
+pub use agent_loop_gate::TelosPolicyGate;
+
 pub struct TelosEngine {
     policy: PolicyEngine,
 }
