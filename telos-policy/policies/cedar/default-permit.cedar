@@ -68,10 +68,11 @@ permit (
 // Sondera's tree-sitter-bash structured-parse branch and keep only the raw-
 // command fallback branch, since nothing here produces a structured parse.
 // A forbid with less coverage than upstream is safe (it forbids a subset);
-// see each rule's own comment. Separately, `telos-signature`'s own doc
-// discloses a real `hashtrinity::tregex` bug (mid-pattern alternation groups
-// never match) affecting `secrets_stripe_keys`' 3 patterns specifically —
-// same "narrower, not broader" direction, not fixed here either.
+// see each rule's own comment. A related `hashtrinity::tregex` gap (mid-
+// pattern alternation groups never matching — affected secrets_stripe_keys'
+// 3 patterns) was found here and fixed directly in hashtrinity; see
+// telos-signature's own doc and hashtrinity-tregex-mid-pattern-alternation-
+// bug.md for the story.
 //
 // STILL DEFERRED (10 of Sondera's 111 files — the other 36 that needed YARA
 // signature scanning are ABOVE, unblocked by telos-signature): these need an

@@ -18,16 +18,14 @@
 //! **Not wired to any live caller**: same disclosed gap as the Cedar rules themselves — nothing
 //! in `telos-policy::eval_cedar` constructs a `context.signature.*`-shaped `Context` yet.
 //!
-//! **Known limitation, not fixed here**: a real bug in `hashtrinity::tregex` (this workspace's
-//! regex engine) means an alternation group `(a|b)` positioned mid-pattern, with literal text
-//! both before and after it, silently never matches — even a minimal repro like
-//! `sk_(test|live)_[0-9A-Za-z]{24,}` against `"sk_live_..."` fails, while the same alternation at
-//! the start or end of a pattern works. Confirmed against Sondera's real corpus: `secrets_stripe_
-//! keys`' 3 patterns and both rules in `agent_destructive.yar` use this shape and currently never
-//! fire — a coverage gap (fails closed: false negatives, never false positives), not a security
-//! hole, and not something this crate works around. The other 20 `secrets_detection` rules (aws,
-//! gcp, azure, private keys, github/slack/jwt/stripe-adjacent tokens, …) don't use this shape and
-//! are unaffected. Worth reporting to whoever owns `hashtrinity::tregex`.
+//! **Previously a known limitation, now fixed upstream**: `hashtrinity::tregex` had no support for
+//! an alternation group `(a|b)` positioned mid-pattern with literal text both before and after it
+//! (`sk_(test|live)_[0-9A-Za-z]{24,}` against `"sk_live_..."` failed to match) — `secrets_stripe_
+//! keys`' 3 patterns and both rules in `agent_destructive.yar` use exactly this shape. Fixed in
+//! `hashtrinity` directly (real recursive group parsing + Cartesian-product lowering, not worked
+//! around here — see that repo's own commit and hashtrinity-tregex-mid-pattern-alternation-bug.md
+//! for the full story). No code in this crate changed; a `cargo update -p hashtrinity` picks up
+//! the fix since the dependency is an unpinned `branch = "main"` git source.
 
 mod meta;
 
