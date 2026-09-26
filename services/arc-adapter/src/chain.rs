@@ -190,21 +190,24 @@ impl ChainClient for TestnetChainClient {
             return Err(ArcError::MainnetRefused(signed.tx.chain_id));
         }
         let idem = idempotency_uuid_from_digest(&signed.tx.action_digest);
-        let stdout = run_circle(&[
-            "wallet",
-            "transfer",
-            &signed.tx.to,
-            "--amount",
-            &signed.tx.amount_usdc,
-            "--address",
-            &signed.tx.from,
-            "--chain",
-            self.cli.chain_arg,
-            "--idempotency-key",
-            &idem,
-            "-o",
-            "json",
-        ])?;
+        let stdout = run_circle(
+            &[
+                "wallet",
+                "transfer",
+                &signed.tx.to,
+                "--amount",
+                &signed.tx.amount_usdc,
+                "--address",
+                &signed.tx.from,
+                "--chain",
+                self.cli.chain_arg,
+                "--idempotency-key",
+                &idem,
+                "-o",
+                "json",
+            ],
+            self.cli.timeout,
+        )?;
         #[derive(Debug, Deserialize)]
         struct TransferEnv {
             data: CircleTx,

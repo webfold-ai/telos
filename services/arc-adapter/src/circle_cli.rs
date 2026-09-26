@@ -24,9 +24,11 @@ use crate::{
 };
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::process::Command;
+use std::io::Read;
+use std::process::{Command, Output, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
+use wait_timeout::ChildExt;
 
 /// Resolve the circle binary: $CIRCLE_BIN override, else the installed path,
 /// else bare `circle` (PATH-dependent, dev convenience).
@@ -42,9 +44,15 @@ fn circle_bin() -> String {
     "circle".to_string()
 }
 
-/// Run the CLI and capture stdout, failing loudly with stderr on non-zero.
-pub(crate) fn run_circle(args: &[&str]) -> Result<String, ArcError> {
-    let out = Command::new(circle_bin())
+/// Run the CLI with a real, enforced deadline and capture stdout, failing
+/// loudly with stderr on non-zero. Previously this used a bare
+/// `Command::output()` with no bound at all — a hang in the Circle CLI/API
+/// (not a clean error) blocked the calling thread indefinitely, and the
+/// `timeout: Duration` field on `CircleCliClient` was declared but never
+/// actually applied anywhere. `timeout` is threaded in from the caller (the
+/// client's own configured `self.timeout`) rather than hardcoded here.
+pub(crate) fn run_circle(args: &[&str], timeout: Duration) -> Result<String, ArcError> {
+    let mut child = Command::new(circle_bin())
         .args(args)
         .env(
             "PATH",
@@ -55,8 +63,41 @@ pub(crate) fn run_circle(args: &[&str]) -> Result<String, ArcError> {
                 std::env::var("PATH").unwrap_or_default()
             ),
         )
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| ArcError::BroadcastFailed(format!("spawn circle: {e}")))?;
+
+    let out: Output = match child
+        .wait_timeout(timeout)
+        .map_err(|e| ArcError::BroadcastFailed(format!("waiting on circle: {e}")))?
+    {
+        Some(status) => {
+            let mut stdout = Vec::new();
+            let mut stderr = Vec::new();
+            if let Some(mut s) = child.stdout.take() {
+                let _ = s.read_to_end(&mut stdout);
+            }
+            if let Some(mut s) = child.stderr.take() {
+                let _ = s.read_to_end(&mut stderr);
+            }
+            Output {
+                status,
+                stdout,
+                stderr,
+            }
+        }
+        None => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(ArcError::BroadcastFailed(format!(
+                "circle {} timed out after {:?}",
+                args.first().unwrap_or(&"?"),
+                timeout
+            )));
+        }
+    };
+
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
         let outn = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -156,18 +197,21 @@ impl CircleCliClient {
     }
 
     pub(crate) fn list_transactions(&self, address: &str) -> Result<Vec<CircleTx>, ArcError> {
-        let stdout = run_circle(&[
-            "transaction",
-            "list",
-            "--address",
-            address,
-            "--chain",
-            self.chain_arg,
-            "--limit",
-            "50",
-            "-o",
-            "json",
-        ])?;
+        let stdout = run_circle(
+            &[
+                "transaction",
+                "list",
+                "--address",
+                address,
+                "--chain",
+                self.chain_arg,
+                "--limit",
+                "50",
+                "-o",
+                "json",
+            ],
+            self.timeout,
+        )?;
         let env: TxListEnvelope = serde_json::from_str(&stdout)
             .map_err(|e| ArcError::UnverifiedReceipt(format!("tx list parse: {e}")))?;
         Ok(env.data.transactions)
@@ -175,16 +219,19 @@ impl CircleCliClient {
 
     /// Fetch a wallet's native + ERC-20 USDC balance as a decimal string.
     pub fn usdc_balance(&self, address: &str) -> Result<String, ArcError> {
-        let stdout = run_circle(&[
-            "wallet",
-            "balance",
-            "--address",
-            address,
-            "--chain",
-            self.chain_arg,
-            "-o",
-            "json",
-        ])?;
+        let stdout = run_circle(
+            &[
+                "wallet",
+                "balance",
+                "--address",
+                address,
+                "--chain",
+                self.chain_arg,
+                "-o",
+                "json",
+            ],
+            self.timeout,
+        )?;
         // Live shape (verified 2026-09-14):
         // data.balances[] = { amount, token: { symbol, isNative, ... } }
         // Arc carries USDC as the native token; the ERC-20-style entry is a
@@ -249,21 +296,24 @@ impl ChainClient for CircleCliClient {
             return Err(ArcError::MainnetRefused(tx.chain_id));
         }
         let idem = idempotency_uuid_from_digest(&tx.action_digest);
-        let stdout = run_circle(&[
-            "wallet",
-            "transfer",
-            &tx.to,
-            "--amount",
-            &tx.amount_usdc,
-            "--address",
-            &tx.from,
-            "--chain",
-            self.chain_arg,
-            "--idempotency-key",
-            &idem,
-            "-o",
-            "json",
-        ])?;
+        let stdout = run_circle(
+            &[
+                "wallet",
+                "transfer",
+                &tx.to,
+                "--amount",
+                &tx.amount_usdc,
+                "--address",
+                &tx.from,
+                "--chain",
+                self.chain_arg,
+                "--idempotency-key",
+                &idem,
+                "-o",
+                "json",
+            ],
+            self.timeout,
+        )?;
         // Live transfer response (verified 2026-09-14) wraps the tx in
         // {"data": {...}} — parse the envelope, not the bare tx.
         #[derive(Debug, Deserialize)]

@@ -13,5 +13,12 @@ uuid = { version = "1", features = ["v4", "serde"] }
 sha2 = "0.10"
 hex = "0.4"
 margin-ledger = { path = "../ledger" }
+# This crate's `timeout: Duration` field on CircleCliClient was declared but
+# never applied to the underlying Command::output() call — a hang in the
+# Circle CLI/API blocked the calling thread indefinitely. No async runtime
+# here, so this is the minimal sync primitive (wraps Child::wait_timeout),
+# not a new tokio dependency. Same fix applied in the sibling
+# ptyktos-settlement crate's own CircleCliClient.
+wait-timeout = "0.2"
 
 [dev-dependencies]
