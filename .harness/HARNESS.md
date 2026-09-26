@@ -1,6 +1,6 @@
-# Harness — Scaffold Telos: a shared agent completion-loop governance engine as a Cargo workspace of telos-workorder, telos-policy, telos-receipt, telos-client crates, per the approved plan at /home/ctown/.claude/plans/ancient-swimming-mango.md
+# Harness — add telos-injection: port sentryfold's prompt-injection detection into the telos workspace
 
-repo: /home/ctown/projects/twn-group/telos · phase: Planning
+repo: /home/ctown/projects/.agent-work/scratch/claude-1000/-home-ctown-projects/7061523c-4401-425a-aac9-af39eb49ae49/scratchpad/telos-merge · phase: Planning
 
 status: **FRESH**
 
@@ -32,4 +32,6 @@ status: **FRESH**
 
 ## Verification steps
 
-_No executable steps were derived for this repo root (no Cargo.toml orpackage.json). `verify` will report that nothing was verified — it willnot report a pass._
+- **V1** [advisory] rustfmt clean — `cargo fmt --all -- --check`
+- **V2** [advisory] clippy clean — `cargo clippy --all-targets -- -D warnings`
+- **V3** [blocking] tests pass — `cargo test --quiet`
