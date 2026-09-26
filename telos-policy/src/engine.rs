@@ -479,4 +479,87 @@ mod tests {
         let decision = engine.authorize(&agent(), &prop).await;
         assert!(decision.allowed, "expected allow, got: {}", decision.reason);
     }
+
+    /// The coding-agent rules ported from Ptyktos/sondera-coding-agent-hooks (see
+    /// `DEFAULT_PERMIT_CEDAR`'s own header) are real, evaluable Cedar — not just
+    /// text that happens to parse. Exercised directly against `cedar_policy`
+    /// rather than through `PolicyEngine::authorize`/`eval_cedar`, because
+    /// `eval_cedar`'s `Context::from_pairs` only ever builds margin's own P&L
+    /// fields (see that file's own "NOT YET WIRED" note) — there is no real
+    /// caller yet that constructs a `resource.name == "shell_command"` +
+    /// `context.command` request. This proves the ported rules themselves are
+    /// correct against the shape they document, independent of that gap.
+    #[test]
+    fn ported_coding_agent_rule_denies_a_real_rm_rf_and_allows_a_benign_command() {
+        use cedar_policy::{
+            Authorizer, Context, Decision, Entities, Entity, EntityId, EntityTypeName, EntityUid,
+            PolicySet, Request, RestrictedExpression,
+        };
+        use std::collections::{HashMap, HashSet};
+        use std::str::FromStr as _;
+
+        let policies = PolicySet::from_str(DEFAULT_PERMIT_CEDAR).unwrap();
+
+        let agent_type = EntityTypeName::from_str("Margin::Agent").unwrap();
+        let principal_uid =
+            EntityUid::from_type_name_and_id(agent_type, EntityId::new("agent-t1"));
+        let principal = Entity::new_no_attrs(principal_uid.clone(), HashSet::new());
+
+        let action_uid = EntityUid::from_type_name_and_id(
+            EntityTypeName::from_str("Action").unwrap(),
+            EntityId::new("invoke"),
+        );
+        let action = Entity::new_no_attrs(action_uid.clone(), HashSet::new());
+
+        let capability_type = EntityTypeName::from_str("Margin::Capability").unwrap();
+
+        let build_request = |command: &str| {
+            let resource_uid = EntityUid::from_type_name_and_id(
+                capability_type.clone(),
+                EntityId::new("shell_command"),
+            );
+            let mut r_attrs: HashMap<String, RestrictedExpression> = HashMap::new();
+            r_attrs.insert(
+                "name".into(),
+                RestrictedExpression::new_string("shell_command".into()),
+            );
+            let resource = Entity::new(resource_uid.clone(), r_attrs, HashSet::new()).unwrap();
+            let entities = Entities::from_entities(
+                [principal.clone(), resource, action.clone()],
+                None,
+            )
+            .unwrap();
+            let ctx = Context::from_pairs([(
+                "command".into(),
+                RestrictedExpression::new_string(command.into()),
+            )])
+            .unwrap();
+            let request = Request::new(
+                principal_uid.clone(),
+                action_uid.clone(),
+                resource_uid,
+                ctx,
+                None,
+            )
+            .unwrap();
+            (request, entities)
+        };
+
+        let (deny_request, deny_entities) = build_request("rm -rf /tmp/whatever");
+        let deny_answer = Authorizer::new().is_authorized(&deny_request, &policies, &deny_entities);
+        assert_eq!(
+            deny_answer.decision(),
+            Decision::Deny,
+            "forbid-rm-rf should deny a real `rm -rf` command"
+        );
+
+        let (allow_request, allow_entities) = build_request("git status");
+        let allow_answer =
+            Authorizer::new().is_authorized(&allow_request, &policies, &allow_entities);
+        assert_eq!(
+            allow_answer.decision(),
+            Decision::Allow,
+            "a benign command must not be caught by the ported rules"
+        );
+    }
 }
