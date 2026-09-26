@@ -18,7 +18,7 @@
 //! purpose-scoped spend limits configured yet.
 
 use crate::dec::Dec;
-use crate::proposal::{ActionProposal, AgentContext};
+use crate::proposal::{ActionProposal, AgentContext, ToolCallProposal};
 use std::collections::HashMap;
 use std::str::FromStr;
 use zen_engine::model::DecisionContent;
@@ -370,6 +370,132 @@ impl PolicyEngine {
         let ans = Authorizer::new().is_authorized(&request, &self.cedar, &entities);
         Ok(matches!(ans.decision(), Decision::Allow))
     }
+
+    /// Cedar-only evaluation of a coding-agent tool call — the `default-permit.cedar` header's
+    /// own "NOT YET WIRED" gap, now wired. No ZEN/P&L layer: a tool call has no $ concept, so
+    /// `authorize` (margin's three-layer stack) doesn't apply here and this never touches its
+    /// entity-construction code (see `ToolCallProposal`'s own doc for why they're separate).
+    pub fn authorize_tool_call(&self, agent: &AgentContext, tool: &ToolCallProposal) -> Decision {
+        let mut versions = HashMap::new();
+        versions.insert("cedar".into(), short_hash(&self.cedar_src));
+        match self.eval_cedar_tool_call(agent, tool) {
+            Ok(true) => Decision::allow(versions),
+            Ok(false) => {
+                Decision::deny(DecisionLayer::Cedar, "cedar policy denies").with_versions(versions)
+            }
+            Err(e) => Decision::deny(DecisionLayer::Cedar, format!("cedar eval error: {e}"))
+                .with_versions(versions),
+        }
+    }
+
+    fn eval_cedar_tool_call(&self, agent: &AgentContext, tool: &ToolCallProposal) -> Result<bool, String> {
+        use cedar_policy::{
+            Authorizer, Decision, Entities, Entity, EntityId, EntityTypeName, EntityUid, Request,
+            RestrictedExpression,
+        };
+        use std::collections::HashSet;
+
+        let rx = |s: String| RestrictedExpression::new_string(s);
+
+        // Principal: Margin::Agent, same hardcoded type as `eval_cedar` (see that method's own
+        // note — a caller-neutral schema is Phase 2+ work this doesn't attempt either). No
+        // attributes: none of the ported coding-agent rules reference `principal.*`.
+        let agent_type = "Margin::Agent"
+            .parse::<EntityTypeName>()
+            .map_err(|e| e.to_string())?;
+        let agent_eid = EntityId::new(format!("agent-{}", agent.tenant_id));
+        let principal_uid = EntityUid::from_type_name_and_id(agent_type, agent_eid);
+        let principal = Entity::new_no_attrs(principal_uid.clone(), HashSet::new());
+
+        // Resource: Margin::Capability, `name` = the tool kind (e.g. "shell_command") — the
+        // `resource.name == "..."` convention every ported rule in default-permit.cedar checks.
+        let capability_type = "Margin::Capability"
+            .parse::<EntityTypeName>()
+            .map_err(|e| e.to_string())?;
+        let resource_uid =
+            EntityUid::from_type_name_and_id(capability_type, EntityId::new(tool.resource_name));
+        let mut r_attrs: HashMap<String, RestrictedExpression> = HashMap::new();
+        r_attrs.insert("name".into(), rx(tool.resource_name.to_string()));
+        let resource = Entity::new(resource_uid.clone(), r_attrs, HashSet::new())
+            .map_err(|e| e.to_string())?;
+
+        let action_uid = EntityUid::from_type_name_and_id(
+            "Action".parse::<EntityTypeName>().map_err(|e| e.to_string())?,
+            EntityId::new("invoke"),
+        );
+        let action = Entity::new_no_attrs(action_uid.clone(), HashSet::new());
+
+        let entities = Entities::from_entities([principal, resource, action], None)
+            .map_err(|e| e.to_string())?;
+
+        // Context: only the fields the tool call actually carries. `path_normalized` is derived
+        // via `normalize_path`, matching Sondera's own documented semantics for that field.
+        let mut ctx_pairs: Vec<(String, RestrictedExpression)> = Vec::new();
+        if let Some(c) = &tool.command {
+            ctx_pairs.push(("command".into(), rx(c.clone())));
+        }
+        if let Some(p) = &tool.path {
+            ctx_pairs.push(("path".into(), rx(p.clone())));
+            ctx_pairs.push(("path_normalized".into(), rx(normalize_path(p))));
+        }
+        if let Some(u) = &tool.url {
+            ctx_pairs.push(("url".into(), rx(u.clone())));
+        }
+        if !tool.signature_categories.is_empty() || tool.signature_severity > 0 {
+            let mut sig: HashMap<String, RestrictedExpression> = HashMap::new();
+            sig.insert(
+                "categories".into(),
+                RestrictedExpression::new_set(
+                    tool.signature_categories
+                        .iter()
+                        .map(|c| rx(c.clone()))
+                        .collect::<Vec<_>>(),
+                ),
+            );
+            sig.insert(
+                "severity".into(),
+                RestrictedExpression::new_long(tool.signature_severity),
+            );
+            ctx_pairs.push((
+                "signature".into(),
+                RestrictedExpression::new_record(sig).map_err(|e| e.to_string())?,
+            ));
+        }
+        let ctx = cedar_policy::Context::from_pairs(ctx_pairs).map_err(|e| e.to_string())?;
+
+        let request = Request::new(
+            principal_uid,
+            action_uid,
+            resource_uid,
+            ctx,
+            None::<&cedar_policy::Schema>,
+        )
+        .map_err(|e| e.to_string())?;
+
+        let ans = Authorizer::new().is_authorized(&request, &self.cedar, &entities);
+        Ok(matches!(ans.decision(), Decision::Allow))
+    }
+}
+
+/// Lexical-only path normalization matching Sondera's own documented `path_normalized` semantics
+/// (`base.cedarschema`'s `FileOperationContext`): folds `\` to `/`, collapses repeated `/`,
+/// lowercases. Does NOT canonicalize, resolve symlinks, expand variables, or erase `..` segments.
+fn normalize_path(path: &str) -> String {
+    let folded = path.replace('\\', "/");
+    let mut collapsed = String::with_capacity(folded.len());
+    let mut last_was_slash = false;
+    for c in folded.chars() {
+        if c == '/' {
+            if last_was_slash {
+                continue;
+            }
+            last_was_slash = true;
+        } else {
+            last_was_slash = false;
+        }
+        collapsed.push(c);
+    }
+    collapsed.to_lowercase()
 }
 
 struct ZenSpendResult {
@@ -655,5 +781,49 @@ mod tests {
             Decision::Allow,
             "no signature findings at all must not trip any web_fetch rule"
         );
+    }
+
+    /// THE gap this closes: `authorize_tool_call` is the real, PUBLIC caller path -- not another
+    /// bespoke `cedar_policy::Authorizer` call built by the test like the two tests above (those
+    /// proved the ported CONTENT was correct; this proves the wiring a real caller like
+    /// ptyktos-coding-agent's gate.rs would actually use is correct too).
+    #[test]
+    fn authorize_tool_call_denies_a_real_rm_rf_and_allows_a_benign_command() {
+        let engine = PolicyEngine::from_sources(DEFAULT_PERMIT_CEDAR, UNLIMITED_JDM).unwrap();
+
+        let deny = engine.authorize_tool_call(
+            &agent(),
+            &ToolCallProposal::shell_command("rm -rf /tmp/whatever"),
+        );
+        assert!(!deny.allowed, "rm -rf must be denied: {}", deny.reason);
+        assert_eq!(deny.layer, Some(DecisionLayer::Cedar));
+
+        let allow = engine.authorize_tool_call(&agent(), &ToolCallProposal::shell_command("git status"));
+        assert!(allow.allowed, "a benign command must be allowed: {}", allow.reason);
+    }
+
+    #[test]
+    fn authorize_tool_call_denies_on_a_real_signature_category() {
+        let engine = PolicyEngine::from_sources(DEFAULT_PERMIT_CEDAR, UNLIMITED_JDM).unwrap();
+
+        let tool = ToolCallProposal::web_fetch("https://paste.example/abc")
+            .with_signature(vec!["exfiltration".to_string()], 3);
+        let deny = engine.authorize_tool_call(&agent(), &tool);
+        assert!(!deny.allowed, "a fetch flagged exfiltration must be denied: {}", deny.reason);
+
+        let clean = ToolCallProposal::web_fetch("https://docs.rs/serde")
+            .with_signature(vec![], 0);
+        let allow = engine.authorize_tool_call(&agent(), &clean);
+        assert!(allow.allowed, "a clean fetch must be allowed: {}", allow.reason);
+    }
+
+    #[test]
+    fn authorize_tool_call_uses_path_normalized_for_ssh_key_reads() {
+        let engine = PolicyEngine::from_sources(DEFAULT_PERMIT_CEDAR, UNLIMITED_JDM).unwrap();
+        // Mixed case + backslashes: real-world Windows-style input that normalize_path folds to
+        // the lowercase forward-slash form lol-forbid-read-ssh-private-keys.cedar matches on.
+        let tool = ToolCallProposal::file_read(r"C:\Users\dev\.SSH\id_rsa");
+        let deny = engine.authorize_tool_call(&agent(), &tool);
+        assert!(!deny.allowed, "reading an SSH private key must be denied: {}", deny.reason);
     }
 }

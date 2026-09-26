@@ -77,3 +77,112 @@ impl ActionProposal {
         }
     }
 }
+
+/// A coding-agent tool call under authorization — the `resource.name` + raw-string/`signature`
+/// context-bag shape `default-permit.cedar`'s own header documents, and the "NOT YET WIRED" half
+/// that closes: `PolicyEngine::authorize_tool_call` builds a real `cedar_policy::Context` from
+/// this instead of `eval_cedar`'s hardcoded margin P&L fields.
+///
+/// A SEPARATE type from `ActionProposal`, not a 5th caller shape squeezed into it, for two
+/// concrete reasons: (1) `Capability::read_only(name)` prefixes `"local.{name}"` — reusing it
+/// would make `resource.name` read `"local.shell_command"`, not `"shell_command"`, silently
+/// breaking every ported Cedar rule's `resource.name == "shell_command"` check; (2)
+/// `ActionProposal`'s fields (cost/profit/attribution/rollback/…) have no meaning for a tool call
+/// and forcing `zero_cost`-style defaults through them just to reach Cedar is indirection with no
+/// payoff, since `authorize_tool_call` skips the ZEN/P&L layers entirely (a tool call has no $
+/// concept — see this struct's own construction, no analog to `estimated_cost_worst_case` exists).
+#[derive(Debug, Clone)]
+pub struct ToolCallProposal {
+    pub(crate) resource_name: &'static str,
+    pub(crate) command: Option<String>,
+    pub(crate) path: Option<String>,
+    pub(crate) url: Option<String>,
+    pub(crate) signature_categories: Vec<String>,
+    pub(crate) signature_severity: i64,
+}
+
+impl ToolCallProposal {
+    pub fn shell_command(command: impl Into<String>) -> Self {
+        Self {
+            resource_name: "shell_command",
+            command: Some(command.into()),
+            path: None,
+            url: None,
+            signature_categories: Vec::new(),
+            signature_severity: 0,
+        }
+    }
+
+    pub fn file_read(path: impl Into<String>) -> Self {
+        Self::file_op("file_read", path)
+    }
+    pub fn file_write(path: impl Into<String>) -> Self {
+        Self::file_op("file_write", path)
+    }
+    pub fn file_edit(path: impl Into<String>) -> Self {
+        Self::file_op("file_edit", path)
+    }
+    pub fn file_delete(path: impl Into<String>) -> Self {
+        Self::file_op("file_delete", path)
+    }
+    pub fn file_operation_result(path: impl Into<String>) -> Self {
+        Self::file_op("file_operation_result", path)
+    }
+
+    fn file_op(resource_name: &'static str, path: impl Into<String>) -> Self {
+        Self {
+            resource_name,
+            command: None,
+            path: Some(path.into()),
+            url: None,
+            signature_categories: Vec::new(),
+            signature_severity: 0,
+        }
+    }
+
+    pub fn web_fetch(url: impl Into<String>) -> Self {
+        Self {
+            resource_name: "web_fetch",
+            command: None,
+            path: None,
+            url: Some(url.into()),
+            signature_categories: Vec::new(),
+            signature_severity: 0,
+        }
+    }
+
+    pub fn web_fetch_output(url: impl Into<String>) -> Self {
+        Self {
+            resource_name: "web_fetch_output",
+            command: None,
+            path: None,
+            url: Some(url.into()),
+            signature_categories: Vec::new(),
+            signature_severity: 0,
+        }
+    }
+
+    /// The ported `_prompt`-suffixed Cedar rules (`forbid-prompt-injection`, etc.) check only
+    /// `context.signature.*` — Sondera's own `Prompt` action carries no raw-text context field
+    /// these rules reference, so there is no raw string to accept here; call `.with_signature`
+    /// with the result of scanning the prompt text yourself.
+    pub fn prompt() -> Self {
+        Self {
+            resource_name: "prompt",
+            command: None,
+            path: None,
+            url: None,
+            signature_categories: Vec::new(),
+            signature_severity: 0,
+        }
+    }
+
+    /// Attach YARA-class signature findings (e.g. from `telos_signature::scan(text)`) — the
+    /// `context.signature.categories`/`.severity` the 36 sangsec-backed ported rules check.
+    #[must_use]
+    pub fn with_signature(mut self, categories: Vec<String>, severity: i64) -> Self {
+        self.signature_categories = categories;
+        self.signature_severity = severity;
+        self
+    }
+}
