@@ -17,3 +17,7 @@ run/*
 apps/marketing/.next/
 apps/marketing/node_modules/
 apps/marketing/out/
+
+# python bytecode cache
+__pycache__/
+*.pyc
