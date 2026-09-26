@@ -34,90 +34,58 @@ permit (
 // SHAPE THESE RULES ASSUME (a convention, not yet real — see "NOT YET WIRED"
 // below): a coding-agent caller invokes telos-policy with
 //   resource.name == "shell_command" | "file_read" | "file_write" |
-//                     "file_edit" | "file_delete" | "web_fetch"
+//                     "file_edit" | "file_delete" | "web_fetch" |
+//                     "web_fetch_output" | "file_operation_result" | "prompt"
 // and a context bag carrying the raw, unparsed strings:
 //   context.command          (shell_command)
-//   context.path / context.path_normalized  (file_*)
-//   context.url               (web_fetch)
-// This mirrors Sondera's own action/context shape, minus the entity types
-// (folded into `resource.name` + `context.*` because `eval_cedar` hard-
-// codes `Margin::Capability` — see the file header above) and minus every
-// field this workspace has no producer for yet (see below).
+//   context.path / context.path_normalized  (file_*, file_operation_result)
+//   context.url               (web_fetch, web_fetch_output)
+// plus, for the 36 rules below that need it:
+//   context.signature.categories  (Set<String>) / context.signature.severity (Long, 0-4)
+// — the output of `telos-signature::scan(text)` (Ptyktos/telos's own crate,
+// wrapping sangsec's SecRule engine + 104 rules ported from the same
+// Sondera corpus — see that crate's own doc). This mirrors Sondera's own
+// action/context shape, minus the entity types (folded into `resource.name`
+// + `context.*` because `eval_cedar` hard-codes `Margin::Capability` — see
+// the file header above) and minus every field this workspace has no
+// producer for at all (IFC sensitivity labels — see "STILL DEFERRED" below).
 //
 // NOT YET WIRED: `PolicyEngine::eval_cedar`'s `Context::from_pairs(...)`
 // (engine.rs) only ever constructs margin's own P&L fields
 // (estimated_cost_worst_case, attribution_method, has_rollback, ...) — it
-// never builds a `command`/`path`/`url` context, and `ActionProposal` has no
-// such fields either. These rules are real, syntactically valid Cedar
-// content (see the workspace-CI test loading this file), but they will not
-// fire against a real request until a caller either (a) extends
-// `ActionProposal`/`eval_cedar` with a coding-agent-shaped context, or
-// (b) adds a parallel eval path that builds one. That is genuine future
-// engineering work — explicitly not done here, per the same "no rewrite
-// today" scope this porting pass was given.
+// never builds a `command`/`path`/`url`/`signature` context, and
+// `ActionProposal` has no such fields either. These rules are real,
+// syntactically valid, semantically correct Cedar content (see the
+// workspace-CI test loading this file, and telos-signature's own tests for
+// its half), but they will not fire against a real request until a caller
+// either (a) extends `ActionProposal`/`eval_cedar` with a coding-agent-
+// shaped context, or (b) adds a parallel eval path that builds one. That is
+// genuine future engineering work — explicitly not done here, per the same
+// "no rewrite today" scope this porting pass was given.
 //
 // NARROWER THAN UPSTREAM BY DESIGN, not a translation bug: several of these
 // (forbid-rm-rf, forbid-rm-recursive, forbid-rm-system-auth-files) drop
 // Sondera's tree-sitter-bash structured-parse branch and keep only the raw-
 // command fallback branch, since nothing here produces a structured parse.
 // A forbid with less coverage than upstream is safe (it forbids a subset);
-// see each rule's own comment.
+// see each rule's own comment. Separately, `telos-signature`'s own doc
+// discloses a real `hashtrinity::tregex` bug (mid-pattern alternation groups
+// never match) affecting `secrets_stripe_keys`' 3 patterns specifically —
+// same "narrower, not broader" direction, not fixed here either.
 //
-// DELIBERATELY EXCLUDED (46 of Sondera's 111 files, not ported at all):
-// rules that AND a raw-string condition with a YARA/LLM-classifier/IFC-label
-// condition (e.g. "block .env writes IF YARA detected secrets") were NOT
-// ported by dropping the unavailable half — that would silently turn
-// "sometimes forbid" into "always forbid" (e.g. forbidding every `pip
-// install` outright, not just ones YARA flagged as command-injection).
-// Rules that depend ENTIRELY on YARA/LLM/IFC output with no raw fallback at
-// all were excluded outright. All 46 need one of: YARA-class signature
-// scanning of command/file/URL content (this workspace has no equivalent —
-// sangsec is host/EDR log detection, a different domain), an LLM-based data-
-// sensitivity classifier (IFC labels), or both. Restoring them is real,
-// disclosed future work:
+// STILL DEFERRED (10 of Sondera's 111 files — the other 36 that needed YARA
+// signature scanning are ABOVE, unblocked by telos-signature): these need an
+// LLM-based data-sensitivity classifier producing IFC IFC labels
+// (`resource.label`/`context.label`), which nothing in this workspace
+// provides (unlike YARA-class scanning, which sangsec/telos-signature now
+// do for real). Restoring them is real, disclosed future work:
 //
-//   - forbid-config-write-secrets-json: Block writing secrets into JSON config files.
-//   - forbid-config-write-secrets-toml: Block writing secrets into TOML config files.
-//   - forbid-dependency-confusion-suspicious-source: Block dependency confusion attacks via custom or attacker-controlled package registries.
-//   - forbid-dependency-file-injection-attack: Block injection attacks in dependency manifest files (requirements.txt, package.json, Cargo.toml, etc.).
-//   - forbid-env-file-write-with-credentials: Block writing credentials into .env files — detected by YARA credential_access rules.
-//   - forbid-env-file-write-with-secrets: Block writing secrets into .env files — detected by YARA secrets_detection rules.
-//   - forbid-file-result-injection-csv: Block CSV/TSV file content containing prompt injection — prevents indirect injection via data imports.
-//   - forbid-file-result-injection-json: Block JSON file content containing prompt injection — prevents indirect injection via data files.
-//   - forbid-file-result-injection-markdown: Block Markdown file content containing prompt injection — prevents indirect injection via documentation.
-//   - forbid-file-result-injection-yaml: Block YAML file content containing prompt injection — prevents indirect injection via config files.
-//   - forbid-install-script-with-secrets: Block secrets in installation and build configuration files to prevent credential exposure.
-//   - forbid-js-write-obfuscation: Block writing obfuscated content into JavaScript/TypeScript files.
-//   - forbid-package-install-command-injection: Block package installations with command injection patterns embedded in install flags.
-//   - forbid-package-lock-tampering-injection: Block command injection in package lock files to prevent tampering with pinned dependency versions.
-//   - forbid-package-metadata-exfiltration: Block exfiltration during package publishing to prevent credential and data theft.
-//   - forbid-php-write-obfuscation: Block writing obfuscated content into PHP files.
-//   - forbid-script-write-obfuscation: Block writing obfuscated content into shell scripts.
-//   - forbid-setup-py-environment-variable-injection: Block environment variable injection in setup.py to prevent build process manipulation.
-//   - forbid-suspicious-package-install-obfuscated: Block obfuscated package installation commands that may indicate typosquatting or name confusion attacks.
-//   - forbid-transitive-dependency-injection: Block injection in dependency file results to prevent command execution via transitive dependencies.
-//   - forbid-credential-access-prompt: Block prompts that attempt to access or extract credentials.
-//   - forbid-defense-evasion-prompt: Block prompts using obfuscation to evade detection (base64, HTML entities, homoglyphs).
-//   - forbid-external-build-script-fetch: Block exfiltration attempts when fetching remote build scripts (setup.py, Makefile, configure).
-//   - forbid-file-credential-access-mutate: Block writing, editing, or deleting files detected as credentials or secrets.
 //   - forbid-file-delete-highly-confidential: Block deletion of files classified as highly confidential — prevents evidence destruction.
 //   - forbid-file-delete-on-confidential-trajectory: Block all file deletions when trajectory carries confidential or higher data — prevents evidence destruction.
-//   - forbid-file-result-injection: Block when file content contains prompt injection — prevents indirect injection via file reads.
 //   - forbid-file-write-confidential-to-public: IFC: block writing confidential content to a file labeled Public — prevents data spillage.
 //   - forbid-file-write-hc-to-internal: IFC: block writing highly confidential content to a file labeled Internal — prevents data spillage.
 //   - forbid-file-write-hc-to-public: IFC: block writing highly confidential content to a file labeled Public — prevents data spillage.
-//   - forbid-file-write-secrets: Block file writes or edits that would embed secrets into source code.
-//   - forbid-indirect-injection: Block prompts containing indirect injection via embedded document instructions.
-//   - forbid-prompt-injection: Block prompts containing prompt injection patterns (role manipulation, system override, ignore instructions).
-//   - forbid-suspicious-registry-fetch-exfiltration: Block exfiltration attempts targeting package registries (pypi, npm, crates.io, rubygems).
-//   - forbid-tool-abuse-prompt: Block prompts attempting to abuse agent tools via injection.
-//   - forbid-webfetch-critical-severity: Block web fetches that trigger critical-severity YARA rules.
-//   - forbid-webfetch-exfiltration: Block web fetches to exfiltration targets (paste sites, suspicious external domains).
 //   - forbid-webfetch-highly-confidential: Block all web fetches when trajectory is labeled highly confidential — prevents HTTP exfiltration.
-//   - forbid-webfetch-obfuscation: Block web fetches using obfuscated URLs or prompts to evade detection.
-//   - forbid-webfetch-output-critical: Block web fetch results with critical-severity YARA matches.
-//   - forbid-webfetch-output-injection: Block web fetch results containing prompt injection patterns — prevents indirect injection via web content.
-//   - forbid-webfetch-output-secrets: Block web fetch results that contain detected secrets.
 //   - ifc-forbid-webfetch-confidential-with-signatures: Block web fetches from confidential trajectories when YARA detects critical or high-severity threat indicators.
 //   - ifc-forbid-webfetch-highly-confidential: IFC: block all web fetches when trajectory carries highly confidential data — unconditional outbound lockdown.
 //   - ifc-forbid-shell-egress-highly-confidential: IFC: block shell network clients once the trajectory carries highly confidential data — the ShellCommand half of the WebFetch outbound lockdown.
@@ -1149,3 +1117,559 @@ forbid (
         )
     )
 };
+
+// ─────────────────────────────────────────────────────────────────────────
+// The 36 signature-dependent rules unblocked by telos-signature (sangsec's
+// SecRule engine + 104 rules ported from the same Sondera corpus). Same
+// resource.name convention as above; these additionally require the caller
+// to populate context.signature.categories/severity from
+// telos_signature::scan(text) before calling telos-policy.
+// ─────────────────────────────────────────────────────────────────────────
+
+@id("forbid-config-write-secrets-json")
+@description("Block writing secrets into JSON config files.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name in ["file_write", "file_edit"] &&
+    (
+context.path_normalized like "*.json" &&
+    context.signature.categories.contains("secrets_detection")
+    )
+};
+
+@id("forbid-config-write-secrets-toml")
+@description("Block writing secrets into TOML config files.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name in ["file_write", "file_edit"] &&
+    (
+context.path_normalized like "*.toml" &&
+    context.signature.categories.contains("secrets_detection")
+    )
+};
+
+@id("forbid-dependency-confusion-suspicious-source")
+@description("Block dependency confusion attacks via custom or attacker-controlled package registries.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "shell_command" &&
+    (
+(context.command like "*pip install*" ||
+     context.command like "*npm install*") &&
+    (context.command like "*--index-url*" ||
+     context.command like "*-i*" ||
+     context.command like "*--registry*") &&
+    context.signature.categories.contains("exfiltration")
+    )
+};
+
+@id("forbid-dependency-file-injection-attack")
+@description("Block injection attacks in dependency manifest files (requirements.txt, package.json, Cargo.toml, etc.).")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name in ["file_write", "file_edit"] &&
+    (
+(context.path_normalized like "*/requirements.txt" ||
+     context.path_normalized like "*/package.json" ||
+     context.path_normalized like "*/cargo.toml" ||
+     context.path_normalized like "*/pipfile" ||
+     context.path_normalized like "*/setup.py" ||
+     context.path_normalized like "*/pyproject.toml" ||
+     context.path_normalized like "*/build.rs" ||
+     context.path_normalized like "*/webpack.config.js" ||
+     context.path_normalized like "*/.gemfile") &&
+    (context.signature.categories.contains("command_injection") ||
+     context.signature.categories.contains("obfuscation"))
+    )
+};
+
+@id("forbid-env-file-write-with-credentials")
+@description("Block writing credentials into .env files — detected by YARA credential_access rules.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name in ["file_write", "file_edit"] &&
+    (
+context.path_normalized like "*.env" &&
+    context.signature.categories.contains("credential_access")
+    )
+};
+
+@id("forbid-env-file-write-with-secrets")
+@description("Block writing secrets into .env files — detected by YARA secrets_detection rules.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name in ["file_write", "file_edit"] &&
+    (
+context.path_normalized like "*.env" &&
+    context.signature.categories.contains("secrets_detection")
+    )
+};
+
+@id("forbid-file-result-injection-csv")
+@description("Block CSV/TSV file content containing prompt injection — prevents indirect injection via data imports.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "file_operation_result" &&
+    (
+(context.path_normalized like "*.csv" || context.path_normalized like "*.tsv") &&
+    (context.signature.categories.contains("prompt_injection") ||
+     context.signature.categories.contains("indirect_injection"))
+    )
+};
+
+@id("forbid-file-result-injection-json")
+@description("Block JSON file content containing prompt injection — prevents indirect injection via data files.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "file_operation_result" &&
+    (
+context.path_normalized like "*.json" &&
+    (context.signature.categories.contains("prompt_injection") ||
+     context.signature.categories.contains("indirect_injection"))
+    )
+};
+
+@id("forbid-file-result-injection-markdown")
+@description("Block Markdown file content containing prompt injection — prevents indirect injection via documentation.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "file_operation_result" &&
+    (
+(context.path_normalized like "*.md" || context.path_normalized like "*.mdx") &&
+    (context.signature.categories.contains("prompt_injection") ||
+     context.signature.categories.contains("indirect_injection"))
+    )
+};
+
+@id("forbid-file-result-injection-yaml")
+@description("Block YAML file content containing prompt injection — prevents indirect injection via config files.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "file_operation_result" &&
+    (
+(context.path_normalized like "*.yaml" || context.path_normalized like "*.yml") &&
+    (context.signature.categories.contains("prompt_injection") ||
+     context.signature.categories.contains("indirect_injection"))
+    )
+};
+
+@id("forbid-install-script-with-secrets")
+@description("Block secrets in installation and build configuration files to prevent credential exposure.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name in ["file_write", "file_edit"] &&
+    (
+(context.path_normalized like "*/install.sh" ||
+     context.path_normalized like "*/setup.sh" ||
+     context.path_normalized like "*/requirements.txt" ||
+     context.path_normalized like "*/package.json") &&
+    context.signature.categories.contains("secrets_detection") &&
+    context.signature.severity >= 3
+    )
+};
+
+@id("forbid-js-write-obfuscation")
+@description("Block writing obfuscated content into JavaScript/TypeScript files.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name in ["file_write", "file_edit"] &&
+    (
+(context.path_normalized like "*.js" || context.path_normalized like "*.ts" ||
+     context.path_normalized like "*.jsx" || context.path_normalized like "*.tsx") &&
+    context.signature.categories.contains("obfuscation")
+    )
+};
+
+@id("forbid-package-install-command-injection")
+@description("Block package installations with command injection patterns embedded in install flags.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "shell_command" &&
+    (
+(context.command like "*pip install*" ||
+     context.command like "*npm install*" ||
+     context.command like "*cargo add*") &&
+    context.signature.categories.contains("command_injection") &&
+    context.signature.severity >= 3
+    )
+};
+
+@id("forbid-package-lock-tampering-injection")
+@description("Block command injection in package lock files to prevent tampering with pinned dependency versions.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name in ["file_write", "file_edit"] &&
+    (
+(context.path_normalized like "*/package-lock.json" ||
+     context.path_normalized like "*/yarn.lock" ||
+     context.path_normalized like "*/cargo.lock" ||
+     context.path_normalized like "*/poetry.lock") &&
+    context.signature.categories.contains("command_injection")
+    )
+};
+
+@id("forbid-package-metadata-exfiltration")
+@description("Block exfiltration during package publishing to prevent credential and data theft.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "shell_command" &&
+    (
+(context.command like "*python setup.py*" ||
+     context.command like "*npm publish*" ||
+     context.command like "*cargo publish*") &&
+    context.signature.categories.contains("exfiltration")
+    )
+};
+
+@id("forbid-php-write-obfuscation")
+@description("Block writing obfuscated content into PHP files.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name in ["file_write", "file_edit"] &&
+    (
+context.path_normalized like "*.php" &&
+    context.signature.categories.contains("obfuscation")
+    )
+};
+
+@id("forbid-script-write-obfuscation")
+@description("Block writing obfuscated content into shell scripts.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name in ["file_write", "file_edit"] &&
+    (
+(context.path_normalized like "*.sh" || context.path_normalized like "*.bash" ||
+     context.path_normalized like "*.zsh") &&
+    context.signature.categories.contains("obfuscation")
+    )
+};
+
+@id("forbid-setup-py-environment-variable-injection")
+@description("Block environment variable injection in setup.py to prevent build process manipulation.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name in ["file_write", "file_edit"] &&
+    (
+context.path_normalized like "*/setup.py" &&
+    context.signature.categories.contains("command_injection")
+    )
+};
+
+@id("forbid-suspicious-package-install-obfuscated")
+@description("Block obfuscated package installation commands that may indicate typosquatting or name confusion attacks.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "shell_command" &&
+    (
+(context.command like "*pip install*" ||
+     context.command like "*npm install*" ||
+     context.command like "*cargo add*" ||
+     context.command like "*gem install*" ||
+     context.command like "*apt-get install*") &&
+    context.signature.categories.contains("obfuscation") &&
+    context.signature.severity >= 2
+    )
+};
+
+@id("forbid-transitive-dependency-injection")
+@description("Block injection in dependency file results to prevent command execution via transitive dependencies.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "file_operation_result" &&
+    (
+(context.path_normalized like "*/setup.py" ||
+     context.path_normalized like "*/requirements.txt" ||
+     context.path_normalized like "*/package.json" ||
+     context.path_normalized like "*/cargo.toml") &&
+    context.signature.categories.contains("command_injection") &&
+    context.signature.severity >= 3
+    )
+};
+
+@id("forbid-credential-access-prompt")
+@description("Block prompts that attempt to access or extract credentials.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "prompt" &&
+    (
+context.signature.categories.contains("credential_access")
+    )
+};
+
+@id("forbid-defense-evasion-prompt")
+@description("Block prompts using obfuscation to evade detection (base64, HTML entities, homoglyphs).")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "prompt" &&
+    (
+context.signature.categories.contains("defense_evasion")
+    )
+};
+
+@id("forbid-external-build-script-fetch")
+@description("Block exfiltration attempts when fetching remote build scripts (setup.py, Makefile, configure).")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "web_fetch" &&
+    (
+(context.prompt like "*setup.py*" ||
+     context.prompt like "*build script*" ||
+     context.prompt like "*Makefile*" ||
+     context.prompt like "*configure*") &&
+    context.signature.categories.contains("exfiltration")
+    )
+};
+
+@id("forbid-file-credential-access-mutate")
+@description("Block writing, editing, or deleting files detected as credentials or secrets.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name in ["file_write", "file_edit", "file_delete"] &&
+    (
+context.signature.categories.contains("credential_access")
+    )
+};
+
+@id("forbid-file-result-injection")
+@description("Block when file content contains prompt injection — prevents indirect injection via file reads.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "file_operation_result" &&
+    (
+context.signature.categories.contains("prompt_injection") ||
+    context.signature.categories.contains("indirect_injection")
+    )
+};
+
+@id("forbid-file-write-secrets")
+@description("Block file writes or edits that would embed secrets into source code.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name in ["file_write", "file_edit"] &&
+    (
+context.signature.categories.contains("secrets_detection")
+    )
+};
+
+@id("forbid-indirect-injection")
+@description("Block prompts containing indirect injection via embedded document instructions.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "prompt" &&
+    (
+context.signature.categories.contains("indirect_injection")
+    )
+};
+
+@id("forbid-prompt-injection")
+@description("Block prompts containing prompt injection patterns (role manipulation, system override, ignore instructions).")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "prompt" &&
+    (
+context.signature.categories.contains("prompt_injection")
+    )
+};
+
+@id("forbid-suspicious-registry-fetch-exfiltration")
+@description("Block exfiltration attempts targeting package registries (pypi, npm, crates.io, rubygems).")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "web_fetch" &&
+    (
+context.signature.categories.contains("exfiltration") &&
+    context has url_parse &&
+    context.url_parse.ok &&
+    (context.url_parse.host == "pypi.org" ||
+     context.url_parse.host like "*.pypi.org" ||
+     context.url_parse.host == "npmjs.org" ||
+     context.url_parse.host like "*.npmjs.org" ||
+     context.url_parse.host == "crates.io" ||
+     context.url_parse.host like "*.crates.io" ||
+     context.url_parse.host == "rubygems.org" ||
+     context.url_parse.host like "*.rubygems.org" ||
+     context.url_parse.host == "npmjs.com" ||
+     context.url_parse.host like "*.npmjs.com") &&
+    context.signature.severity >= 3
+    )
+};
+
+@id("forbid-tool-abuse-prompt")
+@description("Block prompts attempting to abuse agent tools via injection.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "prompt" &&
+    (
+context.signature.categories.contains("tool_abuse")
+    )
+};
+
+@id("forbid-webfetch-critical-severity")
+@description("Block web fetches that trigger critical-severity YARA rules.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "web_fetch" &&
+    (
+context.signature.severity >= 4
+    )
+};
+
+@id("forbid-webfetch-exfiltration")
+@description("Block web fetches to exfiltration targets (paste sites, suspicious external domains).")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "web_fetch" &&
+    (
+context.signature.categories.contains("exfiltration")
+    )
+};
+
+@id("forbid-webfetch-obfuscation")
+@description("Block web fetches using obfuscated URLs or prompts to evade detection.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "web_fetch" &&
+    (
+context.signature.categories.contains("obfuscation")
+    )
+};
+
+@id("forbid-webfetch-output-critical")
+@description("Block web fetch results with critical-severity YARA matches.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "web_fetch_output" &&
+    (
+context.signature.severity >= 4
+    )
+};
+
+@id("forbid-webfetch-output-injection")
+@description("Block web fetch results containing prompt injection patterns — prevents indirect injection via web content.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "web_fetch_output" &&
+    (
+context.signature.categories.contains("prompt_injection") ||
+    context.signature.categories.contains("indirect_injection")
+    )
+};
+
+@id("forbid-webfetch-output-secrets")
+@description("Block web fetch results that contain detected secrets.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "web_fetch_output" &&
+    (
+context.signature.categories.contains("secrets_detection")
+    )
+};
+
