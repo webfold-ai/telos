@@ -99,6 +99,18 @@ pub struct ToolCallProposal {
     pub(crate) url: Option<String>,
     pub(crate) signature_categories: Vec<String>,
     pub(crate) signature_severity: i64,
+    pub(crate) signature_matches: i64,
+    /// The IFC label of the FILE this call targets (its own classification, independent of the
+    /// trajectory) — `resource.label` in Sondera's original schema. `None` means "never
+    /// classified", which the ported rules treat as absent via `context has resource_label`, not
+    /// as `"public"` — an unclassified file should not silently satisfy a "labeled Public" check.
+    pub(crate) resource_label: Option<&'static str>,
+    /// The accumulated high-water-mark sensitivity label of everything the agent has read or
+    /// fetched so far this run — `resource.label`/`context.label` on Sondera's `Trajectory`
+    /// entity, folded into `context.*` for the same reason every other field here is (see the
+    /// struct doc). `None` means "no session tracking available for this call" (same absent-not-
+    /// public semantics as `resource_label`).
+    pub(crate) trajectory_label: Option<&'static str>,
 }
 
 impl ToolCallProposal {
@@ -110,6 +122,9 @@ impl ToolCallProposal {
             url: None,
             signature_categories: Vec::new(),
             signature_severity: 0,
+            signature_matches: 0,
+            resource_label: None,
+            trajectory_label: None,
         }
     }
 
@@ -137,6 +152,9 @@ impl ToolCallProposal {
             url: None,
             signature_categories: Vec::new(),
             signature_severity: 0,
+            signature_matches: 0,
+            resource_label: None,
+            trajectory_label: None,
         }
     }
 
@@ -148,6 +166,9 @@ impl ToolCallProposal {
             url: Some(url.into()),
             signature_categories: Vec::new(),
             signature_severity: 0,
+            signature_matches: 0,
+            resource_label: None,
+            trajectory_label: None,
         }
     }
 
@@ -159,6 +180,9 @@ impl ToolCallProposal {
             url: Some(url.into()),
             signature_categories: Vec::new(),
             signature_severity: 0,
+            signature_matches: 0,
+            resource_label: None,
+            trajectory_label: None,
         }
     }
 
@@ -174,15 +198,37 @@ impl ToolCallProposal {
             url: None,
             signature_categories: Vec::new(),
             signature_severity: 0,
+            signature_matches: 0,
+            resource_label: None,
+            trajectory_label: None,
         }
     }
 
     /// Attach YARA-class signature findings (e.g. from `telos_signature::scan(text)`) — the
-    /// `context.signature.categories`/`.severity` the 36 sangsec-backed ported rules check.
+    /// `context.signature.categories`/`.severity`/`.matches` the ported rules check. `matches` is
+    /// the number of distinct rules that fired (`telos_signature::SignatureFindings::matches`),
+    /// not `categories.len()` — multiple rules can share one category.
     #[must_use]
-    pub fn with_signature(mut self, categories: Vec<String>, severity: i64) -> Self {
+    pub fn with_signature(mut self, categories: Vec<String>, severity: i64, matches: i64) -> Self {
         self.signature_categories = categories;
         self.signature_severity = severity;
+        self.signature_matches = matches;
+        self
+    }
+
+    /// Attach this call's target file's own IFC label — e.g. from
+    /// `telos_signature::classify_sensitivity` applied the last time this file was read/written,
+    /// persisted by the caller (a fresh `PolicyEngine`/process has no memory of its own).
+    #[must_use]
+    pub fn with_resource_label(mut self, label: &'static str) -> Self {
+        self.resource_label = Some(label);
+        self
+    }
+
+    /// Attach the caller's currently-tracked trajectory (session) high-water-mark IFC label.
+    #[must_use]
+    pub fn with_trajectory_label(mut self, label: &'static str) -> Self {
+        self.trajectory_label = Some(label);
         self
     }
 }
