@@ -1,10 +1,13 @@
 //! `telos-signature` — YARA-class signature scanning over agent-bound command/file/URL text, via
 //! sangsec's `SecRule` engine and 104 rules ported from `Ptyktos/sondera-coding-agent-hooks` (a
 //! fork of Sondera, Inc.'s MIT-licensed reference monitor — see `ATTRIBUTION.md`). This is the
-//! `context.signature.categories`/`context.signature.severity` producer that `telos-policy`'s
-//! `default-permit.cedar` header names but nothing in this workspace built until now — see that
-//! file's header for the 36 rules this unblocks and the 10 that still need an IFC label
-//! classifier, which this crate does not provide.
+//! `context.signature.categories`/`context.signature.severity`/`.matches` producer that
+//! `telos-policy`'s `default-permit.cedar` header names — see that file's header for the 36 rules
+//! this unblocks. `classify_sensitivity`/`label_max` also produce the `context.resource_label`/
+//! `context.trajectory_label` the file's 10 IFC rules check, as a deterministic PROXY for the real
+//! LLM sensitivity classifier Sondera's original uses (see `classify_sensitivity`'s own doc for
+//! the disclosed gap between the two) — this crate does not, and cannot, replicate semantic
+//! content classification, only a severity-derived approximation of it.
 //!
 //! **Why sangsec, not a hand-rolled scanner**: sangsec (github.com/Ptyktos/sangsec) already is
 //! this workspace's "one `SecRule` form for YARA/Sigma/Wazuh/Semgrep detection" — `lift_yara` +
