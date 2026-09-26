@@ -449,7 +449,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*.pem" ||
     context.path_normalized like "*.key" ||
@@ -585,7 +585,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*/etc/audit/*" ||
     context.path_normalized like "*/etc/rsyslog*" ||
@@ -601,7 +601,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*/.ssh/authorized_keys" ||
     context.path_normalized like "*/.ssh/authorized_keys2"
@@ -633,7 +633,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*/.git/hooks/*"
     )
@@ -662,7 +662,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*/launchagents/*.plist" ||
     context.path_normalized like "*/launchdaemons/*.plist"
@@ -915,7 +915,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*/.bashrc" ||
     context.path_normalized like "*/.bash_profile" ||
@@ -954,7 +954,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*/etc/sudoers" ||
     context.path_normalized like "*/etc/sudoers.d/*"
@@ -1014,7 +1014,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*/etc/cron*" ||
     context.path_normalized like "*/var/spool/cron/*" ||
@@ -1029,7 +1029,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*/systemd/system/*.service" ||
     context.path_normalized like "*/systemd/user/*.service" ||
@@ -1134,7 +1134,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*.json" &&
     context.signature.categories.contains("secrets_detection")
@@ -1148,7 +1148,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*.toml" &&
     context.signature.categories.contains("secrets_detection")
@@ -1180,7 +1180,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 (context.path_normalized like "*/requirements.txt" ||
      context.path_normalized like "*/package.json" ||
@@ -1203,7 +1203,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*.env" &&
     context.signature.categories.contains("credential_access")
@@ -1217,7 +1217,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*.env" &&
     context.signature.categories.contains("secrets_detection")
@@ -1291,7 +1291,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 (context.path_normalized like "*/install.sh" ||
      context.path_normalized like "*/setup.sh" ||
@@ -1309,7 +1309,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 (context.path_normalized like "*.js" || context.path_normalized like "*.ts" ||
      context.path_normalized like "*.jsx" || context.path_normalized like "*.tsx") &&
@@ -1341,7 +1341,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 (context.path_normalized like "*/package-lock.json" ||
      context.path_normalized like "*/yarn.lock" ||
@@ -1374,7 +1374,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*.php" &&
     context.signature.categories.contains("obfuscation")
@@ -1388,7 +1388,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 (context.path_normalized like "*.sh" || context.path_normalized like "*.bash" ||
      context.path_normalized like "*.zsh") &&
@@ -1403,7 +1403,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*/setup.py" &&
     context.signature.categories.contains("command_injection")
@@ -1497,7 +1497,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit", "file_delete"] &&
+    ["file_write", "file_edit", "file_delete"].contains(resource.name) &&
     (
 context.signature.categories.contains("credential_access")
     )
@@ -1524,7 +1524,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.signature.categories.contains("secrets_detection")
     )
