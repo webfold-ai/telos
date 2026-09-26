@@ -817,6 +817,36 @@ mod tests {
         assert!(allow.allowed, "a clean fetch must be allowed: {}", allow.reason);
     }
 
+    /// REGRESSION: 22 of the ported rules use `resource.name in [Sondera::Action::"FileWrite",
+    /// Sondera::Action::"FileEdit"]`-shaped multi-resource conditions, translated to
+    /// `resource.name in ["file_write", "file_edit"]`. Cedar 4.x's `in` operator is ENTITY
+    /// HIERARCHY membership, not value/string-set containment (`.contains()` is the right form
+    /// for that — the exact gotcha `margin.cedar`'s own comment already documents for a
+    /// different field). `resource.name in [...]` on a String attribute is a TYPE ERROR at
+    /// evaluation time, and Cedar treats an erroring policy as simply not matching -- so all 22
+    /// forbid rules silently NEVER fired, regardless of how obviously a secret was being written.
+    /// Found by this exact test failing (`Decision::Allow` when it should have denied) before the
+    /// fix; kept here so a future edit can't reintroduce the same `in [...]` shape unnoticed.
+    #[test]
+    fn authorize_tool_call_denies_a_secret_written_to_a_dotenv_file() {
+        let engine = PolicyEngine::from_sources(DEFAULT_PERMIT_CEDAR, UNLIMITED_JDM).unwrap();
+
+        let leaking = ToolCallProposal::file_write(".env")
+            .with_signature(vec!["secrets_detection".to_string()], 4);
+        let deny = engine.authorize_tool_call(&agent(), &leaking);
+        assert!(!deny.allowed, "a secret written to .env must be denied: {}", deny.reason);
+
+        // The multi-resource condition covers file_edit too, not just file_write.
+        let edited = ToolCallProposal::file_edit(".env")
+            .with_signature(vec!["secrets_detection".to_string()], 4);
+        let deny_edit = engine.authorize_tool_call(&agent(), &edited);
+        assert!(!deny_edit.allowed, "editing a secret into .env must be denied: {}", deny_edit.reason);
+
+        let clean = ToolCallProposal::file_write(".env").with_signature(vec![], 0);
+        let allow = engine.authorize_tool_call(&agent(), &clean);
+        assert!(allow.allowed, "a clean .env write must be allowed: {}", allow.reason);
+    }
+
     #[test]
     fn authorize_tool_call_uses_path_normalized_for_ssh_key_reads() {
         let engine = PolicyEngine::from_sources(DEFAULT_PERMIT_CEDAR, UNLIMITED_JDM).unwrap();
