@@ -1,0 +1,9 @@
+[package]
+name = "telos-signature"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "YARA-class signature scanning over agent-bound command/file/URL text, via sangsec's SecRule engine and rules ported from Ptyktos/sondera-coding-agent-hooks. Produces the context.signature.categories/severity signal telos-policy's ported Cedar rules (see default-permit.cedar) check."
+
+[dependencies]
+sangsec = { git = "https://github.com/Ptyktos/sangsec.git", branch = "main" }

@@ -562,4 +562,98 @@ mod tests {
             "a benign command must not be caught by the ported rules"
         );
     }
+
+    /// Exercises one of the 36 rules unblocked by `telos-signature` (sangsec-backed YARA
+    /// scanning) — proves the `context.signature.categories`/`.severity` nested-record shape
+    /// these rules check is real, evaluable Cedar, independent of the same `eval_cedar` wiring
+    /// gap `ported_coding_agent_rule_denies_a_real_rm_rf_and_allows_a_benign_command` already
+    /// documents (nothing here claims `telos_signature::scan` output reaches this Context yet).
+    #[test]
+    fn ported_signature_dependent_rule_denies_on_a_matching_category() {
+        use cedar_policy::{
+            Authorizer, Context, Decision, Entities, Entity, EntityId, EntityTypeName, EntityUid,
+            PolicySet, Request, RestrictedExpression,
+        };
+        use std::collections::{HashMap, HashSet};
+        use std::str::FromStr as _;
+
+        let policies = PolicySet::from_str(DEFAULT_PERMIT_CEDAR).unwrap();
+
+        let agent_type = EntityTypeName::from_str("Margin::Agent").unwrap();
+        let principal_uid =
+            EntityUid::from_type_name_and_id(agent_type, EntityId::new("agent-t1"));
+        let principal = Entity::new_no_attrs(principal_uid.clone(), HashSet::new());
+
+        let action_uid = EntityUid::from_type_name_and_id(
+            EntityTypeName::from_str("Action").unwrap(),
+            EntityId::new("invoke"),
+        );
+        let action = Entity::new_no_attrs(action_uid.clone(), HashSet::new());
+
+        let resource_uid = EntityUid::from_type_name_and_id(
+            EntityTypeName::from_str("Margin::Capability").unwrap(),
+            EntityId::new("web_fetch"),
+        );
+        let mut r_attrs: HashMap<String, RestrictedExpression> = HashMap::new();
+        r_attrs.insert(
+            "name".into(),
+            RestrictedExpression::new_string("web_fetch".into()),
+        );
+        let resource = Entity::new(resource_uid.clone(), r_attrs, HashSet::new()).unwrap();
+
+        let entities =
+            Entities::from_entities([principal, resource, action], None).unwrap();
+
+        let build_context = |categories: Vec<&str>, severity: i64| {
+            let mut sig: HashMap<String, RestrictedExpression> = HashMap::new();
+            sig.insert(
+                "categories".into(),
+                RestrictedExpression::new_set(
+                    categories
+                        .into_iter()
+                        .map(|c| RestrictedExpression::new_string(c.to_string()))
+                        .collect::<Vec<_>>(),
+                ),
+            );
+            sig.insert(
+                "severity".into(),
+                RestrictedExpression::new_long(severity),
+            );
+            Context::from_pairs([(
+                "signature".into(),
+                RestrictedExpression::new_record(sig).unwrap(),
+            )])
+            .unwrap()
+        };
+
+        let deny_request = Request::new(
+            principal_uid.clone(),
+            action_uid.clone(),
+            resource_uid.clone(),
+            build_context(vec!["exfiltration"], 3),
+            None,
+        )
+        .unwrap();
+        let deny_answer = Authorizer::new().is_authorized(&deny_request, &policies, &entities);
+        assert_eq!(
+            deny_answer.decision(),
+            Decision::Deny,
+            "forbid-webfetch-exfiltration should deny when signature.categories contains exfiltration"
+        );
+
+        let allow_request = Request::new(
+            principal_uid,
+            action_uid,
+            resource_uid,
+            build_context(vec![], 0),
+            None,
+        )
+        .unwrap();
+        let allow_answer = Authorizer::new().is_authorized(&allow_request, &policies, &entities);
+        assert_eq!(
+            allow_answer.decision(),
+            Decision::Allow,
+            "no signature findings at all must not trip any web_fetch rule"
+        );
+    }
 }
