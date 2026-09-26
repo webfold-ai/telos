@@ -1,6 +1,6 @@
 {
-  "task": "commit telos-signature and expanded cedar port",
-  "repo_root": "/home/ctown/projects/.agent-work/scratch/claude-1000/-home-ctown-projects/7061523c-4401-425a-aac9-af39eb49ae49/scratchpad/telos-src",
+  "task": "Scaffold Telos: a shared agent completion-loop governance engine as a Cargo workspace of telos-workorder, telos-policy, telos-receipt, telos-client crates, per the approved plan at /home/ctown/.claude/plans/ancient-swimming-mango.md",
+  "repo_root": "/home/ctown/projects/twn-group/telos",
   "created_by": "syndesi harness",
   "phase": "Planning",
   "constraints": [
@@ -166,28 +166,9 @@
       "check": null
     }
   ],
-  "steps": [
-    {
-      "id": "V1",
-      "title": "rustfmt clean",
-      "cmd": "cargo fmt --all -- --check",
-      "blocking": false
-    },
-    {
-      "id": "V2",
-      "title": "clippy clean",
-      "cmd": "cargo clippy --all-targets -- -D warnings",
-      "blocking": false
-    },
-    {
-      "id": "V3",
-      "title": "tests pass",
-      "cmd": "cargo test --quiet",
-      "blocking": true
-    }
-  ],
-  "created_unix": 1790403352,
-  "task_hash": "79c4d425df266120",
+  "steps": [],
+  "created_unix": 1789813247,
+  "task_hash": "cf620670b7558f75",
   "sources": [
     {
       "path": "/home/ctown/.config/opencode/AGENTS.md",
