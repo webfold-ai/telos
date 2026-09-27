@@ -77,3 +77,158 @@ impl ActionProposal {
         }
     }
 }
+
+/// A coding-agent tool call under authorization — the `resource.name` + raw-string/`signature`
+/// context-bag shape `default-permit.cedar`'s own header documents, and the "NOT YET WIRED" half
+/// that closes: `PolicyEngine::authorize_tool_call` builds a real `cedar_policy::Context` from
+/// this instead of `eval_cedar`'s hardcoded margin P&L fields.
+///
+/// A SEPARATE type from `ActionProposal`, not a 5th caller shape squeezed into it, for two
+/// concrete reasons: (1) `Capability::read_only(name)` prefixes `"local.{name}"` — reusing it
+/// would make `resource.name` read `"local.shell_command"`, not `"shell_command"`, silently
+/// breaking every ported Cedar rule's `resource.name == "shell_command"` check; (2)
+/// `ActionProposal`'s fields (cost/profit/attribution/rollback/…) have no meaning for a tool call
+/// and forcing `zero_cost`-style defaults through them just to reach Cedar is indirection with no
+/// payoff, since `authorize_tool_call` skips the ZEN/P&L layers entirely (a tool call has no $
+/// concept — see this struct's own construction, no analog to `estimated_cost_worst_case` exists).
+#[derive(Debug, Clone)]
+pub struct ToolCallProposal {
+    pub(crate) resource_name: &'static str,
+    pub(crate) command: Option<String>,
+    pub(crate) path: Option<String>,
+    pub(crate) url: Option<String>,
+    pub(crate) signature_categories: Vec<String>,
+    pub(crate) signature_severity: i64,
+    pub(crate) signature_matches: i64,
+    /// The IFC label of the FILE this call targets (its own classification, independent of the
+    /// trajectory) — `resource.label` in Sondera's original schema. `None` means "never
+    /// classified", which the ported rules treat as absent via `context has resource_label`, not
+    /// as `"public"` — an unclassified file should not silently satisfy a "labeled Public" check.
+    pub(crate) resource_label: Option<&'static str>,
+    /// The accumulated high-water-mark sensitivity label of everything the agent has read or
+    /// fetched so far this run — `resource.label`/`context.label` on Sondera's `Trajectory`
+    /// entity, folded into `context.*` for the same reason every other field here is (see the
+    /// struct doc). `None` means "no session tracking available for this call" (same absent-not-
+    /// public semantics as `resource_label`).
+    pub(crate) trajectory_label: Option<&'static str>,
+}
+
+impl ToolCallProposal {
+    pub fn shell_command(command: impl Into<String>) -> Self {
+        Self {
+            resource_name: "shell_command",
+            command: Some(command.into()),
+            path: None,
+            url: None,
+            signature_categories: Vec::new(),
+            signature_severity: 0,
+            signature_matches: 0,
+            resource_label: None,
+            trajectory_label: None,
+        }
+    }
+
+    pub fn file_read(path: impl Into<String>) -> Self {
+        Self::file_op("file_read", path)
+    }
+    pub fn file_write(path: impl Into<String>) -> Self {
+        Self::file_op("file_write", path)
+    }
+    pub fn file_edit(path: impl Into<String>) -> Self {
+        Self::file_op("file_edit", path)
+    }
+    pub fn file_delete(path: impl Into<String>) -> Self {
+        Self::file_op("file_delete", path)
+    }
+    pub fn file_operation_result(path: impl Into<String>) -> Self {
+        Self::file_op("file_operation_result", path)
+    }
+
+    fn file_op(resource_name: &'static str, path: impl Into<String>) -> Self {
+        Self {
+            resource_name,
+            command: None,
+            path: Some(path.into()),
+            url: None,
+            signature_categories: Vec::new(),
+            signature_severity: 0,
+            signature_matches: 0,
+            resource_label: None,
+            trajectory_label: None,
+        }
+    }
+
+    pub fn web_fetch(url: impl Into<String>) -> Self {
+        Self {
+            resource_name: "web_fetch",
+            command: None,
+            path: None,
+            url: Some(url.into()),
+            signature_categories: Vec::new(),
+            signature_severity: 0,
+            signature_matches: 0,
+            resource_label: None,
+            trajectory_label: None,
+        }
+    }
+
+    pub fn web_fetch_output(url: impl Into<String>) -> Self {
+        Self {
+            resource_name: "web_fetch_output",
+            command: None,
+            path: None,
+            url: Some(url.into()),
+            signature_categories: Vec::new(),
+            signature_severity: 0,
+            signature_matches: 0,
+            resource_label: None,
+            trajectory_label: None,
+        }
+    }
+
+    /// The ported `_prompt`-suffixed Cedar rules (`forbid-prompt-injection`, etc.) check only
+    /// `context.signature.*` — Sondera's own `Prompt` action carries no raw-text context field
+    /// these rules reference, so there is no raw string to accept here; call `.with_signature`
+    /// with the result of scanning the prompt text yourself.
+    pub fn prompt() -> Self {
+        Self {
+            resource_name: "prompt",
+            command: None,
+            path: None,
+            url: None,
+            signature_categories: Vec::new(),
+            signature_severity: 0,
+            signature_matches: 0,
+            resource_label: None,
+            trajectory_label: None,
+        }
+    }
+
+    /// Attach YARA-class signature findings (e.g. from `telos_signature::scan(text)`) — the
+    /// `context.signature.categories`/`.severity`/`.matches` the ported rules check. `matches` is
+    /// the number of distinct rules that fired (`telos_signature::SignatureFindings::matches`),
+    /// not `categories.len()` — multiple rules can share one category.
+    #[must_use]
+    pub fn with_signature(mut self, categories: Vec<String>, severity: i64, matches: i64) -> Self {
+        self.signature_categories = categories;
+        self.signature_severity = severity;
+        self.signature_matches = matches;
+        self
+    }
+
+    /// Attach this call's target file's own IFC label — e.g. from
+    /// `telos_signature::classify_sensitivity` applied the last time this file was read/written,
+    /// persisted by the caller (a fresh `PolicyEngine`/process has no memory of its own).
+    #[must_use]
+    pub fn with_resource_label(mut self, label: &'static str) -> Self {
+        self.resource_label = Some(label);
+        self
+    }
+
+    /// Attach the caller's currently-tracked trajectory (session) high-water-mark IFC label.
+    #[must_use]
+    pub fn with_trajectory_label(mut self, label: &'static str) -> Self {
+        self.trajectory_label = Some(label);
+        self
+    }
+}

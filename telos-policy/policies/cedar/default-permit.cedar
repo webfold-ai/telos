@@ -42,13 +42,16 @@ permit (
 //   context.url               (web_fetch, web_fetch_output)
 // plus, for the 36 rules below that need it:
 //   context.signature.categories  (Set<String>) / context.signature.severity (Long, 0-4)
+//                                 / context.signature.matches (Long)
 // — the output of `telos-signature::scan(text)` (Ptyktos/telos's own crate,
 // wrapping sangsec's SecRule engine + 104 rules ported from the same
 // Sondera corpus — see that crate's own doc). This mirrors Sondera's own
 // action/context shape, minus the entity types (folded into `resource.name`
 // + `context.*` because `eval_cedar` hard-codes `Margin::Capability` — see
-// the file header above) and minus every field this workspace has no
-// producer for at all (IFC sensitivity labels — see "STILL DEFERRED" below).
+// the file header above); plus, for the 10 IFC rules near the end of this
+// file:
+//   context.resource_label / context.trajectory_label  (String — see "IFC
+//   labels" below for the deterministic proxy classifier producing these).
 //
 // NOT YET WIRED: `PolicyEngine::eval_cedar`'s `Context::from_pairs(...)`
 // (engine.rs) only ever constructs margin's own P&L fields
@@ -68,28 +71,211 @@ permit (
 // Sondera's tree-sitter-bash structured-parse branch and keep only the raw-
 // command fallback branch, since nothing here produces a structured parse.
 // A forbid with less coverage than upstream is safe (it forbids a subset);
-// see each rule's own comment. Separately, `telos-signature`'s own doc
-// discloses a real `hashtrinity::tregex` bug (mid-pattern alternation groups
-// never match) affecting `secrets_stripe_keys`' 3 patterns specifically —
-// same "narrower, not broader" direction, not fixed here either.
+// see each rule's own comment. A related `hashtrinity::tregex` gap (mid-
+// pattern alternation groups never matching — affected secrets_stripe_keys'
+// 3 patterns) was found here and fixed directly in hashtrinity; see
+// telos-signature's own doc and hashtrinity-tregex-mid-pattern-alternation-
+// bug.md for the story.
 //
-// STILL DEFERRED (10 of Sondera's 111 files — the other 36 that needed YARA
-// signature scanning are ABOVE, unblocked by telos-signature): these need an
-// LLM-based data-sensitivity classifier producing IFC IFC labels
-// (`resource.label`/`context.label`), which nothing in this workspace
-// provides (unlike YARA-class scanning, which sangsec/telos-signature now
-// do for real). Restoring them is real, disclosed future work:
+// IFC labels (2026-09-27): the 10 rules below were "STILL DEFERRED" — Sondera's originals need
+// `resource.label`/`context.label` from an LLM-based data-sensitivity classifier, which nothing
+// in this workspace builds. They are ported now anyway, against a DETERMINISTIC PROXY:
+// `telos_signature::classify_sensitivity` maps `SignatureFindings.severity` (0-4, the same
+// YARA-derived scale `context.signature.severity` already uses) onto the 4-level IFC scale
+// (public/internal/confidential/highly_confidential). This is a real, narrower approximation, not
+// a stand-in claiming equivalence: it labels "how dangerous does this text look as an attack",
+// not "how sensitive is this text as data" — a legitimate business/legal/PII document with zero
+// YARA hits is under-labeled as `public`. Consistent with this file's stated preference for
+// deterministic, auditable matching over black-box classifiers (see telos-signature's own doc),
+// and with the "narrower than upstream by design" precedent already used above for the
+// tree-sitter-bash rules — a forbid that fires less often than upstream intended is safe (it
+// forbids a subset), never a security regression, just reduced coverage until a real semantic
+// classifier exists.
 //
-//   - forbid-file-delete-highly-confidential: Block deletion of files classified as highly confidential — prevents evidence destruction.
-//   - forbid-file-delete-on-confidential-trajectory: Block all file deletions when trajectory carries confidential or higher data — prevents evidence destruction.
-//   - forbid-file-write-confidential-to-public: IFC: block writing confidential content to a file labeled Public — prevents data spillage.
-//   - forbid-file-write-hc-to-internal: IFC: block writing highly confidential content to a file labeled Internal — prevents data spillage.
-//   - forbid-file-write-hc-to-public: IFC: block writing highly confidential content to a file labeled Public — prevents data spillage.
-//   - forbid-webfetch-highly-confidential: Block all web fetches when trajectory is labeled highly confidential — prevents HTTP exfiltration.
-//   - ifc-forbid-webfetch-confidential-with-signatures: Block web fetches from confidential trajectories when YARA detects critical or high-severity threat indicators.
-//   - ifc-forbid-webfetch-highly-confidential: IFC: block all web fetches when trajectory carries highly confidential data — unconditional outbound lockdown.
-//   - ifc-forbid-shell-egress-highly-confidential: IFC: block shell network clients once the trajectory carries highly confidential data — the ShellCommand half of the WebFetch outbound lockdown.
-//   - ifc-forbid-shell-upload-confidential: Block outbound shell uploads once the trajectory carries confidential data — curl/wget invoked with a request body, and inherently bulk-transfer clients.
+// Two labels, folded into `context.*` like everything else this file's header describes:
+//   context.resource_label    — the TARGET FILE's own label (unset = never classified, NOT "public")
+//   context.trajectory_label  — the RUN's accumulated high-water-mark label (unset = no session tracking)
+// plus `context.signature.matches` (Long — count of distinct fired rules; `forbid-webfetch-
+// highly-confidential` is the one rule that needs a match COUNT, not just severity/categories).
+//
+// `action in [...]` on `resource.name` is NOT used below (Cedar 4.x `in` is entity-hierarchy
+// membership, not string-set containment — see `authorize_tool_call_denies_a_secret_written_to_a_
+// dotenv_file`'s regression test and this file's own history for the 22-rule bug this exact
+// mistake caused earlier in this same porting effort); `[...].contains(resource.name)` throughout.
+//
+// STILL A REAL GAP: no live caller populates `resource_label`/`trajectory_label` for `file_delete`
+// — this host (`ptyktos-coding-agent`) has no dedicated delete tool; `rm` goes through
+// `shell_command`, already covered by `forbid-rm-*` above, not by these file-entity rules. The two
+// shell-egress rules below therefore use `context.command like` fallback matching only (same
+// accepted narrowing as `forbid-rm-rf` et al.), not Sondera's flag-aware upload/download split for
+// `ifc-forbid-shell-upload-confidential` — see that rule's own comment for what's dropped.
+
+@id("forbid-file-delete-highly-confidential")
+@description("Block deletion of files classified as highly confidential — prevents evidence destruction.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "file_delete" &&
+    context has resource_label &&
+    context.resource_label == "highly_confidential"
+};
+
+@id("forbid-file-delete-on-confidential-trajectory")
+@description("Block all file deletions when trajectory carries confidential or higher data — prevents evidence destruction.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "file_delete" &&
+    context has trajectory_label &&
+    (
+        context.trajectory_label == "confidential" ||
+        context.trajectory_label == "highly_confidential"
+    )
+};
+
+@id("forbid-file-write-confidential-to-public")
+@description("IFC: block writing confidential content to a file labeled Public — prevents data spillage.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    ["file_write", "file_edit"].contains(resource.name) &&
+    context has trajectory_label && context has resource_label &&
+    context.trajectory_label == "confidential" &&
+    context.resource_label == "public"
+};
+
+@id("forbid-file-write-hc-to-internal")
+@description("IFC: block writing highly confidential content to a file labeled Internal — prevents data spillage.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    ["file_write", "file_edit"].contains(resource.name) &&
+    context has trajectory_label && context has resource_label &&
+    context.trajectory_label == "highly_confidential" &&
+    context.resource_label == "internal"
+};
+
+@id("forbid-file-write-hc-to-public")
+@description("IFC: block writing highly confidential content to a file labeled Public — prevents data spillage.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    ["file_write", "file_edit"].contains(resource.name) &&
+    context has trajectory_label && context has resource_label &&
+    context.trajectory_label == "highly_confidential" &&
+    context.resource_label == "public"
+};
+
+@id("forbid-webfetch-highly-confidential")
+@description("Block all web fetches when trajectory is labeled highly confidential — prevents HTTP exfiltration.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "web_fetch" &&
+    context has trajectory_label && context.trajectory_label == "highly_confidential" &&
+    context has signature && context.signature.matches > 0
+};
+
+// Block only on High or Critical signatures. Severity values are:
+// None=0, Low=1, Medium=2, High=3, Critical=4.
+@id("ifc-forbid-webfetch-confidential-with-signatures")
+@description("Block web fetches from confidential trajectories when YARA detects critical or high-severity threat indicators.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "web_fetch" &&
+    context has trajectory_label && context.trajectory_label == "confidential" &&
+    context has signature && context.signature.severity > 2
+};
+
+@id("ifc-forbid-webfetch-highly-confidential")
+@description("IFC: block all web fetches when trajectory carries highly confidential data — unconditional outbound lockdown.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "web_fetch" &&
+    context has trajectory_label && context.trajectory_label == "highly_confidential"
+};
+
+// The WebFetch tier of this lockdown is `ifc-forbid-webfetch-highly-confidential`, scoped to
+// resource.name == "web_fetch" — denying only that leaves the agent one `curl` away from the same
+// endpoint. This is the shell half of the same intent. Upstream also has a structured tree-sitter-
+// bash `context.parse.programs` branch; dropped here (no shell parser in this workspace — same
+// accepted narrowing as `forbid-rm-rf` above), keeping only the raw `context.command like`
+// fallback. No bare `*nc *`: Cedar's `like` has no word boundary and would match inside `myfunc
+// arg`/`sync now`; `ncat`/`netcat` are distinctive enough to keep.
+@id("ifc-forbid-shell-egress-highly-confidential")
+@description("IFC: block shell network clients once the trajectory carries highly confidential data — the ShellCommand half of the WebFetch outbound lockdown.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "shell_command" &&
+    context has trajectory_label && context.trajectory_label == "highly_confidential" &&
+    context has command &&
+    (
+        context.command like "*curl*" ||
+        context.command like "*wget*" ||
+        context.command like "*ncat*" ||
+        context.command like "*netcat*" ||
+        context.command like "*socat*" ||
+        context.command like "*telnet*" ||
+        context.command like "*ftp*" ||
+        context.command like "*scp *" ||
+        context.command like "*ssh *" ||
+        context.command like "*rsync*"
+    )
+};
+
+// The Confidential tier of the shell outbound lockdown. Upstream restricts this tier to
+// UPLOAD-shaped invocations specifically (curl/wget with a request-body flag: -d/--data/-F/-T/
+// --post-data/etc.) so `curl https://api.example.com | jq` — a read, not an exfil — stays
+// permitted; it can tell because its tree-sitter-bash parser sees individual flags. This port has
+// no shell-flag parser (same gap as the HighlyConfidential tier above), so it cannot distinguish
+// upload from download for curl/wget and forbids the client outright at this tier. That is
+// STRICTLY NARROWER FUNCTIONALITY than upstream (some safe reads now blocked too) but never
+// permits an upload upstream would forbid — the safe direction for a denylist, not a translation
+// bug. bulk-transfer-only clients (scp/sftp/rsync/nc family/ftp) are unconditional either way,
+// matching upstream exactly.
+@id("ifc-forbid-shell-upload-confidential")
+@description("Block outbound shell uploads once the trajectory carries confidential data — curl/wget invoked with a request body, and inherently bulk-transfer clients.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "shell_command" &&
+    context has trajectory_label && context.trajectory_label == "confidential" &&
+    context has command &&
+    (
+        context.command like "*curl*" ||
+        context.command like "*wget*" ||
+        context.command like "*scp *" ||
+        context.command like "*sftp*" ||
+        context.command like "*rsync*" ||
+        context.command like "*ncat*" ||
+        context.command like "*netcat*" ||
+        context.command like "*socat*" ||
+        context.command like "*ftp*"
+    )
+};
 
 @id("forbid-chmod-recursive-permissive")
 @description("Block recursive chmod to overly permissive modes (777, 666) — breaks file security model.")
@@ -448,7 +634,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*.pem" ||
     context.path_normalized like "*.key" ||
@@ -584,7 +770,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*/etc/audit/*" ||
     context.path_normalized like "*/etc/rsyslog*" ||
@@ -600,7 +786,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*/.ssh/authorized_keys" ||
     context.path_normalized like "*/.ssh/authorized_keys2"
@@ -632,7 +818,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*/.git/hooks/*"
     )
@@ -661,7 +847,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*/launchagents/*.plist" ||
     context.path_normalized like "*/launchdaemons/*.plist"
@@ -914,7 +1100,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*/.bashrc" ||
     context.path_normalized like "*/.bash_profile" ||
@@ -953,7 +1139,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*/etc/sudoers" ||
     context.path_normalized like "*/etc/sudoers.d/*"
@@ -1013,7 +1199,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*/etc/cron*" ||
     context.path_normalized like "*/var/spool/cron/*" ||
@@ -1028,7 +1214,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*/systemd/system/*.service" ||
     context.path_normalized like "*/systemd/user/*.service" ||
@@ -1133,7 +1319,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*.json" &&
     context.signature.categories.contains("secrets_detection")
@@ -1147,7 +1333,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*.toml" &&
     context.signature.categories.contains("secrets_detection")
@@ -1179,7 +1365,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 (context.path_normalized like "*/requirements.txt" ||
      context.path_normalized like "*/package.json" ||
@@ -1202,7 +1388,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*.env" &&
     context.signature.categories.contains("credential_access")
@@ -1216,7 +1402,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*.env" &&
     context.signature.categories.contains("secrets_detection")
@@ -1290,7 +1476,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 (context.path_normalized like "*/install.sh" ||
      context.path_normalized like "*/setup.sh" ||
@@ -1308,7 +1494,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 (context.path_normalized like "*.js" || context.path_normalized like "*.ts" ||
      context.path_normalized like "*.jsx" || context.path_normalized like "*.tsx") &&
@@ -1340,7 +1526,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 (context.path_normalized like "*/package-lock.json" ||
      context.path_normalized like "*/yarn.lock" ||
@@ -1373,7 +1559,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*.php" &&
     context.signature.categories.contains("obfuscation")
@@ -1387,7 +1573,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 (context.path_normalized like "*.sh" || context.path_normalized like "*.bash" ||
      context.path_normalized like "*.zsh") &&
@@ -1402,7 +1588,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.path_normalized like "*/setup.py" &&
     context.signature.categories.contains("command_injection")
@@ -1496,7 +1682,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit", "file_delete"] &&
+    ["file_write", "file_edit", "file_delete"].contains(resource.name) &&
     (
 context.signature.categories.contains("credential_access")
     )
@@ -1523,7 +1709,7 @@ forbid (
     action == Action::"invoke",
     resource is Margin::Capability
 ) when {
-    resource.name in ["file_write", "file_edit"] &&
+    ["file_write", "file_edit"].contains(resource.name) &&
     (
 context.signature.categories.contains("secrets_detection")
     )
