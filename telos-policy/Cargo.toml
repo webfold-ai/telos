@@ -24,6 +24,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rust_decimal = "1"
 tokio = { version = "1", features = ["rt", "macros"] }
+# The decision-engine server is AGPL-3.0 and has no library target. Its
+# Apache-2.0 GSM library exposes the payment retry/default routing decision.
+gsm = { path = "vendor/decision-engine/crates/gsm" }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
