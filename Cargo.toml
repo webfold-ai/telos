@@ -6,3 +6,13 @@ members = ["telos-workorder", "telos-policy", "telos-receipt", "telos-client", "
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+
+# Ptyktos substrate wiring (mirrors the pattern at ~/projects/ptyktos-coding-agent/Cargo.toml).
+# Both apeiron and hashtrinity are vendored at the canonical Ptyktos paths; the [patch]
+# section below resolves the canonical git URLs to those vendored paths so the build is
+# reproducible without network.
+[patch."https://gitlab.tas.twn.network/lucas/apeiron.git"]
+apeiron = { path = "/home/ctown/orca/apeiron" }
+
+[patch."https://gitlab.tas.twn.network/twn/ptyktos/hashtrinity.git"]
+hashtrinity = { path = "../hashtrinity/hashtrinity" }
