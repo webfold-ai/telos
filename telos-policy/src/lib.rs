@@ -13,5 +13,5 @@ pub use engine::{
     Decision, DecisionLayer, PolicyEngine, DEFAULT_PERMIT_CEDAR, MARGIN_SPEND_BANDS_JDM,
     UNLIMITED_JDM,
 };
-pub use proposal::{ActionProposal, AgentContext};
+pub use proposal::{ActionProposal, AgentContext, ToolCallProposal};
 pub use types::Capability;
