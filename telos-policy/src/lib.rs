@@ -4,6 +4,7 @@
 
 pub mod dec;
 pub mod engine;
+pub mod policy;
 pub mod proposal;
 pub mod types;
 
