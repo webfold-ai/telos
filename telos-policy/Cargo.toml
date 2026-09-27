@@ -27,6 +27,13 @@ tokio = { version = "1", features = ["rt", "macros"] }
 # The decision-engine server is AGPL-3.0 and has no library target. Its
 # Apache-2.0 GSM library exposes the payment retry/default routing decision.
 gsm = { path = "vendor/decision-engine/crates/gsm" }
+# Transport kernel — Ptyktos-substrate HTTP client (replaces reqwest+hyper).
+# Layer-4 PSP calls go through `transport::http_client` so the substrate
+# directive ("biota/transport replaces reqwest/hyper/native-tls/openssl")
+# holds even at the PSP edge. The `prism` SDK reference is vendored at
+# `vendor/prism/` for design parity; its Rust SDK pulls in 30+ crates and
+# reqwest, which would conflict with substrate.
+transport = { path = "../../transport", default-features = false, features = ["native"] }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util"] }
