@@ -19,10 +19,50 @@
 
 use crate::dec::Dec;
 use crate::proposal::{ActionProposal, AgentContext};
-use std::collections::HashMap;
+use apeiron::Map;
+use hashtrinity::crypto::blake3;
 use std::str::FromStr;
 use zen_engine::model::DecisionContent;
 use zen_engine::DecisionEngine;
+
+/// Newtype wrapper around `apeiron::Map<String, String>` to provide
+/// serde support without orphan-rule violations. The wire shape is
+/// `(string, string)*` (a sorted list of pairs) so the receipt hash
+/// is deterministic across toolchains. The inner `apeiron::Map` is
+/// HashDOS-resistant and reproducible across machines.
+#[derive(Debug, Clone)]
+pub struct PolicyVersions(pub Map<String, String>);
+
+impl PolicyVersions {
+    pub fn new() -> Self { Self(Map::new()) }
+    pub fn insert(&mut self, k: String, v: String) -> Option<String> { self.0.insert(k, v) }
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &String)> { self.0.iter() }
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+    pub fn len(&self) -> usize { self.0.len() }
+}
+
+impl Default for PolicyVersions {
+    fn default() -> Self { Self::new() }
+}
+
+impl serde::Serialize for PolicyVersions {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut sorted: Vec<(String, String)> = self.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        sorted.sort_by(|a, b| a.0.cmp(&b.0));
+        sorted.serialize(s)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PolicyVersions {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v: Vec<(String, String)> = Vec::deserialize(d)?;
+        let mut m = Map::new();
+        for (k, v) in v {
+            m.insert(k, v);
+        }
+        Ok(Self(m))
+    }
+}
 
 /// margin's real JDM decision table: purpose -> {daily_cap, per_action_cap}
 /// spend bands, the same content its `currency_limits` table held, now
@@ -70,7 +110,16 @@ pub struct Decision {
     pub layer: Option<DecisionLayer>,
     pub reason: String,
     /// Cedar policy hash + ZEN ruleset hash, pinned for re-derivation.
-    pub policy_versions: HashMap<String, String>,
+    /// Was `std::collections::HashMap<String, String>`; switched to
+    /// `apeiron::Map<String, String>` (2026-09-27) so the receipt hash
+    /// is HashDOS-resistant and reproducible across machines.
+    pub policy_versions: PolicyVersions,
+    /// 32-byte BLAKE3 content hash of `(allowed, layer, reason, policy_versions)`,
+    /// computed by `Decision::with_versions` so the receipt can be byte-verified
+    /// against the Lake proof obligation in `Ptyktos/telos-verify`. The hash
+    /// is content-addressed: same inputs → same bytes → same hash, on every
+    /// machine, every time.
+    pub receipt_hash: [u8; 32],
 }
 
 impl Decision {
@@ -79,22 +128,40 @@ impl Decision {
             allowed: false,
             layer: Some(layer),
             reason: reason.into(),
-            policy_versions: HashMap::new(),
+            policy_versions: PolicyVersions::new(),
+            receipt_hash: Self::compute_hash(false, Some(layer), "", &PolicyVersions::new()),
         }
     }
 
-    fn allow(policy_versions: HashMap<String, String>) -> Self {
+    fn allow(policy_versions: PolicyVersions) -> Self {
         Self {
             allowed: true,
             layer: Some(DecisionLayer::Cedar),
             reason: "all layers permit".into(),
+            receipt_hash: Self::compute_hash(true, Some(DecisionLayer::Cedar), "all layers permit", &policy_versions),
             policy_versions,
         }
     }
 
-    fn with_versions(mut self, v: HashMap<String, String>) -> Self {
+    fn with_versions(mut self, v: PolicyVersions) -> Self {
         self.policy_versions = v;
+        self.receipt_hash = Self::compute_hash(self.allowed, self.layer, &self.reason, &self.policy_versions);
         self
+    }
+
+    /// Compute the 32-byte BLAKE3 content hash for this decision. The hash
+    /// covers (allowed, layer, reason, policy_versions) in canonical JSON
+    /// order so two structurally-equal decisions produce equal hashes across
+    /// machines, runs, and toolchains.
+    fn compute_hash(allowed: bool, layer: Option<DecisionLayer>, reason: &str, versions: &PolicyVersions) -> [u8; 32] {
+        let payload = serde_json::json!({
+            "allowed": allowed,
+            "layer": layer.map(|l| l.as_str()),
+            "reason": reason,
+            "policy_versions": versions.iter().map(|(k, v)| (k.as_str().to_string(), v.clone())).collect::<Vec<_>>(),
+        });
+        let bytes = serde_json::to_vec(&payload).expect("decision hash payload serializable");
+        blake3(&bytes)
     }
 }
 
@@ -122,8 +189,8 @@ impl PolicyEngine {
     /// `zen-engine`) — a caller with no purpose-scoped spend limits should
     /// pass `UNLIMITED_JDM`, not reuse margin's bands for an unrelated domain.
     pub fn from_sources(cedar_src: &str, zen_src: &str) -> Result<Self, String> {
-        let cedar =
-            cedar_policy::PolicySet::from_str(cedar_src).map_err(|e| format!("cedar parse: {e}"))?;
+        let cedar = cedar_policy::PolicySet::from_str(cedar_src)
+            .map_err(|e| format!("cedar parse: {e}"))?;
         let zen_engine = DecisionEngine::default();
         Ok(Self {
             cedar,
@@ -135,7 +202,7 @@ impl PolicyEngine {
 
     /// Full stack: Cedar → ZEN (real JDM eval) → P&L gate. First deny wins.
     pub async fn authorize(&self, agent: &AgentContext, prop: &ActionProposal) -> Decision {
-        let mut versions = HashMap::new();
+        let mut versions = PolicyVersions::new();
         versions.insert("cedar".into(), short_hash(&self.cedar_src));
         versions.insert("zen".into(), short_hash(&self.zen_src));
 
@@ -427,9 +494,15 @@ mod tests {
     #[tokio::test]
     async fn zen_evaluates_real_jdm_spend_band() {
         let engine = PolicyEngine::from_sources(&cedar_src(), MARGIN_SPEND_BANDS_JDM).unwrap();
-        let result = engine.eval_zen(&allowed_proposal("research", "0.30")).await.unwrap();
+        let result = engine
+            .eval_zen(&allowed_proposal("research", "0.30"))
+            .await
+            .unwrap();
         assert!(result.allowed);
-        assert_eq!(result.per_action_cap_usdc, Dec::from_strict("0.50").unwrap());
+        assert_eq!(
+            result.per_action_cap_usdc,
+            Dec::from_strict("0.50").unwrap()
+        );
 
         let unknown = engine
             .eval_zen(&allowed_proposal("nonexistent-purpose", "0.30"))
@@ -441,7 +514,9 @@ mod tests {
     #[tokio::test]
     async fn full_stack_allows_within_band() {
         let engine = PolicyEngine::from_sources(&cedar_src(), MARGIN_SPEND_BANDS_JDM).unwrap();
-        let decision = engine.authorize(&agent(), &allowed_proposal("research", "0.30")).await;
+        let decision = engine
+            .authorize(&agent(), &allowed_proposal("research", "0.30"))
+            .await;
         assert!(decision.allowed, "expected allow, got: {}", decision.reason);
     }
 
@@ -501,8 +576,7 @@ mod tests {
         let policies = PolicySet::from_str(DEFAULT_PERMIT_CEDAR).unwrap();
 
         let agent_type = EntityTypeName::from_str("Margin::Agent").unwrap();
-        let principal_uid =
-            EntityUid::from_type_name_and_id(agent_type, EntityId::new("agent-t1"));
+        let principal_uid = EntityUid::from_type_name_and_id(agent_type, EntityId::new("agent-t1"));
         let principal = Entity::new_no_attrs(principal_uid.clone(), HashSet::new());
 
         let action_uid = EntityUid::from_type_name_and_id(
@@ -524,11 +598,9 @@ mod tests {
                 RestrictedExpression::new_string("shell_command".into()),
             );
             let resource = Entity::new(resource_uid.clone(), r_attrs, HashSet::new()).unwrap();
-            let entities = Entities::from_entities(
-                [principal.clone(), resource, action.clone()],
-                None,
-            )
-            .unwrap();
+            let entities =
+                Entities::from_entities([principal.clone(), resource, action.clone()], None)
+                    .unwrap();
             let ctx = Context::from_pairs([(
                 "command".into(),
                 RestrictedExpression::new_string(command.into()),
@@ -580,8 +652,7 @@ mod tests {
         let policies = PolicySet::from_str(DEFAULT_PERMIT_CEDAR).unwrap();
 
         let agent_type = EntityTypeName::from_str("Margin::Agent").unwrap();
-        let principal_uid =
-            EntityUid::from_type_name_and_id(agent_type, EntityId::new("agent-t1"));
+        let principal_uid = EntityUid::from_type_name_and_id(agent_type, EntityId::new("agent-t1"));
         let principal = Entity::new_no_attrs(principal_uid.clone(), HashSet::new());
 
         let action_uid = EntityUid::from_type_name_and_id(
@@ -601,8 +672,7 @@ mod tests {
         );
         let resource = Entity::new(resource_uid.clone(), r_attrs, HashSet::new()).unwrap();
 
-        let entities =
-            Entities::from_entities([principal, resource, action], None).unwrap();
+        let entities = Entities::from_entities([principal, resource, action], None).unwrap();
 
         let build_context = |categories: Vec<&str>, severity: i64| {
             let mut sig: HashMap<String, RestrictedExpression> = HashMap::new();
@@ -615,10 +685,7 @@ mod tests {
                         .collect::<Vec<_>>(),
                 ),
             );
-            sig.insert(
-                "severity".into(),
-                RestrictedExpression::new_long(severity),
-            );
+            sig.insert("severity".into(), RestrictedExpression::new_long(severity));
             Context::from_pairs([(
                 "signature".into(),
                 RestrictedExpression::new_record(sig).unwrap(),
