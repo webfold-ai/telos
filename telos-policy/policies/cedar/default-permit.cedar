@@ -1269,6 +1269,33 @@ forbid (
     )
 };
 
+// Real incident this rule exists for (2026-09-27): ~40 local checkouts across
+// this fleet had a live GitHub OAuth token embedded in plaintext in their git
+// remote URL (`https://oauth2:<token>@github.com/...`), set up by whatever
+// cloned them and never noticed. `git remote add`/`set-url`/`clone`/`push`
+// with a credential embedded in the URL puts a live secret in `.git/config` —
+// plaintext on disk, and in `git remote -v` output, tool logs, shell history,
+// and every future `git clone` of the same checkout. Cedar `like` has no true
+// regex, only `*` globs (see file header), so this is deliberately one broad
+// raw-string pattern rather than several narrower ones: `scheme://user:pass@`
+// is the shape to catch regardless of which command embeds it (git, curl,
+// wget, pip, npm, cargo — anything that takes a URL). A forbid that fires on
+// a URL containing an unrelated `:` and `@` (e.g. a mailto fragment after a
+// port number) is a false positive, not a security regression — the same
+// "narrower coverage is safe, broader coverage is not a bug" precedent this
+// file already applies to forbid-rm-rf et al., just inverted: here broader
+// matching is the conservative direction, not narrower.
+@id("forbid-credential-in-url")
+@description("Block shell commands whose URL embeds a credential (scheme://user:pass@host) -- the exact shape of a live token committed to git remote config in plaintext.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "shell_command" &&
+    context.command like "*://*:*@*"
+};
+
 @id("forbid-rm-recursive")
 @description("Block recursive delete of root/home paths without a force flag (raw-command match only; see file header).")
 forbid (
