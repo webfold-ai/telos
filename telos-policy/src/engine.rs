@@ -19,6 +19,8 @@
 
 use crate::dec::Dec;
 use crate::proposal::{ActionProposal, AgentContext, ToolCallProposal};
+use apeiron::Map;
+use hashtrinity::crypto::blake3;
 use std::collections::HashMap;
 use std::str::FromStr;
 use zen_engine::model::DecisionContent;
@@ -442,7 +444,7 @@ impl PolicyEngine {
     /// `authorize` (margin's three-layer stack) doesn't apply here and this never touches its
     /// entity-construction code (see `ToolCallProposal`'s own doc for why they're separate).
     pub fn authorize_tool_call(&self, agent: &AgentContext, tool: &ToolCallProposal) -> Decision {
-        let mut versions = HashMap::new();
+        let mut versions = PolicyVersions::new();
         versions.insert("cedar".into(), short_hash(&self.cedar_src));
         match self.eval_cedar_tool_call(agent, tool) {
             Ok(true) => Decision::allow(versions),
