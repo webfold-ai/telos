@@ -17,3 +17,23 @@ apeiron = { path = "/home/ctown/orca/apeiron" }
 
 [patch."https://gitlab.tas.twn.network/twn/ptyktos/hashtrinity.git"]
 hashtrinity = { path = "../hashtrinity/hashtrinity" }
+
+# Same for modelfold: gitlab-main's cached checkout lacks sparse_fft (the
+# module landed locally first), so a bare git resolution breaks
+# telos-signature's build. All sibling workspaces patch modelfold to the
+# local checkout; telos was the only one missing it.
+[patch."https://gitlab.tas.twn.network/twn/ptyktos/modelfold.git"]
+modelfold = { path = "../modelfold" }
+
+# The GitHub mirror resolves modelfold too (both sources appear in the lock);
+# patch it to the same local checkout.
+[patch."https://github.com/Ptyktos/modelfold"]
+modelfold = { path = "../modelfold" }
+
+# sangsec git-main carries a duplicate is_ident_byte definition (E0428) that
+# the local checkout has deduplicated — patch to the local path like every
+# other sibling workspace does.
+[patch."https://github.com/Ptyktos/sangsec.git"]
+sangsec = { path = "../twn-group/sangsec" }
+[patch."https://gitlab.tas.twn.network/twn/ptyktos/sangsec.git"]
+sangsec = { path = "../twn-group/sangsec" }
