@@ -1,0 +1,21 @@
+{
+  "suite": "PaymentService/Get",
+  "suite_type": "dependent",
+  "depends_on": [
+    "MerchantAuthenticationService/CreateServerAuthenticationToken",
+    "MerchantAuthenticationService/CreateServerSessionAuthenticationToken",
+    "CustomerService/Create",
+    "PaymentMethodService/Tokenize",
+    {
+      "suite": "PaymentService/Authorize",
+      "scenario": "no3ds_auto_capture_credit_card",
+      "context_map": {
+        "connector_transaction_id": "res.connector_transaction_id",
+        "amount.minor_amount": "req.amount.minor_amount",
+        "amount.currency": "req.amount.currency"
+      }
+    }
+  ],
+  "dependency_scope": "scenario",
+  "strict_dependencies": true
+}

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["telos-workorder", "telos-policy", "telos-receipt", "telos-client", "telos-injection", "telos-signature"]
+members = ["telos-policy", "telos-receipt", "telos-client", "telos-injection", "telos-signature"]
 exclude = ["telos-policy/vendor/**"]
 
 [workspace.package]
