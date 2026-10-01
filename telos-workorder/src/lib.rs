@@ -57,9 +57,9 @@ impl Default for OutcomeClass {
 #[serde(rename_all = "snake_case")]
 pub enum Priority {
     Critical = 4,
-    High     = 3,
-    Normal   = 2,
-    Low      = 1,
+    High = 3,
+    Normal = 2,
+    Low = 1,
 }
 
 /// A single step within a WorkOrder.
@@ -259,8 +259,7 @@ impl SourceManifest {
 
     /// Check against a work order's mandatory sources.
     pub fn check_gate(&self, wo: &WorkOrder) -> ContextGateResult {
-        let mandatory: std::collections::HashSet<_> =
-            wo.mandatory_sources.iter().collect();
+        let mandatory: std::collections::HashSet<_> = wo.mandatory_sources.iter().collect();
 
         let read_set: std::collections::HashSet<_> =
             self.reads.iter().map(|r| r.source.as_str()).collect();
@@ -410,37 +409,53 @@ impl ClassifiedBlocker {
 
         // Deferred optimisation: CI/CD, observability, scale concerns
         // DeferredOptimisation: infra/CI/scale concerns
-        if d.contains("circleci") || d.contains("need circleci")
-            || Self::has_standalone_need(&d) || d.contains("github actions")
-            || d.contains("prometheus") || d.contains("grafana")
-            || d.contains("new relic") || d.contains("datadog")
-            || d.contains("horizontal scaling") || d.contains("k8s")
-            || d.contains("ci/cd pipeline") || d.contains("load balancer")
+        if d.contains("circleci")
+            || d.contains("need circleci")
+            || Self::has_standalone_need(&d)
+            || d.contains("github actions")
+            || d.contains("prometheus")
+            || d.contains("grafana")
+            || d.contains("new relic")
+            || d.contains("datadog")
+            || d.contains("horizontal scaling")
+            || d.contains("k8s")
+            || d.contains("ci/cd pipeline")
+            || d.contains("load balancer")
         {
             return BlockerClass::DeferredOptimisation;
         }
 
         // Soft blockers: no real credentials, no live service
-        if d.contains("production inbox") || d.contains("live api key")
-            || d.contains("real stripe") || d.contains("real email")
-            || d.contains("production credentials") || d.contains("live aws")
-            || d.contains("prod db") || d.contains("staging db")
-            || d.contains("real openai") || d.contains("real github token")
+        if d.contains("production inbox")
+            || d.contains("live api key")
+            || d.contains("real stripe")
+            || d.contains("real email")
+            || d.contains("production credentials")
+            || d.contains("live aws")
+            || d.contains("prod db")
+            || d.contains("staging db")
+            || d.contains("real openai")
+            || d.contains("real github token")
         {
             return BlockerClass::SoftBlocker;
         }
 
         // Assumption: a value was guessed
-        if d.contains("assume") || d.contains("estimated")
-            || d.contains("guess") || d.contains("placeholder")
-            || d.contains("temporary") || d.contains("fallback")
+        if d.contains("assume")
+            || d.contains("estimated")
+            || d.contains("guess")
+            || d.contains("placeholder")
+            || d.contains("temporary")
+            || d.contains("fallback")
         {
             return BlockerClass::Assumption;
         }
 
         // Default to SoftBlocker for anything that seems infrastructure-related
-        if d.contains("need") || d.contains("require")
-            || d.contains("missing") || d.contains("not available")
+        if d.contains("need")
+            || d.contains("require")
+            || d.contains("missing")
+            || d.contains("not available")
         {
             return BlockerClass::SoftBlocker;
         }
@@ -456,16 +471,20 @@ impl ClassifiedBlocker {
                 c.contains("hard") || c.contains("stop") || c.contains("block")
             }
             BlockerClass::SoftBlocker => {
-                c.contains("soft") || c.contains("defer") || c.contains("mock")
-                    || c.contains("fixture") || c.contains("skip")
+                c.contains("soft")
+                    || c.contains("defer")
+                    || c.contains("mock")
+                    || c.contains("fixture")
+                    || c.contains("skip")
             }
             BlockerClass::DeferredOptimisation => {
-                c.contains("deferred") || c.contains("optimisation")
-                    || c.contains("ci/cd") || c.contains("scale")
+                c.contains("deferred")
+                    || c.contains("optimisation")
+                    || c.contains("ci/cd")
+                    || c.contains("scale")
             }
             BlockerClass::Assumption => {
-                c.contains("assumption") || c.contains("guess")
-                    || c.contains("placeholder")
+                c.contains("assumption") || c.contains("guess") || c.contains("placeholder")
             }
         }
     }
@@ -545,10 +564,7 @@ impl EvidenceLedger {
         self.entries.push(entry.clone());
 
         if let Some(wo_id) = &entry.wo_id {
-            self.by_wo
-                .entry(wo_id.clone())
-                .or_default()
-                .push(idx);
+            self.by_wo.entry(wo_id.clone()).or_default().push(idx);
         }
 
         for artifact in &entry.artifacts {
@@ -588,13 +604,7 @@ impl EvidenceLedger {
     }
 
     /// Log a command execution.
-    pub fn log_command(
-        &mut self,
-        wo_id: &str,
-        command: &str,
-        exit_code: i32,
-        duration_secs: f64,
-    ) {
+    pub fn log_command(&mut self, wo_id: &str, command: &str, exit_code: i32, duration_secs: f64) {
         self.append(LedgerEntry {
             id: Uuid::new_v4(),
             sequence: self.entries.len() as u64,
@@ -627,10 +637,7 @@ impl EvidenceLedger {
             timestamp: Utc::now().to_rfc3339(),
             wo_id: Some(wo_id.to_string()),
             entry_type: EntryType::BlockerEncountered,
-            description: format!(
-                "blocker [{:?}]: {}",
-                blocker.class, blocker.description
-            ),
+            description: format!("blocker [{:?}]: {}", blocker.class, blocker.description),
             artifacts: Vec::new(),
             sources: blocker.sources_used.clone(),
             commands: Vec::new(),
@@ -644,12 +651,7 @@ impl EvidenceLedger {
     }
 
     /// Log a verifier result.
-    pub fn log_verifier(
-        &mut self,
-        wo_id: &str,
-        verdict: &str,
-        findings: &[String],
-    ) {
+    pub fn log_verifier(&mut self, wo_id: &str, verdict: &str, findings: &[String]) {
         self.append(LedgerEntry {
             id: Uuid::new_v4(),
             sequence: self.entries.len() as u64,
@@ -688,7 +690,9 @@ impl EvidenceLedger {
 
     /// Get the entry that created a specific artifact.
     pub fn artifact_origin(&self, path: &str) -> Option<&LedgerEntry> {
-        self.by_artifact.get(path).and_then(|&i| self.entries.get(i))
+        self.by_artifact
+            .get(path)
+            .and_then(|&i| self.entries.get(i))
     }
 
     /// All entries.
@@ -749,8 +753,7 @@ pub struct LedgerEntry {
 impl LedgerEntry {
     /// Compute hash for this entry.
     pub fn compute_hash(&mut self) {
-        let json = serde_json::to_string(&self)
-            .expect("entry is always serializable");
+        let json = serde_json::to_string(&self).expect("entry is always serializable");
         let mut hasher = Sha256::new();
         hasher.update(json.as_bytes());
         self.canonical_hash = Some(format!("{:064x}", hasher.finalize()));
@@ -827,10 +830,8 @@ impl WorkerReport {
         // 1. Mandatory internal context loaded and cited (15 pts, must be present)
         // Sources are consulted from sources_consulted; mandatory_sources is the required
         // subset but an empty mandatory_sources means no specific requirements.
-        let mandatory_set: std::collections::HashSet<_> =
-            wo.mandatory_sources.iter().collect();
-        let sources_set: std::collections::HashSet<_> =
-            sources_consulted.iter().collect();
+        let mandatory_set: std::collections::HashSet<_> = wo.mandatory_sources.iter().collect();
+        let sources_set: std::collections::HashSet<_> = sources_consulted.iter().collect();
         let has_context = mandatory_set.is_subset(&sources_set)
             || (mandatory_set.is_empty() && !sources_consulted.is_empty());
         if has_context {
@@ -881,8 +882,7 @@ impl WorkerReport {
         }
 
         // 7. Evidence/provenance/assumptions recorded (10 pts)
-        let evidence_ok = !sources_consulted.is_empty()
-            || !artifacts_created.is_empty();
+        let evidence_ok = !sources_consulted.is_empty() || !artifacts_created.is_empty();
         if evidence_ok {
             score += 10;
         }
@@ -931,11 +931,7 @@ impl VerifierReport {
     /// Run an independent verification of a work order execution.
     /// Checks: artifacts exist, tests pass, evidence is cited,
     /// scope was respected, P&L is valid.
-    pub fn verify(
-        wo: &WorkOrder,
-        report: &WorkerReport,
-        ledger: &EvidenceLedger,
-    ) -> Self {
+    pub fn verify(wo: &WorkOrder, report: &WorkerReport, ledger: &EvidenceLedger) -> Self {
         let mut checks = Vec::new();
         let mut findings = Vec::new();
 
@@ -1068,18 +1064,14 @@ mod tests {
 
     #[test]
     fn test_wo_compile_and_hash() {
-        let wo = WorkOrder::new(
-            "Test work order",
-            "venture-1",
-            "Rationale for testing",
-        )
-        .add_scope("implement feature X")
-        .add_source("docs/architecture.md")
-        .add_step(WorkStep::new("build the thing", "cargo build -p margin-ledger"))
-        .add_step(
-            WorkStep::new("run tests", "cargo test -p margin-ledger")
-                .verify(),
-        );
+        let wo = WorkOrder::new("Test work order", "venture-1", "Rationale for testing")
+            .add_scope("implement feature X")
+            .add_source("docs/architecture.md")
+            .add_step(WorkStep::new(
+                "build the thing",
+                "cargo build -p margin-ledger",
+            ))
+            .add_step(WorkStep::new("run tests", "cargo test -p margin-ledger").verify());
 
         assert!(!wo.steps.is_empty());
         let h1 = wo.canonical_hash();
@@ -1128,37 +1120,21 @@ mod tests {
         assert_eq!(b.class, BlockerClass::SoftBlocker);
 
         // Deferred optimisation: CircleCI not required
-        let b = ClassifiedBlocker::classify(
-            "Need CircleCI for testing",
-            Some("soft_blocker"),
-            &[],
-        );
+        let b = ClassifiedBlocker::classify("Need CircleCI for testing", Some("soft_blocker"), &[]);
         assert!(b.was_misclassified, "CircleCI is deferred_optimisation");
         assert_eq!(b.class, BlockerClass::DeferredOptimisation);
 
         // "need prod" also triggers DeferredOptimisation via the "need prod" match
-        let b = ClassifiedBlocker::classify(
-            "need prod stripe",
-            None,
-            &[],
-        );
+        let b = ClassifiedBlocker::classify("need prod stripe", None, &[]);
         assert_eq!(b.class, BlockerClass::DeferredOptimisation);
 
         // Hard blocker: policy violation
-        let b = ClassifiedBlocker::classify(
-            "This would delete all production data",
-            None,
-            &[],
-        );
+        let b = ClassifiedBlocker::classify("This would delete all production data", None, &[]);
         assert_eq!(b.class, BlockerClass::HardBlocker);
         assert!(b.class.must_halt());
 
         // Assumption: placeholder value
-        let b = ClassifiedBlocker::classify(
-            "Assume latency is 100ms",
-            None,
-            &[],
-        );
+        let b = ClassifiedBlocker::classify("Assume latency is 100ms", None, &[]);
         assert_eq!(b.class, BlockerClass::Assumption);
     }
 
