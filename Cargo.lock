@@ -2180,6 +2180,11 @@ version = "0.1.0"
 source = "git+https://gitlab.tas.twn.network/twn/ptyktos/memoryfold.git?rev=9c5aabea98d17f69da0d137c429b3e848859a4cd#9c5aabea98d17f69da0d137c429b3e848859a4cd"
 
 [[package]]
+name = "kleis"
+version = "0.1.0"
+source = "git+https://github.com/Ptyktos/kleis?rev=a696e1df11c1a600eb5c6d291a21ddfc0995585f#a696e1df11c1a600eb5c6d291a21ddfc0995585f"
+
+[[package]]
 name = "lalrpop"
 version = "0.22.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2409,6 +2414,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "margin-events"
+version = "0.1.0"
+dependencies = [
+ "kleis 0.1.0 (git+https://github.com/Ptyktos/kleis?rev=a696e1df11c1a600eb5c6d291a21ddfc0995585f)",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "uuid",
+]
+
+[[package]]
 name = "margin-feedgen"
 version = "0.1.0"
 dependencies = [
@@ -2482,25 +2498,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "margin-spend-rule"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.20",
+]
+
+[[package]]
 name = "margin-supervisor"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "margin-workorder"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "margin-ledger",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 1.0.69",
- "uuid",
 ]
 
 [[package]]
@@ -2559,7 +2573,7 @@ version = "0.1.0"
 source = "git+https://gitlab.tas.twn.network/twn/ptyktos/memoryfold.git?rev=9c5aabea98d17f69da0d137c429b3e848859a4cd#9c5aabea98d17f69da0d137c429b3e848859a4cd"
 dependencies = [
  "hashtrinity",
- "kleis",
+ "kleis 0.1.0 (git+https://gitlab.tas.twn.network/twn/ptyktos/memoryfold.git?rev=9c5aabea98d17f69da0d137c429b3e848859a4cd)",
  "pii-core",
  "sangsec",
  "serde_json",

@@ -1,0 +1,21 @@
+[package]
+name = "margin-events"
+version = "0.1.0"
+edition = "2021"
+description = "Margin's append-only event surface: publishes every state transition to the Ptyktos hcom ledger (kleis kvlog) under a stable ptyktos://margin/<workorder>/<state> URI, and tails it for the personal-assistant feed."
+license = "MIT"
+
+[dependencies]
+# kleis is the durable substrate conduit::hcom itself writes through
+# (conduit/src/hcom.rs: `Kvlog::open(&dir, "hcom")`). Margin writes the same
+# lake with the same key format so conduit reads these events natively once
+# conduit is buildable again — see docs/GROK-...-PTYKTOSAPI.md section 3.
+# Pinned at the Ptyktos GitHub master revision, matching the pinning discipline
+# already used by apps/control-plane (telos-client, memoryfold).
+kleis = { git = "https://github.com/Ptyktos/kleis", rev = "a696e1df11c1a600eb5c6d291a21ddfc0995585f" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+tempfile = "3"
