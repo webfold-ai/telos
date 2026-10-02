@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["apps/control-plane", "services/ledger", "services/policy", "services/planner", "services/solvent", "services/mattermost-bot", "services/arc-adapter", "services/diligence", "services/evidence-dashboard", "services/attribution", "services/research-agent", "supervisor", "crates/adapters", "crates/workorder", "crates/workorder",
+members = ["apps/control-plane", "services/ledger", "services/policy", "services/planner", "services/solvent", "services/mattermost-bot", "services/arc-adapter", "services/diligence", "services/evidence-dashboard", "services/attribution", "services/research-agent", "supervisor", "crates/adapters",
 	"crates/spend_rule", "tools/feedgen"]
 
 [workspace.dependencies]
