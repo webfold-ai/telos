@@ -41,8 +41,16 @@
 //! value    : hex(body bytes)
 //! ```
 //!
-//! `body_hash` is `DefaultHasher` over the body, matching conduit. Identical
-//! bodies therefore dedup by construction, exactly as conduit documents.
+//! `body_hash` makes the ref stable per event body, so **reads** of the same
+//! event are idempotent: `get()` always returns the same value no matter how
+//! many times the event was published.
+//!
+//! It is NOT a log-level dedup. `kleis::kvlog` is an append-only AOF:
+//! `set()` always appends a line, so re-publishing the same event N times
+//! writes N lines with the same key. That is deliberate for an audit ledger —
+//! a replay of a state transition is itself evidence — but callers that need
+//! exactly-once *storage* must check `read_back` first. See
+//! `tests::replaying_an_event_appends_but_reads_are_idempotent`.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -81,7 +89,8 @@ fn hex_encode(bytes: &[u8]) -> String {
 /// Build the hcom key for an event.
 ///
 /// Verbatim from `conduit::hcom::append_hcom_event`: the body hash makes the
-/// ref distinct per event body, so identical bodies dedup by construction.
+/// ref stable per event body, so repeated publishes of one event read back
+/// identically. It does not collapse the append-only log; see the module docs.
 pub fn hcom_key(session_id: &str, kind: &str, agent_id: &str, body: &str) -> String {
     let mut h = DefaultHasher::new();
     body.hash(&mut h);
@@ -198,17 +207,26 @@ impl EventPublisher {
     /// Read one event back by workorder + state + body.
     ///
     /// Present so consumers (and the e2e test) can prove the write actually
-    /// landed, rather than trusting the returned struct.
+    /// landed, rather than trusting the returned struct. Returns `None` when
+    /// the key is absent, when the stored value is not valid hex, or when it
+    /// is odd-length — it never panics on a malformed or foreign record.
     pub fn read_back(&self, key: &str) -> Option<String> {
         let lake = self.lake.lock().unwrap_or_else(|e| e.into_inner());
-        lake.get(&format!("hcom:{key}"))
-            .map(|hexed| {
-                (0..hexed.len())
-                    .step_by(2)
-                    .filter_map(|i| u8::from_str_radix(&hexed[i..i + 2], 16).ok())
-                    .collect::<Vec<u8>>()
-            })
-            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        let hexed = lake.get(&format!("hcom:{key}"))?;
+        // Byte-indexed loop: `get` returns ASCII hex for anything this crate
+        // writes, but the lake is shared with conduit, so a foreign or
+        // truncated value must not panic the reader.
+        if hexed.len() % 2 != 0 {
+            return None;
+        }
+        let bytes = hexed.as_bytes();
+        let mut out = Vec::with_capacity(bytes.len() / 2);
+        for pair in bytes.chunks_exact(2) {
+            let hi = (pair[0] as char).to_digit(16)?;
+            let lo = (pair[1] as char).to_digit(16)?;
+            out.push(((hi << 4) | lo) as u8);
+        }
+        Some(String::from_utf8_lossy(&out).into_owned())
     }
 }
 
@@ -258,19 +276,73 @@ mod tests {
     }
 
     #[test]
-    fn identical_bodies_dedup_by_construction() {
-        // This is conduit's documented property: the body hash is part of the
-        // key, so the same event replayed does not grow the ledger. If this
-        // test fails, Margin will double-count on retries.
+    fn replaying_an_event_appends_but_reads_are_idempotent() {
+        // The honest version of the dedup property, verified against the lake
+        // rather than against the key we just computed ourselves.
+        //
+        // Previously this test only asserted `a.key == b.key`, which is true by
+        // construction and proved nothing: kleis::kvlog is an append-only AOF,
+        // so N identical publishes write N lines. A probe caught that the
+        // "dedup by construction" claim was false at the log level.
         let dir = tmp_lake();
-        let pub_ = EventPublisher::open_at(dir).expect("open lake");
+        let pub_ = EventPublisher::open_at(dir.clone()).expect("open lake");
         let body = serde_json::json!({"state": "same"});
 
-        let a = pub_.publish("wo-2", "screen", &body).expect("first");
-        let b = pub_.publish("wo-2", "screen", &body).expect("second");
+        let first = pub_.publish("wo-2", "screen", &body).expect("first");
+        let first_read = pub_.read_back(&first.key).expect("read after first publish");
 
-        assert_eq!(a.key, b.key, "same body must produce the same hcom key");
-        assert_eq!(a.uri, b.uri);
+        for _ in 0..4 {
+            let again = pub_.publish("wo-2", "screen", &body).expect("replay");
+            assert_eq!(again.key, first.key, "the key must be stable across replays");
+        }
+
+        // Reads are idempotent: the value is unchanged by the replays.
+        let after = pub_.read_back(&first.key).expect("read after replays");
+        assert_eq!(after, first_read, "replays must not change what a read returns");
+
+        // Storage is append-only: the replays are recorded, not collapsed.
+        // That is the intended behaviour for an audit ledger — a replay of a
+        // state transition is itself evidence — but it means the lake grows,
+        // and callers wanting exactly-once storage must read first.
+        let mut lines = 0usize;
+        for entry in std::fs::read_dir(&dir).expect("read lake dir") {
+            let path = entry.expect("dir entry").path();
+            if path.is_file() {
+                lines += std::fs::read_to_string(&path)
+                    .expect("read lake file")
+                    .lines()
+                    .filter(|l| !l.trim().is_empty())
+                    .count();
+            }
+        }
+        assert_eq!(lines, 5, "five publishes must append five records");
+    }
+
+    #[test]
+    fn read_back_rejects_malformed_and_odd_length_values() {
+        // The lake is shared with conduit, so a foreign or truncated value
+        // must not panic the reader. Before this guard, read_back indexed
+        // `hexed[i..i+2]` over a `0..len` range and panicked on odd length.
+        let dir = tmp_lake();
+        let pub_ = EventPublisher::open_at(dir.clone()).expect("open lake");
+
+        // Absent key.
+        assert!(pub_.read_back("no-such-key").is_none());
+
+        // Write a value the reader must refuse: odd length.
+        {
+            let mut lake = kleis::kvlog::Kvlog::open(&dir, HCOM_COLLECTION).expect("reopen lake");
+            lake.set("hcom:odd", "abc").expect("write odd-length value");
+            lake.set("hcom:bad", "zzzz").expect("write non-hex value");
+        }
+        assert!(pub_.read_back("odd").is_none(), "odd-length value must be rejected");
+        assert!(pub_.read_back("bad").is_none(), "non-hex value must be rejected");
+
+        // A well-formed value still reads back.
+        let ev = pub_
+            .publish("wo-ok", "verify", &serde_json::json!({"ok": true}))
+            .expect("publish");
+        assert!(pub_.read_back(&ev.key).is_some(), "valid value must still read");
     }
 
     #[test]
