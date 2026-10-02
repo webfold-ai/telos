@@ -44,6 +44,14 @@ PY
         echo "-> FAIL: mutant produced no diff (control would be vacuous)" >&2
         exit 1
     fi
+    # A mutant that merely breaks the BUILD also turns the suite red, which is
+    # not evidence that any test detects the fault. Require the mutant to
+    # compile before accepting its RED as detection.
+    if ! cargo check -p margin-events --tests --quiet >/dev/null 2>&1; then
+        echo "-> FAIL: mutant does not compile; the red would be a build error, not detection" >&2
+        restore; return 1
+    fi
+
     if cargo test -p margin-events --quiet >/dev/null 2>&1; then
         echo "-> FAIL: mutant did NOT turn the suite red (vacuous test)" >&2
         cp "${BACKUP}" "${TARGET}"
