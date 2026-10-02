@@ -201,13 +201,14 @@ impl EventPublisher {
     /// landed, rather than trusting the returned struct.
     pub fn read_back(&self, key: &str) -> Option<String> {
         let lake = self.lake.lock().unwrap_or_else(|e| e.into_inner());
-        lake.get(&format!("hcom:{key}")).map(|hexed| {
-            (0..hexed.len())
-                .step_by(2)
-                .filter_map(|i| u8::from_str_radix(&hexed[i..i + 2], 16).ok())
-                .collect::<Vec<u8>>()
-        })
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        lake.get(&format!("hcom:{key}"))
+            .map(|hexed| {
+                (0..hexed.len())
+                    .step_by(2)
+                    .filter_map(|i| u8::from_str_radix(&hexed[i..i + 2], 16).ok())
+                    .collect::<Vec<u8>>()
+            })
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
     }
 }
 
@@ -316,5 +317,82 @@ mod tests {
         assert!(ev.key.starts_with("tenant-a|reinvest|operator-7|"));
         // The URI is consumer-facing and identity-independent.
         assert_eq!(ev.uri, "ptyktos://margin/wo-4/reinvest");
+    }
+
+    #[test]
+    fn a_conduit_reader_can_open_our_events() {
+        // The cross-compat property that matters most: `conduit::hcom` reads
+        // the lake by opening collection "hcom" and looking up `hcom:{key}`.
+        // If Margin wrote to a different collection, or used a different key
+        // prefix, conduit would silently see an empty bus. This test opens
+        // the lake exactly the way conduit does and reads our event back.
+        let dir = tmp_lake();
+        let ev = EventPublisher::open_at(dir.clone())
+            .expect("open publisher")
+            .publish("wo-5", "attribute", &serde_json::json!({"amount": "10.00"}))
+            .expect("publish");
+
+        // This is conduit's read path, verbatim: Kvlog::open(dir, "hcom").
+        let reader = Kvlog::open(&dir, HCOM_COLLECTION).expect("conduit-style open");
+        let raw = reader
+            .get(&format!("hcom:{}", ev.key))
+            .expect("conduit reader must see the event");
+
+        // The stored value is hex; decoding it must give back our JSON body.
+        let bytes: Vec<u8> = raw
+            .as_bytes()
+            .chunks(2)
+            .filter_map(|c| {
+                let s = std::str::from_utf8(c).ok()?;
+                u8::from_str_radix(s, 16).ok()
+            })
+            .collect();
+        let decoded: serde_json::Value =
+            serde_json::from_slice(&bytes).expect("decoded body is json");
+        assert_eq!(decoded, serde_json::json!({"amount": "10.00"}));
+    }
+
+    #[test]
+    fn collection_name_matches_conduit() {
+        // conduit/src/hcom.rs: `Kvlog::open(&dir, "hcom")`. If this constant
+        // drifts, conduit stops reading Margin's events.
+        assert_eq!(HCOM_COLLECTION, "hcom");
+    }
+
+    #[test]
+    fn lake_dir_honours_hcom_ledger_then_falls_back_to_syndesi() {
+        // Multi-tenant deployments pin HCOM_LEDGER; otherwise both Margin and
+        // conduit must land on $HOME/.syndesi/hcom.lake. If these two ever
+        // disagree, Margin writes events conduit never reads.
+        //
+        // Uses a scratch HOME so the fallback branch is asserted without
+        // touching the real one. No other test reads these vars.
+        let scratch = tmp_lake();
+        let prior_home = std::env::var("HOME").ok();
+        let prior_ledger = std::env::var("HCOM_LEDGER").ok();
+
+        // Branch 1: HCOM_LEDGER wins.
+        std::env::set_var("HCOM_LEDGER", &scratch);
+        std::env::set_var("HOME", "/nonexistent-home");
+        assert_eq!(hcom_lake_dir(), scratch);
+
+        // Branch 2: unset, so the $HOME/.syndesi/hcom.lake default applies.
+        std::env::remove_var("HCOM_LEDGER");
+        assert_eq!(
+            hcom_lake_dir(),
+            Path::new("/nonexistent-home")
+                .join(".syndesi")
+                .join("hcom.lake")
+        );
+
+        // Restore whatever the process had.
+        match prior_ledger {
+            Some(v) => std::env::set_var("HCOM_LEDGER", v),
+            None => std::env::remove_var("HCOM_LEDGER"),
+        }
+        match prior_home {
+            Some(v) => std::env::set_var("HOME", v),
+            None => std::env::remove_var("HOME"),
+        }
     }
 }
