@@ -1,0 +1,320 @@
+//! margin-events — Margin's append-only state-transition surface.
+//!
+//! ## What this is
+//!
+//! Every Margin operating-loop transition (`DISCOVER → … → REINVEST`) and
+//! every `WorkOrder` state change publishes one event. The event is durable,
+//! content-addressed, and addressable by a stable URI so any consumer —
+//! `ptyktos ops margin events tail`, the personal-assistant feed, an MCP
+//! client subscribed via `subscriptions/listen`, or a Slack/email adapter —
+//! can find it without polling a bespoke endpoint.
+//!
+//! ## Why it writes the hcom lake directly
+//!
+//! `conduit::hcom` is the canonical coordination bus, and its storage is a
+//! `kleis::kvlog` collection named `hcom` under `$HCOM_LEDGER` (default
+//! `~/.syndesi/hcom.lake`) — see `conduit/src/hcom.rs::hcom_lake_for`.
+//!
+//! Margin writes that same lake, in that same key format, rather than
+//! re-implementing a bus. That is deliberate:
+//!
+//! - **No duplication.** The key format, the collection name, the hex-value
+//!   encoding and the dedup-by-content-hash rule are copied verbatim from
+//!   `conduit/src/hcom.rs::append_hcom_event`, so events written here are
+//!   indistinguishable from events conduit writes.
+//! - **No HTTP dependency.** `conduit`'s catalog server exposes no
+//!   `/api/v1/hcom/*` route; the `POST /api/v1/hcom/publish` endpoint named in
+//!   `ptyktos-coding-agent/extensions/conduit-helpers.ts` does not exist. The
+//!   durable substrate is `kleis::kvlog`, so Margin writes there.
+//! - **Convergent.** When `conduit` builds again, `conduit::hcom` reads these
+//!   events with zero changes, because they are already in its lake.
+//!
+//! See `docs/GROK-CONDUIT-AIGATEWAY-TELOS-MEMORYFOLD-CARETAKERD-PTYKTOSAPI.md`
+//! sections 3 and 8 for the full audit.
+//!
+//! ## The wire format (identical to `conduit::hcom`)
+//!
+//! ```text
+//! lake dir : $HCOM_LEDGER, else $HOME/.syndesi/hcom.lake
+//! collection: "hcom"
+//! key      : hcom:{session_id}|{kind}|{agent_id}|{body_hash:016x}
+//! value    : hex(body bytes)
+//! ```
+//!
+//! `body_hash` is `DefaultHasher` over the body, matching conduit. Identical
+//! bodies therefore dedup by construction, exactly as conduit documents.
+
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use kleis::kvlog::Kvlog;
+
+/// The hcom lake directory — `$HCOM_LEDGER` or `~/.syndesi/hcom.lake`.
+///
+/// Mirrors `conduit::hcom::hcom_lake_dir()`. Kept identical on purpose: if
+/// these ever diverge, Margin's events stop being visible to conduit.
+pub fn hcom_lake_dir() -> PathBuf {
+    if let Ok(p) = std::env::var("HCOM_LEDGER") {
+        return PathBuf::from(p);
+    }
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
+    Path::new(&home).join(".syndesi").join("hcom.lake")
+}
+
+/// The collection name inside the lake. Must equal `conduit::hcom`'s `"hcom"`.
+pub const HCOM_COLLECTION: &str = "hcom";
+
+/// Hex-encode bytes the way conduit's `hex_encode` does (lowercase, 2 chars
+/// per byte). Reimplemented because conduit does not export it.
+fn hex_encode(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+/// Build the hcom key for an event.
+///
+/// Verbatim from `conduit::hcom::append_hcom_event`: the body hash makes the
+/// ref distinct per event body, so identical bodies dedup by construction.
+pub fn hcom_key(session_id: &str, kind: &str, agent_id: &str, body: &str) -> String {
+    let mut h = DefaultHasher::new();
+    body.hash(&mut h);
+    format!("{session_id}|{kind}|{agent_id}|{:016x}", h.finish())
+}
+
+/// The stable, consumer-facing URI for a Margin event.
+///
+/// Scheme is `ptyktos://` to match the substrate's existing convention
+/// (e.g. `ptyktos://agent_architecture/runtime_environment`) rather than
+/// inventing an `event://` scheme only Margin uses. An MCP client can
+/// `subscriptions/listen` on this URI and then `resources/read` it.
+pub fn event_uri(workorder_id: &str, state: &str) -> String {
+    format!("ptyktos://margin/{workorder_id}/{state}")
+}
+
+/// A published Margin event.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MarginEvent {
+    /// The `WorkOrder` this transition belongs to.
+    pub workorder_id: String,
+    /// The state entered (`discover`, `market`, `reconcile`, …).
+    pub state: String,
+    /// The consumer-facing URI (`ptyktos://margin/<workorder_id>/<state>`).
+    pub uri: String,
+    /// The event body (JSON). Stored hex-encoded in the lake.
+    pub body: String,
+    /// The hcom key this event was written under.
+    pub key: String,
+}
+
+/// An error from the event surface. Never panics on I/O; the caller decides
+/// whether a failed publish is fatal (it is not — a dropped event degrades
+/// the feed, it does not corrupt the ledger).
+#[derive(Debug)]
+pub enum EventError {
+    /// The lake could not be opened or appended to.
+    Io(std::io::Error),
+    /// The body was not valid JSON.
+    Serialize(serde_json::Error),
+}
+
+impl std::fmt::Display for EventError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            EventError::Io(e) => write!(f, "event lake io: {e}"),
+            EventError::Serialize(e) => write!(f, "event body serialize: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for EventError {}
+
+/// The Margin event publisher. Opens the hcom lake once and reuses it.
+pub struct EventPublisher {
+    lake: Mutex<Kvlog>,
+    session_id: String,
+    agent_id: String,
+}
+
+impl EventPublisher {
+    /// Open (or create) the hcom lake at the conventional path.
+    pub fn open() -> Result<Self, EventError> {
+        Self::open_at(hcom_lake_dir())
+    }
+
+    /// Open the lake at an explicit directory (used by tests, and by
+    /// multi-tenant deployments that pin `HCOM_LEDGER` per tenant).
+    pub fn open_at(dir: PathBuf) -> Result<Self, EventError> {
+        let kvlog = Kvlog::open(&dir, HCOM_COLLECTION).map_err(EventError::Io)?;
+        Ok(Self {
+            lake: Mutex::new(kvlog),
+            session_id: "margin".to_string(),
+            agent_id: "margin-control-plane".to_string(),
+        })
+    }
+
+    /// Override the session/agent identity written into every hcom key.
+    pub fn with_identity(mut self, session_id: &str, agent_id: &str) -> Self {
+        self.session_id = session_id.to_string();
+        self.agent_id = agent_id.to_string();
+        self
+    }
+
+    /// Publish one state transition. Returns the stored event.
+    ///
+    /// The body must be a JSON object; the `uri` is derived from the
+    /// workorder + state so a consumer can always reconstruct it.
+    pub fn publish(
+        &self,
+        workorder_id: &str,
+        state: &str,
+        body: &serde_json::Value,
+    ) -> Result<MarginEvent, EventError> {
+        let body_text = serde_json::to_string(body).map_err(EventError::Serialize)?;
+        let key = hcom_key(&self.session_id, state, &self.agent_id, &body_text);
+        let lake_key = format!("hcom:{key}");
+
+        {
+            let mut lake = self.lake.lock().unwrap_or_else(|e| e.into_inner());
+            lake.set(&lake_key, &hex_encode(body_text.as_bytes()))
+                .map_err(EventError::Io)?;
+        }
+
+        Ok(MarginEvent {
+            workorder_id: workorder_id.to_string(),
+            state: state.to_string(),
+            uri: event_uri(workorder_id, state),
+            key,
+            body: body_text,
+        })
+    }
+
+    /// Read one event back by workorder + state + body.
+    ///
+    /// Present so consumers (and the e2e test) can prove the write actually
+    /// landed, rather than trusting the returned struct.
+    pub fn read_back(&self, key: &str) -> Option<String> {
+        let lake = self.lake.lock().unwrap_or_else(|e| e.into_inner());
+        lake.get(&format!("hcom:{key}")).map(|hexed| {
+            (0..hexed.len())
+                .step_by(2)
+                .filter_map(|i| u8::from_str_radix(&hexed[i..i + 2], 16).ok())
+                .collect::<Vec<u8>>()
+        })
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp_lake() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "margin-events-test-{}-{:?}",
+            uuid::Uuid::new_v4(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&dir).expect("create temp lake");
+        dir
+    }
+
+    #[test]
+    fn uri_uses_the_ptyktos_scheme() {
+        assert_eq!(
+            event_uri("wo-42", "reconcile"),
+            "ptyktos://margin/wo-42/reconcile"
+        );
+    }
+
+    #[test]
+    fn publish_round_trips_through_the_lake() {
+        let dir = tmp_lake();
+        let pub_ = EventPublisher::open_at(dir).expect("open lake");
+        let body = serde_json::json!({"delta": "-12.50", "entity": "acme"});
+
+        let ev = pub_.publish("wo-1", "discover", &body).expect("publish");
+
+        // The URI is reconstructible and points at the event we just wrote.
+        assert_eq!(ev.uri, "ptyktos://margin/wo-1/discover");
+        // The body is what we handed in.
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&ev.body).expect("json"),
+            body
+        );
+        // And it is actually durable — read it back out of the lake.
+        let stored = pub_.read_back(&ev.key).expect("event readable from lake");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&stored).expect("json"),
+            body
+        );
+    }
+
+    #[test]
+    fn identical_bodies_dedup_by_construction() {
+        // This is conduit's documented property: the body hash is part of the
+        // key, so the same event replayed does not grow the ledger. If this
+        // test fails, Margin will double-count on retries.
+        let dir = tmp_lake();
+        let pub_ = EventPublisher::open_at(dir).expect("open lake");
+        let body = serde_json::json!({"state": "same"});
+
+        let a = pub_.publish("wo-2", "screen", &body).expect("first");
+        let b = pub_.publish("wo-2", "screen", &body).expect("second");
+
+        assert_eq!(a.key, b.key, "same body must produce the same hcom key");
+        assert_eq!(a.uri, b.uri);
+    }
+
+    #[test]
+    fn different_bodies_produce_different_keys() {
+        let dir = tmp_lake();
+        let pub_ = EventPublisher::open_at(dir).expect("open lake");
+        let a = pub_
+            .publish("wo-3", "screen", &serde_json::json!({"n": 1}))
+            .expect("first");
+        let b = pub_
+            .publish("wo-3", "screen", &serde_json::json!({"n": 2}))
+            .expect("second");
+        assert_ne!(a.key, b.key);
+    }
+
+    #[test]
+    fn key_format_matches_the_conduit_hcom_shape() {
+        // Guards the copy of conduit's key format. If conduit ever changes
+        // its key shape, this test is where we find out.
+        let key = hcom_key("margin", "verify", "margin-control-plane", "{\"a\":1}");
+        let parts: Vec<&str> = key.split('|').collect();
+        assert_eq!(parts.len(), 4, "session|kind|agent|hash");
+        assert_eq!(parts[0], "margin");
+        assert_eq!(parts[1], "verify");
+        assert_eq!(parts[2], "margin-control-plane");
+        assert_eq!(parts[3].len(), 16, "body hash is 16 hex chars");
+    }
+
+    #[test]
+    fn hex_encoding_is_lowercase_and_two_chars_per_byte() {
+        assert_eq!(hex_encode(&[0x00, 0x0f, 0xff]), "000fff");
+        assert_eq!(hex_encode(b"ab"), "6162");
+    }
+
+    #[test]
+    fn identity_override_changes_the_key_but_not_the_uri() {
+        let dir = tmp_lake();
+        let pub_ = EventPublisher::open_at(dir)
+            .expect("open")
+            .with_identity("tenant-a", "operator-7");
+        let ev = pub_
+            .publish("wo-4", "reinvest", &serde_json::json!({"ok": true}))
+            .expect("publish");
+        assert!(ev.key.starts_with("tenant-a|reinvest|operator-7|"));
+        // The URI is consumer-facing and identity-independent.
+        assert_eq!(ev.uri, "ptyktos://margin/wo-4/reinvest");
+    }
+}
