@@ -5,9 +5,10 @@ use crate::port::{ExecutionReport, Executor, Outcome};
 use crate::receipt::{
     canonical_hash_of, CedarDecisionView, DecisionReceipt, ExternalVerification, Forecast,
 };
+use margin_events::EventPublisher;
 use margin_ledger::{AccountingClass, Currency, Dec, Event, EventType, Ledger, Realization};
-use margin_policy::{ActionProposal, AgentContext, Decision, PolicyEngine};
 use margin_planner::{PlanError, Planner, SpendIntent};
+use margin_policy::{ActionProposal, AgentContext, Decision, PolicyEngine};
 use memoryfold::room::core::{RoomKind, RoomStore};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -36,7 +37,8 @@ fn ensure_telos_room(store: &mut RoomStore) {
 /// but nominally distinct Rust types, one per crate -- convert via the
 /// canonical decimal string both already agree on.
 fn to_telos_dec(d: Dec) -> telos_client::TelosDec {
-    telos_client::TelosDec::from_strict(&d.to_canonical_string()).unwrap_or(telos_client::TelosDec::ZERO)
+    telos_client::TelosDec::from_strict(&d.to_canonical_string())
+        .unwrap_or(telos_client::TelosDec::ZERO)
 }
 
 fn to_telos_agent(agent: &AgentContext) -> TelosAgentContext {
@@ -68,7 +70,11 @@ fn to_telos_proposal(proposal: &ActionProposal) -> TelosActionProposal {
         has_stop_conditions: proposal.has_stop_conditions,
         has_rollback: proposal.has_rollback,
         counterparty_screened: proposal.counterparty_screened,
-        evidence_ids: proposal.evidence_ids.iter().map(|id| id.to_string()).collect(),
+        evidence_ids: proposal
+            .evidence_ids
+            .iter()
+            .map(|id| id.to_string())
+            .collect(),
     }
 }
 
@@ -88,6 +94,10 @@ pub struct ControlPlane<E: Executor> {
     /// it was never the durable store.
     telos: TelosEngine,
     telos_room: RoomStore,
+    /// Optional state-transition publisher. `None` (the default) keeps the
+    /// plane's behaviour unchanged: a missing or unwritable lake degrades the
+    /// event feed, it never blocks or fails an action.
+    events: Option<EventPublisher>,
 }
 
 impl<E: Executor> ControlPlane<E> {
@@ -109,8 +119,25 @@ impl<E: Executor> ControlPlane<E> {
             executor,
             receipts: Vec::new(),
             seen_actions: HashMap::new(),
+            events: None,
             telos,
             telos_room,
+        }
+    }
+
+    /// Attach a state-transition publisher. Returns self for chaining.
+    pub fn with_events(mut self, publisher: EventPublisher) -> Self {
+        self.events = Some(publisher);
+        self
+    }
+
+    /// Record one state transition. Never fails the action: an event-surface
+    /// problem is a feed problem, not an execution problem. Returns whether the
+    /// event landed, so tests can assert on it.
+    fn emit(&self, action_id: Uuid, state: &str, body: serde_json::Value) -> bool {
+        match &self.events {
+            None => false,
+            Some(p) => p.publish(&action_id.to_string(), state, &body).is_ok(),
         }
     }
 
@@ -147,15 +174,37 @@ impl<E: Executor> ControlPlane<E> {
         if let Some(&idx) = self.seen_actions.get(&action_id) {
             return Ok(replay(&self.receipts[idx]));
         }
+        self.emit(
+            action_id,
+            "planned",
+            serde_json::json!({ "cycle_id": cycle_id }),
+        );
 
         // ---- GENERATE + SELECT: plan (constructively submittable) ----
         let proposal = match Planner::new(self.agent.clone(), &self.engine).plan(intent) {
             Ok(p) => p,
-            Err(e) => return Ok(Outcome::Refused { reason: plan_error_reason(&e) }),
+            Err(e) => {
+                self.emit(
+                    action_id,
+                    "plan_refused",
+                    serde_json::json!({ "reason": plan_error_reason(&e) }),
+                );
+                return Ok(Outcome::Refused {
+                    reason: plan_error_reason(&e),
+                });
+            }
         };
 
         // ---- AUTHORIZE: Cedar → ZEN → P&L (default deny) ----
         let decision = self.engine.authorize(&self.agent, &proposal);
+        self.emit(
+            action_id,
+            "authorized",
+            serde_json::json!({
+                "allowed": decision.allowed,
+                "layer": format!("{:?}", decision.layer),
+            }),
+        );
         if !decision.allowed {
             return Ok(Outcome::Refused {
                 reason: format!("[{:?}] {}", decision.layer, decision.reason),
@@ -180,7 +229,10 @@ impl<E: Executor> ControlPlane<E> {
             .block_on(self.telos.gate(&telos_agent, &telos_proposal));
         if !telos_decision.allowed {
             return Ok(Outcome::Refused {
-                reason: format!("[telos:{:?}] {}", telos_decision.layer, telos_decision.reason),
+                reason: format!(
+                    "[telos:{:?}] {}",
+                    telos_decision.layer, telos_decision.reason
+                ),
             });
         }
 
@@ -192,6 +244,14 @@ impl<E: Executor> ControlPlane<E> {
 
         // ---- EXECUTE (only now may anything move) ----
         let report = self.executor.execute(&proposal);
+        self.emit(
+            action_id,
+            "executed",
+            serde_json::json!({
+                "external_reference": report.external_reference,
+                "cost_usdc": report.cost_usdc.to_string(),
+            }),
+        );
 
         // ---- VERIFY: tool success ≠ verification ----
         let verified_ref: Option<String> = report
@@ -208,6 +268,16 @@ impl<E: Executor> ControlPlane<E> {
                 action_id, tenant, cycle_id, &proposal, &report, &decision, ledger,
             )?,
         };
+
+        self.emit(
+            action_id,
+            match &outcome {
+                Outcome::Executed { .. } => "verified",
+                Outcome::Failed { .. } => "rolled_back",
+                Outcome::Refused { .. } => "refused",
+            },
+            serde_json::json!({ "terminal": true }),
+        );
 
         self.seen_actions.insert(action_id, self.receipts.len() - 1);
         Ok(outcome)
@@ -238,7 +308,14 @@ impl<E: Executor> ControlPlane<E> {
         if let Err(e) = ledger.append(spend) {
             let reason = format!("ledger rejected spend: {e:?}");
             let receipt = self.build_receipt(
-                action_id, trial_cycle_id, proposal, report, decision, &[], None, "rollback",
+                action_id,
+                trial_cycle_id,
+                proposal,
+                report,
+                decision,
+                &[],
+                None,
+                "rollback",
                 Some(reason.clone()),
             );
             return Ok(Outcome::Failed { receipt, reason });
@@ -256,8 +333,15 @@ impl<E: Executor> ControlPlane<E> {
             },
         ];
         let receipt = self.build_receipt(
-            action_id, trial_cycle_id, proposal, report, decision, &verification, Some(event_id),
-            "scale", None,
+            action_id,
+            trial_cycle_id,
+            proposal,
+            report,
+            decision,
+            &verification,
+            Some(event_id),
+            "scale",
+            None,
         );
         Ok(Outcome::Executed {
             receipt,
@@ -298,14 +382,26 @@ impl<E: Executor> ControlPlane<E> {
                         failure_reason = format!("{failure_reason}; compensation failed: {e:?}");
                     }
                 }
-                Err(e) => failure_reason = format!("{failure_reason}; ledger rejected spend: {e:?}"),
+                Err(e) => {
+                    failure_reason = format!("{failure_reason}; ledger rejected spend: {e:?}")
+                }
             }
         }
         let receipt = self.build_receipt(
-            action_id, cycle_id, proposal, report, decision, &[], None, "rollback",
+            action_id,
+            cycle_id,
+            proposal,
+            report,
+            decision,
+            &[],
+            None,
+            "rollback",
             Some(failure_reason.clone()),
         );
-        Ok(Outcome::Failed { receipt, reason: failure_reason })
+        Ok(Outcome::Failed {
+            receipt,
+            reason: failure_reason,
+        })
     }
 
     /// Assemble the schema-conformant receipt and push onto the log.
@@ -322,11 +418,7 @@ impl<E: Executor> ControlPlane<E> {
         next_action: &str,
         failure_reason: Option<String>,
     ) -> DecisionReceipt {
-        let tenant: Uuid = self
-            .agent
-            .tenant_id
-            .parse()
-            .unwrap_or_else(|_| Uuid::nil());
+        let tenant: Uuid = self.agent.tenant_id.parse().unwrap_or_else(|_| Uuid::nil());
         let mut rule_versions: HashMap<String, String> = HashMap::new();
         rule_versions.insert("constraint_engine_version".into(), "0.1.0".into());
         for (k, v) in &decision.policy_versions {
@@ -394,7 +486,9 @@ impl<E: Executor> ControlPlane<E> {
         // persistence failure must not corrupt or block the in-process
         // idempotency index above it, which is why `self.receipts.push`
         // happens first and unconditionally.
-        match serde_json::to_value(&receipt).and_then(serde_json::from_value::<telos_client::TelosDecisionReceipt>) {
+        match serde_json::to_value(&receipt)
+            .and_then(serde_json::from_value::<telos_client::TelosDecisionReceipt>)
+        {
             Ok(telos_receipt) => {
                 if let Err(e) = self.telos.persist_receipt(
                     &mut self.telos_room,
