@@ -17,7 +17,7 @@ description = "Cedar (identity) + real GoRules ZEN JDM (commercial rules) + P&L 
 #     a stable 32-byte digest that downstream receipts (telos-receipt)
 #     can verify byte-for-byte against the Lake proof obligations.
 apeiron = { path = "/home/ctown/orca/apeiron" }
-hashtrinity = { path = "../../hashtrinity/hashtrinity", default-features = false, features = ["hex", "base64", "syntax", "error", "codec"] }
+hashtrinity = { path = "../../hashtrinity", default-features = false, features = ["hex", "base64", "syntax", "error", "codec"] }
 cedar-policy = "4"
 zen-engine = { version = "2", features = ["arbitrary_precision"] }
 serde = { version = "1", features = ["derive"] }
