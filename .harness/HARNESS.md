@@ -1,6 +1,6 @@
-# Harness — Bump memoryfold pin in telos-client and telos-receipt Cargo.toml from the broken commit 9c5aabea (memoryfold's kleis dependency there is a hardcoded local-machine path, path = /home/ctown/projects/kleis, that only resolves on one laptop) to eefea13f (memoryfold's own fix commit, which points kleis at its real published repo instead)
+# Harness — SWOT extensions for telos: (4) Redact decision outcome in telos-policy engine forwarding call with per-tool field redaction list, fail-closed; (5) enforcing|advisory|silent enforcement modes, default enforcing, fail-closed; (6) signed session claim stub in telos-receipt (hash chain over receipts, keccak256 vs Ed25519/RFC-8785 divergence note); (7) hash-pinned catalog stub in telos-policy (pin tool-catalog hash into Decision.policy_versions, refuse unpinned tools); (8) WO kill switch + agent manifest stub in telos-workorder; scoped cargo tests + per-item commits
 
-repo: /home/ctown/projects/twn-group/telos · phase: Planning
+repo: /home/ctown/orca/workspaces/telos/swot-extensions · phase: Planning
 
 status: **FRESH**
 

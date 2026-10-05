@@ -19,6 +19,7 @@
 
 use crate::dec::Dec;
 use crate::proposal::{ActionProposal, AgentContext};
+use serde_json::Value;
 use std::collections::HashMap;
 use std::str::FromStr;
 use zen_engine::model::DecisionContent;
@@ -64,6 +65,12 @@ impl DecisionLayer {
 }
 
 /// Authorization decision — always carried into the decision receipt.
+///
+/// Outcome is one of three, read in this order (fail-closed reading):
+/// - `allowed == false`                        → Deny
+/// - `allowed == true && !redact_fields.is_empty()` → Redact (forward the call
+///   with the named fields stripped — see [`strip_fields`])
+/// - `allowed == true && redact_fields.is_empty()`  → Allow
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Decision {
     pub allowed: bool,
@@ -71,6 +78,13 @@ pub struct Decision {
     pub reason: String,
     /// Cedar policy hash + ZEN ruleset hash, pinned for re-derivation.
     pub policy_versions: HashMap<String, String>,
+    /// Fields to strip from the forwarded arguments before the call runs.
+    /// Empty on a plain Deny/Allow; only ever non-empty together with
+    /// `allowed == true` (redaction narrows an allow, it never upgrades a
+    /// deny). `#[serde(default)]` so receipts predating the field decode as
+    /// plain allow/deny.
+    #[serde(default)]
+    pub redact_fields: Vec<String>,
 }
 
 impl Decision {
@@ -80,6 +94,7 @@ impl Decision {
             layer: Some(layer),
             reason: reason.into(),
             policy_versions: HashMap::new(),
+            redact_fields: Vec::new(),
         }
     }
 
@@ -89,12 +104,52 @@ impl Decision {
             layer: Some(DecisionLayer::Cedar),
             reason: "all layers permit".into(),
             policy_versions,
+            redact_fields: Vec::new(),
         }
+    }
+
+    fn redact(policy_versions: HashMap<String, String>, redact_fields: Vec<String>) -> Self {
+        let mut d = Self::allow(policy_versions);
+        d.reason = format!("permitted with fields redacted: {}", redact_fields.join(", "));
+        d.redact_fields = redact_fields;
+        d
+    }
+
+    /// The Redact outcome: forward the call, but with these fields stripped.
+    pub fn is_redaction(&self) -> bool {
+        self.allowed && !self.redact_fields.is_empty()
     }
 
     fn with_versions(mut self, v: HashMap<String, String>) -> Self {
         self.policy_versions = v;
         self
+    }
+}
+
+/// Strip the named fields from `v` before a redacted call is forwarded.
+/// Top-level object keys, or `dotted.paths` into nested objects. Unknown
+/// fields are no-ops; non-object nodes pass through untouched. Returns a
+/// clone — the caller's original arguments are never mutated.
+pub fn strip_fields(v: &Value, fields: &[String]) -> Value {
+    let mut out = v.clone();
+    for field in fields {
+        strip_one(&mut out, field.split('.').collect());
+    }
+    out
+}
+
+fn strip_one(node: &mut Value, mut path: Vec<&str>) {
+    let Some(obj) = node.as_object_mut() else {
+        return;
+    };
+    let key = path[0];
+    if path.len() == 1 {
+        obj.remove(key);
+        return;
+    }
+    path.remove(0);
+    if let Some(child) = obj.get_mut(key) {
+        strip_one(child, path);
     }
 }
 
@@ -104,6 +159,11 @@ pub struct PolicyEngine {
     cedar_src: String,
     zen_engine: DecisionEngine,
     zen_src: String,
+    /// Per-tool (capability name → fields) redaction rules. A rule only ever
+    /// narrows an allow — a denied call stays denied. Unconfigured names have
+    /// no rule and pass through unredacted (fail-closed default: nothing is
+    /// redacted unless explicitly configured, and a deny is never weakened).
+    redaction_rules: HashMap<String, Vec<String>>,
 }
 
 impl PolicyEngine {
@@ -130,7 +190,27 @@ impl PolicyEngine {
             cedar_src: cedar_src.into(),
             zen_engine,
             zen_src: zen_src.into(),
+            redaction_rules: HashMap::new(),
         })
+    }
+
+    /// Configure a per-tool redaction rule: when a call to `capability_name`
+    /// is otherwise allowed, forward it with `fields` stripped. Config is
+    /// keyed by capability name (`ActionProposal::capability.name`).
+    pub fn with_redaction_rule(
+        mut self,
+        capability_name: impl Into<String>,
+        fields: Vec<String>,
+    ) -> Self {
+        self.redaction_rules
+            .insert(capability_name.into(), fields);
+        self
+    }
+
+    /// Bulk form of [`PolicyEngine::with_redaction_rule`].
+    pub fn with_redaction_rules(mut self, rules: HashMap<String, Vec<String>>) -> Self {
+        self.redaction_rules.extend(rules);
+        self
     }
 
     /// Full stack: Cedar → ZEN (real JDM eval) → P&L gate. First deny wins.
@@ -209,7 +289,13 @@ impl PolicyEngine {
                 .with_versions(versions);
         }
 
-        Decision::allow(versions)
+        // ---- Outcome: Allow, or Redact when this tool has a rule ----
+        match self.redaction_rules.get(&prop.capability.name) {
+            Some(fields) if !fields.is_empty() => {
+                Decision::redact(versions, fields.clone())
+            }
+            _ => Decision::allow(versions),
+        }
     }
 
     /// Evaluate this engine's configured ZEN table via `zen-engine`.
@@ -478,5 +564,90 @@ mod tests {
         prop.estimated_cost_worst_case = Dec::ZERO;
         let decision = engine.authorize(&agent(), &prop).await;
         assert!(decision.allowed, "expected allow, got: {}", decision.reason);
+    }
+
+    /// Redact outcome: a configured per-tool rule turns what would be a plain
+    /// allow into allowed-with-fields-stripped. Redaction narrows an allow.
+    #[tokio::test]
+    async fn redaction_rule_narrows_an_allow_into_redact() {
+        let engine = PolicyEngine::from_sources(DEFAULT_PERMIT_CEDAR, UNLIMITED_JDM)
+            .unwrap()
+            .with_redaction_rule(
+                "local.syndesi.tool.read",
+                vec!["api_key".into(), "user.email".into()],
+            );
+        let prop = allowed_proposal("syndesi.tool.read", "0.00");
+        let decision = engine.authorize(&agent(), &prop).await;
+        assert!(
+            decision.allowed,
+            "expected allow, got: {}",
+            decision.reason
+        );
+        assert!(decision.is_redaction());
+        assert_eq!(decision.redact_fields, vec!["api_key", "user.email"]);
+        assert!(decision.reason.contains("api_key"));
+    }
+
+    /// Fail-closed: a redaction rule never upgrades a deny — the deny wins
+    /// and carries no redaction list.
+    #[tokio::test]
+    async fn redaction_rule_never_upgrades_a_deny() {
+        let engine = PolicyEngine::from_sources(DEFAULT_PERMIT_CEDAR, UNLIMITED_JDM)
+            .unwrap()
+            .with_redaction_rule("local.test", vec!["secret".into()]);
+        let mut prop = allowed_proposal("test", "0.00");
+        prop.counterparty_screened = false; // Cedar forbid → deny
+        let decision = engine.authorize(&agent(), &prop).await;
+        assert!(!decision.allowed);
+        assert!(decision.redact_fields.is_empty());
+        assert!(!decision.is_redaction());
+    }
+
+    /// Fail-closed default: with no rule configured the outcome is a plain
+    /// allow with an empty redaction list — nothing is stripped unless the
+    /// engine was explicitly told to.
+    #[tokio::test]
+    async fn default_engine_has_no_redaction_rules() {
+        let engine = PolicyEngine::from_sources(DEFAULT_PERMIT_CEDAR, UNLIMITED_JDM).unwrap();
+        let prop = allowed_proposal("syndesi.tool.read", "0.00");
+        let decision = engine.authorize(&agent(), &prop).await;
+        assert!(decision.allowed);
+        assert!(!decision.is_redaction());
+        assert!(decision.redact_fields.is_empty());
+    }
+
+    #[test]
+    fn strip_fields_removes_top_level_and_nested_paths() {
+        let args = serde_json::json!({
+            "api_key": "sk-live",
+            "query": "select 1",
+            "user": { "email": "a@b.c", "id": 7 },
+            "items": [{ "token": "t", "n": 1 }]
+        });
+        let out = strip_fields(
+            &args,
+            &[
+                "api_key".to_string(),
+                "user.email".to_string(),
+                "items[0].token".to_string(), // not a dotted path — no-op
+            ],
+        );
+        assert!(out.get("api_key").is_none());
+        assert_eq!(out["user"], serde_json::json!({ "id": 7 }));
+        assert_eq!(out["query"], "select 1");
+        assert_eq!(out["items"][0]["token"], "t"); // unknown path is a no-op
+        // original untouched
+        assert_eq!(args["api_key"], "sk-live");
+    }
+
+    /// `#[serde(default)]` on `redact_fields`: a Decision serialized before
+    /// the field existed decodes as a plain allow/deny, not an error.
+    #[test]
+    fn decision_without_redact_fields_decodes_as_plain_outcome() {
+        let legacy = r#"{"allowed":true,"layer":"cedar","reason":"ok","policy_versions":{}}"#;
+        let d: Decision = serde_json::from_str(legacy).unwrap();
+        assert!(d.allowed);
+        assert!(d.redact_fields.is_empty());
+        assert!(!d.is_redaction());
     }
 }
