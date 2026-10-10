@@ -67,6 +67,6 @@ impl TelosEngine {
 
 pub use telos_policy::{
     ActionProposal as TelosActionProposal, AgentContext as TelosAgentContext,
-    Capability as TelosCapability, Dec as TelosDec,
+    Capability as TelosCapability, Dec as TelosDec, Decision as TelosDecision,
 };
 pub use telos_receipt::DecisionReceipt as TelosDecisionReceipt;
