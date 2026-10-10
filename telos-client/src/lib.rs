@@ -69,4 +69,18 @@ pub use telos_policy::{
     ActionProposal as TelosActionProposal, AgentContext as TelosAgentContext,
     Capability as TelosCapability, Dec as TelosDec, Decision as TelosDecision,
 };
-pub use telos_receipt::DecisionReceipt as TelosDecisionReceipt;
+// The whole receipt surface, not just the type. margin's control-plane kept a
+// byte-identical local copy of these seven items (diff = its doc comment only)
+// purely because telos-client re-exported `DecisionReceipt` alone and the
+// hashing helpers had nowhere to come from. Re-exporting them here is the
+// enabling half: callers on the pinned git revs can drop the copy once they
+// bump. Purely additive — no existing import changes meaning.
+//
+// `margin/services/solvent/src/receipt.rs` is deliberately NOT one of these.
+// It is arm-A's variant: camelCase, SHA-256 rather than keccak256, a typed
+// StateObserved, and explicit nulls for the fields arm A cannot produce. It is
+// a different shape against the same schema, not a duplicate of this one.
+pub use telos_receipt::{
+    canonical_hash_of, serialize_canonical, CedarDecisionView,
+    DecisionReceipt as TelosDecisionReceipt, ExternalVerification, Forecast, ToolInvoked,
+};
