@@ -1886,3 +1886,106 @@ context.signature.categories.contains("secrets_detection")
     )
 };
 
+// ─────────────────────────────────────────────────────────────────────────
+// AGENTS-MD storage rule: /tmp is off limits. Scratch belongs under
+// ~/projects/.agent-work/scratch/<task>/. This block exists because three
+// incidents in one session (2026-10-03) wrote build logs, op-arg JSON,
+// and conduit Cargo.toml/lock backups to /tmp/build*.log, /tmp/c*.bak, and
+// /tmp/l*.bak, despite ~/projects/AGENTS.md prohibiting the practice. The
+// rule fires on three surfaces — shell commands that redirect to /tmp,
+// shell commands that read sources from /tmp (so a redirecting command
+// can't be smuggled in by chaining), and direct file_write/file_edit
+// calls with a /tmp path. Same shape as the other default-permit forbids
+// (resource.name + context.{path_normalized,command} like-glob); the
+// shell-command branch uses a permissive `like` to catch the common
+// redirects (`> /tmp/x`, `tee /tmp/x`, `mv x /tmp/`, `cp x /tmp/x`,
+// `cat >/tmp/x`, `dd of=/tmp/x`) without parsing shell structure.
+// Excludes $TMPDIR-style env-substituted paths from outside /tmp itself:
+//   /var/folders/.../T/  (macOS user-tmp)
+//   /run/user/<uid>/    (Linux per-user XDG_RUNTIME_DIR)
+// are NOT blocked — only the literal `/tmp` directory is. Logs from
+// `cargo build`, `cargo test`, `cargo check` go to the workspace target/
+// directory, never /tmp; writing to /tmp is always a mistake and never
+// a feature.
+
+@id("forbid-shell-write-to-tmp")
+@description("Block shell commands that write to /tmp — AGENTS.md says scratch lives under ~/projects/.agent-work/scratch/.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "shell_command" &&
+    context has command &&
+    (
+        context.command like "*> /tmp/*" ||
+        context.command like "*>> /tmp/*" ||
+        context.command like "*> /tmp" ||
+        context.command like "*>> /tmp" ||
+        context.command like "*/tmp/*" ||
+        context.command like "*of=/tmp/*" ||
+        context.command like "*of=/tmp" ||
+        context.command like "*tee /tmp/*" ||
+        context.command like "*mv * /tmp/*" ||
+        context.command like "*cp * /tmp/*" ||
+        context.command like "*cp * /tmp" ||
+        context.command like "*mv * /tmp" ||
+        context.command like "*cat * >/tmp/*" ||
+        context.command like "*cat * > /tmp/*" ||
+        context.command like "*echo * > /tmp/*" ||
+        context.command like "*echo * >/tmp/*" ||
+        context.command like "*python* -c*>/tmp/*" ||
+        context.command like "*bash* -c*>/tmp/*" ||
+        context.command like "*sh* -c*>/tmp/*" ||
+        context.command like "*touch /tmp/*" ||
+        context.command like "*mkdir /tmp/*" ||
+        context.command like "*ln -s * /tmp/*" ||
+        context.command like "*ln * /tmp/*" ||
+        context.command like "*install -t /tmp/*" ||
+        context.command like "*install -T /tmp/*" ||
+        context.command like "*rsync * /tmp/*" ||
+        context.command like "*scp * /tmp/*" ||
+        context.command like "*dd of=/tmp/*" ||
+        context.command like "*dd of=/tmp"
+    )
+};
+
+@id("forbid-shell-read-from-tmp-executable")
+@description("Block shell commands that source/exec from /tmp — /tmp is world-readable and a known code-injection vector.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    resource.name == "shell_command" &&
+    context has command &&
+    (
+        context.command like "*/tmp/*.sh*" ||
+        context.command like "*bash /tmp/*" ||
+        context.command like "*sh /tmp/*" ||
+        context.command like "*source /tmp/*" ||
+        context.command like "*. /tmp/*" ||
+        context.command like "*chmod +x /tmp/*" ||
+        context.command like "*chmod 777 /tmp/*" ||
+        context.command like "*curl * -o /tmp/*" ||
+        context.command like "*wget * -O /tmp/*" ||
+        context.command like "*python /tmp/*" ||
+        context.command like "*python3 /tmp/*"
+    )
+};
+
+@id("forbid-file-write-to-tmp")
+@description("Block file_write / file_edit operations targeting /tmp — AGENTS.md says scratch lives under ~/projects/.agent-work/scratch/.")
+forbid (
+    principal is Margin::Agent,
+    action == Action::"invoke",
+    resource is Margin::Capability
+) when {
+    ["file_write", "file_edit", "file_create"].contains(resource.name) &&
+    context has path_normalized &&
+    (
+        context.path_normalized == "/tmp" ||
+        context.path_normalized like "/tmp/*" ||
+        context.path_normalized like "/tmp"
+    )
+};

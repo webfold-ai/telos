@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["telos-workorder", "telos-policy", "telos-receipt", "telos-client", "telos-injection", "telos-signature"]
+members = ["telos-policy", "telos-receipt", "telos-client", "telos-injection", "telos-signature"]
 exclude = ["telos-policy/vendor/**"]
 
 [workspace.package]
@@ -16,4 +16,33 @@ license = "MIT"
 apeiron = { path = "/home/ctown/orca/apeiron" }
 
 [patch."https://gitlab.tas.twn.network/twn/ptyktos/hashtrinity.git"]
-hashtrinity = { path = "../hashtrinity/hashtrinity" }
+# The `hashtrinity` package is the ROOT of `~/projects/hashtrinity` (its `[package] name` is
+# `hashtrinity`); `hashtrinity_derive` and `hashtrinity_codegen` are the members beside it. There
+# is no nested `hashtrinity/hashtrinity/` directory, so the previous path here pointed at nothing.
+#
+# This mattered well beyond telos: a `[patch]` in a path-dependency's workspace leaks into
+# whatever consumes it, so any repo that path-depends telos-client failed to resolve hashtrinity —
+# and cargo reported the failure against whichever manifest it happened to be reading, which is
+# why it surfaced as `error inheriting 'regex' from workspace root manifest's
+# workspace.dependencies.regex` in `intent/crates/intent-core`, several steps away from the cause.
+hashtrinity = { path = "../hashtrinity" }
+
+# Same for modelfold: gitlab-main's cached checkout lacks sparse_fft (the
+# module landed locally first), so a bare git resolution breaks
+# telos-signature's build. All sibling workspaces patch modelfold to the
+# local checkout; telos was the only one missing it.
+[patch."https://gitlab.tas.twn.network/twn/ptyktos/modelfold.git"]
+modelfold = { path = "../modelfold" }
+
+# The GitHub mirror resolves modelfold too (both sources appear in the lock);
+# patch it to the same local checkout.
+[patch."https://github.com/Ptyktos/modelfold"]
+modelfold = { path = "../modelfold" }
+
+# sangsec git-main carries a duplicate is_ident_byte definition (E0428) that
+# the local checkout has deduplicated — patch to the local path like every
+# other sibling workspace does.
+[patch."https://github.com/Ptyktos/sangsec.git"]
+sangsec = { path = "../twn-group/sangsec" }
+[patch."https://gitlab.tas.twn.network/twn/ptyktos/sangsec.git"]
+sangsec = { path = "../twn-group/sangsec" }

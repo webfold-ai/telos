@@ -1,0 +1,12 @@
+{
+  "suite": "PaymentService/IncrementalAuthorization",
+  "suite_type": "dependent",
+  "depends_on": [
+    "MerchantAuthenticationService/CreateServerSessionAuthenticationToken",
+    {
+      "suite": "PaymentService/Authorize",
+      "scenario": "no3ds_manual_capture_incremental_auth"
+    }
+  ],
+  "strict_dependencies": true
+}

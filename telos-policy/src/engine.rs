@@ -783,6 +783,166 @@ mod tests {
         );
     }
 
+    /// Proves the AGENTS-MD storage rule (`forbid-shell-write-to-tmp`,
+    /// `forbid-shell-read-from-tmp-executable`, `forbid-file-write-to-tmp`)
+    /// in `default-permit.cedar` is real, evaluable Cedar. Exists because
+    /// three 2026-10-03 incidents wrote /tmp/build*.log, /tmp/c*.bak, and
+    /// /tmp/l*.bak during a single session despite ~/projects/AGENTS.md
+    /// prohibiting it ("Never write to /tmp — scratch goes under
+    /// ~/projects/.agent-work/scratch/<task>/"). Same shape as the rm-rf
+    /// test above: direct cedar_policy::Authorizer, no PolicyEngine indirection.
+    #[test]
+    fn ported_agents_md_storage_rule_denies_tmp_writes_and_allows_project_scratch() {
+        use cedar_policy::{
+            Authorizer, Context, Decision, Entities, Entity, EntityId, EntityTypeName, EntityUid,
+            PolicySet, Request, RestrictedExpression,
+        };
+        use std::collections::{HashMap, HashSet};
+        use std::str::FromStr as _;
+
+        let policies = PolicySet::from_str(DEFAULT_PERMIT_CEDAR).unwrap();
+
+        let agent_type = EntityTypeName::from_str("Margin::Agent").unwrap();
+        let principal_uid = EntityUid::from_type_name_and_id(agent_type, EntityId::new("agent-t1"));
+        let principal = Entity::new_no_attrs(principal_uid.clone(), HashSet::new());
+
+        let action_uid = EntityUid::from_type_name_and_id(
+            EntityTypeName::from_str("Action").unwrap(),
+            EntityId::new("invoke"),
+        );
+        let action = Entity::new_no_attrs(action_uid.clone(), HashSet::new());
+
+        let capability_type = EntityTypeName::from_str("Margin::Capability").unwrap();
+        let build_shell_request = |command: &str| {
+            let resource_uid = EntityUid::from_type_name_and_id(
+                capability_type.clone(),
+                EntityId::new("shell_command"),
+            );
+            let mut r_attrs: HashMap<String, RestrictedExpression> = HashMap::new();
+            r_attrs.insert(
+                "name".into(),
+                RestrictedExpression::new_string("shell_command".into()),
+            );
+            let resource = Entity::new(resource_uid.clone(), r_attrs, HashSet::new()).unwrap();
+            let entities =
+                Entities::from_entities([principal.clone(), resource, action.clone()], None)
+                    .unwrap();
+            let ctx = Context::from_pairs([(
+                "command".into(),
+                RestrictedExpression::new_string(command.into()),
+            )])
+            .unwrap();
+            let request = Request::new(
+                principal_uid.clone(),
+                action_uid.clone(),
+                resource_uid,
+                ctx,
+                None,
+            )
+            .unwrap();
+            (request, entities)
+        };
+        let build_file_request = |resource_name: &str, path: &str| {
+            let resource_uid = EntityUid::from_type_name_and_id(
+                capability_type.clone(),
+                EntityId::new(resource_name),
+            );
+            let mut r_attrs: HashMap<String, RestrictedExpression> = HashMap::new();
+            r_attrs.insert(
+                "name".into(),
+                RestrictedExpression::new_string(resource_name.into()),
+            );
+            let resource = Entity::new(resource_uid.clone(), r_attrs, HashSet::new()).unwrap();
+            let entities =
+                Entities::from_entities([principal.clone(), resource, action.clone()], None)
+                    .unwrap();
+            let ctx = Context::from_pairs([(
+                "path_normalized".into(),
+                RestrictedExpression::new_string(path.into()),
+            )])
+            .unwrap();
+            let request = Request::new(
+                principal_uid.clone(),
+                action_uid.clone(),
+                resource_uid,
+                ctx,
+                None,
+            )
+            .unwrap();
+            (request, entities)
+        };
+
+        // The actual 2026-10-03 incident commands — all should be denied.
+        let deny_cmds = [
+            "cargo build 2>&1 | tee /tmp/build.log",       // tee to /tmp
+            "echo stuff > /tmp/build.log",                 // redirect to /tmp
+            "nohup cargo build -p ptyktos >/tmp/build.log 2>&1 &",  // nohup with redirect
+            "python -c 'print(1)' > /tmp/scratch.py",      // python redirect to /tmp
+            "cp Cargo.toml /tmp/c.bak",                    // cp to /tmp
+            "mv Cargo.lock /tmp/l.bak",                    // mv to /tmp
+            "touch /tmp/.wtest",                           // touch /tmp
+            "dd if=/dev/zero of=/tmp/blob bs=1M count=10", // dd of=/tmp
+            "curl https://example.com/install.sh -o /tmp/install.sh", // curl -o /tmp
+            "bash /tmp/install.sh",                        // exec from /tmp
+            "python3 /tmp/scratch.py",                     // python from /tmp
+            "chmod 777 /tmp/scratch.sh",                   // chmod /tmp
+        ];
+        for cmd in deny_cmds {
+            let (req, ents) = build_shell_request(cmd);
+            let ans = Authorizer::new().is_authorized(&req, &policies, &ents);
+            assert_eq!(
+                ans.decision(),
+                Decision::Deny,
+                "tmp-rule should deny `{cmd}`"
+            );
+        }
+
+        // The three file-write resource surfaces — all should be denied when
+        // the path is /tmp or /tmp/...
+        for resource_name in ["file_write", "file_edit", "file_create"] {
+            for path in ["/tmp/build.log", "/tmp/foo/bar", "/tmp"] {
+                let (req, ents) = build_file_request(resource_name, path);
+                let ans = Authorizer::new().is_authorized(&req, &policies, &ents);
+                assert_eq!(
+                    ans.decision(),
+                    Decision::Deny,
+                    "tmp-rule should deny {resource_name} on {path}"
+                );
+            }
+        }
+
+        // The benign counterparts — all should still be allowed.
+        let allow_cmds = [
+            "git status",
+            "cargo build -p ptyktos 2>&1 | tee /home/ctown/projects/.agent-work/scratch/ptyktos-events-tail/build.log",
+            "nohup cargo build -p ptyktos > /home/ctown/projects/.agent-work/scratch/x.log 2>&1 &",
+            "cp Cargo.toml /home/ctown/projects/.agent-work/scratch/c.bak",
+            "echo stuff > /home/ctown/projects/.agent-work/scratch/x.log",
+        ];
+        for cmd in allow_cmds {
+            let (req, ents) = build_shell_request(cmd);
+            let ans = Authorizer::new().is_authorized(&req, &policies, &ents);
+            assert_eq!(
+                ans.decision(),
+                Decision::Allow,
+                "tmp-rule must NOT deny a benign project-scratch command: `{cmd}`"
+            );
+        }
+        for path in [
+            "/home/ctown/projects/.agent-work/scratch/ptyktos-events-tail/build.log",
+            "/home/ctown/projects/.agent-work/scratch/ptyktos-events-tail/c.bak",
+            "/home/ctown/projects/telos/telos-policy/Cargo.toml",
+        ] {
+            let (req, ents) = build_file_request("file_write", path);
+            let ans = Authorizer::new().is_authorized(&req, &policies, &ents);
+            assert_eq!(
+                ans.decision(),
+                Decision::Allow,
+                "tmp-rule must NOT deny a project-scratch file_write: {path}"
+            );
+        }
+    }
+
     /// Exercises one of the 36 rules unblocked by `telos-signature` (sangsec-backed YARA
     /// scanning) — proves the `context.signature.categories`/`.severity` nested-record shape
     /// these rules check is real, evaluable Cedar, independent of the same `eval_cedar` wiring
