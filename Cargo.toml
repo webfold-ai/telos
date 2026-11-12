@@ -6,7 +6,7 @@ exclude = ["telos-policy/vendor/**"]
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
+license = "Apache-2.0"
 
 # Ptyktos substrate wiring (mirrors the pattern at ~/projects/ptyktos-coding-agent/Cargo.toml).
 # Both apeiron and hashtrinity are vendored at the canonical Ptyktos paths; the [patch]

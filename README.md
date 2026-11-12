@@ -44,4 +44,4 @@ cargo build --release
 
 ## License
 
-SPDX: `MIT OR Apache-2.0`. Ptyktos substrate.
+SPDX: `Apache-2.0`. Ptyktos substrate.
