@@ -1,2 +1,0 @@
-PyYAML
-mysql-connector-python
