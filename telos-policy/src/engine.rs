@@ -20,7 +20,7 @@
 use crate::dec::Dec;
 use crate::proposal::{ActionProposal, AgentContext, ToolCallProposal};
 use apeiron::Map;
-use hashtrinity::crypto::blake3;
+use apeiron::map::hashtrinity::crypto::blake3;
 use std::collections::HashMap;
 use std::str::FromStr;
 use zen_engine::model::DecisionContent;
