@@ -19,23 +19,23 @@
 
 use crate::dec::Dec;
 use crate::proposal::{ActionProposal, AgentContext, ToolCallProposal};
-use apeiron::Map;
+use apeiron::map::hashtrinity::Table;
 use apeiron::map::hashtrinity::crypto::blake3;
 use std::collections::HashMap;
 use std::str::FromStr;
 use zen_engine::model::DecisionContent;
 use zen_engine::DecisionEngine;
 
-/// Newtype wrapper around `apeiron::Map<String, String>` to provide
+/// Newtype wrapper around `apeiron::map::hashtrinity::Table<String, String>` to provide
 /// serde support without orphan-rule violations. The wire shape is
 /// `(string, string)*` (a sorted list of pairs) so the receipt hash
-/// is deterministic across toolchains. The inner `apeiron::Map` is
+/// is deterministic across toolchains. The inner `apeiron::map::hashtrinity::Table` is
 /// HashDOS-resistant and reproducible across machines.
 #[derive(Debug, Clone)]
-pub struct PolicyVersions(pub Map<String, String>);
+pub struct PolicyVersions(pub Table<String, String>);
 
 impl PolicyVersions {
-    pub fn new() -> Self { Self(Map::new()) }
+    pub fn new() -> Self { Self(Table::new()) }
     pub fn insert(&mut self, k: String, v: String) -> Option<String> { self.0.insert(k, v) }
     pub fn iter(&self) -> impl Iterator<Item = (&String, &String)> { self.0.iter() }
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
@@ -57,7 +57,7 @@ impl serde::Serialize for PolicyVersions {
 impl<'de> serde::Deserialize<'de> for PolicyVersions {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let v: Vec<(String, String)> = Vec::deserialize(d)?;
-        let mut m = Map::new();
+        let mut m = Table::new();
         for (k, v) in v {
             m.insert(k, v);
         }
@@ -112,7 +112,7 @@ pub struct Decision {
     pub reason: String,
     /// Cedar policy hash + ZEN ruleset hash, pinned for re-derivation.
     /// Was `std::collections::HashMap<String, String>`; switched to
-    /// `apeiron::Map<String, String>` (2026-09-27) so the receipt hash
+    /// `apeiron::map::hashtrinity::Table<String, String>` (2026-09-27) so the receipt hash
     /// is HashDOS-resistant and reproducible across machines.
     pub policy_versions: PolicyVersions,
     /// 32-byte BLAKE3 content hash of `(allowed, layer, reason, policy_versions)`,
@@ -155,11 +155,13 @@ impl Decision {
     /// order so two structurally-equal decisions produce equal hashes across
     /// machines, runs, and toolchains.
     fn compute_hash(allowed: bool, layer: Option<DecisionLayer>, reason: &str, versions: &PolicyVersions) -> [u8; 32] {
+        let mut sorted: Vec<(String, String)> = versions.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        sorted.sort();
         let payload = serde_json::json!({
             "allowed": allowed,
             "layer": layer.map(|l| l.as_str()),
             "reason": reason,
-            "policy_versions": versions.iter().map(|(k, v)| (k.as_str().to_string(), v.clone())).collect::<Vec<_>>(),
+            "policy_versions": sorted,
         });
         let bytes = serde_json::to_vec(&payload).expect("decision hash payload serializable");
         blake3(&bytes)
