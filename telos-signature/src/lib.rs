@@ -21,13 +21,13 @@
 //! **Not wired to any live caller**: same disclosed gap as the Cedar rules themselves — nothing
 //! in `telos-policy::eval_cedar` constructs a `context.signature.*`-shaped `Context` yet.
 //!
-//! **Previously a known limitation, now fixed upstream**: `hashtrinity::tregex` had no support for
+//! **Previously a known limitation, now fixed upstream**: `apeiron::map::hashtrinity::tregex` had no support for
 //! an alternation group `(a|b)` positioned mid-pattern with literal text both before and after it
 //! (`sk_(test|live)_[0-9A-Za-z]{24,}` against `"sk_live_..."` failed to match) — `secrets_stripe_
 //! keys`' 3 patterns and both rules in `agent_destructive.yar` use exactly this shape. Fixed in
-//! `hashtrinity` directly (real recursive group parsing + Cartesian-product lowering, not worked
+//! `apeiron::map::hashtrinity::tregex` directly (real recursive group parsing + Cartesian-product lowering, not worked
 //! around here — see that repo's own commit and hashtrinity-tregex-mid-pattern-alternation-bug.md
-//! for the full story). No code in this crate changed; a `cargo update -p hashtrinity` picks up
+//! for the full story). No code in this crate changed; a `cargo update -p apeiron` picks up
 //! the fix since the dependency is an unpinned `branch = "main"` git source.
 
 mod meta;
