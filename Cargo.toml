@@ -8,24 +8,6 @@ version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
 
-# Ptyktos substrate wiring (mirrors the pattern at ~/projects/ptyktos-coding-agent/Cargo.toml).
-# Both apeiron and hashtrinity are vendored at the canonical Ptyktos paths; the [patch]
-# section below resolves the canonical git URLs to those vendored paths so the build is
-# reproducible without network.
-[patch."https://gitlab.tas.twn.network/lucas/apeiron.git"]
-apeiron = { path = "/home/ctown/orca/apeiron" }
-
-[patch."https://gitlab.tas.twn.network/twn/ptyktos/hashtrinity.git"]
-# The `hashtrinity` package is the ROOT of `~/projects/hashtrinity` (its `[package] name` is
-# `hashtrinity`); `hashtrinity_derive` and `hashtrinity_codegen` are the members beside it. There
-# is no nested `hashtrinity/hashtrinity/` directory, so the previous path here pointed at nothing.
-#
-# This mattered well beyond telos: a `[patch]` in a path-dependency's workspace leaks into
-# whatever consumes it, so any repo that path-depends telos-client failed to resolve hashtrinity —
-# and cargo reported the failure against whichever manifest it happened to be reading, which is
-# why it surfaced as `error inheriting 'regex' from workspace root manifest's
-# workspace.dependencies.regex` in `intent/crates/intent-core`, several steps away from the cause.
-hashtrinity = { path = "../hashtrinity" }
 
 # Same for modelfold: gitlab-main's cached checkout lacks sparse_fft (the
 # module landed locally first), so a bare git resolution breaks
