@@ -6,18 +6,17 @@ license.workspace = true
 description = "Cedar (identity) + real GoRules ZEN JDM (commercial rules) + P&L gate authorization stack. Generalized from margin's services/policy, with the fake JSON-reader ZEN layer replaced by real zen-engine evaluation."
 
 [dependencies]
-# 2026-09-27: wired apeiron + hashtrinity for the formal-verification side.
+# 2026-09-27: wired apeiron for the formal-verification side (hashtrinity has since been retired into apeiron + wirefold).
 #   - apeiron replaces the std HashMap on `Decision::policy_versions` so
 #     the per-decision receipt hash is HashDOS-resistant and reproducible
 #     across machines (same input → same bytes → same content hash).
 #     This is what makes `decision.policy_versions` eligible for content
 #     hashing inside Ptyktos/telos-verify's Lean proofs.
-#   - hashtrinity provides the receipt fingerprint primitive — the
-#     `ContentHash` type in `hashtrinity::crypto` is what gives `Decision`
+#   - apeiron provides the receipt fingerprint primitive — the
+#     `ContentHash` type in `apeiron::map::hashtrinity::crypto` is what gives `Decision`
 #     a stable 32-byte digest that downstream receipts (telos-receipt)
 #     can verify byte-for-byte against the Lake proof obligations.
-apeiron = { path = "/home/ctown/orca/apeiron" }
-hashtrinity = { path = "../../hashtrinity", default-features = false, features = ["hex", "base64", "syntax", "error", "codec"] }
+apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "95610894305f936d79a477bd96314d54ff9157b2" }
 cedar-policy = "4"
 zen-engine = { version = "2", features = ["arbitrary_precision"] }
 serde = { version = "1", features = ["derive"] }
