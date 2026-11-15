@@ -2,16 +2,20 @@
 //! margin's `apps/control-plane/src/receipt.rs`, the one of margin's three
 //! non-identical receipt implementations that already matched
 //! `packages/schemas/decision-receipt.schema.json` field-for-field), plus
-//! memoryfold persistence.
+//! persistence through the crate's own `ReceiptStore` trait.
 
 pub mod persist;
 pub mod receipt;
+pub mod store;
 
 pub use persist::persist_receipt;
 pub use receipt::{
     canonical_hash_of, serialize_canonical, CedarDecisionView, DecisionReceipt,
     ExternalVerification, Forecast, ToolInvoked,
 };
+#[cfg(feature = "postgres")]
+pub use store::PgReceiptStore;
+pub use store::{content_address, Decision, Drawer, MemoryReceiptStore, ReceiptStore, StoreError};
 
 #[cfg(test)]
 mod schema_tests {
@@ -26,10 +30,8 @@ mod schema_tests {
     /// JSON-schema validator."
     #[test]
     fn receipt_validates_against_schema() {
-        let schema: serde_json::Value = serde_json::from_str(include_str!(
-            "../schemas/decision-receipt.schema.json"
-        ))
-        .unwrap();
+        let schema: serde_json::Value =
+            serde_json::from_str(include_str!("../schemas/decision-receipt.schema.json")).unwrap();
 
         let mut rule_versions = HashMap::new();
         rule_versions.insert("cedar_policy_version".to_string(), "abc123".to_string());
