@@ -46,7 +46,7 @@ pub async fn execute_psp(
 ) -> Result<Vec<u8>, ExecuteError> {
     let authorization = super::cedar::evaluate(engine, agent, proposal).await;
     if !authorization.allowed {
-        return Err(ExecuteError::Denied(authorization));
+        return Err(ExecuteError::Denied(Box::new(authorization)));
     }
     let auth_header: HeaderName = HeaderName::from("authorization");
     let auth_value: HeaderValue = HeaderValue::from(format!("Bearer {psp_api_key}"));
@@ -65,7 +65,7 @@ pub async fn execute_psp(
 
 #[derive(Debug)]
 pub enum ExecuteError {
-    Denied(Decision),
+    Denied(Box<Decision>),
     AuthExpired,
     Transport(HttpError),
 }
