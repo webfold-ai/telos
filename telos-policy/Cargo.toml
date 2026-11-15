@@ -6,17 +6,17 @@ license.workspace = true
 description = "Cedar (identity) + real GoRules ZEN JDM (commercial rules) + P&L gate authorization stack. Generalized from margin's services/policy, with the fake JSON-reader ZEN layer replaced by real zen-engine evaluation."
 
 [dependencies]
-# 2026-09-27: wired apeiron for the formal-verification side (hashtrinity has since been retired into apeiron + wirefold).
+# 2026-09-27: wired apeiron for the formal-verification side (its map, tregex and crypto modules now live in apeiron; codec lives in wirefold).
 #   - apeiron replaces the std HashMap on `Decision::policy_versions` so
 #     the per-decision receipt hash is HashDOS-resistant and reproducible
 #     across machines (same input → same bytes → same content hash).
 #     This is what makes `decision.policy_versions` eligible for content
 #     hashing inside Ptyktos/telos-verify's Lean proofs.
 #   - apeiron provides the receipt fingerprint primitive — the
-#     `ContentHash` type in `apeiron::map::hashtrinity::crypto` is what gives `Decision`
+#     `ContentHash` type in apeiron's `crypto` module (path `apeiron::map::hashtrinity::crypto`) is what gives `Decision`
 #     a stable 32-byte digest that downstream receipts (telos-receipt)
 #     can verify byte-for-byte against the Lake proof obligations.
-apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "95610894305f936d79a477bd96314d54ff9157b2" }
+apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc" }
 cedar-policy = "4"
 zen-engine = { version = "2", features = ["arbitrary_precision"] }
 serde = { version = "1", features = ["derive"] }
@@ -32,7 +32,7 @@ gsm = { path = "vendor/decision-engine/crates/gsm" }
 # holds even at the PSP edge. The `prism` SDK reference is vendored at
 # `vendor/prism/` for design parity; its Rust SDK pulls in 30+ crates and
 # reqwest, which would conflict with substrate.
-transport = { path = "../../transport", default-features = false, features = ["native"] }
+transport = { git = "https://github.com/Ptyktos/transport", rev = "74e3ce1beb2988cb4ddf20c20a501e73e83bd9e4", default-features = false, features = ["native"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util"] }

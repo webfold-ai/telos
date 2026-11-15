@@ -1,4 +1,4 @@
-//! Persist a `DecisionReceipt` through memoryfold. This is the one real
+//! Persist a `DecisionReceipt` through a `ReceiptStore`. This is the one real
 //! defect margin's `apps/control-plane/src/receipt.rs` had: receipts only
 //! ever lived in an in-memory `Vec` on `ControlPlane`, never written
 //! anywhere durable. Two writes, deliberately: the `Drawer` carries the full
@@ -7,29 +7,33 @@
 //! listed without paying content-read cost for each one.
 
 use crate::receipt::DecisionReceipt;
-use memoryfold::room::core::{Decision, Drawer, RoomError, RoomStore};
+use crate::store::{Decision, Drawer, ReceiptStore, StoreError};
 
-pub fn persist_receipt(
-    store: &mut RoomStore,
+pub async fn persist_receipt(
+    store: &mut (impl ReceiptStore + ?Sized),
     room_id: &str,
     run_id: &str,
     receipt: &DecisionReceipt,
     at: u64,
-) -> Result<(Drawer, Decision), RoomError> {
+) -> Result<(Drawer, Decision), StoreError> {
     let body = serde_json::to_string(receipt)
-        .map_err(|e| RoomError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))?;
-    let drawer = store.put_drawer(
-        room_id,
-        &format!("decision-receipt:{}", receipt.receipt_id),
-        &body,
-        run_id,
-        at,
-    )?;
+        .map_err(|e| StoreError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))?;
+    let drawer = store
+        .put_drawer(
+            room_id,
+            &format!("decision-receipt:{}", receipt.receipt_id),
+            &body,
+            run_id,
+            at,
+        )
+        .await?;
     let pointer = format!(
         "receipt={} hash={} action={}",
         receipt.receipt_id, receipt.canonical_hash, receipt.cedar_decision.decision
     );
-    let decision = store.record_decision(room_id, "policy-decision", &pointer, at)?;
+    let decision = store
+        .record_decision(room_id, "policy-decision", &pointer, at)
+        .await?;
     Ok((drawer, decision))
 }
 
@@ -37,7 +41,7 @@ pub fn persist_receipt(
 mod tests {
     use super::*;
     use crate::receipt::{canonical_hash_of, CedarDecisionView, Forecast};
-    use memoryfold::room::core::RoomKind;
+    use crate::store::MemoryReceiptStore;
     use serde_json::json;
     use std::collections::HashMap;
     use uuid::Uuid;
@@ -75,29 +79,35 @@ mod tests {
     }
 
     /// Phase 1 DoD: "a persisted receipt MUST be readable back byte-identical
-    /// via RoomStore::drawer_body, verified by a round-trip test."
-    #[test]
-    fn receipt_round_trips_through_memoryfold() {
-        let tmp = tempfile::tempdir().unwrap();
-        let mut store = RoomStore::open(tmp.path().to_path_buf());
-        store
-            .create_room(
-                "test-room".into(),
-                "Test Room".into(),
-                RoomKind::Bet,
-                String::new(),
-            )
-            .unwrap();
-
+    /// via ReceiptStore::drawer_body, verified by a round-trip test."
+    #[tokio::test]
+    async fn receipt_round_trips_through_memory_store() {
+        let mut store = MemoryReceiptStore::new();
         let receipt = sample_receipt();
-        let (drawer, decision) =
-            persist_receipt(&mut store, "test-room", "run-1", &receipt, 1).unwrap();
+        let (drawer, decision) = persist_receipt(&mut store, "test-room", "run-1", &receipt, 1)
+            .await
+            .unwrap();
 
         assert_eq!(decision.kind, "policy-decision");
 
-        let body = store.drawer_body(&drawer.id).unwrap();
+        let body = store.drawer_body(&drawer.id).await.unwrap();
         let round_tripped: DecisionReceipt = serde_json::from_str(&body).unwrap();
         assert_eq!(round_tripped.canonical_hash, receipt.canonical_hash);
         assert_eq!(canonical_hash_of(&round_tripped), receipt.canonical_hash);
+        assert_eq!(body, serde_json::to_string(&receipt).unwrap());
+
+        let listed = store.decisions("test-room").await.unwrap();
+        assert_eq!(listed, vec![decision]);
+    }
+
+    #[tokio::test]
+    async fn room_id_must_be_a_plain_name() {
+        let mut store = MemoryReceiptStore::new();
+        let receipt = sample_receipt();
+        for bad in ["", "..", "../escape", "a/b"] {
+            assert!(persist_receipt(&mut store, bad, "run-1", &receipt, 1)
+                .await
+                .is_err());
+        }
     }
 }

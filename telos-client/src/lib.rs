@@ -10,9 +10,9 @@
 //! `AgentContext`/`ActionProposal` gate call and real receipt persistence.
 //! `gate`'s signature grows to take an `Intent` once `telos-core` exists.
 
-use memoryfold::room::core::{Decision as RoomDecision, Drawer, RoomError, RoomStore};
 use telos_policy::{ActionProposal, AgentContext, Decision, PolicyEngine};
-use telos_receipt::DecisionReceipt;
+use telos_receipt::Decision as RoomDecision;
+use telos_receipt::{DecisionReceipt, Drawer, ReceiptStore, StoreError};
 
 pub struct TelosEngine {
     policy: PolicyEngine,
@@ -52,16 +52,16 @@ impl TelosEngine {
         self.policy.authorize(agent, prop).await
     }
 
-    /// Persist a decision receipt through memoryfold (Drawer + pointer Decision).
-    pub fn persist_receipt(
+    /// Persist a decision receipt through a `ReceiptStore` (Drawer + pointer Decision).
+    pub async fn persist_receipt(
         &self,
-        store: &mut RoomStore,
+        store: &mut (impl ReceiptStore + ?Sized),
         room_id: &str,
         run_id: &str,
         receipt: &DecisionReceipt,
         at: u64,
-    ) -> Result<(Drawer, RoomDecision), RoomError> {
-        telos_receipt::persist_receipt(store, room_id, run_id, receipt, at)
+    ) -> Result<(Drawer, RoomDecision), StoreError> {
+        telos_receipt::persist_receipt(store, room_id, run_id, receipt, at).await
     }
 }
 
@@ -70,3 +70,4 @@ pub use telos_policy::{
     Capability as TelosCapability, Dec as TelosDec,
 };
 pub use telos_receipt::DecisionReceipt as TelosDecisionReceipt;
+pub use telos_receipt::{MemoryReceiptStore, ReceiptStore as TelosReceiptStore};

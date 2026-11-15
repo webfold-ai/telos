@@ -71,11 +71,10 @@ permit (
 // Sondera's tree-sitter-bash structured-parse branch and keep only the raw-
 // command fallback branch, since nothing here produces a structured parse.
 // A forbid with less coverage than upstream is safe (it forbids a subset);
-// see each rule's own comment. A related `hashtrinity::tregex` gap (mid-
+// see each rule's own comment. A related apeiron `tregex` gap (mid-
 // pattern alternation groups never matching — affected secrets_stripe_keys'
-// 3 patterns) was found here and fixed directly in hashtrinity; see
-// telos-signature's own doc and hashtrinity-tregex-mid-pattern-alternation-
-// bug.md for the story.
+// 3 patterns) was found here and fixed directly in apeiron; see
+// telos-signature's own doc for the story.
 //
 // IFC labels (2026-09-27): the 10 rules below were "STILL DEFERRED" — Sondera's originals need
 // `resource.label`/`context.label` from an LLM-based data-sensitivity classifier, which nothing
