@@ -1,0 +1,6 @@
+{
+  "id": "ev09-expr",
+  "stratum": "algorithms",
+  "shape": "signal",
+  "prompt": "In solution.py, `evaluate(expr)` evaluates an arithmetic expression over integers and returns an int. Operators `+ - * /` where `*` and `/` bind tighter than `+` and `-`; all binary operators are left-associative; unary minus is allowed; parentheses group; whitespace is ignored; `/` is integer division truncating toward zero (so -7/2 == -3). Malformed input (empty, unbalanced parentheses, a missing operand, an unexpected character, division by zero) raises ValueError. Run `python3 test_solution.py`."
+}

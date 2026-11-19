@@ -1,0 +1,57 @@
+-- src/apps/Agent_loop.s — SubZeroClaw agent loop compressed into the S-collapse
+-- carrier (per Collapse.s::setup = pair(residual)(pair(target)(proofs))).
+--
+-- The agent loop is state_iterate init step terminated when target == terminal:
+--
+--   setup_t   = pair(residual_t)(pair(target_t)(proofs_t))
+--   setup_t+1 = step(setup_t)                  -- one turn (LLM + popen iff tool_call)
+--   target_t  = assistant_message_t
+--   residual_t = (turn_count, history, last_response)
+--   proofs_t  = hcom_events_t
+--
+-- Per Axiom II (universal translator): the loop is `apply` under (LLM, popen).
+-- Per Axiom V: the loop is the asymmetry that unfolds the singularity.
+-- Per Axiom XI: HP dispatch = the only syscall cut; no libc.
+--
+-- The compiled artifact is agent_loop.elf (built by agent_loop_elf_emitter.py,
+-- hand-rolled x86-64 because the Rust interop build is broken on this host due
+-- to the lyrium/transcode path relocations). The emitted code IS the carrier
+-- projection: one turn per loop iteration, terminated by the target slot
+-- becoming the terminal assistant message.
+
+-- The per-turn step (one iteration of the carrier collapse):
+
+-- 1. socket(AF_INET, SOCK_STREAM)         (HP_sys_socket)
+-- 2. connect(fd, &llm_endpoint_sockaddr)  (HP_sys_connect)
+-- 3. write(fd, request_buf, len)         (HP_sys_write)
+-- 4. read(fd, response_buf, len-1)       (HP_sys_read)
+-- 5. close(fd)                            (HP_sys_close)
+-- 6. scan response_buf for "{": if first byte == '{' then target = terminal;
+--    else target = popen(response_buf)
+--    if target is terminal:
+--       collapse(setup)                   -- emit exit_group(0)
+--    else:
+--       setup_target := target
+--       setup_residual := update(turn++, history += tool_result)
+--       goto 1
+
+-- The terminal condition: the target slot projects to the assistant message;
+-- the LLM signals completion by returning a JSON object whose first byte is '{'.
+-- (Real implementations: parse for a "done" key, or count tokens, or check
+--  the model's finish_reason — all reduce to the same Collapse.s pattern.)
+
+-- See ../runtime/Collapse.s for the carrier accessors and the
+-- `collapse = S(K(fst))(snd)` projection.
+
+-- Reference (subzeroclaw's loop, C ~550 LOC, 55KB binary, ~2MB RAM):
+--   while (turn < max_turns) {
+--       response = curl_llm(skill, history);
+--       tool = parse_tool_call(response);
+--       if (!tool) break;
+--       result = popen(tool.command);
+--       history.append(tool, result);
+--   }
+--   emit_history
+--
+-- This file is the platonic form of that loop in the S substrate.
+-- See agent_loop.elf for the compiled artifact.

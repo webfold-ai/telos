@@ -1,0 +1,14 @@
+{
+  "fixture": "clock/wall-step",
+  "why": "C-T1: a host wall clock steps forward one hour mid-tool; the in-run duration MUST be unchanged because it is a mono_us difference, and the discontinuity MUST be emitted as clock_step without reordering the log.",
+  "triad_before": { "mono_us": 100000, "boot_us": 900000, "wall_unix_ms": 1700000000000 },
+  "wall_step_ms": 3600000,
+  "mono_advance_us": 500,
+  "triad_after": { "mono_us": 100500, "boot_us": 900500, "wall_unix_ms": 1700003600000 },
+  "expected": {
+    "duration_us": 500,
+    "observation": "clock_step",
+    "step_kind": "wall_step",
+    "direction": "forward"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "description": "W26 notification classification table (mocked child events). Every input is total; the unknown event maps to silent.",
+  "events": [
+    { "kind": "progress", "class": "silent" },
+    { "kind": "done", "class": "digest" },
+    { "kind": "fail", "class": "digest" },
+    { "kind": "permission", "class": "steer" },
+    { "kind": "budget_decision", "class": "steer" },
+    { "kind": "budget_breach", "class": "interrupt" },
+    { "kind": "user_breach", "class": "interrupt" },
+    { "kind": "something_new", "class": "silent" }
+  ]
+}

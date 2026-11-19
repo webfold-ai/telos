@@ -1,0 +1,13 @@
+[package]
+name = "telos-runtime"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "Modes (workspace | companion), the companion daemon and the cron/heartbeat scheduler."
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+telos-core = { path = "../telos-core" }
+telos-agent = { path = "../telos-agent" }

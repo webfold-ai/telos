@@ -1,0 +1,6 @@
+{
+  "id": "ev07-topo",
+  "stratum": "algorithms",
+  "shape": "audit",
+  "prompt": "In solution.py, `topo(nodes, edges)` returns a list of all `nodes` in topological order; an edge `(u, v)` means u must come before v. When more than one node is ready, take the lexicographically smallest. Duplicate edges are ignored. If no valid order exists (a cycle, including a self-loop) raise ValueError. Run `python3 test_solution.py`. The implementation in solution.py passes the included test but has not been exhaustively checked: find and fix any behaviour that deviates from this spec."
+}

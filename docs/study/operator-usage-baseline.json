@@ -1,0 +1,649 @@
+{
+ "schema": "intent.operator-usage-baseline/1",
+ "generated": "2026-09-25",
+ "status": "evidence \u2014 not normative",
+ "privacy": "aggregates only; no message content, titles, paths, accounts or secrets",
+ "method": {
+  "read_only": true,
+  "snapshots": "stores read in place: OpenCode SQLite via mode=ro; Claude Code/Codex JSONL streamed; Antigravity SQLite mode=ro",
+  "copy": "OpenCode-derived TSV extracts kept in /tmp/opencode/operator-usage (not committed)",
+  "timezone": "Australia/Melbourne (AEST, UTC+10) for hour-of-day buckets",
+  "turn_definition": {
+   "opencode": "one user session_message followed by 1+ assistant messages; wall = last assistant time.completed \u2212 user time.created",
+   "claude_code": "one non-tool user transcript entry followed by 1+ assistant entries; wall = last assistant timestamp \u2212 user timestamp",
+   "codex": "task_started \u2192 task_complete; wall = reported duration_ms; aborted turns use turn_aborted duration_ms"
+  },
+  "token_conventions": {
+   "opencode": "input = uncached prompt tokens; cache_read/cache_write reported separately; hit = cr/(cr+in+cw)",
+   "claude_code": "input = uncached; cache_read_input_tokens/cache_creation_input_tokens separate; hit = cr/(cr+in+cw)",
+   "codex": "input_tokens is TOTAL prompt (cached_input_tokens is a subset); hit = cached/input"
+  },
+  "caveats": [
+   "OpenCode assistant step duration spans any tool/subagent call issued in that step, so generation and delegation cannot be separated inside a step; tool-part durations are the reliable blocking measure",
+   "Claude Code transcripts only survive from 2026-07-26 (older rotated by cleanup); stats-cache.json covers 2026-05-21..06-26 and history.jsonl covers the full 125 days of prompt timestamps",
+   "Claude Code and Codex do not record USD cost; only OpenCode has a cost field",
+   "Antigravity stores step payloads as schemaless protobuf; only conversation-level metadata is recoverable",
+   "Costs are provider-computed (OpenCode) and not independently recomputable from raw tokens without its rate table"
+  ]
+ },
+ "inventory": {
+  "opencode": {
+   "store": "~/.local/share/opencode",
+   "disk_mb": 24303,
+   "format": "SQLite (WAL) + storage/ + tool-output/",
+   "sessions": 1188,
+   "turns": 2682,
+   "assistant_messages": 76649,
+   "parts": 292396,
+   "projects": 12,
+   "span": "2026-06-25 .. 2026-09-25",
+   "parseable": "yes (full)"
+  },
+  "claude_code": {
+   "store": "~/.claude",
+   "disk_mb": 982,
+   "format": "per-project JSONL transcripts + history.jsonl + stats-cache.json",
+   "transcript_files": 369,
+   "session_ids": 38,
+   "assistant_messages": 98021,
+   "turns": 3029,
+   "span": "2026-07-26 .. 2026-09-24 (transcripts); 2026-05-21 .. 2026-09-24 (history)",
+   "history_entries": 10242,
+   "history_sessions": 348,
+   "projects": 27,
+   "parseable": "yes (transcripts; cost absent)"
+  },
+  "codex": {
+   "store": "~/.codex",
+   "disk_mb": 1792,
+   "format": "rollout JSONL per session + history.jsonl + several SQLite side stores",
+   "sessions": 117,
+   "turns": 1015,
+   "span": "2026-06-24 .. 2026-09-23",
+   "parseable": "yes (includes TTFT + abort)"
+  },
+  "antigravity": {
+   "store": "~/.gemini/antigravity",
+   "disk_mb": 1604,
+   "format": "per-conversation SQLite (protobuf step blobs) + .pb files + conversation_summaries.db",
+   "conversations": 166,
+   "total_steps": 92812,
+   "span": "2026-05-13 .. 2026-09-23",
+   "parseable": "metadata only; token/time per step not recoverable"
+  }
+ },
+ "baseline": {
+  "opencode": {
+   "sessions_total": 1188,
+   "sessions_top_level": 66,
+   "sessions_child": 1122,
+   "child_session_share": 0.9444444444444444,
+   "turns_total": 2682,
+   "turn_wall_s_all": {
+    "n": 2682,
+    "median": 211.80700000000002,
+    "p90": 1472.1437,
+    "p99": 8155.821180000001,
+    "max": 38568.277
+   },
+   "turn_wall_s_top_level": {
+    "n": 1469,
+    "median": 118.434,
+    "p90": 1520.7892000000002,
+    "mean": 731.0049012933969
+   },
+   "turn_gen_time_s_top": 112.326,
+   "turn_tokens_output": {
+    "median_all": 5403.0,
+    "mean_all": 8898.528709917971,
+    "median_top": 2611,
+    "mean_top": 6382.185840707964
+   },
+   "turn_tokens_input_uncached": {
+    "median_all": 16818.0,
+    "median_top": 7770
+   },
+   "turn_cache_read": {
+    "median_all": 1938917.0,
+    "median_top": 1437312
+   },
+   "token_totals": {
+    "input": 262050406,
+    "output": 24243666,
+    "reasoning": 45026968,
+    "cache_read": 14618114215,
+    "cache_write": 81132722,
+    "cost": 3067.0898660539997
+   },
+   "cache_hit_ratio": 0.9770619405435074,
+   "cost_usd": {
+    "total": 3067.0898660539997,
+    "per_turn_mean": 1.1255175402986577,
+    "per_turn_median": 0.05648866499999999,
+    "top_level_total": 1503.4204299528,
+    "child_total": 1515.2176131282
+   },
+   "model_cost_mix_usd": {
+    "gpt-6-astra": 1305.69,
+    "gpt-5.6-sol": 1107.31,
+    "gemini-3.8-flash": 284.12,
+    "gpt-5.6-terra": 71.66,
+    "gpt-5.6-terra-pro": 57.8,
+    "gpt-6-sol": 54.86,
+    "glm-5.2": 54.84,
+    "deepseek-v4-flash": 51.21,
+    "deepseek-flash": 15.99,
+    "mimo-v2.6-pro": 11.43,
+    "gpt-5.6": 2.15,
+    "deepseek-v4-pro": 1.5,
+    "gpt-6-luna": 0.08,
+    "gpt-5.6-luna": 0.01,
+    "Qwen/Qwen3-8B": 0.0
+   },
+   "model_output_tokens": {
+    "deepseek-v4-flash": 10880004,
+    "deepseek-flash": 3630560,
+    "gpt-5.6-sol": 2606191,
+    "gemini-3.8-flash": 2200555,
+    "gpt-6-astra": 1676410,
+    "mimo-v2.6-pro": 996843,
+    "glm-5.2": 709559,
+    "gpt-5.6-terra": 329218,
+    "gpt-6-sol": 267422,
+    "glm-5.3": 240477,
+    "gpt-5.6-terra-pro": 148635,
+    "deepseek-v4-pro": 104852,
+    "glm-5.3-flash": 57373,
+    "gpt-6-luna": 9766,
+    "gpt-5.6": 7856
+   },
+   "blocking": {
+    "task_tool_calls": 985,
+    "task_tool_duration_s": {
+     "n": 985,
+     "median": 282.844,
+     "p90": 1037.8980000000001,
+     "total": 499625.105
+    },
+    "task_share_of_turn_wall": 0.2719773165810525,
+    "question_tool_calls": 56,
+    "question_tool_duration_s": 24322.447,
+    "turns_blocked_on_single_job_top": {
+     "n": 117,
+     "frac": 0.07964601769911504,
+     "wall_hours": 55.45452861111111,
+     "best": 1706.293188034188
+    }
+   },
+   "concurrency": {
+    "max": 11,
+    "overlap_hours_multi": 212.21816361111112,
+    "span_days": 91.83254378472222,
+    "overlap_frac": 0.09628856088888361
+   },
+   "sessions_with_parent": 1122,
+   "compaction": {
+    "events": 130,
+    "sessions": 18
+   },
+   "model_switch_events": 6,
+   "idle_events": 540,
+   "tool_totals_top20": {
+    "bash": 39980,
+    "read": 23160,
+    "edit": 8776,
+    "grep": 5428,
+    "apply_patch": 3104,
+    "glob": 1225,
+    "write": 1091,
+    "task": 985,
+    "todowrite": 710,
+    "webfetch": 377,
+    "question": 56,
+    "aseprite_run_lua_script": 39,
+    "skill": 7,
+    "invalid": 7,
+    "arxiv_search": 6,
+    "arxiv_retrieve_paper": 6,
+    "arxiv_hdrr": 6,
+    "aseprite_get_sprite_info": 4,
+    "aseprite_export_frame": 4,
+    "aseprite_create_canvas": 3
+   },
+   "tool_error_ratio": 0.007495087599571709,
+   "tool_output_bytes_total": 1087779062,
+   "user_inter_turn_gap_s": {
+    "n": 1420,
+    "mean": 1335.9861514084507,
+    "median": 142.9605,
+    "p90": 1692.317199999999,
+    "max": 102985.615
+   },
+   "activity_by_hour": {
+    "0": 42,
+    "1": 62,
+    "2": 16,
+    "3": 21,
+    "4": 10,
+    "5": 7,
+    "6": 35,
+    "7": 30,
+    "8": 136,
+    "9": 185,
+    "10": 180,
+    "11": 252,
+    "12": 193,
+    "13": 176,
+    "14": 203,
+    "15": 135,
+    "16": 137,
+    "17": 143,
+    "18": 112,
+    "19": 150,
+    "20": 151,
+    "21": 130,
+    "22": 100,
+    "23": 76
+   },
+   "rate_versioned": false,
+   "rate_stored": "snapshot, no version stamp"
+  },
+  "claude_code": {
+   "transcript_turns": 3029,
+   "main_turns": 2589,
+   "sidechain_turns": 440,
+   "turn_wall_s_main": {
+    "n": 2589,
+    "median": 131.20800006389618,
+    "p90": 956.4154999256134,
+    "mean": 443.95172886970715,
+    "wall_hours": 259.7117613887787
+   },
+   "turn_wall_s_sidechain": {
+    "n": 440,
+    "median": 709.8959999084473,
+    "p90": 3231.9028000354765,
+    "mean": 2717.5903412886055,
+    "wall_hours": 316.29732027775714
+   },
+   "turn_output_tokens": {
+    "median_main": 10295,
+    "mean_main": 21917.1371185786,
+    "median_side": 32580.0
+   },
+   "token_totals": {
+    "input": 1404766,
+    "output": 74802863,
+    "cache_read": 28205197527,
+    "cache_write": 515806037
+   },
+   "cache_hit_ratio": 0.9819927773097014,
+   "cost_usd": null,
+   "cost_note": "costUSD field always 0; not recorded",
+   "model_output_tokens": {
+    "claude-opus-5": 68954325,
+    "claude-fable-5": 3009051,
+    "claude-sonnet-5": 2666231,
+    "claude-opus-4-6": 151851,
+    "claude-opus-4-8": 21405,
+    "<synthetic>": 0
+   },
+   "model_cache_read": {
+    "claude-opus-5": 25955079433,
+    "claude-fable-5": 1157980087,
+    "claude-sonnet-5": 1039109248,
+    "claude-opus-4-6": 35150473,
+    "claude-opus-4-8": 17878286,
+    "<synthetic>": 0
+   },
+   "tools_top": {
+    "Bash": 39667,
+    "Edit": 5612,
+    "Read": 5358,
+    "Write": 1157,
+    "mcp__claude-in-chrome__javascript_tool": 686,
+    "Agent": 347,
+    "ToolSearch": 243,
+    "WebFetch": 225,
+    "WebSearch": 203,
+    "Monitor": 155,
+    "TaskUpdate": 136,
+    "mcp__arxiv-search__search": 106,
+    "TaskCreate": 90,
+    "mcp__claude-in-chrome__computer": 73,
+    "SendMessage": 72,
+    "TaskStop": 59,
+    "mcp__claude-in-chrome__navigate": 59,
+    "AskUserQuestion": 45,
+    "ScheduleWakeup": 40,
+    "mcp__claude-in-chrome__tabs_context_mcp": 40,
+    "Artifact": 17,
+    "ExitPlanMode": 16,
+    "mcp__claude-in-chrome__read_console_messages": 13,
+    "EnterWorktree": 11,
+    "SendUserFile": 9
+   },
+   "delegation": {
+    "agent_tool_calls": 347,
+    "sidechain_turns": 440,
+    "sidechain_wall_hours": 316.29732027775714
+   },
+   "spans": {
+    "transcripts_start": "2026-07-26T15:10:23.304000+10:00",
+    "transcripts_end": "2026-09-24T17:15:50.047000+10:00",
+    "history_start": "2026-05-21T18:17:30.113000+10:00",
+    "history_end": "2026-09-24T17:15:47.492000+10:00",
+    "history_prompts": 10242,
+    "history_sessions": 348,
+    "prompt_gap_s": {
+     "median": 175.38700008392334,
+     "p90": 1107.263000011444
+    }
+   },
+   "activity_by_hour": {
+    "0": 375,
+    "1": 280,
+    "2": 179,
+    "3": 141,
+    "4": 98,
+    "5": 67,
+    "6": 55,
+    "7": 142,
+    "8": 231,
+    "9": 383,
+    "10": 491,
+    "11": 483,
+    "12": 508,
+    "13": 646,
+    "14": 646,
+    "15": 634,
+    "16": 566,
+    "17": 605,
+    "18": 659,
+    "19": 646,
+    "20": 678,
+    "21": 640,
+    "22": 622,
+    "23": 467
+   },
+   "prior_stats_cache": {
+    "lastComputedDate": "2026-06-26",
+    "totalSessions": 213,
+    "totalMessages": 198899,
+    "firstSessionDate": "2026-05-21T08:17:58.605Z",
+    "modelUsage_input": 43706687,
+    "modelUsage_output": 230527798,
+    "modelUsage_cache_read": 41591726905,
+    "modelUsage_cache_write": 814955162,
+    "costUSD": 0
+   }
+  },
+  "codex": {
+   "sessions": 117,
+   "turns": 1015,
+   "turn_wall_s": {
+    "median": 161.813,
+    "p90": 816.177200000001,
+    "mean": 421.43722314911366,
+    "total_hours": 112.26619361111112
+   },
+   "ttft_s": {
+    "n": 925,
+    "median": 5.088,
+    "p90": 14.34,
+    "mean": 7.7984421621621625
+   },
+   "turn_tokens": {
+    "out_median": 4258,
+    "in_median": 1114628,
+    "cr_median": 1053056
+   },
+   "token_totals": {
+    "input_total_prompt": 2902810048,
+    "cached_subset": 2813068288,
+    "uncached": 89741760,
+    "cache_write": 0,
+    "output": 8129448,
+    "reasoning": 2779745
+   },
+   "cache_hit_ratio_cached_over_input": 0.9690845220610178,
+   "cost_usd": null,
+   "cost_note": "subscription plans (free/plus/prolite); no per-token price recorded",
+   "interruptions": {
+    "task_started": 1047,
+    "task_complete": 982,
+    "turn_aborted": 56,
+    "aborted_frac": 0.05348615090735435
+   },
+   "models": {
+    "gpt-5.6-sol": 441,
+    "gpt-5.6-terra": 400,
+    "gpt-5.5": 146,
+    "gpt-6-astra": 111,
+    "gpt-5.4-mini": 58,
+    "gpt-6-sol": 11,
+    "gpt-5.6-luna": 5,
+    "gpt-5.4": 3
+   },
+   "model_output_tokens": {
+    "gpt-5.6-sol": 2649266,
+    "gpt-5.6-terra": 2527149,
+    "gpt-6-astra": 1023154,
+    "gpt-5.5": 923429,
+    "gpt-5.4-mini": 497722,
+    "gpt-6-sol": 142276,
+    "gpt-5.6-luna": 28143,
+    "gpt-5.4": 5520
+   },
+   "tools_top": {
+    "exec": 12290,
+    "exec_command": 3242,
+    "wait_agent": 1625,
+    "send_message": 1564,
+    "apply_patch": 474,
+    "followup_task": 441,
+    "write_stdin": 202,
+    "list_agents": 159,
+    "execute_luau": 151,
+    "wait": 138,
+    "spawn_agent": 71,
+    "start_stop_play": 70,
+    "script_read": 69,
+    "sleep": 51,
+    "multi_edit": 39,
+    "get_studio_state": 33,
+    "search_game_tree": 27,
+    "request_user_input": 20,
+    "get_console_output": 20,
+    "inspect_instance": 18,
+    "update_plan": 16,
+    "interrupt_agent": 16,
+    "list_roblox_studios": 15,
+    "http_get": 8,
+    "search": 7,
+    "execute": 7,
+    "skill": 6,
+    "set_active_studio": 4,
+    "script_grep": 4,
+    "request_user_input_async": 3
+   },
+   "delegation": {
+    "wait_agent": 1625,
+    "send_message": 1564,
+    "spawn_agent": 71
+   },
+   "plan_types": {
+    "free": 113,
+    "plus": 7254,
+    "prolite": 15861
+   },
+   "rate_limit_used_percent_last": 91.0,
+   "rate_limit_used_percent_max": 100.0
+  },
+  "antigravity": {
+   "conversations": 166,
+   "total_steps": 92812,
+   "nesting_depth_gt0": 11,
+   "killed": 3,
+   "step_bucket": {
+    "1-9": 4,
+    "10-99": 45,
+    "100-499": 71,
+    "500-1999": 32,
+    "2000+": 13
+   },
+   "span": "2026-05-13 .. 2026-09-23",
+   "tokens": null,
+   "cost_usd": null,
+   "note": "per-step token/time not recoverable from schemaless protobuf blobs"
+  }
+ },
+ "cross_harness": {
+  "measured_turn_wall_hours": {
+   "opencode_all": 510.28061138888893,
+   "opencode_top_level": 298.2906111111111,
+   "claude_code_main": 259.7117613887787,
+   "claude_code_sidechain": 316.29732027775714,
+   "codex": 112.26619361111112
+  },
+  "turn_wall_median_s": {
+   "opencode_all": 211.80700000000002,
+   "opencode_top": 118.434,
+   "claude_main": 131.20800006389618,
+   "claude_side": 709.8959999084473,
+   "codex": 161.813
+  },
+  "turn_wall_p90_s": {
+   "opencode_all": 1472.1437,
+   "opencode_top": 1520.7892000000002,
+   "claude_main": 956.4154999256134,
+   "claude_side": 3231.9028000354765,
+   "codex": 816.177200000001
+  },
+  "cache_hit_ratio": {
+   "opencode": 0.9770619405435074,
+   "claude_code": 0.9819927773097014,
+   "codex": 0.9690845220610178
+  },
+  "output_tokens": {
+   "opencode": 24243666,
+   "claude_code": 74802863,
+   "codex": 8129448
+  },
+  "cache_read_tokens": {
+   "opencode": 14618114215,
+   "claude_code": 28205197527,
+   "codex": 2813068288
+  },
+  "cost_usd_recorded": {
+   "opencode": 3067.0898660539997,
+   "claude_code": null,
+   "codex": null,
+   "antigravity": null
+  },
+  "peak_concurrent_sessions": {
+   "opencode": 11,
+   "claude_code": "not computed",
+   "codex": "not computed"
+  },
+  "delegation_signal": {
+   "opencode_task_calls": 985,
+   "claude_agent_calls": 347,
+   "codex_wait_agent_calls": 1625
+  }
+ },
+ "comparison_protocol": [
+  {
+   "metric": "wall-clock per completed task",
+   "intent_source": "event log `actual.elapsed_us` / `durations` table (DIAGNOSTICS \u00a72 time accounting); turn-scoped Finished pairing",
+   "baseline": {
+    "opencode_top_median_s": 118.434,
+    "opencode_all_median_s": 211.80700000000002,
+    "claude_main_median_s": 131.20800006389618,
+    "codex_median_s": 161.813
+   },
+   "gap": "Intent has no first-class `task` object distinct from `turn`; the baseline scopes wall to a user turn. Intent MUST define the task/turn mapping before the number is comparable."
+  },
+  {
+   "metric": "TTFT per request",
+   "intent_source": "`request.ttft_ms`",
+   "baseline": {
+    "codex_ttft_median_s": 5.088,
+    "codex_ttft_p90_s": 14.34,
+    "opencode": "not recorded",
+    "claude_code": "not recorded"
+   },
+   "gap": "Only Codex exposes TTFT; Intent must record it to be comparable to codex and to beat the others by construction."
+  },
+  {
+   "metric": "tokens by class (in/out/reasoning, cache read/write)",
+   "intent_source": "`response` event + per-block `prompt_block.cache_status`",
+   "baseline": {
+    "convention_differs_by_provider": "opencode/claude input excludes cache; codex input includes cache",
+    "opencode_out": 24243666,
+    "claude_out": 74802863,
+    "codex_out": 8129448
+   },
+   "gap": "Baseline stores disagree on whether `input` includes cache; Intent normalises per-block and MUST label provenance."
+  },
+  {
+   "metric": "cost per task (USD, versioned)",
+   "intent_source": "`response.cost` micro-USD recomputed from versioned rate table",
+   "baseline": {
+    "opencode_total_usd": 3067.0898660539997,
+    "claude_code": "not recorded",
+    "codex": "not recorded"
+   },
+   "gap": "Only OpenCode records cost, and without a rate version; Intent is strictly beyond the field if it stores `rate_version` and refuses on absence."
+  },
+  {
+   "metric": "cache hit ratio",
+   "intent_source": "cache_status per block + response cache tokens; priced via cache economics",
+   "baseline": {
+    "opencode": 0.9771,
+    "claude_code": 0.982,
+    "codex": 0.9691
+   },
+   "gap": "Intent also prices avoidable cache breaks; no baseline store can (except openclaw/hermes reviewed elsewhere)."
+  },
+  {
+   "metric": "stream/subagent concurrency",
+   "intent_source": "`stream_dispatch`/`stream_state`/`stream_result` (W26) with caps",
+   "baseline": {
+    "opencode_peak_concurrent_sessions": 11,
+    "opencode_children": 1122,
+    "claude_sidechain_turns": 440,
+    "codex_multi_agent_tools": 3260
+   },
+   "gap": "Baseline delegation is fire-and-block; Intent's W26 never-block invariant is the measured differentiator (OpenCode parent blocks inside a step on `task`)."
+  },
+  {
+   "metric": "active vs idle wall; resume/suspend",
+   "intent_source": "`clock_anchor`/`clock_step`/`resume` + monotonic durations",
+   "baseline": {
+    "opencode_idle_events": 540,
+    "opencode_inter_turn_gap_median_s": 142.9605,
+    "claude_prompt_gap_median_s": 175.38700008392334
+   },
+   "gap": "Baseline derives idle from wall deltas (no monotonic source); Intent's suspend/active split is beyond all baselines."
+  },
+  {
+   "metric": "compaction events and context reset",
+   "intent_source": "`compaction` event with tokens before/after and cache_break cause",
+   "baseline": {
+    "opencode_events": 130,
+    "opencode_sessions": 18,
+    "codex": "not recorded",
+    "claude_code": "not recorded"
+   },
+   "gap": "Baseline stores an event count only; no store prices the cache break or records tokens before/after."
+  }
+ ],
+ "implications_for_dispatch_order": [
+  "Model latency, not local tools, dominates the operator's wall: OpenCode tool output totals megabytes but median local tool call is sub-second; per-step assistant time is ~92% of turn wall. W24/W27 measurement must attribute step time (model vs delegated tool) first.",
+  "Delegation is the blocking primitive and is used constantly (OpenCode 985 task calls / 139 h; Claude Code 347 Agent calls / 440 sidechain turns; Codex 1625 wait_agent + 1564 send_message). W26 non-blocking streams is the highest-value differentiator and MUST precede cache-economics polish in operator-visible impact.",
+  "Cache prefixes are already ~97-98% hit in every incumbent, so raw cache-hit percentage is not a wedge; priced avoidable breaks (W20') and per-block attribution (W27) are the measurable wedge.",
+  "Interruption is real and under-measured: Codex aborts 5.3% of turns, OpenCode retains 13 unfinished assistant messages and 540 idle events in the last 3 days only. Intent's resume/steer path must be instrumented before it can claim improvement.",
+  "Only one incumbent records cost at all and none stamps a rate version; versioned micro-USD cost is a cheap, strict win the moment responses flow."
+ ]
+}

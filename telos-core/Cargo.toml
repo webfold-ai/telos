@@ -1,0 +1,29 @@
+[package]
+name = "telos-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "The one core: intent's trial/attempt model fused with telos's receipt/signature/proof half. Moved from peregrine-agent's intent-core."
+
+[dependencies]
+telos-pure-core = { path = "../telos-pure-core" }
+# The receipt/signature/proof half of the fused core. The two crates stay
+# separate owners of their own concerns (the receipt SHAPE and the scanner);
+# this crate is the ONE core that holds both halves, and it re-exports them so
+# the workspace has a single name for the receipt type.
+telos-receipt = { path = "../telos-receipt" }
+telos-signature = { path = "../telos-signature" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+ureq = { version = "2.10", features = ["json"] }
+# W24: CLOCK_BOOTTIME for a true boot-relative clock (`OsClock`); the platform
+# mapping stays a named trust boundary.
+libc = "0.2.189"
+# W30 config: `toml` for strict typed deserialization (spans on errors) and
+# `toml_edit` for format-preserving edits (`intent config set` keeps comments).
+toml = "0.9"
+toml_edit = "0.25"
+
+rusqlite = "0.31"

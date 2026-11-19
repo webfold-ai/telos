@@ -1,0 +1,15 @@
+\footnotesize\setlength{\tabcolsep}{4pt}
+\sbox{\tblbox}{%
+\begin{tabular}{llrrrrl}
+\toprule
+Cell & Harness / model & Rows with usage / rows & Corrected estimate (\$) & SDK-reported (\$) & Passes & Corrected \$ per solve \\
+\midrule
+C1 & claude-sdk / Opus 4.8 & 152 / 185 & 242 & 295 & 78 & 3.10 (3.79 by SDK) \\
+C2 & deepagents / Opus 4.8 & 147 / 172 & 406 & n/a & 80 & 5.07 \\
+C3 & codex-sdk / GPT-5.5 & 160 / 160 & 251 & n/a & 87 & 2.88 \\
+C4 & deepagents / GPT-5.5 & 154 / 160 & 292 & n/a & 86 & 3.39 \\
+C5 & deepagents / Gemini 3.5 Flash & 74 / 83 & 164 & n/a & 35 & 4.67 \\
+C6 & deepagents / DeepSeek V3.2 & 16 / 131 & not estimable & n/a & 14 & not estimable \\
+\bottomrule
+\end{tabular}}%
+\ifdim\wd\tblbox>\linewidth\resizebox{\linewidth}{!}{\usebox{\tblbox}}\else\usebox{\tblbox}\fi

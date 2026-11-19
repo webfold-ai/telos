@@ -1,0 +1,15 @@
+\footnotesize\setlength{\tabcolsep}{4pt}
+\sbox{\tblbox}{%
+\begin{tabular}{lrrrrrr}
+\toprule
+Cell & Uncached input & Cache reads & Cache writes & Output & Total (\$) & Rows with usage / rows \\
+\midrule
+C1 & 0 (0\%) & 140 (58\%) & 41 (17\%) & 61 (25\%) & 242 & 152 / 185 \\
+C2 & 0 (0\%) & 263 (65\%) & 58 (14\%) & 84 (21\%) & 406 & 147 / 172 \\
+C3 & 67 (27\%) & 132 (53\%) & 0 (0\%) & 52 (21\%) & 251 & 160 / 160 \\
+C4 & 84 (29\%) & 151 (52\%) & 0 (0\%) & 56 (19\%) & 292 & 154 / 160 \\
+C5 & 80 (49\%) & 62 (38\%) & 0 (0\%) & 22 (13\%) & 164 & 74 / 83 \\
+C6 & \multicolumn{4}{l}{not estimable (16 of 131 rows carry usage)} & 1.6 & 16 / 131 \\
+\bottomrule
+\end{tabular}}%
+\ifdim\wd\tblbox>\linewidth\resizebox{\linewidth}{!}{\usebox{\tblbox}}\else\usebox{\tblbox}\fi
