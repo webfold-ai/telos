@@ -1,0 +1,15 @@
+\footnotesize\setlength{\tabcolsep}{4pt}
+\sbox{\tblbox}{%
+\begin{tabular}{llrrrr}
+\toprule
+Cell & Harness / model & Tasks & Solve rate & 95\% CI (pp) & All graded, non-pass $=$ fail (tasks) \\
+\midrule
+C1 & claude-sdk / Opus 4.8 & 80 & 48.8\% & $\pm$10.2 & 48.8\% (80) \\
+C2 & deepagents / Opus 4.8 & 80 & 50.0\% & $\pm$10.3 & 50.0\% (80) \\
+C3 & codex-sdk / GPT-5.5 & 80 & 55.6\% & $\pm$10.2 & 54.4\% (80) \\
+C4 & deepagents / GPT-5.5 & 80 & 54.4\% & $\pm$10.5 & 53.8\% (80) \\
+C5 & deepagents / Gemini 3.5 Flash & 78 & 44.9\% & $\pm$11.1 & 43.8\% (80) \\
+C6 & deepagents / DeepSeek V3.2 & 71 & 19.7\% & $\pm$9.3 & 19.2\% (73) \\
+\bottomrule
+\end{tabular}}%
+\ifdim\wd\tblbox>\linewidth\resizebox{\linewidth}{!}{\usebox{\tblbox}}\else\usebox{\tblbox}\fi

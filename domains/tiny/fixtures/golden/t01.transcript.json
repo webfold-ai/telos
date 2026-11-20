@@ -1,0 +1,36 @@
+{
+  "items": [
+    {
+      "item": "assistant",
+      "content": "I will write the greeting and a marker."
+    },
+    {
+      "item": "tool_call",
+      "call_id": "call_w1",
+      "name": "write"
+    },
+    {
+      "item": "tool_result",
+      "call_id": "call_w1",
+      "ok": true,
+      "output": "wrote 13 bytes to greeting.txt",
+      "error": null
+    },
+    {
+      "item": "tool_call",
+      "call_id": "call_b1",
+      "name": "bash"
+    },
+    {
+      "item": "tool_result",
+      "call_id": "call_b1",
+      "ok": true,
+      "output": "",
+      "error": null
+    },
+    {
+      "item": "assistant",
+      "content": "Done. greeting.txt contains the requested greeting and marker.txt confirms the shell ran."
+    }
+  ]
+}

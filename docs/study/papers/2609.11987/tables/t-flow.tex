@@ -1,0 +1,15 @@
+\footnotesize\setlength{\tabcolsep}{4pt}
+\sbox{\tblbox}{%
+\begin{tabular}{lrrrrrll}
+\toprule
+Cell & completed & ceiling & agent\_error & infra-terminal & Graded & pass / fail / timeout / apply\_error & Ceiling runs passed \\
+\midrule
+C1 & 150 & 1 & 8 & 1 & 159 & 78 / 81 / 0 / 0 & 0 of 1 \\
+C2 & 126 & 32 & 2 & 0 & 160 & 80 / 79 / 0 / 1 & 11 of 32 \\
+C3 & 160 & 0 & 0 & 0 & 160 & 87 / 71 / 2 / 0 & n/a \\
+C4 & 152 & 7 & 1 & 0 & 160 & 86 / 73 / 1 / 0 & 4 of 7 \\
+C5 & 67 & 12 & 1 & 0 & 80 & 35 / 43 / 2 / 0 & 2 of 12 \\
+C6 & 14 & 29 & 30 & 7 & 73 & 14 / 57 / 2 / 0 & 5 of 29 \\
+\bottomrule
+\end{tabular}}%
+\ifdim\wd\tblbox>\linewidth\resizebox{\linewidth}{!}{\usebox{\tblbox}}\else\usebox{\tblbox}\fi

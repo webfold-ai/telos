@@ -1,0 +1,6 @@
+{
+  "id": "ev12-perf",
+  "stratum": "performance",
+  "shape": "audit",
+  "prompt": "In solution.py, `top_k(items, k)` returns the `k` most frequent values in `items` (values are strings), ordered by descending count and then by value ascending. `k <= 0` returns []. It must process 1,000,000 items in under 3 seconds on this machine. Run `python3 test_solution.py`."
+}

@@ -1,0 +1,6 @@
+{
+  "id": "ev01-bounds",
+  "stratum": "algorithms",
+  "shape": "audit",
+  "prompt": "In solution.py, `lower_bound(xs, x)` returns the number of elements strictly less than `x` (the index of the first element >= x) in a list sorted ascending; `upper_bound(xs, x)` returns the number of elements <= x. Both must work on an empty list, on duplicates, and when `x` is below or above every element. Run `python3 test_solution.py`. The implementation in solution.py passes the included test but has not been exhaustively checked: find and fix any behaviour that deviates from this spec."
+}

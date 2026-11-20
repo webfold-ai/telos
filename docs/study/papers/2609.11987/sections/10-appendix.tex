@@ -1,0 +1,46 @@
+\appendix
+
+\section{Execution chronology and incidents (condensed)}
+
+Dates are 2026 and times UTC. Each incident became a regression guard before the next scored phase, and no incident retroactively altered graded data.
+
+\begin{table}[t]
+\centering\footnotesize\setlength{\tabcolsep}{3.5pt}
+\begin{tabularx}{\linewidth}{>{\hsize=0.26\hsize\raggedright\arraybackslash}X>{\hsize=1.74\hsize\raggedright\arraybackslash}X}
+\toprule
+Date & Event \\
+\midrule
+06-11 & Program plan (hypotheses H1–H4, cells, statistical plan) committed to the repository \\
+06-24 & Cutoff registry frozen. Eligibility 2026-03-02 = binding cutoff (Opus 4.8, 2026-01-31) + 30 days \\
+06-25$\rightarrow$28 & Design documents deposited to a private OSF project, including \texttt{PREREGISTRATION.md}. No registration \\
+08-04 & Dress rehearsal 1 aborted: a \texttt{decimal.Decimal} from Postgres made every ledger append raise and 72 paid sessions ran with the stop-loss blind. Fix: unrecordable append halts the run \\
+08-04$\rightarrow$05 & Dress rehearsal 2 overshot a €100 stop-loss to €275. Fix: predictive dispatch brake. Amendments A1–A5 \\
+08-05 & Screening, C1 + C3 $\times$ 256 tasks. OpenAI credit exhaustion produced 72 consecutive C3 agent errors. Fix: scrub step. 512/512 graded, pool frozen 19:16 UTC \\
+08-06 & Main run (800 keys, concurrency 12). Halted by stop-loss at 502 rows, €3,303.34 accounted, 17:50 UTC. A6 \\
+08-07 & Finish leg after OpenRouter 429s blocked resume twice (drift probe pinned to DeepInfra, A7). 792/800 keys graded, 891 ledger rows. Grading disk exhaustion recovered by idempotent regrade \\
+08-08 & Truncation probe, 12 tasks $\times$ \{C2p, C4p\}, 30 KB cap, concurrency 8 \\
+08-10 & Teardown. Mirrors deleted, database exported, archive manifested \\
+09-08 & Post-study review finds the telemetry defect. Reanalysis from the archive. This revision– \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Configuration summary}
+
+YAML plans are validated by the orchestrator's closed schema, with a per-cell \texttt{sandbox} override and a \texttt{Run\allowbreak{}Spec.config\_\allowbreak{}hash} recording the effective configuration on every ledger row. All scored phases used ceiling 1,200 s, concurrency 12 (probe: 8) and \texttt{shuffle\_\allowbreak{}seed: 7}. Harness versions are those of Table~\ref{tab:2-1}, recorded on every session row. The sandbox image's OCI digest was not recorded (\texttt{image\_\allowbreak{}digest: unpinned} on all 891 ledger rows), and the session rows carry a build fingerprint of the image source (\texttt{76a4c8c5\ldots{}}) for 889 of 891 sessions. In-container verification on the probe image additionally recorded langchain 1.3.14, langchain-anthropic 1.5.3 and langchain-openai 1.4.1.
+
+\begin{table}[t]
+\centering\footnotesize\setlength{\tabcolsep}{3.5pt}
+\begin{tabularx}{\linewidth}{>{\hsize=0.41\hsize\raggedright\arraybackslash}X>{\hsize=1.01\hsize\raggedright\arraybackslash}X>{\hsize=0.41\hsize\raggedright\arraybackslash}X>{\hsize=0.41\hsize\raggedright\arraybackslash}X>{\hsize=2.75\hsize\raggedright\arraybackslash}X}
+\toprule
+Cell & Model & Repeats & VM RAM & Key env \\
+\midrule
+C1 & claude-opus-4-8 & 2 & 8192 MiB & \texttt{SDK\_\allowbreak{}MAX\_\allowbreak{}TURNS=200}, \texttt{SDK\_\allowbreak{}MAX\_\allowbreak{}BUDGET\_\allowbreak{}USD=8}, \texttt{SDK\_\allowbreak{}PERMISSION\_\allowbreak{}MODE=accept\allowbreak{}Edits} \\
+C2 & claude-opus-4-8 & 2 & 8192 MiB & \texttt{DEEPAGENT\_\allowbreak{}MAX\_\allowbreak{}TURNS=200} \\
+C3 & gpt-5.5 & 2 & 4096 MiB & \texttt{CODEX\_\allowbreak{}REASONING\_\allowbreak{}EFFORT=medium} \\
+C4 & gpt-5.5 & 2 & 8192 MiB & \texttt{DEEPAGENT\_\allowbreak{}MAX\_\allowbreak{}TURNS=200} \\
+C5 & gemini-3.5-flash & 1 & 8192 MiB & \texttt{DEEPAGENT\_\allowbreak{}MAX\_\allowbreak{}TURNS=200} \\
+C6 & deepseek/deepseek-v3.2 & 1 & 8192 MiB & \texttt{DEEPAGENT\_\allowbreak{}MAX\_\allowbreak{}TURNS=200}, \texttt{DEEPAGENT\_\allowbreak{}BASE\_\allowbreak{}URL} (OpenRouter), \texttt{DEEPAGENT\_\allowbreak{}EXTRA\_\allowbreak{}BODY} DeepInfra pin \\
+\bottomrule
+\end{tabularx}
+\end{table}

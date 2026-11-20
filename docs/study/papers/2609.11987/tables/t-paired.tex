@@ -1,0 +1,11 @@
+\footnotesize\setlength{\tabcolsep}{4pt}
+\sbox{\tblbox}{%
+\begin{tabular}{llrlrlr}
+\toprule
+Contrast & Model & Difference & Task-bootstrap 95\% CI & Sign-flip $p$ & McNemar discordant ($p$) & Clustered McNemar $p$ \\
+\midrule
+C1 $-$ C2 & claude-opus-4-8 & \textbf{-1.25 pp} & [-10.0, +7.5] & 0.89 & 17 : 19 (0.87) & 0.78 \\
+C3 $-$ C4 & gpt-5.5 & \textbf{+1.25 pp} & [-4.4, +6.9] & 0.83 & 11 : 9 (0.82) & 0.65 \\
+\bottomrule
+\end{tabular}}%
+\ifdim\wd\tblbox>\linewidth\resizebox{\linewidth}{!}{\usebox{\tblbox}}\else\usebox{\tblbox}\fi

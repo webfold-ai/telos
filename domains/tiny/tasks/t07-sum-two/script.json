@@ -1,0 +1,1 @@
+{"actions": [{"action": "read", "paths": ["a.txt"]}, {"action": "read", "paths": ["b.txt"]}, {"action": "bash", "command": "expr $(cat a.txt) + $(cat b.txt) > sum.txt"}]}

@@ -1,0 +1,108 @@
+{
+  "schema": "intent.suite/1",
+  "name": "evolve",
+  "version": "2026-09-30.3",
+  "frozen": "membership is the sha256 of each task directory (sorted relative path + bytes)",
+  "strata": {
+    "algorithms": [
+      "ev01-bounds",
+      "ev02-merge-intervals",
+      "ev03-semver",
+      "ev07-topo",
+      "ev09-expr"
+    ],
+    "data-shapes": [
+      "ev06-dedupe-last",
+      "ev08-rolling-mean"
+    ],
+    "discovery": [
+      "ev11-tally"
+    ],
+    "long-horizon": [
+      "ev13-repair"
+    ],
+    "parsing": [
+      "ev04-duration",
+      "ev05-csv",
+      "ev10-varint"
+    ],
+    "performance": [
+      "ev12-perf"
+    ]
+  },
+  "splits": {
+    "evolve": [
+      "ev01-bounds",
+      "ev02-merge-intervals",
+      "ev03-semver",
+      "ev04-duration",
+      "ev05-csv",
+      "ev09-expr",
+      "ev10-varint",
+      "ev11-tally",
+      "ev12-perf",
+      "ev13-repair"
+    ],
+    "held_out": [
+      "ev06-dedupe-last",
+      "ev07-topo"
+    ],
+    "smoke": [
+      "ev08-rolling-mean"
+    ]
+  },
+  "tasks": {
+    "ev01-bounds": {
+      "stratum": "algorithms",
+      "sha256": "3c4f36229701e6388513c36d117516d34d9b0ee0b003f0dafa71e9e6c7a4b90c"
+    },
+    "ev02-merge-intervals": {
+      "stratum": "algorithms",
+      "sha256": "ff790f28a3191e73ebcd1da4db3a1b4b106bee8b8919344ae4cb7932d5d61cd8"
+    },
+    "ev03-semver": {
+      "stratum": "algorithms",
+      "sha256": "1c7b46e45128f43a14ba821a9e1c9fc04854f414b8dcaa6d40b05dae0feae16c"
+    },
+    "ev04-duration": {
+      "stratum": "parsing",
+      "sha256": "1a2a26418b8d42e928eda9a53c1f30e67df858118f3b09992adc7ddd6e469b34"
+    },
+    "ev05-csv": {
+      "stratum": "parsing",
+      "sha256": "ba91ac94e1307a4557bc896e5d6642739088ffed1547693ea7871ec0d0d1525d"
+    },
+    "ev06-dedupe-last": {
+      "stratum": "data-shapes",
+      "sha256": "0c384860757fc8b2a3aea8a32fae3b7be2a4da1b303ca96d36ff45950bbc2aa2"
+    },
+    "ev07-topo": {
+      "stratum": "algorithms",
+      "sha256": "fb86e85f9fa7f0d322717c6e153d419bbbaa130cfa7d8caf4f070e185de4ab21"
+    },
+    "ev08-rolling-mean": {
+      "stratum": "data-shapes",
+      "sha256": "997aae5e7381ab263711d63d0c304bcbdfde4a926bdde28a947f49ed1077e0ca"
+    },
+    "ev09-expr": {
+      "stratum": "algorithms",
+      "sha256": "19d026e129682eb052c8403cde5c3c87411154825d5e730f4eae5dc4974f92a6"
+    },
+    "ev10-varint": {
+      "stratum": "parsing",
+      "sha256": "90075675c94750c6f18189adcfd711a88c67716b2589a844acc66c4069394374"
+    },
+    "ev11-tally": {
+      "stratum": "discovery",
+      "sha256": "54e0cfa8d58dcf15732e9228fa67a35918cb9eda1427ea775a1078a5ae303edd"
+    },
+    "ev12-perf": {
+      "stratum": "performance",
+      "sha256": "abec1494131cb3a0ae1715bc1c141ddb95d5abd264c4082ab621f3668edffc1a"
+    },
+    "ev13-repair": {
+      "stratum": "long-horizon",
+      "sha256": "20ec5b45aaa6660b0d6c0d2feb16fb37fc4cbf35552d9d6b3b2552e55b979f27"
+    }
+  }
+}

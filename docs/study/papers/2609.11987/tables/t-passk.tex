@@ -1,0 +1,13 @@
+\footnotesize\setlength{\tabcolsep}{4pt}
+\sbox{\tblbox}{%
+\begin{tabular}{lrrrrrr}
+\toprule
+Cell & Matched tasks & pass@1 & pass@2 & both repeats pass & pass@1 (planned keys) & pass@2 (planned keys) \\
+\midrule
+C1 & 78 & 50.0\% & 57.7\% & 42.3\% & 48.8\% & 56.2\% \\
+C2 & 78 & 51.3\% & 57.7\% & 44.9\% & 50.0\% & 56.2\% \\
+C3 & 77 & 53.9\% & 61.0\% & 46.8\% & 54.4\% & 62.5\% \\
+C4 & 77 & 52.6\% & 57.1\% & 48.1\% & 53.8\% & 58.8\% \\
+\bottomrule
+\end{tabular}}%
+\ifdim\wd\tblbox>\linewidth\resizebox{\linewidth}{!}{\usebox{\tblbox}}\else\usebox{\tblbox}\fi

@@ -1,0 +1,6 @@
+{
+  "id": "ev05-csv",
+  "stratum": "parsing",
+  "shape": "audit",
+  "prompt": "In solution.py, `parse_row(line)` splits one CSV row into fields: a field may be wrapped in double quotes, inside which commas are literal and a doubled quote (\"\" ) is one literal quote; unquoted fields are taken literally with no trimming. An empty line is one empty field; a trailing comma produces a trailing empty field. `encode_row(fields)` renders a list back to a line that `parse_row` reads identically, quoting a field only when it contains a comma, a quote, or a leading/trailing space. Run `python3 test_solution.py`. The implementation in solution.py passes the included test but has not been exhaustively checked: find and fix any behaviour that deviates from this spec."
+}

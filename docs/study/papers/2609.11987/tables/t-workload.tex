@@ -1,0 +1,15 @@
+\footnotesize\setlength{\tabcolsep}{4pt}
+\sbox{\tblbox}{%
+\begin{tabular}{llrrrrll}
+\toprule
+Model & Stratum & $n$ & Native & Neutral & Diff. (pp) & Task-bootstrap 95\% CI & $p$ \\
+\midrule
+Opus 4.8 & repository & 61 & 37.7\% & 46.7\% & -9.0 & [-17.2, -0.8] & 0.061 \\
+Opus 4.8 & contest & 19 & 84.2\% & 60.5\% & +23.7 & [+2.6, +44.7] & 0.092 \\
+Opus 4.8 & interaction & & & & -32.7 & [-56.7, -9.7] & 0.003 labels, 0.014 strata \\
+GPT-5.5 & repository & 61 & 41.8\% & 40.2\% & +1.6 & [-5.7, +9.0] & 0.826 \\
+GPT-5.5 & contest & 19 & 100.0\% & 100.0\% & +0.0 & n/a & n/a \\
+GPT-5.5 & interaction & & & & +1.6 & [-5.7, +9.0] & n/a \\
+\bottomrule
+\end{tabular}}%
+\ifdim\wd\tblbox>\linewidth\resizebox{\linewidth}{!}{\usebox{\tblbox}}\else\usebox{\tblbox}\fi

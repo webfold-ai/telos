@@ -1,0 +1,36 @@
+% Fig. 1 — execution architecture. One run = one microVM; grading is offline and post-hoc.
+\begin{tikzpicture}[
+  font=\footnotesize,
+  node distance=4mm and 5mm,
+  box/.style={draw, rounded corners=1.5pt, align=center, inner sep=3pt, minimum height=8mm, text width=21mm},
+  store/.style={draw, cylinder, shape border rotate=90, aspect=0.15, align=center, inner sep=2pt, minimum height=8mm, text width=19mm},
+  arr/.style={-{Latex[length=2mm]}, thick},
+]
+  % orchestrator group
+  \node[box] (plan) {run plan\\(YAML)};
+  \node[box, right=of plan] (gate) {drift gate\\served-model check};
+  \node[box, right=of gate] (sched) {scheduler\\conc.\,12, stop-loss,\\predictive brake};
+  \node[box, right=of sched] (fact) {session factory\\deterministic ids,\\provenance\,=\,eval};
+  \node[store, below=of sched] (ledger) {append-only\\ledger.jsonl};
+  \begin{scope}[on background layer]
+    \node[draw, dashed, rounded corners=2pt, fit=(plan)(gate)(sched)(fact)(ledger), inner sep=4pt,
+          label={[font=\scriptsize\itshape, anchor=south west]north west:orchestrator (evaluation host)}] (orch) {};
+  \end{scope}
+  % execution
+  \node[box, right=of fact, text width=22mm] (rt) {agent runtime\\WebSocket driver,\\1200\,s ceiling};
+  \node[box, below=of rt, text width=22mm] (vm) {per-run KVM microVM\\repo clone + SDK runner};
+  \node[store, below=of vm] (trace) {trace.jsonl\\+ patch.diff};
+  % grading
+  \node[box, left=of trace, text width=22mm] (grader) {grading oracle\\Docker, manifest\\sidecars, offline};
+  \node[store, left=of grader] (verd) {verdicts.jsonl};
+  % edges
+  \draw[arr] (plan) -- (gate);
+  \draw[arr] (gate) -- (sched);
+  \draw[arr] (sched) -- (fact);
+  \draw[arr] (sched) -- (ledger);
+  \draw[arr] (fact) -- (rt);
+  \draw[arr] (rt) -- (vm);
+  \draw[arr] (vm) -- node[right, font=\scriptsize] {wire msgs} (trace);
+  \draw[arr] (trace) -- (grader);
+  \draw[arr] (grader) -- (verd);
+\end{tikzpicture}

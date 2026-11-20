@@ -1,0 +1,22 @@
+\footnotesize\setlength{\tabcolsep}{4pt}
+\sbox{\tblbox}{%
+\begin{tabular}{llrrr}
+\toprule
+Model & Term & Coefficient (logit) & Robust SE & $p$ \\
+\midrule
+H2: pass $\sim$ native $\times$ vendor $+$ contest & Intercept & -0.45 & 0.26 & 0.093 \\
+H2: pass $\sim$ native $\times$ vendor $+$ contest & C(vendor)[T.openai] & +0.19 & 0.25 & 0.453 \\
+H2: pass $\sim$ native $\times$ vendor $+$ contest & native & -0.06 & 0.21 & 0.779 \\
+H2: pass $\sim$ native $\times$ vendor $+$ contest & native:C(vendor)[T.openai] & +0.12 & 0.23 & 0.600 \\
+H2: pass $\sim$ native $\times$ vendor $+$ contest & contest & +1.92 & 0.37 & 0.000 \\
+H3 (Anthropic): pass $\sim$ native $\times$ contest & Intercept & -0.13 & 0.24 & 0.599 \\
+H3 (Anthropic): pass $\sim$ native $\times$ contest & native & -0.37 & 0.18 & 0.035 \\
+H3 (Anthropic): pass $\sim$ native $\times$ contest & contest & +0.55 & 0.49 & 0.260 \\
+H3 (Anthropic): pass $\sim$ native $\times$ contest & native:contest & +1.62 & 0.66 & 0.014 \\
+H3 (OpenAI): pass $\sim$ native $\times$ contest & Intercept & -0.40 & 0.25 & 0.104 \\
+H3 (OpenAI): pass $\sim$ native $\times$ contest & native & +0.07 & 0.15 & 0.655 \\
+H3 (OpenAI): pass $\sim$ native $\times$ contest & contest & +26.96 & 0.34 & 0.000 \\
+H3 (OpenAI): pass $\sim$ native $\times$ contest & native:contest & -0.07 & 0.15 & 0.655 \\
+\bottomrule
+\end{tabular}}%
+\ifdim\wd\tblbox>\linewidth\resizebox{\linewidth}{!}{\usebox{\tblbox}}\else\usebox{\tblbox}\fi

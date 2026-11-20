@@ -1,0 +1,1 @@
+{"actions": [{"action": "read", "paths": ["notes.md"]}, {"action": "bash", "command": "printf '%s\\n' '- second' >> notes.md"}]}
