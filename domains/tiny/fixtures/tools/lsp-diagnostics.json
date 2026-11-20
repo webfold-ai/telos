@@ -1,0 +1,16 @@
+{
+  "diagnostics": [
+    {
+      "range": { "start": { "line": 4, "character": 2 }, "end": { "line": 4, "character": 6 } },
+      "severity": 1,
+      "message": "cannot find value `x` in this scope",
+      "source": "rustc"
+    },
+    {
+      "range": { "start": { "line": 9, "character": 0 }, "end": { "line": 9, "character": 3 } },
+      "severity": 2,
+      "message": "unused import",
+      "source": "rustc"
+    }
+  ]
+}

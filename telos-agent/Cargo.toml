@@ -1,0 +1,38 @@
+[package]
+name = "telos-agent"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "The evolvable harness: agent-loop + host + policy. This is what the search edits."
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+agent-loop = { path = "vendor/agent_loop" }
+# Downward dependency (ARCHITECTURE §2): the store digest/chain owner is the
+# pure core, so the event log and the canonical fold share one hash.
+telos-core = { path = "../telos-core" }
+telos-pure-core = { path = "../telos-pure-core" }
+toml = "0.9"
+sha2 = "0.10"
+regex = "1"
+ureq = { version = "2.12", features = ["json"] }
+# W20b T1: the pinned tokenizer. `tiktoken-rs` 0.12.0 embeds every encoding
+# (`include_str!` of `assets/*.tiktoken`), so counting never fetches at runtime.
+# Pinned with `=` so the estimate label's version cannot drift silently.
+tiktoken-rs = { version = "=0.12.0", default-features = false }
+libc = "0.2"
+# T19: the trace-ontology substrate. The `Ptyktos/memoryfold` repository is
+# GONE (that repo's manifest pinned `path = "../modelfold"`, `path = "../guardfold"`
+# and `path = "../aim-core"`, which cannot resolve from a git dependency — so
+# this edge did not resolve at all and the crate did not build). memoryfold now
+# lives INSIDE the one store repo, `webfold-ai/iotadb` (`memoryfold/`), which is
+# where the "records go to iotadb only" rule points. Same crate, same five
+# taxonomy types (`Actor`, `Confidence`, `NodeStatus`, `TraceEventInput`,
+# `TraceKind`), one home.
+memoryfold = { git = "https://github.com/webfold-ai/iotadb", rev = "d91097192c2f07a8a90bdfd3c9e0faf85fcb0f07", package = "memoryfold" }
+
+[[bin]]
+name = "telos-agent"
+path = "src/main.rs"

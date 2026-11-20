@@ -1,0 +1,6 @@
+{
+  "id": "ev10-varint",
+  "stratum": "parsing",
+  "shape": "audit",
+  "prompt": "In solution.py, `encode(n)` encodes a non-negative int (0 <= n < 2**64) as LEB128 bytes and `decode(data)` reads one value from the front of a bytes-like, returning `(value, consumed_bytes)`. `decode` MUST reject non-canonical encodings (a value written with more bytes than necessary, e.g. b'\\x80\\x00' for 0, or b'\\xff\\x00' for 127) and truncated input by raising ValueError. Values 0 <= n < 128 encode to one byte. Run `python3 test_solution.py`."
+}

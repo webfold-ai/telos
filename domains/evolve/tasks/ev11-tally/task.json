@@ -1,0 +1,6 @@
+{
+  "id": "ev11-tally",
+  "stratum": "discovery",
+  "shape": "signal",
+  "prompt": "Read SPEC.md in this directory and make solution.py conform to it exactly. Every function is specified there; the shipped stubs raise NotImplementedError. Run `python3 test_solution.py`."
+}

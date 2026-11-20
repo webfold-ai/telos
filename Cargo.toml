@@ -1,7 +1,24 @@
 [workspace]
 resolver = "2"
-members = ["telos-policy", "telos-receipt", "telos-client", "telos-injection", "telos-signature"]
-exclude = ["telos-policy/vendor/**"]
+# ONE fused core. The policy/receipt/signature/injection/client/workorder
+# half is telos's own; the core/pure-core/agent/runtime half is intent's,
+# moved in from peregrine-agent master:crates/intent and fused with the
+# receipt/signature/proof half (see MIGRATION.md). `telos-core` and
+# `intent-core` do not survive as two cores: there is one core, and it holds
+# both halves.
+members = [
+    "telos-policy",
+    "telos-receipt",
+    "telos-client",
+    "telos-injection",
+    "telos-signature",
+    "telos-workorder",
+    "telos-core",
+    "telos-pure-core",
+    "telos-agent",
+    "telos-runtime",
+]
+exclude = ["telos-policy/vendor/**", "telos-agent/vendor/**"]
 
 [workspace.package]
 version = "0.1.0"

@@ -1,0 +1,8 @@
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"working "},"finish_reason":null}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"on it"},"finish_reason":
+
+data: [DONE]
+

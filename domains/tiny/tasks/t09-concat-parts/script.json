@@ -1,0 +1,1 @@
+{"actions": [{"action": "glob", "pattern": "part*.txt", "root": "."}, {"action": "bash", "command": "cat part1.txt part2.txt > all.txt"}]}

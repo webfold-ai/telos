@@ -1,0 +1,1 @@
+{"actions": [{"action": "read", "paths": ["config.ini"]}, {"action": "edit", "path": "config.ini", "old": "mode=dev", "new": "mode=prod"}]}

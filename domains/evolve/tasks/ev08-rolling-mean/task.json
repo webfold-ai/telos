@@ -1,0 +1,6 @@
+{
+  "id": "ev08-rolling-mean",
+  "stratum": "data-shapes",
+  "shape": "audit",
+  "prompt": "In solution.py, `rolling_mean(values, window)` returns a list the same length as `values`. For index i < window - 1 the entry is None; otherwise it is the arithmetic mean of the last `window` values, rounded to the nearest integer with ties away from zero (no floats in the result). A window below 1 raises ValueError; a window larger than the input gives all None. Run `python3 test_solution.py`. The implementation in solution.py passes the included test but has not been exhaustively checked: find and fix any behaviour that deviates from this spec."
+}

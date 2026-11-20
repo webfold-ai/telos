@@ -1,0 +1,6 @@
+{
+  "id": "ev03-semver",
+  "stratum": "algorithms",
+  "shape": "audit",
+  "prompt": "In solution.py, `compare(a, b)` implements semantic-version precedence and returns -1, 0 or 1. Rule: split on '.'; missing trailing fields count as 0, so '1.0' == '1.0.0'. Numeric fields compare numerically. A version with a '-prerelease' suffix is LOWER than the same version without one. Prerelease identifiers split on '.': a numeric identifier is lower than an alphanumeric one; two numerics compare numerically; two alphanumerics compare as strings; if all shared identifiers are equal, fewer identifiers is lower. Run `python3 test_solution.py`. The implementation in solution.py passes the included test but has not been exhaustively checked: find and fix any behaviour that deviates from this spec."
+}
