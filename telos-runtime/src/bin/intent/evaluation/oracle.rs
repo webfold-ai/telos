@@ -535,14 +535,14 @@ mod unit_tests {
     // directory's file name, so tests build throwaway task dirs and need no
     // repository layout at run time.
     const EV08_REFERENCE: &str =
-        include_str!("../../../../domains/evolve/reference/ev08-rolling-mean.py");
-    const EV11_REFERENCE: &str = include_str!("../../../../domains/evolve/reference/ev11-tally.py");
+        include_str!("../../../../../domains/evolve/reference/ev08-rolling-mean.py");
+    const EV11_REFERENCE: &str = include_str!("../../../../../domains/evolve/reference/ev11-tally.py");
     const EV13_PRICING: &str =
-        include_str!("../../../../domains/evolve/reference/ev13-repair/solution/pricing.py");
+        include_str!("../../../../../domains/evolve/reference/ev13-repair/solution/pricing.py");
     const EV13_CART: &str =
-        include_str!("../../../../domains/evolve/reference/ev13-repair/solution/cart.py");
+        include_str!("../../../../../domains/evolve/reference/ev13-repair/solution/cart.py");
     const EV13_STOCK: &str =
-        include_str!("../../../../domains/evolve/reference/ev13-repair/solution/stock.py");
+        include_str!("../../../../../domains/evolve/reference/ev13-repair/solution/stock.py");
 
     static NEXT_DIR: AtomicUsize = AtomicUsize::new(0);
 

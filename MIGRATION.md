@@ -401,11 +401,18 @@ time.
   `crates/intent-tui/...`, `crates/intent-cli/...` and `crates/intent-agent/...`
   paths. Those commands will report missing files in telos. This data was not
   rewritten, because its entries describe the old repository.
-- `oracle.rs` and `oracle_rpc.rs` `include_str!` paths point at the intent
-  `domains/evolve/reference/` directory. Telos has the same files, so the paths
-  need the same depth (`../../../../domains`) relative to the bin tree. Those
-  includes sit in the test modules, so they break only `cargo test`. The depth
-  was not changed, so `cargo test` will not compile until it is.
+- `oracle.rs` and `oracle_rpc.rs` `include_str!` paths (six, all in test modules)
+  now use `../../../../../domains/...`. The files sit in
+  `telos-runtime/src/bin/intent/evaluation/`, five directories below the telos
+  root, so five `../` reach `domains/`. Each target was confirmed to exist.
+  `cargo test` was not run, so this is unverified by compilation.
+- Repo-root paths read at run time, such as `domains/evolve` in `suite.rs`,
+  `mod.rs` and `archive_cmd.rs`, and `docs/`, `proof/` and `crates/intent-cli/`
+  in `tooling/`, resolve against the working directory. They were not changed.
+  Telos has `domains/`, `docs/` and `proof/` at its root, so those resolve when
+  run from the telos root. The `crates/intent-cli/...` paths
+  (`tooling/controls_group.rs`, `controls.rs`, `control_counts.rs`) name a
+  directory telos does not have, and they are part of the known gap above.
 - `prompt_cmd.rs` and `tooling/command.rs` have prose that cites
   `crates/intent-cli/...` paths. These are text only.
 

@@ -1102,7 +1102,7 @@ mod rpc_tests {
         // The canonical map is snapshotted before the candidate import, so an
         // import that rebinds `builtins.ValueError` cannot make a shadow class
         // satisfy the typed contract.
-        let reference = include_str!("../../../../domains/evolve/reference/ev08-rolling-mean.py");
+        let reference = include_str!("../../../../../domains/evolve/reference/ev08-rolling-mean.py");
         let source = format!(
             "import builtins\nclass ValueError(Exception):\n    pass\nbuiltins.ValueError = ValueError\n{reference}"
         );
