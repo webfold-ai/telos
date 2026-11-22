@@ -39,7 +39,7 @@ Goal: `intent context --task T` returns a retrieved, headroom-sized, token-budge
   injects it at before_agent_start and Claude Code at UserPromptSubmit.
 Files owned: crates/intent-context/** ; crates/intent-cli/src/context_cmd.rs ; the `context`
   arm and module line in crates/intent-cli/src/main.rs ; crates/intent-cli/Cargo.toml (one dep) ;
-  Cargo.toml (one member) ; crates/intent-harness-adapters/pi/intent-governance.ts
+  Cargo.toml (one member) ; extensions/intent-governance.ts
   (contextPack + one line in before_agent_start) ; this brief.
 Interface: new crate intent-context: Retriever, Candidate, PackPolicy, Sizing, Pack, build_pack,
   mcp::McpRetriever, eval::{locomo, run_locomo}.
