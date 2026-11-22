@@ -31,7 +31,9 @@ use uuid::Uuid;
 mod research;
 mod tool_audit;
 pub use research::ResearchIntake;
-pub use tool_audit::{AuditCoverage, ToolAuditAssessment, ToolAuditCapture, ToolAuditEvent, ToolOutcome, MAX_AUDIT_CALLS};
+pub use tool_audit::{
+    AuditCoverage, ToolAuditAssessment, ToolAuditCapture, ToolAuditEvent, ToolOutcome, MAX_AUDIT_CALLS,
+};
 
 // ---------------------------------------------------------------------------
 // P0.1 — WorkOrder
@@ -45,6 +47,8 @@ pub enum OutcomeClass {
     Artifact,
     /// A measured numeric result (P&L delta, benchmark score, etc).
     Measurement,
+    /// Research with a mandatory versioned intake before execution.
+    Research,
     /// A decision record (advance/hold/pivot/kill with rationale).
     Decision,
     /// A verified external state change (posted payment, sent message, etc).
@@ -215,7 +219,12 @@ impl WorkOrder {
 
     /// Validate attached contracts before planning or accepting a completion.
     pub fn validate_admission(&self) -> Vec<String> {
-        self.research.as_ref().map_or_else(Vec::new, |r| r.validate(self))
+        if self.outcome_class == OutcomeClass::Research && self.research.is_none() {
+            return vec!["research work orders require a versioned intake".into()];
+        }
+        self.research
+            .as_ref()
+            .map_or_else(Vec::new, |r| r.validate(self))
     }
 
     /// Whether this WO requires anything beyond local execution.

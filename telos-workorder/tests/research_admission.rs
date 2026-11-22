@@ -1,4 +1,4 @@
-use telos_workorder::{ResearchIntake, SourceManifest, WorkOrder, WorkerReport};
+use telos_workorder::{OutcomeClass, ResearchIntake, SourceManifest, WorkOrder, WorkerReport};
 
 fn research_order() -> WorkOrder {
     let mut wo = WorkOrder::new(
@@ -8,6 +8,7 @@ fn research_order() -> WorkOrder {
     )
     .add_scope("compare against a named baseline")
     .add_source("baseline.md");
+    wo.outcome_class = OutcomeClass::Research;
     wo.research = Some(ResearchIntake {
         schema_version: 1,
         answers: std::array::from_fn(|i| format!("answer {} with explicit assumptions", i + 1)),
@@ -35,6 +36,14 @@ fn complete_research_intake_is_admitted_through_existing_context_gate() {
     let wo = research_order();
     assert!(read_sources().check_gate(&wo).gate_passes);
     assert!(wo.validate_admission().is_empty());
+}
+
+#[test]
+fn removing_the_intake_does_not_reclassify_research_as_a_legacy_task() {
+    let mut wo = research_order();
+    wo.research = None;
+    assert!(!read_sources().check_gate(&wo).gate_passes);
+    assert!(!wo.validate_admission().is_empty());
 }
 
 #[test]
