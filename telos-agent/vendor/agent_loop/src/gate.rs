@@ -4,10 +4,10 @@
 //! `gate_and_guardrail_check` (2026-09-21, TIM-SPEC.md T9). The exact
 //! two-stage sequencing (cheap synchronous local check, then the full
 //! async chain) is preserved in [`dispatch_action`]; what varies per host
-//! (AIM revocation + sangDB ACL + Cedar guardrail + Telos in syndesi's
+//! (AIM revocation + iotadb ACL + Cedar guardrail + Telos in syndesi's
 //! case) is behind the [`PolicyGate`] trait so a different host — a
 //! `telos`-native caller, a test double — can plug in its own without this
-//! crate knowing what AIM/sangDB/Cedar/Telos are.
+//! crate knowing what AIM/iotadb/Cedar/Telos are.
 
 use crate::action::{ActionResult, CodeAction, Permissions, ToolRunner};
 
