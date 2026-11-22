@@ -21,7 +21,7 @@ PR: https://github.com/Ptyktos/intent/pull/2 (draft).
 | (1) inventory of every context mechanism, file:line, live vs dead | done | `docs/waves/w45-context-plane-inventory.md` (19 mechanisms; dead: Pi compaction, Pi distill, Pi memory writer) |
 | (2) ONE design, intent owns the context plane | done | brief §Goal table and §Adapters: retrieval = memoryfold `memory_recall` + `doc_search`, pruning = headroom `compute_optimal_k`, injection = one adapter per runtime calling `intent context`; duplicates named R1–R5 for deletion, not wrapping |
 | (3a) `intent context` returns a pruned, retrieved pack | done | `crates/intent-context/src/lib.rs` `build_pack`; `crates/intent-cli/src/context_cmd.rs` |
-| (3b) Pi adapter at `before_agent_start` | done | `crates/intent-harness-adapters/pi/intent-governance.ts:70`, `:154` |
+| (3b) Pi adapter at `before_agent_start` | done | `extensions/intent-governance.ts:70`, `:154` |
 | (3c) Claude Code `UserPromptSubmit` hook | live (project-scoped registration) | `intent context --hook claude-code` → `hookSpecificOutput.additionalContext`; `~/.claude/settings.json` registration is an install step outside the repo |
 | (3d) tests | green: 46 passed, 0 failed | `crates/intent-context/tests/pack.rs` (11 tests incl. the negative control), `tests/live_mcp.rs` (advisory), `eval::tests::locomo_parse_orders_sessions_and_drops_adversarial`, carried sizer parity tests |
 | (3e) measured before/after, named baseline | measured; the sizer is a NO-OP at defaults (R8) | see below |

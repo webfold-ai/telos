@@ -39,7 +39,7 @@ runtime reaches the code path on an ordinary run; "dead" names the exact reason.
 
 | # | Mechanism | Where | State | Evidence |
 |---|---|---|---|---|
-| D1 | Pi: `intent-governance` appends `intent context --task <prompt>` at `before_agent_start` | `crates/intent-harness-adapters/pi/intent-governance.ts:70` (`contextPack`), called at `:154` | live in this branch | `before_agent_start` is emitted by pi (`dist/core/extensions/runner.js:920`, `dist/core/agent-session.js:1023`) |
+| D1 | Pi: `intent-governance` appends `intent context --task <prompt>` at `before_agent_start` | `extensions/intent-governance.ts:70` (`contextPack`), called at `:154` | live in this branch | `before_agent_start` is emitted by pi (`dist/core/extensions/runner.js:920`, `dist/core/agent-session.js:1023`) |
 | D2 | Claude Code: `intent context --hook claude-code` prints `hookSpecificOutput.additionalContext` | `crates/intent-context/src/lib.rs` (`claude_code_hook_output`), `crates/intent-cli/src/context_cmd.rs` (`--hook claude-code`) | implemented; **not yet registered** in `~/.claude/settings.json` (install step outside the repo; `UserPromptSubmit` currently carries `syndesi-claude-hook` and `user-prompt-stale-context.sh`) | settings read this session |
 | D3 | Claude Code SessionStart rules + memory grep | `~/.claude/hooks/session-rules.sh:24`, `:61-64` | live — the only pre-W45 injection of retrieved text into a model prompt | read |
 | D4 | Claude Code stale-context reminder | `~/.claude/hooks/user-prompt-stale-context.sh` | live, non-blocking, injects a reminder, not context | read |

@@ -224,13 +224,26 @@ impl OrcaRoute {
 
 /// The brief a launched worker receives: the fleet dispatch plus the rules the
 /// worker is held to. The fleet task id is the Operately task id.
+///
+/// The completion contract is the task's own definition of done, not a fixed
+/// checklist. A worker on a docs task cannot honestly produce "test counts
+/// compared with a named baseline", so a fixed checklist only produces filler
+/// ("clippy: N/A — stated rather than invented"), which reads like evidence and
+/// is not. Nor may a worker that has finished be told to pull another task:
+/// "finished, nothing changed" is a result, and re-running a check whose input
+/// has not changed is not verification.
 pub fn worker_brief(request: &LaunchRequest) -> String {
     format!(
         "{}\nOperately task: {} (space and definition of done are in its description; read it first \
-         with the Operately MCP and bind it).\nWork only inside the owned paths. Done means worker_done \
-         carrying the PR or commit, test counts compared with a named baseline, an Operately comment with \
-         the same numbers, and a negative control. Blocked or finished: record it on the task and pull the \
-         next ready task in its space.",
+         with the Operately MCP and bind it).\nWork only inside the owned paths. Done means \
+         worker_done carrying the PR or commit, the task id, and the evidence this work needs: \
+         the task's own definition of done decides which — a test count for code, a rendered \
+         artefact and its measured properties for a document, a number for a measurement. Do not \
+         carry a checklist into a task that does not ask for it, and do not invent a number to \
+         fill a slot. If nothing changed since your last report, say `state: unchanged since \
+         <sha>` and carry the evidence already recorded: that is a result, not idleness, and \
+         re-running a check whose input has not changed is not verification. Blocked: record it \
+         on the task and stop.",
         dispatch_text(request),
         request.task
     )
@@ -302,6 +315,26 @@ mod tests {
             paths,
             base_revision: "4bdde58".into(),
         }
+    }
+
+    /// The brief a worker receives is the operating rules every worker is held
+    /// to. The negative control: the old text demanded a fixed Rust checklist
+    /// ("test counts compared with a named baseline") from every task, which a
+    /// docs task cannot produce honestly, and told a finished worker to pull
+    /// another task instead of stopping. Reverting or loosening the rule makes
+    /// this fail.
+    #[test]
+    fn worker_brief_points_at_the_tasks_own_definition_of_done() {
+        let brief = worker_brief(&request(vec![PathBuf::from("/tmp/worktree")]));
+        assert!(brief.contains("the task's own definition of done decides which"));
+        assert!(brief.contains("state: unchanged since"));
+        // the fixed Rust checklist is gone
+        assert!(!brief.contains("test counts compared with a named baseline"));
+        assert!(!brief.contains("a negative control"));
+        // and a finished worker is told to stop, not to pull another task
+        assert!(!brief.contains("pull the next ready task"));
+        // the task id is still in the brief
+        assert!(brief.contains("zdr-provisioning-webfold-B6lhbWoHxvApKo04MKZOlX"));
     }
 
     #[test]
