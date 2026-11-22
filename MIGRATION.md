@@ -87,9 +87,15 @@ same box, same target directory, same toolchain (rustc 1.96.1).
 
 - `intent-cli`, `intent-tui`, `intent-harness` stay in peregrine-agent (step
   (b)); they are the surfaces, not the core.
-- `intent-context`, `intent-ingest`, `intent-harness-adapters/pi` — orphaned
-  crates inside the tree (step (b) deletes it). Their home is an owner
-  decision, recorded on the step (b) task.
+- `intent-context`, `intent-ingest` — orphaned crates inside the tree (step
+  (b) deletes it). Their home is an owner decision, recorded on the step (b)
+  task.
+- `intent-harness-adapters/pi` — moved OUT of the retiring tree to
+  `peregrine-agent:extensions/` (`intent-governance.ts`, `intent-rules.ts`),
+  with the other Pi extensions. The operating rules it injects are duplicated
+  in `telos-runtime/src/orca.rs::worker_brief`, which is the canonical text:
+  the completion contract comes from the task's own definition of done, never
+  from a fixed checklist.
 - The intent repo's non-crate content (`docs/`, `design/`, `proof/`,
   `artifacts/`, `domains/`, `AGENTS.md`, `justfile`) — an owner decision,
   recorded on the step (b) task.
