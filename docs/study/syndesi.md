@@ -85,7 +85,7 @@ depend on `guardfold` at all.
 
 ## 6. Persistence / ledger
 
-- `src/infra.rs:3929` re-exports `bedrock::sangdb::client::{SangDbClient, ...}`.
+- `src/infra.rs:3929` re-exports `bedrock::iotadb::client::{IotadbClient, ...}`.
 - hcom event bus re-exported from `conduit::hcom`; session store is a hand-rolled append-only
   kvlog (`~/.syndesi/sessions.kvlog`).
 - Artifacts: `artifact.rs` Lorelake chunks + versioned JSON + hcom publish.
