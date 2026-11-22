@@ -252,11 +252,12 @@ and `proof/evaluation/Cargo.lock`. Both are gitignored, and telos's own
   `../../crates/intent-pure-core`, which telos does not have. It now reads
   `telos-pure-core = { path = "../../telos-pure-core" }`. Nothing in
   `proof/evaluation/src/` uses the crate name.
-- `proof/evaluation/src/lib.rs`: three `#[path]` includes repointed to telos
+- `proof/evaluation/src/lib.rs`: five `#[path]` includes. Three point at telos
   (`telos-agent/src/conversation.rs`, `telos-core/src/selection/deployment.rs`,
-  `telos-core/src/selection/hard_axis.rs`). Two still point at intent-cli, see
-  owner decisions. With those two modules removed in a scratch copy, the three
-  repointed modules `cargo check` clean.
+  `telos-core/src/selection/hard_axis.rs`). `decision.rs` and `frame_admission.rs`
+  point at files moved into `proof/evaluation/src/` (see the port section below).
+  In a scratch copy with telos-pure-core, `cargo test` passes (3 tests in
+  `frame_admission`).
 - `telos-agent/vendor/agent_loop/legacy/bench/*.log`: six files copied in, above.
 
 ### Deleted from peregrine (no telos copy)
@@ -268,7 +269,7 @@ any of it from peregrine `455e5fff`, where `crates/intent/` was last changed by
 
 | what | files | telos copy |
 |---|---|---|
-| `crates/intent-cli` (workspace member, the `intent` binary) | 109 | none |
+| `crates/intent-cli` (workspace member, the `intent` binary) | 109 | bin and library source ported to `telos-runtime/src/bin/intent/` (59 files); see the port section |
 | `crates/intent-tui` (workspace member) | 86 | none |
 | `crates/intent-harness` (workspace member) | 16 | none |
 | `crates/intent-ingest` (orphan, not a member) | 20 | none |
@@ -308,17 +309,16 @@ These are text, not build inputs, except where marked. None is changed here:
 
 ### Owner decisions
 
-1. **`proof/evaluation` cannot build in telos.** Two `#[path]` includes remain:
-   `crates/intent-cli/src/evaluation/decision.rs` (88 lines) and
-   `.../frame_admission.rs` (95 lines). Both are self-contained, using only the
-   pure-core marker, and exist only in intent-cli, which this step deletes.
-   Either port them (a second copy of production code, so an owner call) or
-   retire the harness. `proof/evaluation/run.sh` (lines 45-46) and the Lean
-   extraction files (`IntentEvaluation/Extract.lean`, `Proofs.lean`) cite the
-   same two intent-cli paths, so the gate script fails the same way.
+1. **`proof/evaluation`** is resolved. `decision.rs` (88 lines) and
+   `frame_admission.rs` (95 lines) were moved from peregrine `455e5fff` into
+   `proof/evaluation/src/`, and the includes, `run.sh`, `IntentEvaluation/Extract.lean`,
+   `Proofs.lean` and `README.md` were repointed. The gate itself (`run.sh`,
+   which needs charon, aeneas and lake) has not been run here, so
+   `Extract.lean` has only its `Source:` lines edited by hand, not regenerated.
 2. **`design/`, `scripts/`, `reviews/`, `artifacts/`, `runs/`** were not ported.
    The telos citations above make `design/` and `scripts/` the ones most likely
-   to matter. Porting them is an owner call.
+   to matter. Porting them is an owner call. The port section below records why
+   `artifacts/` and `runs/` were not moved.
 3. **The three TypeScript adapter files** from `bfc7518d` have no telos home.
 
 ### Build and test status
@@ -337,3 +337,89 @@ These are text, not build inputs, except where marked. None is changed here:
   `sangsec` (through `telos-signature`) or another private git repository.
 - `cargo fmt --check` already failed at `HEAD` (96 hunks in 37 files, most in
   `telos-agent` and `telos-policy`). This step did not reformat anything.
+
+## Port: intent-cli into telos-runtime (the `intent` binary)
+
+`ptyktos intent status|run` (peregrine `src/cmd/intent.rs`) shells out to an
+`intent` binary. That binary was intent-cli, which this step deletes from
+peregrine. It is now the `intent` target of `telos-runtime`. Peregrine finds it
+at run time through `INTENT_BIN` or `PATH` and does not depend on telos at build
+time.
+
+### What was ported
+
+- Source: peregrine `455e5fff:crates/intent/crates/intent-cli/src/`, 64 files,
+  minus five route modules (below). 59 files now live in
+  `telos-runtime/src/bin/intent/`, including `evaluation/`, `tooling/`,
+  `round_cmd/`, `session_cmd*`, `suite_cmd/`, `agent_cmd`, `drive.rs` and
+  `main.rs`.
+- Renames, applied to `.rs` and `.json`: `intent_core`, `intent_agent`,
+  `intent_runtime` and `intent_pure_core` become `telos_core`, `telos_agent`,
+  `telos_runtime` and `telos_pure_core`. Hyphenated crate names in comments and in
+  `tooling/control_catalog.json` change the same way. Persisted or user-visible
+  strings were not renamed. The binary keeps the name `intent`.
+- `telos-runtime/Cargo.toml`: adds `telos-pure-core`, `regex`, `toml`, `syn`,
+  `libc` and `signal-hook`, plus `[[bin]] name = "intent"`. The existing
+  `intent-mcp` bin is unchanged.
+- `telos-runtime/build.rs` (new, adapted from intent-cli's `build.rs`). It still
+  exports `INTENT_SOURCE_SHA256` and `INTENT_INSTRUMENT_SHA256`, which
+  `suite_cmd.rs` reads through `env!`. Two changes: the source bundle covers the
+  `telos-*` member directories and the root `Cargo.toml` (intent hashed `crates/`),
+  and `Cargo.lock` is optional because telos does not commit one. The instrument
+  bundle covers `src/bin/intent/evaluation`. Receipts or runs whose hash was
+  recorded against intent's `crates/` tree will not match these values.
+- `main.rs` route changes: a bare `intent` prints the usage text, where it used to
+  open the console. `intent tui`, `intent ui`, `intent harness` and
+  `intent context` print that they are not in this binary and exit 1.
+  `console()` and `ensure_session()` are removed, and so is `mint_session_id()`,
+  which only `ensure_session()` called. The usage text and module doc are pruned to
+  match.
+
+### Deliberately not moved
+
+| what | files | reason |
+|---|---|---|
+| `intent-tui` (`ui_cmd*`, the console behind bare `intent` and `intent tui`) | 86 in the crate; 3 routes | The TUI is a separate surface, and `ptyktos intent` needs only `status` and `run`. Owner instruction. |
+| `intent-harness` (`harness_cmd`, `intent harness`) | 16 in the crate; 1 route | Not in the owner's list. It had no telos copy, and its only caller was the harness route. Recorded here as a deviation: the route is stubbed. |
+| `intent-context` (`context_cmd`, `intent context`) | 7; 1 route | Not in the owner's list. Same reason as `intent-harness`: no telos copy, one route, stubbed. Deviation. |
+| `tests/` of intent-cli (integration tests) | 43 | The owner asked for bin and library code, so tests are excluded. They also depend on intent-tui, intent-harness, the intent `domains/` layout and recorded runs. Deviation: they can be recovered from `455e5fff`. |
+| `artifacts/` | 1249 | Generated output from past intent runs. It is evidence, not source, and `intent run` regenerates it. Nothing in the port reads it. |
+| `runs/` | 1182 | Same reason as `artifacts/`: generated run records. |
+| `design/` | 61 | Design notes the telos citations point at (see stale citations). Not moved because porting them is an owner call. |
+| `scripts/` | 41 | Falsifier and gate scripts that telos citations point at. Same owner call as `design/`. |
+
+### Known gaps in the port
+
+- Not compiled. `telos-runtime` depends on `telos-core`, which depends on
+  `telos-signature`, which needs `sangsec` from a private git repository. That
+  fails here with the same 401 as above, so no part of the port has been built.
+  The `intent` bin will have compile errors wherever telos's API differs from
+  intent's. The files marked DIFFERS in the consolidation table are the likely
+  places.
+- `tooling/` (`intent check|controls|guard|proof|suite`) reads the intent
+  repository's layout. `tooling/control_catalog.json` still names
+  `crates/intent-tui/...`, `crates/intent-cli/...` and `crates/intent-agent/...`
+  paths. Those commands will report missing files in telos. This data was not
+  rewritten, because its entries describe the old repository.
+- `oracle.rs` and `oracle_rpc.rs` `include_str!` paths point at the intent
+  `domains/evolve/reference/` directory. Telos has the same files, so the paths
+  need the same depth (`../../../../domains`) relative to the bin tree. Those
+  includes sit in the test modules, so they break only `cargo test`. The depth
+  was not changed, so `cargo test` will not compile until it is.
+- `prompt_cmd.rs` and `tooling/command.rs` have prose that cites
+  `crates/intent-cli/...` paths. These are text only.
+
+### Verification
+
+- `rustfmt --check` on all 59 files: no parse errors, and every `mod` declaration
+  resolves.
+- `telos_*::segment` paths used by the bin: 35 distinct, 319 uses. A check against
+  each crate's `lib.rs` and module files resolved 34. The one left is
+  `telos_pure_core::pure_core`, the attribute macro, which compiles in the proof
+  shim.
+- `cargo metadata --no-deps` in telos: exit 0. `telos-runtime` shows bin targets
+  `intent` and `intent-mcp`.
+- Proof shim in a scratch copy with the moved `decision.rs` and
+  `frame_admission.rs`: `cargo test` passes (3 tests in `frame_admission`).
+- Not done: any `cargo check` or `cargo build` of `telos-runtime` or its bin
+  (blocked by `sangsec`), and the `run.sh` gate (needs charon, aeneas and lake).

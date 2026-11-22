@@ -607,7 +607,7 @@ theorem choose_suffix_cut_checked_witness :
   rw [hcutval] at hcut
   exact ⟨by decide, hsafe3, hcut⟩
 
-/-! ### Ring-0 oracle frame admission (`crates/intent-cli/src/evaluation/frame_admission.rs`)
+/-! ### Ring-0 oracle frame admission (`proof/evaluation/src/frame_admission.rs`)
 
 The relay admits a worker frame only when it is the unique authenticated
 response to the outstanding request. The property is total: every other input

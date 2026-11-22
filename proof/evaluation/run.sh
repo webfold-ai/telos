@@ -42,8 +42,8 @@ generated="$tmp/lean/IntentEvaluationProofSource.lean"
 # leaving the lane runnable from any checkout or worktree.
 for source in \
   src/../../../telos-agent/src/conversation.rs \
-  src/../../../crates/intent-cli/src/evaluation/decision.rs \
-  src/../../../crates/intent-cli/src/evaluation/frame_admission.rs \
+  src/decision.rs \
+  src/frame_admission.rs \
   src/../../../telos-core/src/selection/deployment.rs \
   src/../../../telos-core/src/selection/hard_axis.rs; do
   rg -Fq "Source: '$source'" "$generated" || {
