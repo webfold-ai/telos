@@ -125,14 +125,23 @@ impl ToolAuditCapture {
         }
     }
 
+    /// Validate once and expose a bounded projection for consumers grounding
+    /// many citations. This is ephemeral request data, not another store.
+    pub fn successful_tools(&self) -> Result<Vec<&str>, &'static str> {
+        self.validate()?;
+        Ok(self
+            .events
+            .iter()
+            .filter(|event| event.outcome == ToolOutcome::Completed)
+            .map(|event| event.tool.as_str())
+            .collect())
+    }
+
     /// Only retained successful result observations can ground tool citations.
     /// Unknown schema or a malformed packet is never a successful retrieval.
     pub fn supports_tool(&self, tool: &str) -> bool {
-        self.validate().is_ok()
-            && self
-                .events
-                .iter()
-                .any(|event| event.tool == tool && event.outcome == ToolOutcome::Completed)
+        self.successful_tools()
+            .is_ok_and(|tools| tools.contains(&tool))
     }
 }
 

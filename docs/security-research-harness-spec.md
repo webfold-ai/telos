@@ -2,8 +2,11 @@
 
 Operately: `integrate-security-and-FIETcr1LrbJOZQxdfetdCc`.
 
-**Status: source-reviewed specification, not an implemented integration.** This
-change introduces no scanner, collector, autonomous repair, service, or model call.
+**Status: first code slice implemented; end-to-end gates and broader integration pending.**
+`telos-workorder` now checks optional research intake at context admission and
+completion scoring/verification, and owns the bounded tool-observation contract.
+Peregrine and SRE changes consume that contract. No upstream scanner, endpoint
+collector, autonomous repair service or model call is installed by this change.
 The owner requested the four sources below, recent research/paper-orchestration
 work, Heilmeier/DARPA eight questions, and the preceding Pi loader/naming fix across
 **telos**, **peregrine-agent**, and **peregrine-sre**. Those are the target names;
@@ -209,8 +212,22 @@ requested base. No app restart, alternate CLI fallback, process intervention or
 cleanup of other worktrees was attempted. Do not create the SRE checkout outside
 Orca as a workaround.
 
-This spec is the first deliverable. Remaining: recover/reconcile the exact
-paper-orchestration spec, regain Orca access for the SRE worktree, implement A–D
-without duplicating existing mechanisms, obtain remote test receipts and publish
-coordinated implementation PRs. Until then **none of the four upstream projects
-is claimed integrated**.
+Implementation checkpoint: Orca access recovered and an owned SRE worktree now
+exists. The first code slice adds versioned eight-answer research intake (without
+hard-coded question wording), positive caps/baseline/partition/control checks and
+WorkOrder revision binding to the existing context and completion gates. Legacy
+work-order JSON and hashes are preserved when no research intake is attached.
+The shared telos packet validates sequence, call identity, outcome and digest
+shape; it computes coverage and review flags but never grants authorization.
+Peregrine's runtime emits the packet, excludes failed/denied calls from citation
+grounding, and uses the supported nested Pi extension layout. SRE parses the
+same contract, recomputes coverage, rejects malformed packets and drops citations
+unsupported by retained successful observations. Legacy children explicitly have
+incomplete observation coverage. Remote lock resolution succeeded; compilation
+and integration receipts are still pending build-lane admission.
+
+Still remaining: the exact paper-orchestration artifact, complete security
+finding/remediation provenance and independent reviewer stages, ADR detector/
+benchmark adapters, broader iFixAi authorization/trajectory audit fixtures, and
+full research-to-paper execution/claim gates. **This code slice is not a claim
+that all four upstream frameworks have been integrated or benchmarked.**
