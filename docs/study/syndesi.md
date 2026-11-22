@@ -73,7 +73,7 @@ depend on `guardfold` at all.
 ## 5. Enforcement stack and call sites
 
 - `gate.rs::{Action, Resource, Identity, check_local, decide}`; full `Gate::{check,
-  check_action}` (AIM revocation + sangDB ACL, fail closed).
+  check_action}` (AIM revocation + iotadb ACL, fail closed).
 - `guardrail.rs::{Guardrail, GuardrailError, CedarGuardrail, AllowedToolGuardrail,
   ChainGuardrail}`; Cedar parses shell via `dcg::parse_shell`.
 - `aim.rs`: `Caller`, `AimClient`, `RemoteAimClient`, embedded, `RevokingAimClient`.
