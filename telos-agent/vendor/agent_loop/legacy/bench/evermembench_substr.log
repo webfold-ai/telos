@@ -1,0 +1,10 @@
+dataset=/home/ctown-admin/bench_fixtures_real/evermembench_real.jsonl
+batch=all
+implementation=memoryfold streaming binary; token-F1 judge per EverMemBench protocol
+mode=live-judge-free
+users=10 qa_pairs=1343 matched=505
+qa_acc=0.376024
+dim_recall=396/1014
+dim_awareness=109/329
+dim_profile=0/0
+elapsed_s=0.002

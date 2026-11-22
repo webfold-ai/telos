@@ -5,7 +5,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
-intent-pure-core = { path = "../../crates/intent-pure-core" }
+telos-pure-core = { path = "../../telos-pure-core" }
 
 [workspace]
 

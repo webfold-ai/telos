@@ -23,13 +23,13 @@
 // extracted module paths are `hard_axis::` and `deployment::` rather than
 // `selection::hard_axis::` and `selection::deployment::` — the same flattening the
 // other three modules already use.
-#[path = "../../../crates/intent-agent/src/conversation.rs"]
+#[path = "../../../telos-agent/src/conversation.rs"]
 pub mod conversation;
 #[path = "../../../crates/intent-cli/src/evaluation/decision.rs"]
 pub mod decision;
 #[path = "../../../crates/intent-cli/src/evaluation/frame_admission.rs"]
 pub mod frame_admission;
-#[path = "../../../crates/intent-core/src/selection/deployment.rs"]
+#[path = "../../../telos-core/src/selection/deployment.rs"]
 pub mod deployment;
-#[path = "../../../crates/intent-core/src/selection/hard_axis.rs"]
+#[path = "../../../telos-core/src/selection/hard_axis.rs"]
 pub mod hard_axis;
