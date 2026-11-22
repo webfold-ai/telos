@@ -1,0 +1,7 @@
+dataset=/home/ctown-admin/bench_fixtures_real/memoryarena_bundled.jsonl
+config=bundled_shopping
+implementation=memoryfold streaming binary; substring_exact_match per MemoryArena protocol
+mode=live-judge-free
+tasks=20 subtasks=60 matched=27
+subtask_SR=0.450000
+elapsed_s=0.000

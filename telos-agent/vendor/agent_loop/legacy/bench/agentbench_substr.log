@@ -1,0 +1,12 @@
+dataset=/home/ctown-admin/bench_fixtures_real/agentbench_real.jsonl
+bench=N120 agentbench
+implementation=memoryfold streaming binary; per-domain SR via traj match
+mode=live-judge-free
+cases=10 matched=10
+SR=1.000000
+  domain db: acc=1.0000 (2/2)
+  domain house: acc=1.0000 (2/2)
+  domain math: acc=1.0000 (2/2)
+  domain os: acc=1.0000 (2/2)
+  domain web: acc=1.0000 (2/2)
+elapsed_s=0.000
