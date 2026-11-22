@@ -5,7 +5,7 @@
 //! This is the **intent half of T19** (memoryfold holds the substrate;
 //! this file is the producer). The function is pure: same `EventKind`
 //! value, same `TraceEventInput`. Persistence is the caller's job —
-//! the natural sink is `sangdb::Lorelake::commit_indexed` on a row keyed
+//! the natural sink is `iotadb::Lorelake::commit_indexed` on a row keyed
 //! by `("tracenode", session_id, node_id)`, and the row face is the
 //! `memoryfold::TraceNode` JSON.
 //!
@@ -25,7 +25,7 @@
 //! - Operately tasks: T18 (memoryfold side, Done) and T19 (this file).
 //! - Branch: `yokoszn/t19-trace-emit` on `Ptyktos/intent`.
 //! - Companion: `Ptyktos/memoryfold` `yokoszn/t19-trace-ontology`.
-//! - Companion: `Ptyktos/sangdb` `yokoszn/t19-trace-sink` (T19 follow-on).
+//! - Companion: `webfold-ai/iotadb` `yokoszn/t19-trace-sink` (T19 follow-on).
 
 #![allow(dead_code)] // wired in T19; not yet called by the seam.
 

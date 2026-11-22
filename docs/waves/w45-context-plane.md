@@ -21,7 +21,7 @@ adapter calls:
 
 | Concern | The one home | Duplicates to delete (residuals below) |
 |---|---|---|
-| Retrieval | memoryfold-mcp `memory_recall` + `doc_search` (PageIndex tree walk), reached over stdio MCP | Pi napi `memoryRecall` (sangdb token count); `ptyktos` CLI recall; memfold CLI |
+| Retrieval | memoryfold-mcp `memory_recall` + `doc_search` (PageIndex tree walk), reached over stdio MCP | Pi napi `memoryRecall` (iotadb token count); `ptyktos` CLI recall; memfold CLI |
 | Memory write | memoryfold-mcp `memory_record` (one journal, `$MEMORYFOLD_STORE`) | Pi `.ptyktos/memory.kvlog` writer; memfold `~/.memoryfold`; `intent-core` memory store (see R4) |
 | Pruning | headroom `compute_optimal_k` (information-saturation knee), lifted unchanged into `crates/intent-context/src/sizer.rs` | the fork's `adaptive_sizer.rs`; the W39 copy once W39 merges |
 | Injection | one adapter per runtime calling `intent context` | `ptyktos-memory.ts` session_start recall; `session-rules.sh` memory grep |
