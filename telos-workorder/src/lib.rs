@@ -28,6 +28,13 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+mod research;
+mod tool_audit;
+pub use research::ResearchIntake;
+pub use tool_audit::{
+    AuditCoverage, ToolAuditAssessment, ToolAuditCapture, ToolAuditEvent, ToolOutcome, MAX_AUDIT_CALLS,
+};
+
 // ---------------------------------------------------------------------------
 // P0.1 — WorkOrder
 // ---------------------------------------------------------------------------
@@ -40,6 +47,8 @@ pub enum OutcomeClass {
     Artifact,
     /// A measured numeric result (P&L delta, benchmark score, etc).
     Measurement,
+    /// Research with a mandatory versioned intake before execution.
+    Research,
     /// A decision record (advance/hold/pivot/kill with rationale).
     Decision,
     /// A verified external state change (posted payment, sent message, etc).
@@ -137,6 +146,10 @@ pub struct WorkOrder {
     pub internal_note: String,
     /// When this WO was compiled.
     pub compiled_at: String,
+    /// Optional research contract. Omitted on legacy work orders so their wire
+    /// representation and canonical hash remain unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub research: Option<ResearchIntake>,
 }
 
 impl WorkOrder {
@@ -160,6 +173,7 @@ impl WorkOrder {
             deadline: None,
             internal_note: String::new(),
             compiled_at: Utc::now().to_rfc3339(),
+            research: None,
         }
     }
 
@@ -195,6 +209,24 @@ impl WorkOrder {
         format!("{:064x}", hasher.finalize())
     }
 
+    /// Hash of the goal/scope revision, reusing the existing canonical digest.
+    /// The intake is omitted to avoid a self-referential hash.
+    pub fn admission_hash(&self) -> String {
+        let mut revision = self.clone();
+        revision.research = None;
+        revision.canonical_hash()
+    }
+
+    /// Validate attached contracts before planning or accepting a completion.
+    pub fn validate_admission(&self) -> Vec<String> {
+        if self.outcome_class == OutcomeClass::Research && self.research.is_none() {
+            return vec!["research work orders require a versioned intake".into()];
+        }
+        self.research
+            .as_ref()
+            .map_or_else(Vec::new, |r| r.validate(self))
+    }
+
     /// Whether this WO requires anything beyond local execution.
     pub fn is_local_only(&self) -> bool {
         !self.requires_production
@@ -218,6 +250,9 @@ pub struct ContextGateResult {
     pub unexpected_reads: Vec<String>,
     /// Whether the gate passes (all mandatory + no unexplained reads).
     pub gate_passes: bool,
+    /// Invalid attached contracts also close the existing context-read gate.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub admission_errors: Vec<String>,
 }
 
 /// Tracks which sources a worker has accessed during a session.
@@ -279,13 +314,15 @@ impl SourceManifest {
             .collect();
 
         let all_mandatory_read = missing.is_empty();
-        let gate_passes = all_mandatory_read;
+        let admission_errors = wo.validate_admission();
+        let gate_passes = all_mandatory_read && admission_errors.is_empty();
 
         ContextGateResult {
             all_mandatory_read,
             missing_reads: missing,
             unexpected_reads: unexpected,
             gate_passes,
+            admission_errors,
         }
     }
 }
@@ -824,6 +861,10 @@ impl WorkerReport {
         commands_executed: &[String],
         blockers: &[ClassifiedBlocker],
     ) -> (u8, bool, Option<String>) {
+        let admission_errors = wo.validate_admission();
+        if !admission_errors.is_empty() {
+            return (0, false, Some("research_admission".to_string()));
+        }
         let mut score: i32 = 0;
         let mut failure_class: Option<String> = None;
 
@@ -934,6 +975,19 @@ impl VerifierReport {
     pub fn verify(wo: &WorkOrder, report: &WorkerReport, ledger: &EvidenceLedger) -> Self {
         let mut checks = Vec::new();
         let mut findings = Vec::new();
+
+        // A worker's high score cannot bypass the intake checked at admission.
+        let admission_errors = wo.validate_admission();
+        checks.push(VerifierCheck {
+            name: "work_order_admission".to_string(),
+            pass: admission_errors.is_empty(),
+            detail: if admission_errors.is_empty() {
+                "attached contracts admitted".to_string()
+            } else {
+                admission_errors.join("; ")
+            },
+        });
+        findings.extend(admission_errors);
 
         // Check 1: All required artifacts exist on disk.
         for artifact in &report.artifacts_created {
