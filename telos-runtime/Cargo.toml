@@ -11,3 +11,14 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 telos-core = { path = "../telos-core" }
 telos-agent = { path = "../telos-agent" }
+telos-pure-core = { path = "../telos-pure-core" }
+# Dependencies of the `intent` operator binary (ported from intent-cli).
+regex = "1"
+toml = "0.9"
+syn = { version = "2", features = ["full", "visit"] }
+libc = "0.2"
+signal-hook = "0.3"
+
+[[bin]]
+name = "intent"
+path = "src/bin/intent/main.rs"

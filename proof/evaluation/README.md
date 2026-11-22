@@ -2,7 +2,7 @@
 
 This package extracts the executing Rust definitions from
 `telos-agent/src/conversation.rs` and
-`crates/intent-cli/src/evaluation/decision.rs` by absolute `#[path]`. It contains
+`proof/evaluation/src/decision.rs` by absolute `#[path]`. It contains
 no reimplementation of their decision bodies. Lean theorems in this package
 state the contracts those extracted definitions satisfy.
 
