@@ -89,9 +89,16 @@ impl ToolAuditCapture {
     /// Recompute coverage instead of trusting capture_complete alone. No
     /// clean security verdict is produced, even for complete observations.
     pub fn assess(&self) -> ToolAuditAssessment {
-        let valid = self.validate().is_ok();
-        let complete = valid
-            && self.capture_complete
+        if self.validate().is_err() {
+            return ToolAuditAssessment {
+                coverage: AuditCoverage::Incomplete,
+                needs_review: true,
+                completed_calls: 0,
+                failed_calls: 0,
+                denied_calls: 0,
+            };
+        }
+        let complete = self.capture_complete
             && !self.truncated
             && self
                 .events

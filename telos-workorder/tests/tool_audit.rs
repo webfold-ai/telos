@@ -69,6 +69,7 @@ fn unknown_schema_duplicate_identity_missing_digest_and_sequence_gaps_fail_close
         }
         assert!(c.validate().is_err(), "{fault}");
         assert_eq!(c.assess().coverage, AuditCoverage::Incomplete, "{fault}");
+        assert_eq!(c.assess().completed_calls, 0, "{fault}");
         assert!(!c.supports_tool("query_logs"), "{fault}");
     }
 }
