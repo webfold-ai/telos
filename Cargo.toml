@@ -17,8 +17,10 @@ members = [
     "telos-pure-core",
     "telos-agent",
     "telos-runtime",
+    "telos-gate",
 ]
-exclude = ["telos-policy/vendor/**", "telos-agent/vendor/**"]
+# telos-gate-core is standalone (own [workspace]) so it builds and tests without resolving this one.
+exclude = ["telos-policy/vendor/**", "telos-agent/vendor/**", "telos-gate-core"]
 
 [workspace.package]
 version = "0.1.0"
