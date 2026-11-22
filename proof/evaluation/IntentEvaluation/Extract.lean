@@ -84,7 +84,7 @@ def conversation.choose_suffix_cut
       else ok none
 
 /-- [intent_evaluation_proof_source::decision::terminal_code]:
-    Source: 'src/../../../crates/intent-cli/src/evaluation/decision.rs', lines 9:0-29:1
+    Source: 'src/decision.rs', lines 9:0-29:1
     Visibility: public -/
 def decision.terminal_code
   (verified : Bool) (torn : Bool) (finish_count : Std.U64)
@@ -143,7 +143,7 @@ def decision.terminal_code
   else ok 3#u8
 
 /-- [intent_evaluation_proof_source::decision::score_step]:
-    Source: 'src/../../../crates/intent-cli/src/evaluation/decision.rs', lines 42:0-65:1
+    Source: 'src/decision.rs', lines 42:0-65:1
     Visibility: public -/
 def decision.score_step
   (count : Std.U64) (sum : Std.U64) (missing : Std.U64) (graded : Bool)
@@ -173,7 +173,7 @@ def decision.score_step
         | some value2 => ok (some (value, value1, value2))
 
 /-- [intent_evaluation_proof_source::decision::selection_ready]:
-    Source: 'src/../../../crates/intent-cli/src/evaluation/decision.rs', lines 70:0-78:1
+    Source: 'src/decision.rs', lines 70:0-78:1
     Visibility: public -/
 def decision.selection_ready
   (identity : Bool) (schedule : Bool) (exposure : Bool) (completion : Bool)
@@ -193,7 +193,7 @@ def decision.selection_ready
   else ok false
 
 /-- [intent_evaluation_proof_source::decision::fixed_score_micros]:
-    Source: 'src/../../../crates/intent-cli/src/evaluation/decision.rs', lines 83:0-88:1
+    Source: 'src/decision.rs', lines 83:0-88:1
     Visibility: public -/
 def decision.fixed_score_micros
   (passed : Std.U32) (total : Std.U32) : Result (Option Std.U32) := do
@@ -211,7 +211,7 @@ def decision.fixed_score_micros
       ok (some i4)
 
 /-- [intent_evaluation_proof_source::frame_admission::FrameVerdict]
-    Source: 'src/../../../crates/intent-cli/src/evaluation/frame_admission.rs', lines 17:0-26:1
+    Source: 'src/frame_admission.rs', lines 17:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive frame_admission.FrameVerdict where
@@ -221,7 +221,7 @@ inductive frame_admission.FrameVerdict where
 | Unauthenticated : frame_admission.FrameVerdict
 
 /-- [intent_evaluation_proof_source::frame_admission::admit_frame]:
-    Source: 'src/../../../crates/intent-cli/src/evaluation/frame_admission.rs', lines 35:0-42:1
+    Source: 'src/frame_admission.rs', lines 35:0-42:1
     Visibility: public -/
 def frame_admission.admit_frame
   (outstanding : Option Std.U64) (frame_id : Std.U64) (tag_ok : Bool) :
