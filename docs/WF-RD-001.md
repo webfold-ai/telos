@@ -41,7 +41,7 @@ of the located boundary, not a fourth attempt.
 
 **TELOS-RD-008.** An agent MUST NOT edit the process, the evaluator, the promotion thresholds or a gate
 policy. It MAY propose a change, and a human decides (WF-RD-001 AUTO-002, AUTO-003). This is the same
-boundary as non-negotiable 13 in \`docs/study/self-improvement-research-synthesis.md\` §3.6: nothing
+boundary as non-negotiable 13 in `docs/study/self-improvement-research-synthesis.md` §3.6: nothing
 proposed from a paper touches the acceptance predicate.
 
 ## 3. Not done
