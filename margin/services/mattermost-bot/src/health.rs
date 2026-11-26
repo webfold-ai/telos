@@ -1,7 +1,8 @@
 //! `GET /health` — liveness probe (no auth required).
 
-use axum::Json;
+use crate::error::json_response;
 use serde::Serialize;
+use servelet_core::{Response, StatusCode};
 
 #[derive(Serialize)]
 pub struct HealthResponse {
@@ -10,9 +11,12 @@ pub struct HealthResponse {
 }
 
 /// `GET /health` — always returns 200 OK with a JSON body.
-pub async fn handler() -> Json<HealthResponse> {
-    Json(HealthResponse {
-        status: "ok",
-        service: "mattermost-bot",
-    })
+pub fn handler() -> Response {
+    json_response(
+        StatusCode::OK,
+        &HealthResponse {
+            status: "ok",
+            service: "mattermost-bot",
+        },
+    )
 }

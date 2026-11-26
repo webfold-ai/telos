@@ -2,7 +2,8 @@
 
 use crate::error::ApiError;
 use crate::state::AppState;
-use axum::{extract::State, Json};
+use crate::error::json_response;
+use servelet_core::{Request, Response, StatusCode};
 use margin_ledger::{Event, LedgerError, Snapshot};
 use serde::Deserialize;
 
@@ -24,20 +25,27 @@ pub struct EventsResponse {
 /// Appends an economic `Event` to the ledger, enforcing all invariants
 /// at the append boundary. Returns the resulting `Snapshot`.
 ///
-/// Auth is enforced by the `require_bearer_auth` middleware in `router()`
-/// before the body is extracted.
-pub async fn handler(
-    State(state): State<AppState>,
-    Json(req): Json<EventsRequest>,
-) -> Result<Json<EventsResponse>, ApiError> {
+/// Auth is enforced by `require_bearer_auth` in `router()` before this runs,
+/// so a caller with a bad token never has its body parsed.
+pub async fn handler(state: AppState, req: Request) -> Response {
+    match append(state, req).await {
+        Ok(body) => json_response(StatusCode::OK, &body),
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn append(state: AppState, req: Request) -> Result<EventsResponse, ApiError> {
+    let body: EventsRequest = serde_json::from_slice(req.body())
+        .map_err(|e| ApiError::BadRequest(format!("invalid request body: {e}")))?;
+
     let mut ledger = state.ledger.lock().await;
 
     // The ledger enforces all 7 invariants at append time.
     ledger
-        .append(req.event)
+        .append(body.event)
         .map_err(|e: LedgerError| ApiError::BadRequest(format!("{e:?}")))?;
 
     let snapshot = ledger.snapshot();
 
-    Ok(Json(EventsResponse { snapshot }))
+    Ok(EventsResponse { snapshot })
 }

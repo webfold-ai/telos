@@ -1,4 +1,4 @@
-//! Entry point — configure tracing, build app state, start the axum server.
+//! Entry point — configure tracing, build app state, start the servelet server.
 
 use mattermost_bot::{router, AppState};
 
@@ -16,13 +16,10 @@ async fn main() {
     let state = AppState::from_env().expect("failed to initialise AppState from env");
 
     let addr = std::env::var("LISTEN_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".into());
-    let listener = tokio::net::TcpListener::bind(&addr)
-        .await
-        .expect("failed to bind TCP listener");
 
     tracing::info!("mattermost-bot listening on {addr}");
 
-    axum::serve(listener, router(state))
+    servelet_h1::serve(addr, router(state))
         .await
-        .expect("axum server error");
+        .expect("servelet server error");
 }
