@@ -14,7 +14,7 @@
 //!     `true` when the tx is COMPLETE/CONFIRMED (not just broadcast).
 
 use margin_arc_adapter::{ArcAdapter, CircleCliClient, SolvencySnapshot};
-use margin_policy::ActionProposal;
+use telos_policy::ActionProposal;
 
 use crate::port::{Executor, ExecutionReport};
 

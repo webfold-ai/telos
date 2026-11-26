@@ -70,6 +70,9 @@ impl<'de> serde::Deserialize<'de> for PolicyVersions {
 /// actually evaluated as a JDM graph. Use via `from_repo`/`MARGIN_SPEND_BANDS_JDM`.
 pub const MARGIN_SPEND_BANDS_JDM: &str = include_str!("spend_bands.jdm.json");
 
+/// margin's Cedar policy, embedded so a caller needs no repo-root path and the policy is versioned with the binary.
+pub const MARGIN_CEDAR: &str = include_str!("../policies/cedar/margin.cedar");
+
 /// A real, unconditional-allow JDM table for callers with no purpose-scoped
 /// dollar limits configured. Still a real decision table evaluated through
 /// `zen-engine` -- not a bypass of the ZEN layer, just an honest "no limits
@@ -168,12 +171,71 @@ impl Decision {
     }
 }
 
+/// One purpose's dollar band, read from the ZEN decision table. The planner reads it to refuse a spend at
+/// planning time instead of finding out at authorization time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpendBand {
+    pub purpose: String,
+    pub per_action_cap_usdc: Dec,
+    pub daily_cap_usdc: Dec,
+}
+
 /// The authorization stack: Cedar source + a real ZEN decision engine.
 pub struct PolicyEngine {
     cedar: cedar_policy::PolicySet,
     cedar_src: String,
     zen_engine: DecisionEngine,
     zen_src: String,
+    spend_bands: HashMap<String, SpendBand>,
+}
+
+/// The per-purpose caps in a JDM graph's decision table: the `purpose` input column and the
+/// `perActionCapUsdc` and `dailyCapUsdc` output columns, one band per rule whose purpose is a string literal.
+/// A graph without those columns (the unlimited table, or another domain's) yields no bands. Best effort: a
+/// source that is not JSON yields none, and the ZEN layer still fails closed when it evaluates.
+fn spend_bands_from_jdm(zen_src: &str) -> HashMap<String, SpendBand> {
+    let mut bands = HashMap::new();
+    let Ok(graph) = serde_json::from_str::<serde_json::Value>(zen_src) else {
+        return bands;
+    };
+    let Some(nodes) = graph["nodes"].as_array() else {
+        return bands;
+    };
+    for node in nodes.iter().filter(|n| n["type"] == "decisionTableNode") {
+        let content = &node["content"];
+        let col = |side: &str, field: &str| -> Option<String> {
+            content[side].as_array()?.iter().find(|c| c["field"] == field)?["id"]
+                .as_str()
+                .map(str::to_string)
+        };
+        let (Some(purpose_col), Some(per_col), Some(daily_col), Some(rules)) = (
+            col("inputs", "purpose"),
+            col("outputs", "perActionCapUsdc"),
+            col("outputs", "dailyCapUsdc"),
+            content["rules"].as_array(),
+        ) else {
+            continue;
+        };
+        for rule in rules {
+            let cell = |id: &str| rule[id].as_str().map(str::trim);
+            let literal = cell(&purpose_col)
+                .filter(|c| c.len() >= 2 && c.starts_with('"') && c.ends_with('"'))
+                .map(|c| c[1..c.len() - 1].to_string());
+            let (Some(purpose), Some(per), Some(daily)) = (
+                literal,
+                cell(&per_col).and_then(|c| Dec::from_strict(c).ok()),
+                cell(&daily_col).and_then(|c| Dec::from_strict(c).ok()),
+            ) else {
+                continue;
+            };
+            bands.entry(purpose.clone()).or_insert(SpendBand {
+                purpose,
+                per_action_cap_usdc: per,
+                daily_cap_usdc: daily,
+            });
+        }
+    }
+    bands
 }
 
 impl PolicyEngine {
@@ -185,6 +247,12 @@ impl PolicyEngine {
         let cedar_src = std::fs::read_to_string(repo_root.join("policies/cedar/margin.cedar"))
             .map_err(|e| format!("cedar source unreadable: {e}"))?;
         Self::from_sources(&cedar_src, MARGIN_SPEND_BANDS_JDM)
+    }
+
+    /// margin's engine, from the embedded Cedar policy and spend bands. No files are read; this cannot fail on a
+    /// missing path, only if the embedded sources stop parsing (a test pins that).
+    pub fn margin() -> Result<Self, String> {
+        Self::from_sources(MARGIN_CEDAR, MARGIN_SPEND_BANDS_JDM)
     }
 
     /// Build from caller-supplied Cedar + ZEN sources. Both are real,
@@ -200,7 +268,23 @@ impl PolicyEngine {
             cedar_src: cedar_src.into(),
             zen_engine,
             zen_src: zen_src.into(),
+            spend_bands: spend_bands_from_jdm(zen_src),
         })
+    }
+
+    /// The band for `purpose`, if the ZEN table has one. `None` means no band: the purpose will be denied by a
+    /// table that lists bands, and an unlimited table lists none.
+    pub fn spend_band(&self, purpose: &str) -> Option<&SpendBand> {
+        self.spend_bands.get(purpose)
+    }
+
+    /// [`authorize`](Self::authorize) for a synchronous caller, on a one-shot current-thread runtime. Do not call
+    /// it from inside a running tokio runtime: build the future there and `.await` it instead.
+    pub fn authorize_blocking(&self, agent: &AgentContext, prop: &ActionProposal) -> Decision {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("a current-thread runtime builds")
+            .block_on(self.authorize(agent, prop))
     }
 
     /// Full stack: Cedar → ZEN (real JDM eval) → P&L gate. First deny wins.
@@ -659,6 +743,73 @@ mod tests {
             .await
             .unwrap();
         assert!(!unknown.allowed);
+    }
+
+    fn band(purpose: &str, per: &str, daily: &str) -> SpendBand {
+        SpendBand {
+            purpose: purpose.into(),
+            per_action_cap_usdc: Dec::from_strict(per).unwrap(),
+            daily_cap_usdc: Dec::from_strict(daily).unwrap(),
+        }
+    }
+
+    /// The caps the planner reads are the ones the ZEN table evaluates: read from the same JDM source, for the
+    /// four literal purposes, and nothing for the catch-all row or an unknown purpose.
+    #[test]
+    fn spend_bands_are_read_from_the_jdm_table() {
+        let engine = PolicyEngine::from_sources(&cedar_src(), MARGIN_SPEND_BANDS_JDM).unwrap();
+        assert_eq!(engine.spend_band("research"), Some(&band("research", "0.50", "2.00")));
+        assert_eq!(engine.spend_band("marketing"), Some(&band("marketing", "2.00", "5.00")));
+        assert_eq!(engine.spend_band("tooling"), Some(&band("tooling", "5.00", "10.00")));
+        assert_eq!(engine.spend_band("settlement"), Some(&band("settlement", "50.00", "50.00")));
+        assert_eq!(engine.spend_band("nonexistent-purpose"), None);
+        assert_eq!(engine.spend_band(""), None, "the catch-all row has no purpose literal");
+    }
+
+    #[test]
+    fn a_table_without_purpose_bands_lists_none_and_a_bad_source_lists_none() {
+        let unlimited = PolicyEngine::from_sources(&cedar_src(), UNLIMITED_JDM).unwrap();
+        assert_eq!(unlimited.spend_band("research"), None);
+        assert!(spend_bands_from_jdm("this is not json").is_empty());
+        assert!(spend_bands_from_jdm("{}").is_empty());
+    }
+
+    #[test]
+    fn the_embedded_margin_engine_builds_and_matches_the_repo_files() {
+        let embedded = PolicyEngine::margin().expect("embedded sources parse");
+        let from_files = PolicyEngine::from_repo(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap();
+        for purpose in ["research", "marketing", "tooling", "settlement", "nonexistent-purpose"] {
+            assert_eq!(embedded.spend_band(purpose), from_files.spend_band(purpose), "{purpose}");
+        }
+        assert!(embedded.authorize_blocking(&agent(), &allowed_proposal("research", "0.30")).allowed);
+    }
+
+    /// A band the accessor reports is a band the ZEN layer enforces: a spend at the cap passes, one cent over is
+    /// refused.
+    #[tokio::test]
+    async fn the_reported_cap_is_the_enforced_cap() {
+        let engine = PolicyEngine::from_sources(&cedar_src(), MARGIN_SPEND_BANDS_JDM).unwrap();
+        let cap = engine.spend_band("research").unwrap().per_action_cap_usdc;
+        let at_cap = allowed_proposal("research", &cap.to_string());
+        assert!(engine.eval_zen(&at_cap).await.unwrap().allowed);
+        let over = allowed_proposal("research", "0.51");
+        assert!(!engine.eval_zen(&over).await.unwrap().allowed);
+    }
+
+    /// The blocking wrapper decides what the async one decides.
+    #[test]
+    fn authorize_blocking_agrees_with_authorize() {
+        let engine = PolicyEngine::from_sources(&cedar_src(), MARGIN_SPEND_BANDS_JDM).unwrap();
+        for (purpose, cost) in [("research", "0.30"), ("research", "5.00"), ("nonexistent-purpose", "0.30")] {
+            let p = allowed_proposal(purpose, cost);
+            let blocking = engine.authorize_blocking(&agent(), &p);
+            let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+            let asynchronous = rt.block_on(engine.authorize(&agent(), &p));
+            assert_eq!(blocking.allowed, asynchronous.allowed, "{purpose} {cost}");
+            assert_eq!(blocking.reason, asynchronous.reason, "{purpose} {cost}");
+        }
+        assert!(engine.authorize_blocking(&agent(), &allowed_proposal("research", "0.30")).allowed);
+        assert!(!engine.authorize_blocking(&agent(), &allowed_proposal("research", "5.00")).allowed);
     }
 
     #[tokio::test]

@@ -8,7 +8,8 @@
 //! ever submitted. Money rule: `rust_decimal` end to end, no floats.
 
 use margin_ledger::Dec;
-use margin_policy::{dec, ActionProposal, AgentContext, PolicyEngine};
+use telos_policy::types::dec;
+use telos_policy::{ActionProposal, AgentContext, PolicyEngine};
 
 /// Attribution methods the Cedar permit clause allowlists
 /// (policies/cedar/margin.cedar). Mirrored here for fail-fast planning;
@@ -25,7 +26,7 @@ pub const ATTRIBUTION_METHODS: &[&str] = &[
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SpendIntent {
     pub purpose: String,
-    pub capability: margin_policy::Capability,
+    pub capability: telos_policy::Capability,
     /// Nominal estimated cost (2dp decimal string, e.g. "0.40").
     pub estimated_cost_nominal: Dec,
     /// Safety multiplier applied to nominal to get worst case (>= 1).

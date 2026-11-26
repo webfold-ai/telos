@@ -10,7 +10,7 @@ pub mod types;
 
 pub use dec::Dec;
 pub use engine::{
-    Decision, DecisionLayer, PolicyEngine, DEFAULT_PERMIT_CEDAR, MARGIN_SPEND_BANDS_JDM,
+    Decision, DecisionLayer, PolicyEngine, SpendBand, DEFAULT_PERMIT_CEDAR, MARGIN_CEDAR, MARGIN_SPEND_BANDS_JDM,
     UNLIMITED_JDM,
 };
 pub use proposal::{ActionProposal, AgentContext, ToolCallProposal};

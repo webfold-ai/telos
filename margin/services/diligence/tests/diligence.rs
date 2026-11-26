@@ -461,7 +461,7 @@ fn room_create_limit_refused() {
 
 // ── Cedar policy file: parses, and both new forbids actually fire ──────────
 
-const MARGIN_CEDAR: &str = include_str!("../../../policies/cedar/margin.cedar");
+const MARGIN_CEDAR: &str = telos_policy::MARGIN_CEDAR;
 
 fn cedar_entities() -> Entities {
     let action = Entity::new_no_attrs(

@@ -6,7 +6,7 @@ description = "Intent-to-proposal planner for Margin: turns goals into ActionPro
 
 [dependencies]
 margin-ledger = { path = "../ledger" }
-margin-policy = { path = "../policy" }
+telos-policy = { path = "../../../telos-policy" }
 rust_decimal = "1"
 serde = { version = "1", features = ["derive"] }
 uuid = { version = "1", features = ["v4", "serde"] }
