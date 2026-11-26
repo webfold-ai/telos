@@ -1,0 +1,18 @@
+[package]
+name = "margin-feedgen"
+version = "0.1.0"
+edition = "2021"
+description = "Deterministic feed generator for the Solvent-vs-Margin A/B test (docs/plan/solvent-vs-margin-ab-test.md §4)"
+
+[[bin]]
+name = "margin-feedgen"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+# Integration test uses only std (temp dirs via std::env::temp_dir + std::process).

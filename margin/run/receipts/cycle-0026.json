@@ -1,0 +1,32 @@
+{
+  "authorization": {
+    "authorized": true,
+    "checks": [
+      {
+        "check": "protected_reserve",
+        "passed": true
+      },
+      {
+        "check": "emergency_stop",
+        "passed": true
+      }
+    ]
+  },
+  "cycle_id": 26,
+  "emitted_at": "2026-09-15T06:27:28Z",
+  "event_day": -11.730925925925925,
+  "phase": "build",
+  "receipt_id": "cycle-0026",
+  "state_observed": {
+    "budget_remaining_usdc": 50.0,
+    "commits": "73",
+    "unpushed_commits": 1,
+    "worktree_dirty": false
+  },
+  "work": {
+    "missing": [],
+    "planned": 6,
+    "present": 6,
+    "work": "build_completeness_scan"
+  }
+}

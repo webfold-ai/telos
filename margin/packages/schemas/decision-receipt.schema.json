@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ptyktos.github.io/margin/schemas/decision-receipt.json",
+  "title": "DecisionReceipt",
+  "description": "Append-only. Emitted by every EXECUTE step. Hash of canonical JSON is anchored on Arc.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["receipt_id", "action_id", "tenant_id", "cycle_id", "emitted_at", "state_observed", "alternatives_considered", "forecast", "rule_versions", "cedar_decision", "wallet_contract_checks", "tools_invoked", "outputs", "external_verification", "accounting_entries", "next_action", "canonical_hash"],
+  "properties": {
+    "receipt_id": { "type": "string", "format": "uuid" },
+    "action_id": { "type": "string", "format": "uuid" },
+    "tenant_id": { "type": "string", "format": "uuid" },
+    "cycle_id": { "type": "string" },
+    "emitted_at": { "type": "string", "format": "date-time" },
+    "state_observed": { "type": "object" },
+    "alternatives_considered": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["action_id", "expected_lower_bound_profit", "rejected_because"],
+        "properties": {
+          "action_id": { "type": "string" },
+          "expected_lower_bound_profit": { "type": "string" },
+          "rejected_because": { "type": "string" }
+        }
+      }
+    },
+    "forecast": {
+      "type": "object",
+      "required": ["mean", "lower_bound", "upper_bound"],
+      "properties": {
+        "mean": { "type": "string" },
+        "lower_bound": { "type": "string" },
+        "upper_bound": { "type": "string" }
+      }
+    },
+    "rule_versions": {
+      "type": "object",
+      "required": ["cedar_policy_version", "jdm_ruleset_version", "constraint_engine_version"],
+      "properties": {
+        "cedar_policy_version": { "type": "string" },
+        "jdm_ruleset_version": { "type": "string" },
+        "constraint_engine_version": { "type": "string" }
+      }
+    },
+    "cedar_decision": {
+      "type": "object",
+      "required": ["decision", "request_digest"],
+      "properties": {
+        "decision": { "type": "string", "enum": ["ALLOW", "DENY"] },
+        "request_digest": { "type": "string" },
+        "determining_policies": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "wallet_contract_checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["check", "passed"],
+        "properties": {
+          "check": { "type": "string" },
+          "passed": { "type": "boolean" },
+          "detail": { "type": "string" }
+        }
+      }
+    },
+    "tools_invoked": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["capability", "cost_usdc", "status"],
+        "properties": {
+          "capability": { "type": "string" },
+          "cost_usdc": { "type": "string" },
+          "status": { "type": "string", "enum": ["executed", "compensated", "failed"] },
+          "idempotency_key": { "type": "string" }
+        }
+      }
+    },
+    "outputs": { "type": "object" },
+    "external_verification": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "reference", "checked_at"],
+        "properties": {
+          "kind": { "type": "string", "examples": ["arc_tx", "analytics_event", "ledger_entry", "delivery_artifact"] },
+          "reference": { "type": "string" },
+          "checked_at": { "type": "string", "format": "date-time" }
+        }
+      }
+    },
+    "accounting_entries": { "type": "array", "items": { "type": "string", "description": "economic-event ids posted" } },
+    "next_action": { "type": "string", "enum": ["scale", "modify", "hold", "kill", "rollback"] },
+    "canonical_hash": { "type": "string", "pattern": "^0x[0-9a-f]{64}$", "description": "keccak256 of canonical JSON; the Merkle root of a cycle's receipts is anchored on Arc" }
+  }
+}
