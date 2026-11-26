@@ -278,6 +278,28 @@ impl PolicyEngine {
         self.spend_bands.get(purpose)
     }
 
+    /// [`authorize`](Self::authorize) as a future that **is** `Send`, so a server handler can await it.
+    ///
+    /// `authorize`'s own future is not `Send`: `zen-engine` 2.1.8 keeps `Rc<RefCell<..>>` (its `Variable`
+    /// type) inside the evaluation it awaits, so no multi-threaded async server (axum, servelet, anything
+    /// that `tokio::spawn`s a handler) can await it directly. This runs the decision on a blocking thread with
+    /// its own one-shot runtime and awaits only the `JoinHandle`, which is `Send`. The cost is one blocking
+    /// thread per decision. A decision whose task fails (a panic) is a **denial**, never an allow. The real fix
+    /// is upstream in `zen-engine`; until then this is the one place the workaround lives.
+    pub async fn authorize_offloaded(
+        self: std::sync::Arc<Self>,
+        agent: AgentContext,
+        prop: ActionProposal,
+    ) -> Decision {
+        match tokio::task::spawn_blocking(move || self.authorize_blocking(&agent, &prop)).await {
+            Ok(decision) => decision,
+            Err(e) => Decision::deny(
+                DecisionLayer::Cedar,
+                format!("authorization task failed, so the action is denied: {e}"),
+            ),
+        }
+    }
+
     /// [`authorize`](Self::authorize) for a synchronous caller, on a one-shot current-thread runtime. Do not call
     /// it from inside a running tokio runtime: build the future there and `.await` it instead.
     pub fn authorize_blocking(&self, agent: &AgentContext, prop: &ActionProposal) -> Decision {
@@ -794,6 +816,28 @@ mod tests {
         assert!(engine.eval_zen(&at_cap).await.unwrap().allowed);
         let over = allowed_proposal("research", "0.51");
         assert!(!engine.eval_zen(&over).await.unwrap().allowed);
+    }
+
+    /// The offloaded form is `Send` (this would not compile otherwise: `tokio::spawn` needs a `Send` future)
+    /// and decides what the other forms decide.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn authorize_offloaded_is_send_and_agrees_with_authorize() {
+        let engine = std::sync::Arc::new(
+            PolicyEngine::from_sources(&cedar_src(), MARGIN_SPEND_BANDS_JDM).unwrap(),
+        );
+        for (purpose, cost, want) in [
+            ("research", "0.30", true),
+            ("research", "5.00", false),
+            ("nonexistent-purpose", "0.30", false),
+        ] {
+            let e = engine.clone();
+            let p = allowed_proposal(purpose, cost);
+            // tokio::spawn requires the future to be Send
+            let decision = tokio::spawn(async move { e.authorize_offloaded(agent(), p).await })
+                .await
+                .unwrap();
+            assert_eq!(decision.allowed, want, "{purpose} {cost}: {}", decision.reason);
+        }
     }
 
     /// The blocking wrapper decides what the async one decides.
