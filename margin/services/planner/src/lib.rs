@@ -84,10 +84,10 @@ impl<'a> Planner<'a> {
                 method: intent.attribution_method,
             });
         }
-        if paid && intent.stop_conditions.is_empty() {
+        if paid && intent.stop_conditions.iter().all(|c| c.trim().is_empty()) {
             return Err(PlanError::NoStopConditions);
         }
-        if paid && intent.rollback.is_none() {
+        if paid && intent.rollback.as_deref().is_none_or(|r| r.trim().is_empty()) {
             return Err(PlanError::NoRollbackPlan);
         }
 
