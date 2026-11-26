@@ -1,0 +1,13 @@
+[package]
+name = "telos-hook"
+version = "0.1.0"
+edition = "2021"
+description = "Git hooks for the agent loop: record the session that produced a commit"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "telos-hook"
+path = "src/main.rs"
+
+[dependencies]
