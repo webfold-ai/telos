@@ -1,4 +1,4 @@
-//! The Mattermost bot service — an axum HTTP server that exposes Margin's
+//! The Mattermost bot service — an HTTP server on servelet that exposes Margin's
 //! planning and ledger capabilities as REST endpoints.
 //!
 //! ## Endpoints
@@ -27,36 +27,27 @@ pub mod state;
 
 pub use state::AppState;
 
-use axum::{
-    extract::State,
-    http::{HeaderMap, StatusCode},
-    middleware::{self, Next},
-    response::Response,
-    routing::{get, post},
-    Router,
-};
-use tower_http::trace::TraceLayer;
+use servelet_core::{Request, Response};
+use servelet_router::Router;
+
+use crate::error::ApiError;
 
 /// Verify the `Authorization: Bearer <MM_WEBHOOK_SECRET>` header on every
-/// protected route. Runs as middleware BEFORE body extraction, so callers
-/// with a bad token get 401 without their payload ever being parsed.
-pub async fn require_bearer_auth(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    request: axum::extract::Request,
-    next: Next,
-) -> Result<Response, StatusCode> {
-    let token = headers
+/// protected route. Runs BEFORE the body is read, so callers with a bad
+/// token get 401 without their payload ever being parsed.
+pub fn require_bearer_auth(state: &AppState, request: &Request) -> Result<(), Response> {
+    let token = request
+        .headers()
         .get("authorization")
         .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .ok_or(StatusCode::UNAUTHORIZED)?;
-
+        .and_then(|v| v.strip_prefix("Bearer "));
+    let Some(token) = token else {
+        return Err(ApiError::Unauthorized("missing bearer token".into()).into_response());
+    };
     if !constant_time_eq(token.as_bytes(), state.webhook_secret.as_bytes()) {
-        return Err(StatusCode::UNAUTHORIZED);
+        return Err(ApiError::Unauthorized("invalid bearer token".into()).into_response());
     }
-
-    Ok(next.run(request).await)
+    Ok(())
 }
 
 /// Length-safe, timing-safe-ish comparison (short-circuit only on length).
@@ -75,19 +66,29 @@ fn constant_time_eq_inner(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-/// Wire up the HTTP routes.
+/// Wire up the HTTP routes. `/health` is open; `/propose` and `/events` check the bearer token first.
 pub fn router(state: AppState) -> Router {
-    let protected = Router::new()
-        .route("/propose", post(propose::handler))
-        .route("/events", post(events::handler))
-        .layer(middleware::from_fn_with_state(
-            state.clone(),
-            require_bearer_auth,
-        ));
-
+    let propose_state = state.clone();
+    let events_state = state;
     Router::new()
-        .route("/health", get(health::handler))
-        .merge(protected)
-        .layer(TraceLayer::new_for_http())
-        .with_state(state)
+        .get("/health", |_req: Request| async { health::handler() })
+        .post("/propose", move |req: Request| {
+            let state = propose_state.clone();
+            async move {
+                match require_bearer_auth(&state, &req) {
+                    Err(refused) => refused,
+                    Ok(()) => propose::handler(state, req).await,
+                }
+            }
+        })
+        .post("/events", move |req: Request| {
+            let state = events_state.clone();
+            async move {
+                match require_bearer_auth(&state, &req) {
+                    Err(refused) => refused,
+                    Ok(()) => events::handler(state, req).await,
+                }
+            }
+        })
 }
+
