@@ -1,0 +1,24 @@
+[package]
+name = "margin-arc-adapter"
+version = "0.1.0"
+edition = "2021"
+description = "Arc chain adapter for Margin: builds, signs (testnet keys only), and settles txs; converts Arc receipts into ledger events with external verification"
+license = "MIT"
+
+[dependencies]
+rust_decimal = { version = "1", features = ["serde-with-str"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+sha2 = "0.10"
+hex = "0.4"
+margin-ledger = { path = "../ledger" }
+# This crate's `timeout: Duration` field on CircleCliClient was declared but
+# never applied to the underlying Command::output() call — a hang in the
+# Circle CLI/API blocked the calling thread indefinitely. No async runtime
+# here, so this is the minimal sync primitive (wraps Child::wait_timeout),
+# not a new tokio dependency. Same fix applied in the sibling
+# ptyktos-settlement crate's own CircleCliClient.
+wait-timeout = "0.2"
+
+[dev-dependencies]

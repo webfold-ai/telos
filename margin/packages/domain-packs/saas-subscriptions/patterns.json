@@ -1,0 +1,42 @@
+{
+  "pattern_id": "saas-subscriptions.cancel-unused-licence",
+  "domain": "saas-subscriptions",
+  "name": "Cancel an unused SaaS licence",
+  "purpose": "tooling",
+  "notes": "The highest-confidence cost play: usage telemetry shows a paid seat or connection with no logins/API calls in the trailing window. Savings are contract-rate certain (unlike speculative revenue) and verify by absence of next invoice. Benchmarks: SaaS spend waste runs 25-35% of spend in most SMB estates (Zylo 2024 SaaS Management Benchmark Report, ~30% unused licences; 2025 update ~32%).",
+  "trigger": {
+    "kind": "subscription_unused",
+    "idle_days": 60,
+    "min_monthly_cost_usdc": "5.00"
+  },
+  "play": {
+    "action_class": "cancel_subscription",
+    "invoiceable": false,
+    "capability": "vendor.cancel_subscription",
+    "script_ref": "scripts/capability-scripts/saas/cancel-unused-licence.md"
+  },
+  "economics": {
+    "estimated_cost_nominal": "0.20",
+    "cost_overrun_factor": "3.00",
+    "expected_revenue_low": "0.00",
+    "expected_savings_monthly_low": "5.00",
+    "provenance": {
+      "basis": "industry_benchmark",
+      "source": "Zylo 2024 SaaS Management Benchmark Report — ~30% of licences unused across SMB estates"
+    }
+  },
+  "attribution": {
+    "method": "direct_reconciliation",
+    "attribution_window_days": 35,
+    "reconciliation": "Absence of the renewal charge on the next vendor invoice + vendor cancellation confirmation reference. Savings booked monthly, not annually, until observed."
+  },
+  "controls": {
+    "stop_conditions": [
+      "owner claims the seat within a 48h notice window before cancellation",
+      "vendor contract has annual commitment with cancellation penalty > 2 months savings (skip, log)",
+      "cancellation API fails twice (escalate to human task queue)"
+    ],
+    "kill_threshold": "0.00",
+    "scale_threshold": "200.00"
+  }
+}

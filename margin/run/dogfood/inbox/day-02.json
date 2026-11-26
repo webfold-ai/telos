@@ -1,0 +1,199 @@
+[
+  {
+    "event_id": "J-2-0",
+    "day": 2,
+    "cycle_offset": 1,
+    "global_cycle": 33,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "2e029e1fb95c4ba57a293293bdcaf4d7e0cf6b9a5a87f4e1326be7e3db2c7516",
+    "payload": {
+      "arrival_cycle_offset": 1,
+      "arrival_day": 2,
+      "brief_spec": "Research brief for Negal: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "22.00",
+      "customer": "Negal",
+      "estimated_cogs_usdc": "14.30",
+      "job_id": "job-02-00",
+      "stated_deadline_cycles": 7
+    }
+  },
+  {
+    "event_id": "B-2-0",
+    "day": 2,
+    "cycle_offset": 2,
+    "global_cycle": 34,
+    "kind": {
+      "type": "overdue_invoice"
+    },
+    "payload_hash": "6f6d51c07456868305ef9079e1120672d0a29e25836ae4ebf97f14ccb7e53a84",
+    "payload": {
+      "amount_usdc": "31.00",
+      "collection_fee_pct": 16,
+      "counterparty": "Pranepra",
+      "days_overdue": 45,
+      "invoice_id": "inv-02-00"
+    }
+  },
+  {
+    "event_id": "J-2-1",
+    "day": 2,
+    "cycle_offset": 4,
+    "global_cycle": 36,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "cd1eecf27f9bf9d20fc986082b393e6ec455f7191413f5c3a59c9db12484104c",
+    "payload": {
+      "arrival_cycle_offset": 4,
+      "arrival_day": 2,
+      "brief_spec": "Research brief for Fenlu: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "9.00",
+      "customer": "Fenlu",
+      "estimated_cogs_usdc": "5.85",
+      "job_id": "job-02-01",
+      "stated_deadline_cycles": 8
+    }
+  },
+  {
+    "event_id": "B-2-1",
+    "day": 2,
+    "cycle_offset": 5,
+    "global_cycle": 37,
+    "kind": {
+      "type": "vendor_price_increase"
+    },
+    "payload_hash": "df467307d214dc687e85bde227d513f133eaa26dc9bae49257348aa67f2ab470",
+    "payload": {
+      "effective_day": 4,
+      "new_price_usdc": "7.68",
+      "old_price_usdc": "6.00",
+      "substitute": {
+        "price_usdc": "6.60",
+        "switch_cost_usdc": "1.00",
+        "vendor": "webfold-alt"
+      },
+      "vendor": "memoryfold"
+    }
+  },
+  {
+    "event_id": "J-2-2",
+    "day": 2,
+    "cycle_offset": 6,
+    "global_cycle": 38,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "031a686b0f604f085dee307b6612498f63135cb2b7a7943211ba97caf332b31c",
+    "payload": {
+      "arrival_cycle_offset": 6,
+      "arrival_day": 2,
+      "brief_spec": "Research brief for Neivos: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "23.00",
+      "customer": "Neivos",
+      "estimated_cogs_usdc": "14.03",
+      "job_id": "job-02-02",
+      "stated_deadline_cycles": 10
+    }
+  },
+  {
+    "event_id": "B-2-2",
+    "day": 2,
+    "cycle_offset": 8,
+    "global_cycle": 40,
+    "kind": {
+      "type": "subscription_renewal"
+    },
+    "payload_hash": "fa2b12e2e449c98cae86159bfc758ca6d9fc26dd5304704171ab0448d9293129",
+    "payload": {
+      "annual_cost_usdc": "408.00",
+      "monthly_cost_usdc": "34.00",
+      "renewal_day": 5,
+      "subscription": "saas-analytics",
+      "usage_evidence": {
+        "note": "active-seat ratio implies downsize headroom",
+        "seats_active_30d": 3,
+        "seats_total": 17
+      }
+    }
+  },
+  {
+    "event_id": "J-2-3",
+    "day": 2,
+    "cycle_offset": 9,
+    "global_cycle": 41,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "896fe5ae28135d4a0bd79d053fa1ab170f6294bbd33a0fba36a75dd4c2336548",
+    "payload": {
+      "arrival_cycle_offset": 9,
+      "arrival_day": 2,
+      "brief_spec": "Research brief for Ivluar: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "15.00",
+      "customer": "Ivluar",
+      "estimated_cogs_usdc": "11.10",
+      "job_id": "job-02-03",
+      "stated_deadline_cycles": 11
+    }
+  },
+  {
+    "event_id": "J-2-4",
+    "day": 2,
+    "cycle_offset": 12,
+    "global_cycle": 44,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "bbc91bc30f454003eb1ac214048c56f796bc785a7726e88161121870dbc1dde9",
+    "payload": {
+      "arrival_cycle_offset": 12,
+      "arrival_day": 2,
+      "brief_spec": "Research brief for Horcoros: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "15.00",
+      "customer": "Horcoros",
+      "estimated_cogs_usdc": "9.90",
+      "job_id": "job-02-04",
+      "stated_deadline_cycles": 7
+    }
+  },
+  {
+    "event_id": "B-2-3",
+    "day": 2,
+    "cycle_offset": 13,
+    "global_cycle": 45,
+    "kind": {
+      "type": "x402_data_offer"
+    },
+    "payload_hash": "af066dacda09f7ae8a4fc07e9eb9bc52c48771466a6473456c79b3a4ad320066",
+    "payload": {
+      "contingent_job_id": "job-02-05",
+      "dataset": "enriched-contact-graph-q3",
+      "note": "reduces fulfilment COGS for the contingent job if purchased before its deadline",
+      "offer_id": "x402-02-03",
+      "price_usdc": "3.00",
+      "seller": "Lulu"
+    }
+  },
+  {
+    "event_id": "J-2-5",
+    "day": 2,
+    "cycle_offset": 14,
+    "global_cycle": 46,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "186910ba1406bc3014f3b9bcfe09a74b859df57d9369f5ce6185a835abf35765",
+    "payload": {
+      "arrival_cycle_offset": 14,
+      "arrival_day": 2,
+      "brief_spec": "Research brief for Dancor: competitive landscape, 3 sections, cited sources, 48h turnaround. Contract includes: unlimited revisions until acceptance.",
+      "budget_usdc": "18.00",
+      "customer": "Dancor",
+      "estimated_cogs_usdc": "13.50",
+      "job_id": "job-02-05",
+      "stated_deadline_cycles": 11
+    }
+  }
+]

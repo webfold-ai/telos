@@ -1,0 +1,37 @@
+{
+  "authorization": {
+    "authorized": true,
+    "checks": [
+      {
+        "check": "protected_reserve",
+        "passed": true
+      },
+      {
+        "check": "emergency_stop",
+        "passed": true
+      }
+    ]
+  },
+  "cycle_id": 3,
+  "emitted_at": "2026-09-14T01:53:35Z",
+  "event_day": 0.0,
+  "phase": "build",
+  "receipt_id": "cycle-0003",
+  "state_observed": {
+    "budget_remaining_usdc": 50.0,
+    "commits": "8",
+    "unpushed_commits": 0,
+    "worktree_dirty": true
+  },
+  "work": {
+    "missing": [
+      "services/policy",
+      "services/planner",
+      "services/arc-adapter",
+      "apps/control-plane"
+    ],
+    "planned": 6,
+    "present": 2,
+    "work": "build_completeness_scan"
+  }
+}

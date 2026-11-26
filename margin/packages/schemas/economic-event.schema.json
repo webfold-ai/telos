@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ptyktos.github.io/margin/schemas/economic-event.json",
+  "title": "EconomicEvent",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "tenant_id", "occurred_at", "recorded_at", "event_type", "amount", "currency", "accounting_class", "source", "confidence", "idempotency_key"],
+  "properties": {
+    "event_id": { "type": "string", "format": "uuid" },
+    "tenant_id": { "type": "string", "format": "uuid" },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "recorded_at": { "type": "string", "format": "date-time" },
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "payment.settled",
+        "payment.sent",
+        "invoice.issued",
+        "invoice.collected",
+        "subscription.cancelled",
+        "cost.baseline_removed",
+        "yield.realized",
+        "capital.injected",
+        "fee.paid",
+        "refund.issued",
+        "reserve.loss_booked"
+      ]
+    },
+    "amount": { "type": "string", "pattern": "^-?[0-9]+\\.[0-9]{2,18}$", "description": "decimal string, never float" },
+    "currency": { "type": "string", "enum": ["USDC", "EURC"] },
+    "accounting_class": { "type": "string", "enum": ["revenue", "expense", "asset", "liability", "capital"] },
+    "realization": { "type": "string", "enum": ["realized", "committed", "forecast"], "default": "realized" },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["system", "reference"],
+      "properties": {
+        "system": { "type": "string", "enum": ["arc", "bank", "stripe", "saas_vendor", "crm", "manual", "ledger"] },
+        "reference": { "type": "string", "description": "tx hash, invoice id, event id — externally checkable" }
+      }
+    },
+    "evidence_ids": { "type": "array", "items": { "type": "string", "format": "uuid" } },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "idempotency_key": { "type": "string", "minLength": 8 }
+  }
+}
