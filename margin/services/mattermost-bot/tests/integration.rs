@@ -268,3 +268,13 @@ async fn a_gate_denial_is_a_200_decision_with_allowed_false() {
     assert_eq!(body["decision"]["allowed"], false, "{body}");
     assert_eq!(body["decision"]["layer"], "cedar", "{body}");
 }
+
+#[tokio::test]
+async fn an_empty_rollback_is_refused_with_a_400() {
+    let mut req = valid_intent();
+    req["intent"]["rollback"] = json!("");
+    let app = mattermost_bot::router(test_state());
+    let r = post(&app, "/propose", Some("Bearer test-secret"), &req.to_string()).await;
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{}", String::from_utf8_lossy(&r.body));
+    assert!(json_body(&r)["error"].as_str().unwrap().contains("NoRollbackPlan"));
+}
