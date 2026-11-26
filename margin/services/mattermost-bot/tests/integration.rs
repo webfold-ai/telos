@@ -1,18 +1,16 @@
-//! Integration tests using axum's test utilities.
+//! Integration tests: requests go straight into `Router::handle`, no socket.
 //!
 //! Each test builds a minimal AppState (in-memory ledger, real planner/policy)
 //! and exercises the HTTP handlers directly via tower's `ServiceExt::oneshot`.
 
-use axum::{
-    body::Body,
-    http::{Request, StatusCode},
-};
 use margin_ledger::{AccountingClass, Currency, Dec, Event, EventType, Realization};
 use telos_policy::{AgentContext, PolicyEngine};
 use serde_json::json;
 use uuid::Uuid;
 
 use mattermost_bot::health;
+use servelet_core::{Method, Request, Response, StatusCode, Uri};
+use servelet_router::Router;
 use mattermost_bot::state::AppState;
 
 // ---------------------------------------------------------------------------
@@ -42,25 +40,48 @@ fn test_state() -> AppState {
     AppState::from_parts(policy_engine, agent, "test-secret".into(), repo_root)
 }
 
+fn request(method: Method, path: &str, auth: Option<&str>, body: &str) -> Request {
+    let mut req = Request::new(method, path.parse::<Uri>().expect("a valid path"))
+        .with_header("content-type", "application/json")
+        .with_body(body.as_bytes().to_vec());
+    if let Some(a) = auth {
+        req = req.with_header("authorization", a);
+    }
+    req
+}
+
+async fn post(app: &Router, path: &str, auth: Option<&str>, body: &str) -> Response {
+    app.handle(request(Method::POST, path, auth, body)).await
+}
+
+fn json_body(resp: &Response) -> serde_json::Value {
+    serde_json::from_slice(&resp.body).unwrap_or_else(|e| panic!("body is not JSON ({e}): {:?}", &resp.body))
+}
+
 // ---------------------------------------------------------------------------
 // Health
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-async fn health_returns_ok() {
-    let response = health::handler().await;
-    assert_eq!(response.status, "ok");
-    assert_eq!(response.service, "mattermost-bot");
+async fn health_returns_ok_and_needs_no_auth() {
+    let direct = health::handler();
+    assert_eq!(direct.status(), StatusCode::OK);
+    let body = json_body(&direct);
+    assert_eq!(body["status"], "ok");
+    assert_eq!(body["service"], "mattermost-bot");
+
+    // through the router, with no Authorization header at all
+    let app = mattermost_bot::router(test_state());
+    let resp = app.handle(request(Method::GET, "/health", None, "")).await;
+    assert_eq!(resp.status(), StatusCode::OK);
 }
 
 // ---------------------------------------------------------------------------
 // Propose — valid intent
 // ---------------------------------------------------------------------------
 
-#[tokio::test]
-async fn propose_accepts_valid_intent() {
-    let state = test_state();
-    let req = json!({
+fn valid_intent() -> serde_json::Value {
+    json!({
         "intent": {
             "purpose": "research",
             "capability": {
@@ -77,112 +98,93 @@ async fn propose_accepts_valid_intent() {
             "rollback": "refund path via vendor credit",
             "evidence_ids": ["22222222-2222-4222-8222-222222222221"]
         }
-    });
+    })
+}
 
-    let mut app = mattermost_bot::router(state.clone());
+#[tokio::test]
+async fn propose_accepts_valid_intent() {
+    let app = mattermost_bot::router(test_state());
+    let response = post(&app, "/propose", Some("Bearer test-secret"), &valid_intent().to_string()).await;
 
-    let response = tower::ServiceExt::oneshot(
-        &mut app,
-        Request::builder()
-            .method("POST")
-            .uri("/propose")
-            .header("Authorization", "Bearer test-secret")
-            .header("Content-Type", "application/json")
-            .body(Body::from(req.to_string()))
-            .unwrap(),
-    )
-    .await
-    .unwrap();
-
-    assert_eq!(
-        response.status(),
-        StatusCode::OK,
-        "body = {:?}",
-        axum::body::to_bytes(response.into_body(), usize::MAX).await
-    );
-
-    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    let resp: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(response.status(), StatusCode::OK, "body = {:?}", String::from_utf8_lossy(&response.body));
+    let resp = json_body(&response);
     assert!(resp.get("decision").is_some(), "response = {resp}");
+    assert_eq!(resp["decision"]["allowed"], true, "a within-band research spend is allowed: {resp}");
+    assert!(resp["decision"]["receipt_hash"].is_array(), "telos's decision carries a receipt hash: {resp}");
 }
 
 // ---------------------------------------------------------------------------
-// Propose — wrong auth
+// Propose — auth, and a body that is not a SpendIntent
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn propose_refuses_bad_auth() {
-    let state = test_state();
-    let req = json!({
-        "intent": {
-            "purpose": "test",
-            "amount": "10.00",
-            "attribution_method": "email_open_tracking",
-            "stop_conditions": ["opens < 50"],
-            "beneficiary": "test@margin.dev"
-        }
-    });
+    let app = mattermost_bot::router(test_state());
+    let resp = post(&app, "/propose", Some("Bearer wrong-secret"), &valid_intent().to_string()).await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
 
-    let mut app = mattermost_bot::router(state.clone());
+#[tokio::test]
+async fn propose_refuses_a_missing_or_malformed_authorization_header() {
+    let app = mattermost_bot::router(test_state());
+    for auth in [None, Some("test-secret"), Some("Basic test-secret"), Some("Bearer ")] {
+        let resp = post(&app, "/propose", auth, &valid_intent().to_string()).await;
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED, "{auth:?}");
+    }
+}
 
-    let response = tower::ServiceExt::oneshot(
-        &mut app,
-        Request::builder()
-            .method("POST")
-            .uri("/propose")
-            .header("Authorization", "Bearer wrong-secret")
-            .header("Content-Type", "application/json")
-            .body(Body::from(req.to_string()))
-            .unwrap(),
-    )
-    .await
-    .unwrap();
+#[tokio::test]
+async fn a_bad_token_is_refused_before_the_body_is_read() {
+    // A body that is not JSON: with a bad token the answer is 401 (auth first), with a good one it is 400.
+    let app = mattermost_bot::router(test_state());
+    let refused = post(&app, "/propose", Some("Bearer wrong-secret"), "this is not json").await;
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    let bad_body = post(&app, "/propose", Some("Bearer test-secret"), "this is not json").await;
+    assert_eq!(bad_body.status(), StatusCode::BAD_REQUEST);
+    assert!(json_body(&bad_body)["error"].as_str().unwrap().contains("invalid request body"));
+}
 
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+#[tokio::test]
+async fn propose_over_the_band_is_denied_by_the_policy_not_by_the_server() {
+    let mut req = valid_intent();
+    req["intent"]["estimated_cost_nominal"] = json!("1.50");
+    req["intent"]["capability"]["max_unit_cost"] = json!("5.00");
+    let app = mattermost_bot::router(test_state());
+    let response = post(&app, "/propose", Some("Bearer test-secret"), &req.to_string()).await;
+    // Either the planner refuses it at planning time (400) or the gate denies it (200 with allowed=false);
+    // it must never be allowed and never a server error.
+    match response.status() {
+        s if s == StatusCode::BAD_REQUEST => {}
+        s if s == StatusCode::OK => assert_eq!(json_body(&response)["decision"]["allowed"], false),
+        other => panic!("unexpected status {other:?}: {}", String::from_utf8_lossy(&response.body)),
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Events — valid capital injection (bootstrap funding, no Arc required)
 // ---------------------------------------------------------------------------
 
-#[tokio::test]
-async fn events_append_valid_event() {
-    let state = test_state();
-
-    // Use CapitalInjected which does NOT require Arc reference and credits
-    // the bootstrap cash account.
+fn capital_event(key: &str, amount: &str) -> String {
     let event = Event {
         event_id: Uuid::new_v4(),
         tenant_id: "00000000-0000-0000-0000-000000000000".parse().unwrap(),
         event_type: EventType::CapitalInjected,
-        amount: Dec::from_strict("50.00").unwrap(),
+        amount: Dec::from_strict(amount).unwrap(),
         currency: Currency::USDC,
         accounting_class: AccountingClass::Capital,
         realization: Realization::Realized,
         source_system: "mattermost-bot-test".into(),
         source_reference: "bootstrap".into(),
         evidence_ids: vec![Uuid::new_v4()],
-        idempotency_key: "test-cap-inject-001".into(),
+        idempotency_key: key.into(),
     };
+    serde_json::to_string(&serde_json::json!({ "event": event })).unwrap()
+}
 
-    let req_body = serde_json::to_string(&serde_json::json!({ "event": event })).unwrap();
-
-    let mut app = mattermost_bot::router(state.clone());
-
-    let response = tower::ServiceExt::oneshot(
-        &mut app,
-        Request::builder()
-            .method("POST")
-            .uri("/events")
-            .header("Authorization", "Bearer test-secret")
-            .header("Content-Type", "application/json")
-            .body(Body::from(req_body))
-            .unwrap(),
-    )
-    .await
-    .unwrap();
+#[tokio::test]
+async fn events_append_valid_event() {
+    let app = mattermost_bot::router(test_state());
+    let response = post(&app, "/events", Some("Bearer test-secret"), &capital_event("test-cap-inject-001", "50.00")).await;
 
     // 200 = appended successfully; 400 = failed an invariant (e.g. balance check).
     // Neither is a 500 (server error).
@@ -191,44 +193,78 @@ async fn events_append_valid_event() {
         "status = {:?}",
         response.status()
     );
+    if response.status() == StatusCode::OK {
+        assert!(json_body(&response).get("snapshot").is_some());
+    }
 }
-
-// ---------------------------------------------------------------------------
-// Events — bad auth
-// ---------------------------------------------------------------------------
 
 #[tokio::test]
 async fn events_rejects_bad_auth() {
-    let state = test_state();
-    let event = Event {
-        event_id: Uuid::new_v4(),
-        tenant_id: "00000000-0000-0000-0000-000000000000".parse().unwrap(),
-        event_type: EventType::CapitalInjected,
-        amount: Dec::from_strict("10.00").unwrap(),
-        currency: Currency::USDC,
-        accounting_class: AccountingClass::Capital,
-        realization: Realization::Realized,
-        source_system: "mattermost-bot-test".into(),
-        source_reference: "bootstrap".into(),
-        evidence_ids: vec![Uuid::new_v4()],
-        idempotency_key: "test-cap-inject-002".into(),
-    };
-    let req_body = serde_json::to_string(&serde_json::json!({ "event": event })).unwrap();
+    let app = mattermost_bot::router(test_state());
+    let resp = post(&app, "/events", Some("Bearer wrong-secret"), &capital_event("test-cap-inject-002", "10.00")).await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
 
-    let mut app = mattermost_bot::router(state.clone());
+#[tokio::test]
+async fn events_with_a_malformed_body_is_a_400_not_a_500() {
+    let app = mattermost_bot::router(test_state());
+    let resp = post(&app, "/events", Some("Bearer test-secret"), r#"{"event": "nope"}"#).await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
 
-    let response = tower::ServiceExt::oneshot(
-        &mut app,
-        Request::builder()
-            .method("POST")
-            .uri("/events")
-            .header("Authorization", "Bearer wrong-secret")
-            .header("Content-Type", "application/json")
-            .body(Body::from(req_body))
-            .unwrap(),
-    )
-    .await
-    .unwrap();
+// ---------------------------------------------------------------------------
+// Over a real socket: servelet's own HTTP/1.1 server, not just `Router::handle`
+// ---------------------------------------------------------------------------
 
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+async fn raw_exchange(port: u16, method: &str, path: &str, auth: Option<&str>, body: &str) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.expect("connect");
+    let auth = auth.map(|a| format!("Authorization: {a}\r\n")).unwrap_or_default();
+    let request = format!(
+        "{method} {path} HTTP/1.1\r\nHost: localhost\r\n{auth}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(request.as_bytes()).await.expect("write");
+    let mut out = Vec::new();
+    stream.read_to_end(&mut out).await.expect("read");
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[tokio::test]
+async fn the_bot_serves_health_propose_and_a_refusal_over_a_real_socket() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let app = mattermost_bot::router(test_state());
+    let server = tokio::spawn(async move {
+        let _ = servelet_h1::serve_gracefully(listener, app, std::time::Duration::from_secs(1)).await;
+    });
+
+    let health = raw_exchange(port, "GET", "/health", None, "").await;
+    assert!(health.starts_with("HTTP/1.1 200"), "{health}");
+    assert!(health.contains(r#""service":"mattermost-bot""#), "{health}");
+
+    let proposed = raw_exchange(port, "POST", "/propose", Some("Bearer test-secret"), &valid_intent().to_string()).await;
+    assert!(proposed.starts_with("HTTP/1.1 200"), "{proposed}");
+    assert!(proposed.contains(r#""allowed":true"#), "{proposed}");
+
+    let refused = raw_exchange(port, "POST", "/propose", Some("Bearer nope"), &valid_intent().to_string()).await;
+    assert!(refused.starts_with("HTTP/1.1 401"), "{refused}");
+
+    server.abort();
+}
+
+// ---------------------------------------------------------------------------
+// A denial by the gate comes back as a decision, not as an error
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn a_gate_denial_is_a_200_decision_with_allowed_false() {
+    let mut req = valid_intent();
+    req["intent"]["counterparty_screened"] = json!(false);
+    let app = mattermost_bot::router(test_state());
+    let r = post(&app, "/propose", Some("Bearer test-secret"), &req.to_string()).await;
+    assert_eq!(r.status(), StatusCode::OK, "{}", String::from_utf8_lossy(&r.body));
+    let body = json_body(&r);
+    assert_eq!(body["decision"]["allowed"], false, "{body}");
+    assert_eq!(body["decision"]["layer"], "cedar", "{body}");
 }
