@@ -129,6 +129,9 @@ pub struct MarginEvent {
 pub enum EventError {
     /// The lake could not be opened or appended to.
     Io(std::io::Error),
+    /// The lake's kvlog refused to open: an I/O failure, a corrupt record or a torn tail. Kept whole so the
+    /// caller can tell a corrupt lake from a missing directory.
+    Kvlog(kleis::kvlog::KvlogError),
     /// The body was not valid JSON.
     Serialize(serde_json::Error),
 }
@@ -137,6 +140,7 @@ impl std::fmt::Display for EventError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             EventError::Io(e) => write!(f, "event lake io: {e}"),
+            EventError::Kvlog(e) => write!(f, "event lake: {e}"),
             EventError::Serialize(e) => write!(f, "event body serialize: {e}"),
         }
     }
@@ -160,7 +164,7 @@ impl EventPublisher {
     /// Open the lake at an explicit directory (used by tests, and by
     /// multi-tenant deployments that pin `HCOM_LEDGER` per tenant).
     pub fn open_at(dir: PathBuf) -> Result<Self, EventError> {
-        let kvlog = Kvlog::open(&dir, HCOM_COLLECTION).map_err(EventError::Io)?;
+        let kvlog = Kvlog::open(&dir, HCOM_COLLECTION).map_err(EventError::Kvlog)?;
         Ok(Self {
             lake: Mutex::new(kvlog),
             session_id: "margin".to_string(),

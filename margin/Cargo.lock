@@ -2733,6 +2733,7 @@ dependencies = [
  "serde_json",
  "sha3",
  "telos-client",
+ "telos-receipt",
  "tokio",
  "uuid",
 ]

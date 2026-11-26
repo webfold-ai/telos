@@ -9,6 +9,7 @@ use margin_events::EventPublisher;
 use margin_ledger::{AccountingClass, Currency, Dec, Event, EventType, Ledger, Realization};
 use margin_planner::{PlanError, Planner, SpendIntent};
 use margin_policy::{ActionProposal, AgentContext, Decision, PolicyEngine};
+use crate::room_receipts::RoomReceiptStore;
 use iotadb::memory::room::core::{RoomKind, RoomStore};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -490,13 +491,19 @@ impl<E: Executor> ControlPlane<E> {
             .and_then(serde_json::from_value::<telos_client::TelosDecisionReceipt>)
         {
             Ok(telos_receipt) => {
-                if let Err(e) = self.telos.persist_receipt(
-                    &mut self.telos_room,
-                    TELOS_ROOM_ID,
-                    &action_id.to_string(),
-                    &telos_receipt,
-                    now_unix(),
-                ) {
+                // `persist_receipt` is async; this loop is sync, so it takes the same one-shot runtime
+                // bridge as `gate` above.
+                let persisted = tokio::runtime::Builder::new_current_thread()
+                    .build()
+                    .expect("telos receipt persistence needs a one-shot runtime")
+                    .block_on(self.telos.persist_receipt(
+                        &mut RoomReceiptStore::new(&mut self.telos_room),
+                        TELOS_ROOM_ID,
+                        &action_id.to_string(),
+                        &telos_receipt,
+                        now_unix(),
+                    ));
+                if let Err(e) = persisted {
                     eprintln!("telos: receipt {action_id} persist failed: {e:?}");
                 }
             }

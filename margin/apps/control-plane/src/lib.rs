@@ -23,6 +23,7 @@ mod helpers;
 mod plane;
 mod port;
 mod receipt;
+pub mod room_receipts;
 mod arc_executor;
 
 pub use plane::ControlPlane;
