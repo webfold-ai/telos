@@ -15,7 +15,7 @@
 use margin_control_plane::{ControlPlane, ExecutionReport, Executor, Outcome};
 use margin_ledger::Ledger;
 use margin_planner::SpendIntent;
-use margin_policy::{AgentContext, Capability, PolicyEngine};
+use telos_policy::{AgentContext, Capability, PolicyEngine};
 use uuid::Uuid;
 
 const TENANT: &str = "11111111-1111-1111-1111-111111111111";
@@ -70,7 +70,7 @@ impl FakeExecutor {
 }
 
 impl Executor for FakeExecutor {
-    fn execute(&mut self, proposal: &margin_policy::ActionProposal) -> ExecutionReport {
+    fn execute(&mut self, proposal: &telos_policy::ActionProposal) -> ExecutionReport {
         self.calls.push(proposal.capability.name.clone());
         ExecutionReport {
             capability: proposal.capability.name.clone(),
@@ -88,16 +88,14 @@ impl Executor for FakeExecutor {
 }
 
 fn plane_with(executor: FakeExecutor) -> (ControlPlane<FakeExecutor>, Ledger) {
-    let engine = PolicyEngine::from_repo(&repo_root()).expect("policy sources parse");
-    let telos =
-        telos_client::TelosEngine::from_repo(&repo_root()).expect("telos policy sources parse");
+    let engine = PolicyEngine::margin().expect("policy sources parse");
     let telos_room_dir = std::env::temp_dir().join(format!(
         "margin-telos-test-{}-{:?}",
         std::process::id(),
         std::thread::current().id()
     ));
     let ledger = Ledger::new(TENANT.parse().unwrap());
-    let plane = ControlPlane::new(agent(), engine, executor, telos, &telos_room_dir);
+    let plane = ControlPlane::new(agent(), engine, executor, &telos_room_dir);
     (plane, ledger)
 }
 
@@ -312,14 +310,13 @@ fn refused_intents_still_emit_a_terminal_refusal() {
     let mut a = agent();
     a.earned_budget_available = margin_ledger::Dec(rust_decimal::Decimal::ZERO);
     a.bootstrap_budget_remaining = margin_ledger::Dec(rust_decimal::Decimal::ZERO);
-    let engine = margin_policy::PolicyEngine::from_repo(&repo_root()).expect("policy");
-    let telos = telos_client::TelosEngine::from_repo(&repo_root()).expect("telos");
+    let engine = telos_policy::PolicyEngine::margin().expect("policy");
     let room = std::env::temp_dir().join(format!(
         "margin-telos-refused-{}-{:?}",
         std::process::id(),
         std::thread::current().id()
     ));
-    let mut plane = ControlPlane::new(a, engine, FakeExecutor::verifiable(), telos, &room)
+    let mut plane = ControlPlane::new(a, engine, FakeExecutor::verifiable(), &room)
         .with_events(margin_events::EventPublisher::open_at(lake.clone()).expect("publisher"));
 
     let outcome = plane

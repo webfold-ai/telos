@@ -18,9 +18,29 @@ members = [
     "telos-agent",
     "telos-runtime",
     "telos-gate",
+    # margin: the autonomous P&L operator, merged into the telos workspace (MIGRATION.md step (b))
+    "margin/apps/control-plane",
+    "margin/services/ledger",
+    "margin/services/planner",
+    "margin/services/solvent",
+    "margin/services/mattermost-bot",
+    "margin/services/arc-adapter",
+    "margin/services/diligence",
+    "margin/services/evidence-dashboard",
+    "margin/services/attribution",
+    "margin/services/events",
+    "margin/services/research-agent",
+    "margin/supervisor",
+    "margin/crates/adapters",
+    "margin/crates/spend_rule",
+    "margin/tools/feedgen",
 ]
 # telos-gate-core is standalone (own [workspace]) so it builds and tests without resolving this one.
-exclude = ["telos-policy/vendor/**", "telos-agent/vendor/**", "telos-gate-core", "margin"]
+exclude = ["telos-policy/vendor/**", "telos-agent/vendor/**", "telos-gate-core"]
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [workspace.package]
 version = "0.1.0"

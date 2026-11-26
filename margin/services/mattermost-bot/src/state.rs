@@ -2,7 +2,7 @@
 
 use margin_ledger::{Dec, Ledger};
 use margin_planner::Planner;
-use margin_policy::{AgentContext, PolicyEngine};
+use telos_policy::{AgentContext, PolicyEngine};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use uuid::Uuid;
@@ -59,8 +59,7 @@ impl AppState {
         let webhook_secret =
             std::env::var("MM_WEBHOOK_SECRET").map_err(|_| "MM_WEBHOOK_SECRET is not set")?;
 
-        let policy_engine = PolicyEngine::from_repo(&repo_root)
-            .map_err(|e| format!("PolicyEngine::from_repo: {e}"))?;
+        let policy_engine = PolicyEngine::margin().map_err(|e| format!("PolicyEngine::margin: {e}"))?;
 
         let bootstrap = std::env::var("AGENT_BOOTSTRAP_BUDGET").unwrap_or_else(|_| "50.00".into());
         let earned = std::env::var("AGENT_EARNED_BUDGET").unwrap_or_else(|_| "0.00".into());
