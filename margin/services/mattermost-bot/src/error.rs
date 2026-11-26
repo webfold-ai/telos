@@ -1,7 +1,8 @@
-//! Typed error types returned by each endpoint handler.
+//! Typed error types returned by each endpoint handler, and the JSON response helper.
 
-use axum::{http::StatusCode, response::IntoResponse, Json};
+use serde::Serialize;
 use serde_json::json;
+use servelet_core::{Response, StatusCode};
 
 /// API error shapes returned as JSON.
 #[derive(Debug)]
@@ -18,15 +19,41 @@ pub enum ApiError {
     Internal(String),
 }
 
-impl IntoResponse for ApiError {
-    fn into_response(self) -> axum::response::Response {
-        let (status, msg) = match &self {
-            Self::Unauthorized(m) => (StatusCode::UNAUTHORIZED, m.clone()),
-            Self::BadRequest(m) => (StatusCode::BAD_REQUEST, m.clone()),
-            Self::NotFound(m) => (StatusCode::NOT_FOUND, m.clone()),
-            Self::PolicyRejected(m) => (StatusCode::UNPROCESSABLE_ENTITY, m.clone()),
-            Self::Internal(m) => (StatusCode::INTERNAL_SERVER_ERROR, m.clone()),
+/// A JSON body with its status. A value that cannot be serialised is a 500, never an empty 200.
+pub fn json_response<T: Serialize>(status: StatusCode, value: &T) -> Response {
+    match serde_json::to_vec(value) {
+        Ok(body) => Response::new(status, body).with_header("content-type", "application/json"),
+        Err(e) => Response::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!(r#"{{"error":"response could not be serialised: {e}"}}"#),
+        )
+        .with_header("content-type", "application/json"),
+    }
+}
+
+impl ApiError {
+    /// The status this error answers with.
+    pub fn status(&self) -> StatusCode {
+        match self {
+            Self::Unauthorized(_) => StatusCode::UNAUTHORIZED,
+            Self::BadRequest(_) => StatusCode::BAD_REQUEST,
+            Self::NotFound(_) => StatusCode::NOT_FOUND,
+            // 422 Unprocessable Entity; servelet names no constant for it.
+            Self::PolicyRejected(_) => StatusCode::from_u16(422).expect("422 is a valid status"),
+            Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        }
+    }
+
+    /// `{"error": "<message>"}` with this error's status.
+    pub fn into_response(self) -> Response {
+        let status = self.status();
+        let msg = match self {
+            Self::Unauthorized(m)
+            | Self::BadRequest(m)
+            | Self::NotFound(m)
+            | Self::PolicyRejected(m)
+            | Self::Internal(m) => m,
         };
-        (status, Json(json!({ "error": msg }))).into_response()
+        json_response(status, &json!({ "error": msg }))
     }
 }
