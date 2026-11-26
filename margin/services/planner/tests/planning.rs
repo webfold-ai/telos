@@ -7,7 +7,7 @@
 //! honesty so the policy engine never sees a proposal we already knew was dead.
 
 use margin_ledger::Dec;
-use margin_policy::{AgentContext, Capability, PolicyEngine};
+use telos_policy::{AgentContext, Capability, PolicyEngine};
 use margin_planner::{PlanError, Planner, SpendIntent};
 
 const TENANT: &str = "11111111-1111-1111-1111-111111111111";
@@ -48,10 +48,10 @@ fn repo_root() -> std::path::PathBuf {
 // The headline test: a planned proposal actually passes the real policy stack.
 #[test]
 fn planned_proposal_is_authorizable_end_to_end() {
-    let engine = PolicyEngine::from_repo(&repo_root()).expect("policy sources parse");
+    let engine = PolicyEngine::margin().expect("policy sources parse");
     let planner = Planner::new(agent(), &engine);
     let proposal = planner.plan(intent()).expect("plannable");
-    let decision = engine.authorize(&agent(), &proposal);
+    let decision = engine.authorize_blocking(&agent(), &proposal);
     assert!(decision.allowed, "planner produced a proposal the stack denies: {}", decision.reason);
     // Solvency arithmetic is honest, not aspirational. worst_case_cash_after
     // is the treasury AFTER the action: (bootstrap + earned) − worst-case cost.
@@ -64,7 +64,7 @@ fn planned_proposal_is_authorizable_end_to_end() {
 // Solvency first: a plan that would breach the 10 USDC reserve never gets made.
 #[test]
 fn refuses_reserve_breach() {
-    let engine = PolicyEngine::from_repo(&repo_root()).unwrap();
+    let engine = PolicyEngine::margin().unwrap();
     let planner = Planner::new(agent(), &engine);
     let mut i = intent();
     i.purpose = "settlement".into(); // cap 50.00 — so the reserve gate is what fires
@@ -78,7 +78,7 @@ fn refuses_reserve_breach() {
 // No negative- or zero-floor P&L proposals — the gate would deny anyway.
 #[test]
 fn refuses_nonpositive_lower_bound_profit() {
-    let engine = PolicyEngine::from_repo(&repo_root()).unwrap();
+    let engine = PolicyEngine::margin().unwrap();
     let planner = Planner::new(agent(), &engine);
     let mut i = intent();
     i.expected_revenue_low = d("0.44"); // exactly break-even at worst case
@@ -91,7 +91,7 @@ fn refuses_nonpositive_lower_bound_profit() {
 // Cedar allowlists attribution methods; don't emit what it will reject.
 #[test]
 fn refuses_unknown_attribution_method() {
-    let engine = PolicyEngine::from_repo(&repo_root()).unwrap();
+    let engine = PolicyEngine::margin().unwrap();
     let planner = Planner::new(agent(), &engine);
     let mut i = intent();
     i.attribution_method = "vibes".into();
@@ -104,7 +104,7 @@ fn refuses_unknown_attribution_method() {
 // JDM per-action cap is a planning constraint, not just an authorization one.
 #[test]
 fn refuses_spend_above_per_action_cap() {
-    let engine = PolicyEngine::from_repo(&repo_root()).unwrap();
+    let engine = PolicyEngine::margin().unwrap();
     let planner = Planner::new(agent(), &engine);
     let mut i = intent();
     i.estimated_cost_nominal = d("0.60"); // worst 0.66 > 0.50 research cap
@@ -117,7 +117,7 @@ fn refuses_spend_above_per_action_cap() {
 // Cedar requires stop conditions + rollback for paid capabilities.
 #[test]
 fn refuses_missing_stop_conditions_or_rollback() {
-    let engine = PolicyEngine::from_repo(&repo_root()).unwrap();
+    let engine = PolicyEngine::margin().unwrap();
     let planner = Planner::new(agent(), &engine);
     let mut i = intent();
     i.stop_conditions = vec![];
@@ -130,7 +130,7 @@ fn refuses_missing_stop_conditions_or_rollback() {
 // Money rule: decimal arithmetic only, worst case = nominal × factor, 2dp HALF_UP.
 #[test]
 fn worst_case_cost_is_exact_decimal_arithmetic() {
-    let engine = PolicyEngine::from_repo(&repo_root()).unwrap();
+    let engine = PolicyEngine::margin().unwrap();
     let planner = Planner::new(agent(), &engine);
     let mut i = intent();
     // settlement band (per-action cap 50.00) so the rounding proof below is

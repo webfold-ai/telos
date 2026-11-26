@@ -437,63 +437,61 @@ time.
 - Not done: any `cargo check` or `cargo build` of `telos-runtime` or its bin
   (blocked by `sangsec`), and the `run.sh` gate (needs charon, aeneas and lake).
 
-## Step (b) — margin into telos (2026-11-26)
+## Step (b) — margin merged into telos (2026-11-26)
 
-Source: `webfold-ai/peregrine-agent` master `121a10e9`, `crates/margin/` (a nested workspace: 16 crates, its own
-`Cargo.lock`, excluded from the peregrine-agent parent). margin had been imported into peregrine-agent on
-2026-10-23 from `Ptyktos/margin` @ `031339d` with its history.
+margin (the autonomous P&L operator on Circle Arc) is not a separate product beside telos: its policy gate *is*
+telos's, and it ran that gate twice. Step (b) first moved margin in whole (telos#19), then merged it (this change).
 
-| old path | new path |
-|---|---|
-| `peregrine-agent:crates/margin/**` (306 files) | `telos:margin/**` |
-| `peregrine-agent:docs/margin-in-the-harness.md` | `telos:margin/docs/margin-in-the-harness.md` |
-| `peregrine-agent:.github/workflows/margin-dashboard-export.yml` | `telos:.github/workflows/margin-dashboard-export.yml` (paths `crates/margin` to `margin`) |
+Source: `webfold-ai/peregrine-agent` master `121a10e9`, `crates/margin/` (16 crates, 306 files), imported into
+peregrine-agent on 2026-10-23 from `Ptyktos/margin` @ `031339d`. History: `git subtree add` of `git subtree
+split --prefix=crates/margin` (123 commits), plus two commits that bring `margin/` to exactly peregrine-agent
+master (the split misses post-import edits and four files from the history rewrite).
 
-History: `git subtree add --prefix=margin` of `git subtree split --prefix=crates/margin` (123 commits, tip
-`e0da0a7c`). The split carries margin's original commits but not the edits peregrine-agent made after importing
-it, nor four files from the history rewrite (`apps/evidence-dashboard/package.json`,
-`docs/GROK-CONDUIT-AIGATEWAY-TELOS-MEMORYFOLD-CARETAKERD-PTYKTOSAPI.md`, `docs/INVESTOR-PRIMER.md`,
-`docs/KNOWN-ISSUES-2026-10-23.md`). Two follow-up commits bring `margin/` byte for byte to peregrine-agent master.
-`git log` on the merge shows the original history; it does not follow the new prefix, so use
-`git log --follow -- margin/<path>` or look at the second parent.
+### What was redundant, and is gone
 
-### What changed
+| margin had | telos has | now |
+|---|---|---|
+| `margin-policy` (`services/policy`, 925 lines): Cedar, a hand-parsed "ZEN" table whose `decisions[].logic` blocks were never evaluated, P&L gate | `telos-policy`: the same Cedar and P&L logic ("unchanged from margin's `services/policy`"), plus a real `zen-engine` JDM evaluation and a content-hashed receipt | **deleted**; every dependent uses `telos-policy` |
+| `margin_ledger::Dec` (`decimal.rs`) | `telos_policy::Dec` | identical byte for byte; `margin-ledger` re-exports telos's, so there is one money type |
+| `policies/cedar/margin.cedar` | `telos-policy/policies/cedar/margin.cedar` | identical; margin's copy **deleted**; telos embeds it (`MARGIN_CEDAR`, `PolicyEngine::margin()`) so no caller needs a repo-root path |
+| the control plane's own gate, then `telos_client`'s identical gate, behind four `to_telos_*` type converters | | **one gate**; the converters and `telos-client` dependency are gone |
+| four policy test files (`policy_matrix`, `cedar_parse`, `cedar_variants`, `cedar_diag`) | | moved to `telos-policy/tests/margin_*.rs` |
 
-- `margin` is its own nested workspace with its own `Cargo.lock`, **excluded** from the telos root workspace
-  (`exclude = [..., "margin"]`). Build it with `cargo test --manifest-path margin/Cargo.toml --workspace`.
-- `telos-client` is a path dependency on the sibling crate, no longer a git pin of `Ptyktos/telos` `d0e72da`.
-- `kleis` comes from `webfold-ai/iotadb` (`auth/kleis`); `Ptyktos/kleis` no longer exists. `margin-events` now
-  carries the kvlog's own error (`EventError::Kvlog(KvlogError)`: I/O, corrupt record, torn tail) instead of
-  flattening it to `io::Error`, which no longer type-checks.
-- `telos-client::persist_receipt` is async and takes a `telos_receipt::store::ReceiptStore`. margin's control
-  plane passed a memoryfold `RoomStore`. `margin-control-plane` gains `room_receipts::RoomReceiptStore`, an adapter
-  that implements the trait over `RoomStore` and forwards each call, and `plane.rs` bridges to it with the same
-  one-shot runtime it already used for `gate`. Receipts still land in the same room. A drawer id is the
-  `RoomStore`'s BLAKE3 address, not `telos_receipt::store::content_address` (SHA3-256); `persist_receipt` does
-  not read its form.
+### What was added to telos-policy so margin could use it
+
+- `PolicyEngine::spend_band(purpose)` and `SpendBand`: margin's planner refuses a spend at planning time from the
+  band; telos had no accessor. The caps are parsed from the same JDM table the ZEN layer evaluates, and a test
+  evaluates a spend at the reported cap (passes) and above it (refused).
+- `PolicyEngine::authorize_blocking`: for synchronous callers; margin's loop is synchronous and telos's
+  `authorize` is async.
+- `PolicyEngine::margin()` and `MARGIN_CEDAR`.
+
+### Other changes
+
+- margin's 15 remaining crates are **members of the telos workspace** (one `Cargo.lock`); the nested workspace,
+  its `Cargo.toml` and its `Cargo.lock` are deleted.
+- `margin-events` carries the kvlog's own error (`EventError::Kvlog`); `kleis` now comes from `iotadb`.
+- `margin-control-plane` files receipts through `telos_receipt::persist_receipt` with `RoomReceiptStore`, an
+  adapter over iotaDB's `RoomStore`. A drawer id is the `RoomStore`'s BLAKE3 address, not telos's SHA3-256.
+- `margin-diligence` reads the Cedar policy from `telos_policy::MARGIN_CEDAR`, no longer from candidate file paths.
+- The mattermost-bot handler runs authorization on a blocking thread: telos's `authorize` future is not `Send`
+  (the ZEN evaluator is not), so it cannot be awaited inside an axum handler.
+- The bot's `/propose` response now serialises telos's `Decision`: `policy_versions` is a list of pairs and
+  there is a new `receipt_hash` field.
+- `.github/workflows/margin-dashboard-export.yml` and `margin/docs/margin-in-the-harness.md` moved here from
+  peregrine-agent.
 
 ### Verification
 
-- `cargo check --manifest-path margin/Cargo.toml --workspace --all-targets`: finished, no errors.
-- `cargo test --manifest-path margin/Cargo.toml --workspace`: **222 passed, 0 failed, 3 ignored** (51 test
-  suites), on the build box.
-- The adapter has 4 tests (`apps/control-plane/tests/room_receipts.rs`). Negative controls, each on the clean
-  tree and restored after: reading a drawer body back as empty fails the round-trip test; returning decisions in
-  table order instead of oldest first fails the ordering test (after the first version of that test turned out
-  not to discriminate and was rewritten with timestamps 9 and 10).
-- `margin/.github/workflows/dashboard.yml` stays inert inside `margin/`; GitHub only runs workflows at the repo
-  root, so `.github/workflows/margin-dashboard-export.yml` is the one that runs. It was not run.
+See the numbers in the pull request; they are not repeated here so this file does not go stale.
 
 ### Not done
 
-- `margin/apps/marketing` (50 files, Node) and `margin/apps/evidence-dashboard` (Node) came across unchanged and
-  were not built.
-- margin's docs still say `crates/margin/...` and `Ptyktos/...` in places; they are historical records and were
-  left as written, apart from `docs/margin-in-the-harness.md`, which has a note at the top.
-- `telos-runtime`'s `intent` binary did not compile on telos main (a non-exhaustive match on
-  `LaunchRoute::Orca` in `telos-runtime/src/bin/intent/fleet_cmd.rs:625`). Fixed in #20: `cargo check -p
-  telos-runtime --all-targets` finishes; `cargo test -p telos-runtime` gives 304 passed and 18 failed, the 18
-  environmental (no interpreter on the build box for 15 oracle tests; the host disk-floor guard for 3 launch
-  tests), not run elsewhere. margin does not depend on `telos-runtime`.
-- The old copy in `peregrine-agent` (`crates/margin/`, the workflow, the doc) is removed in a separate
-  peregrine-agent change after this merges.
+- `margin/apps/marketing` and `margin/apps/evidence-dashboard` (Node) were not built; the dashboard workflow was
+  not run.
+- margin's docs still say `margin-policy`, `crates/margin` and `Ptyktos/...` in places; they are historical
+  records and were left as written.
+- `margin/rules/jdm/commercial-rules.json` (margin's table, with a `vendor_terms` table the policy engine never
+  read) is still there; telos's spend bands live in `telos-policy/src/spend_bands.jdm.json`. Nothing was merged
+  between them because nothing was found reading `commercial-rules.json` after the policy crate went.
+- The `telos-runtime` `intent` binary fix (#20) and its 18 environmental test failures are recorded under step (a).
