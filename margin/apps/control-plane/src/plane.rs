@@ -8,12 +8,11 @@ use crate::receipt::{
 use margin_events::EventPublisher;
 use margin_ledger::{AccountingClass, Currency, Dec, Event, EventType, Ledger, Realization};
 use margin_planner::{PlanError, Planner, SpendIntent};
-use margin_policy::{ActionProposal, AgentContext, Decision, PolicyEngine};
+use telos_policy::{ActionProposal, AgentContext, Decision, PolicyEngine};
 use crate::room_receipts::RoomReceiptStore;
 use iotadb::memory::room::core::{RoomKind, RoomStore};
 use serde_json::Value;
 use std::collections::HashMap;
-use telos_client::{TelosActionProposal, TelosAgentContext, TelosEngine};
 use uuid::Uuid;
 
 /// Every Telos decision/receipt for this control plane lands in one room.
@@ -33,52 +32,6 @@ fn ensure_telos_room(store: &mut RoomStore) {
     }
 }
 
-/// `margin_ledger::Dec` and `telos_policy::Dec` are structurally identical
-/// (Telos's copy was moved verbatim from `services/ledger/src/decimal.rs`)
-/// but nominally distinct Rust types, one per crate -- convert via the
-/// canonical decimal string both already agree on.
-fn to_telos_dec(d: Dec) -> telos_client::TelosDec {
-    telos_client::TelosDec::from_strict(&d.to_canonical_string())
-        .unwrap_or(telos_client::TelosDec::ZERO)
-}
-
-fn to_telos_agent(agent: &AgentContext) -> TelosAgentContext {
-    TelosAgentContext {
-        tenant_id: agent.tenant_id.clone(),
-        earned_budget_available: to_telos_dec(agent.earned_budget_available),
-        bootstrap_budget_remaining: to_telos_dec(agent.bootstrap_budget_remaining),
-    }
-}
-
-fn to_telos_capability(cap: &margin_policy::Capability) -> telos_client::TelosCapability {
-    telos_client::TelosCapability {
-        name: cap.name.clone(),
-        side_effects: cap.side_effects.clone(),
-        max_unit_cost: to_telos_dec(cap.max_unit_cost),
-    }
-}
-
-fn to_telos_proposal(proposal: &ActionProposal) -> TelosActionProposal {
-    TelosActionProposal {
-        capability: to_telos_capability(&proposal.capability),
-        purpose: proposal.purpose.clone(),
-        estimated_cost_worst_case: to_telos_dec(proposal.estimated_cost_worst_case),
-        lower_bound_profit: to_telos_dec(proposal.lower_bound_profit),
-        maximum_loss: to_telos_dec(proposal.maximum_loss),
-        protected_reserve: to_telos_dec(proposal.protected_reserve),
-        worst_case_cash_after: to_telos_dec(proposal.worst_case_cash_after),
-        attribution_method: proposal.attribution_method.clone(),
-        has_stop_conditions: proposal.has_stop_conditions,
-        has_rollback: proposal.has_rollback,
-        counterparty_screened: proposal.counterparty_screened,
-        evidence_ids: proposal
-            .evidence_ids
-            .iter()
-            .map(|id| id.to_string())
-            .collect(),
-    }
-}
-
 /// The control plane: owns agent context, the policy engine, the executor
 /// port, and the append-only receipt log.
 pub struct ControlPlane<E: Executor> {
@@ -88,12 +41,10 @@ pub struct ControlPlane<E: Executor> {
     receipts: Vec<DecisionReceipt>,
     /// action_id → receipt index; the idempotency boundary.
     seen_actions: HashMap<Uuid, usize>,
-    /// Telos: an additional gate after margin's own Cedar→ZEN→P&L stack
-    /// (strictly additive, never loosens what the stack above already
-    /// decided), and durable receipt persistence through `telos_room` --
+    /// Durable receipt persistence through `telos_room` (the decision receipt
+    /// is telos's, filed by `telos_receipt::persist_receipt`) --
     /// `self.receipts` stays this process's in-memory idempotency index,
     /// it was never the durable store.
-    telos: TelosEngine,
     telos_room: RoomStore,
     /// Optional state-transition publisher. `None` (the default) keeps the
     /// plane's behaviour unchanged: a missing or unwritable lake degrades the
@@ -109,7 +60,6 @@ impl<E: Executor> ControlPlane<E> {
         agent: AgentContext,
         engine: PolicyEngine,
         executor: E,
-        telos: TelosEngine,
         telos_room_dir: &std::path::Path,
     ) -> Self {
         let mut telos_room = RoomStore::open(telos_room_dir.to_path_buf());
@@ -121,7 +71,6 @@ impl<E: Executor> ControlPlane<E> {
             receipts: Vec::new(),
             seen_actions: HashMap::new(),
             events: None,
-            telos,
             telos_room,
         }
     }
@@ -197,7 +146,9 @@ impl<E: Executor> ControlPlane<E> {
         };
 
         // ---- AUTHORIZE: Cedar → ZEN → P&L (default deny) ----
-        let decision = self.engine.authorize(&self.agent, &proposal);
+        // One gate: `telos_policy::PolicyEngine`. margin used to run its own copy of this stack and then ask
+        // telos's identical one a second time; the two were merged.
+        let decision = self.engine.authorize_blocking(&self.agent, &proposal);
         self.emit(
             action_id,
             "authorized",
@@ -209,31 +160,6 @@ impl<E: Executor> ControlPlane<E> {
         if !decision.allowed {
             return Ok(Outcome::Refused {
                 reason: format!("[{:?}] {}", decision.layer, decision.reason),
-            });
-        }
-
-        // ---- Telos: an additional gate, strictly after margin's own stack
-        // already allowed (can only turn this specific allow into a deny,
-        // never the reverse -- same posture as syndesi's integration).
-        // Phase 1's `telos_policy::Decision` is a plain allow/deny (no
-        // AskHuman case exists yet -- that's telos-core's Phase 2 shape),
-        // so there is no interactive-approval path to convert here: margin's
-        // "never ask a human per-action, only the emergency stop" posture
-        // (per the intent doc's own non-goal, and margin's real
-        // `supervisor::stop_flag()` primitive) is already satisfied by Telos
-        // having nothing but allow/deny to offer in this phase.
-        let telos_agent = to_telos_agent(&self.agent);
-        let telos_proposal = to_telos_proposal(&proposal);
-        let telos_decision = tokio::runtime::Builder::new_current_thread()
-            .build()
-            .expect("telos gate needs a one-shot runtime")
-            .block_on(self.telos.gate(&telos_agent, &telos_proposal));
-        if !telos_decision.allowed {
-            return Ok(Outcome::Refused {
-                reason: format!(
-                    "[telos:{:?}] {}",
-                    telos_decision.layer, telos_decision.reason
-                ),
             });
         }
 
@@ -422,7 +348,7 @@ impl<E: Executor> ControlPlane<E> {
         let tenant: Uuid = self.agent.tenant_id.parse().unwrap_or_else(|_| Uuid::nil());
         let mut rule_versions: HashMap<String, String> = HashMap::new();
         rule_versions.insert("constraint_engine_version".into(), "0.1.0".into());
-        for (k, v) in &decision.policy_versions {
+        for (k, v) in decision.policy_versions.iter() {
             rule_versions.insert(k.clone(), v.clone());
         }
         if let Some(zen) = rule_versions.remove("zen") {
@@ -488,7 +414,7 @@ impl<E: Executor> ControlPlane<E> {
         // idempotency index above it, which is why `self.receipts.push`
         // happens first and unconditionally.
         match serde_json::to_value(&receipt)
-            .and_then(serde_json::from_value::<telos_client::TelosDecisionReceipt>)
+            .and_then(serde_json::from_value::<telos_receipt::DecisionReceipt>)
         {
             Ok(telos_receipt) => {
                 // `persist_receipt` is async; this loop is sync, so it takes the same one-shot runtime
@@ -496,7 +422,7 @@ impl<E: Executor> ControlPlane<E> {
                 let persisted = tokio::runtime::Builder::new_current_thread()
                     .build()
                     .expect("telos receipt persistence needs a one-shot runtime")
-                    .block_on(self.telos.persist_receipt(
+                    .block_on(telos_receipt::persist_receipt(
                         &mut RoomReceiptStore::new(&mut self.telos_room),
                         TELOS_ROOM_ID,
                         &action_id.to_string(),

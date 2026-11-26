@@ -16,7 +16,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 
 margin-planner = { path = "../planner" }
-margin-policy  = { path = "../policy" }
+telos-policy = { path = "../../../telos-policy" }
 margin-ledger  = { path = "../ledger" }
 
 [dev-dependencies]

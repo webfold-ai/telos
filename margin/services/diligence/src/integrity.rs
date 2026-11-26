@@ -448,13 +448,8 @@ fn read_repo_file(candidates: &[&str]) -> Option<String> {
         .find_map(|p| std::fs::read_to_string(p).ok())
 }
 
-/// Load the Cedar policy set (including the publish section) from the repo.
+/// Load margin's Cedar policy set (including the publish section). It is telos-policy's embedded copy: there is
+/// one policy file, and it is read at build time, so it cannot be unreadable at run time.
 fn load_margin_cedar() -> Result<cedar_policy::PolicySet, String> {
-    let src = read_repo_file(&[
-        "policies/cedar/margin.cedar",
-        "../policies/cedar/margin.cedar",
-        "../../policies/cedar/margin.cedar",
-    ])
-    .ok_or_else(|| "policies/cedar/margin.cedar unreadable from any candidate path".to_string())?;
-    cedar_policy::PolicySet::from_str(&src).map_err(|e| format!("cedar parse: {e}"))
+    cedar_policy::PolicySet::from_str(telos_policy::MARGIN_CEDAR).map_err(|e| format!("cedar parse: {e}"))
 }

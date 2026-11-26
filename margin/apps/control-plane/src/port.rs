@@ -2,7 +2,7 @@
 
 use crate::receipt::ToolInvoked;
 use margin_ledger::Dec;
-use margin_policy::ActionProposal;
+use telos_policy::ActionProposal;
 use serde::{Deserialize, Serialize};
 
 /// What one execution produced.

@@ -10,7 +10,7 @@ use cedar_policy::{Decision, Entities, Entity, EntityUid, Request, RestrictedExp
 use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 
-const POLICY_SRC: &str = include_str!("../../../policies/cedar/margin.cedar");
+const POLICY_SRC: &str = include_str!("../policies/cedar/margin.cedar");
 
 fn rx(s: String) -> RestrictedExpression {
     RestrictedExpression::new_string(s)

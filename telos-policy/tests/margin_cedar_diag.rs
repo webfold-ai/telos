@@ -8,7 +8,7 @@ use cedar_policy::{Entities, Entity, EntityUid, Request, RestrictedExpression};
 #[test]
 fn isolate_deny() {
     let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let policy_path = manifest_dir.join("../../policies/cedar/margin.cedar");
+    let policy_path = manifest_dir.join("policies/cedar/margin.cedar");
     let full_policy = std::fs::read_to_string(&policy_path)
         .unwrap_or_else(|_| panic!("Failed to read cedar policy from {:?}", policy_path));
 

@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 /// The treasury snapshot shape exposed to the policy engine.
 ///
-/// Mirrors `margin_policy::AgentContext` fields exactly so the policy engine
+/// Mirrors `telos_policy::AgentContext` fields exactly so the policy engine
 /// does not need to know about ledger internals.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TreasurySnapshot {

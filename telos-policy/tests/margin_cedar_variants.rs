@@ -35,7 +35,7 @@ permit (principal: Agent, action in [Action::"invoke"], resource: Capability) wh
 "#);
     // D: current repo file verbatim (the actual failure)
     let src = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../policies/cedar/margin.cedar")
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("policies/cedar/margin.cedar")
     ).unwrap();
     try_parse("D repo file verbatim", &src);
 }

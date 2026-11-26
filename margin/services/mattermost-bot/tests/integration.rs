@@ -8,7 +8,7 @@ use axum::{
     http::{Request, StatusCode},
 };
 use margin_ledger::{AccountingClass, Currency, Dec, Event, EventType, Realization};
-use margin_policy::{AgentContext, PolicyEngine};
+use telos_policy::{AgentContext, PolicyEngine};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -30,7 +30,7 @@ fn test_state() -> AppState {
         .unwrap()
         .to_path_buf();
 
-    let policy_engine = PolicyEngine::from_repo(&repo_root).expect("failed to load policy engine");
+    let policy_engine = PolicyEngine::margin().expect("failed to load policy engine");
 
     let agent = AgentContext {
         tenant_id: "00000000-0000-0000-0000-000000000000".into(),
