@@ -1,3 +1,7 @@
+> **Moved 2026-11-26 from `webfold-ai/peregrine-agent` `crates/margin` into `webfold-ai/telos` `margin/`, history preserved.**
+> It is a nested Cargo workspace with its own `Cargo.lock`, excluded from the telos root workspace; build it with
+> `cd margin && cargo test --workspace`. `telos-client` is a path dependency on the sibling crate; `kleis` comes from `iotadb`.
+>
 > **Migrated from Ptyktos/margin @ 031339d on 2026-10-23; the old repo is retired.**
 > This directory is the whole margin repository, subsumed into
 > `Ptyktos/ptyktos-coding-agent` with its 117 commits preserved under
