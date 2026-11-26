@@ -118,7 +118,7 @@ for what "assurance" means at any instant.
 | **Bench / governance** | `ptyktos-governance-check` (webfold-bench PR #4) + `ptyktos-evals` | DoD gates; the second CI gate per repo | Margin ships these as its release gates (no override). |
 | **Human front-ends** | `ptyktos-coding-agent` (TUI + MCP host) + `autonoma-gui` (Rakazo — desktop/web/mobile teammate surface) | The human's eyes on Margin's work | The user said "viod + zeron" — those aren't Ptyktos repo names; the actual Ptyktos GUIs are `ptyktos-coding-agent` (TUI) and `autonoma-gui` (Rakazo, the desktop/web/mobile teammate UI). The user is steering toward both being the human-facing surfaces for Margin. |
 | **Tasmanian Cloud (commercial)** | `tasmanian-cloud/` | Sovereign hosting product (Proxmox + BinaryLane) | Margin's hosting substrate for customer deployments. |
-| **Backend substrate** | `biota` (+ `appfold`) + `bedrock` + `sangdb` + `hashtrinity` + `apeiron` | The Rust stack Margin stands on | The user said **backend Rust is "drivial"** because biota + appfold + sangdb + hashtrinity + apeiron already carry it. The Margin work is wiring + policy + state machine + ontology, not new Rust. |
+| **Backend substrate** | `biota` (+ `appfold`) + `bedrock` + `sangdb` + `wirefold` + `apeiron` | The Rust stack Margin stands on | The user said **backend Rust is "drivial"** because biota + appfold + sangdb + wirefold + apeiron already carry it. The Margin work is wiring + policy + state machine + ontology, not new Rust. |
 
 The 11 input repos that the unified-ops spec consolidates (kaneo,
 operately, faved.to, open-mercato/cezar, alphaXiv/OpenResearch,
@@ -299,7 +299,7 @@ The story Margin tells, in the one paragraph that the founder reads:
 > outcome is reconciled against Formance + Hyperswitch + Circle Arc,
 > and every state transition is a `conduit::event` that any agent or
 > human can subscribe to via MCP / Slack / email / webhook. The
-> substrate is sovereign — biota, sangdb, hashtrinity, apeiron,
+> substrate is sovereign — biota, sangdb, wirefold, apeiron,
 > bedrock — and the operating loop is: DISCOVER → PACKAGE → MARKET
 > → SCREEN → SETTLE → PROVISION → EXECUTE → VERIFY → ATTRIBUTE →
 > RECONCILE → REINVEST.
@@ -320,7 +320,7 @@ test, the policy gate). Both are first-class.
 
 - **No new Ptyktos substrate repos.** Every repo named (margin,
   intent, telos, ferrousgate, webfold, superdocuments, corpusforge,
-  pii-svc, sangsec, workfold, workflow-worker, sangdb, hashtrinity,
+  pii-svc, sangsec, workfold, workflow-worker, sangdb, wirefold,
   apeiron, biota, appfold, conduit, ai-gateway, service-twin,
   domain-ontologies, memoryfold, kleis, ptyktos-coding-agent,
   autonoma-gui, tasmanian-cloud) ships today.

@@ -72,7 +72,7 @@ GATE:    cargo test --no-default-features → all tests green
 
 The `fold-*` features are **optional and disabled by default**. The public CI build uses `--no-default-features` and ships without fold integrations. Swap plan:
 
-- `fold-memory`: when `hashtrinity`/memoryfold deps go public → flip feature flag
+- `fold-memory`: when `wirefold`/memoryfold deps go public → flip feature flag
 - `fold-web`: when `transcode`/ruler deps go public → swap `path = "../../references/webfold"` for the public github mirror
 - `fold-auto`: when `autofold-standalone` github.com/Ptyktos/autofold-standalone is public → add as git dep
 

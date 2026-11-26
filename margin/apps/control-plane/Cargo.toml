@@ -3,7 +3,7 @@ name = "margin-control-plane"
 version = "0.1.0"
 edition = "2021"
 description = "Control plane for Margin: owns the OBSERVE→…→EXECUTE→VERIFY loop. Plans via margin-planner, authorizes via margin-policy, executes via the Executor port (arc-adapter in prod), verifies external state, posts to the ledger, and emits keccak256-hashed decision receipts. Never authorizes anything itself."
-license = "MIT"
+license = "Apache-2.0"
 
 [dependencies]
 margin-ledger = { path = "../../services/ledger" }
@@ -22,7 +22,7 @@ hex = "0.4"
 # first external git dependency: every other margin-internal crate today is a
 # workspace `path` dependency.
 telos-client = { git = "https://github.com/Ptyktos/telos", rev = "d0e72da532159566703e12e632c341eb2e629696" }
-memoryfold = { git = "https://gitlab.tas.twn.network/twn/ptyktos/memoryfold.git", rev = "9c5aabea98d17f69da0d137c429b3e848859a4cd" }
+iotadb = { git = "https://github.com/webfold-ai/iotadb" }
 # run_intent_for bridges to TelosEngine::gate (async) from margin's currently-
 # fully-sync control-plane loop. No existing runtime anywhere in this crate's
 # call chain (confirmed: no #[tokio::test], no tokio dep before this) -- a

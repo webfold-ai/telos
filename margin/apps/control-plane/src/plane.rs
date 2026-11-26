@@ -9,7 +9,7 @@ use margin_events::EventPublisher;
 use margin_ledger::{AccountingClass, Currency, Dec, Event, EventType, Ledger, Realization};
 use margin_planner::{PlanError, Planner, SpendIntent};
 use margin_policy::{ActionProposal, AgentContext, Decision, PolicyEngine};
-use memoryfold::room::core::{RoomKind, RoomStore};
+use iotadb::memory::room::core::{RoomKind, RoomStore};
 use serde_json::Value;
 use std::collections::HashMap;
 use telos_client::{TelosActionProposal, TelosAgentContext, TelosEngine};

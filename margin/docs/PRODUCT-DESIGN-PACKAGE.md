@@ -93,7 +93,7 @@ see).
    bound — all machine-checked in Lean 4 (`webfold/proof/`,
    `webfold-view/proof/`).
 4. **Identity you control.** `aim` NHI + `wimse` SPIFFE/WIMSE identity
-   + `hashtrinity-crypto` PQC. Not a single vendor's auth model —
+   + `wirefold-crypto` PQC. Not a single vendor's auth model —
    the user's identity substrate is theirs.
 5. **Provenance you can audit.** Every action is a `conduit::event`
    with a stable URI; every state transition is a `workfold::WorkOrder`
@@ -152,7 +152,7 @@ Margin service (margin/services/margin/)        ← the headline product
    │     ├── kleis AOF (append-only per-agent state)
    │     ├── sangdb SQLite (ontology-backed persistent store)
    │     ├── aim NHI + wimse SPIFFE/WIMSE identity
-   │     └── hashtrinity-crypto PQC layer
+   │     └── wirefold-crypto PQC layer
    │
    ├── intent (research mode — "what changed, what to do")   ← the research agent
    │     ├── intent-core (pure Rust RRSI method)
@@ -202,9 +202,9 @@ conduit::event (durable per-state-transition event log)
 ```
 
 The four wire layers — **policy (telos)**, **provenance (workfold)**,
-**memory (memoryfold + aim + wimse + hashtrinity-crypto)**, **events
+**memory (memoryfold + aim + wimse + wirefold-crypto)**, **events
 (conduit)** — wrap every action Margin takes. The Rust substrate
-(biota + appfold + sangdb + hashtrinity + apeiron + bedrock) is
+(biota + appfold + sangdb + wirefold + apeiron + bedrock) is
 **invisible** to the founder but **load-bearing** for every wire.
 
 ---
@@ -221,7 +221,7 @@ scoped, structurally-governed* memory.
 | **Append-only state** (`kleis`) | The AOF per-agent (every checkpoint, every event, every intent) | Never deleted; the only deletion is redaction by `pii-svc` | `kleis` already ships |
 | **Persistent store** (`sangdb`) | The ontology-backed relational store (per-user, per-org, per-session) | Append-only event log + relational projections; ontology-driven migrations | `sangdb` + `sangdb-core` already ship |
 | **Identity** (`aim` + `wimse`) | NHI provider (Non-Human Identity) + RFC 8693 token exchange + WIMSE/SPIFFE URI parsing | Per-agent, per-org, per-session | ships in `aim`/`wimse` |
-| **Crypto** (`hashtrinity-crypto`) | PQC (post-quantum) layer for memory at rest + in transit | Per-episode encryption | ships as Ptyktos flagship |
+| **Crypto** (`wirefold-crypto`) | PQC (post-quantum) layer for memory at rest + in transit | Per-episode encryption | ships as Ptyktos flagship |
 | **PII redaction** (`pii-svc` + `pii-redactor`) | The gate that ensures memory *never* holds secrets, PII, or credentials | Inline on every memory write | `pii-svc` + `pii-redactor` ship |
 
 **The privacy boundary is structural, not advisory.** Instinct's
@@ -302,7 +302,7 @@ structural shape of the substrate.
 | **What is the auth model?** | Vendor OAuth | **`aim` NHI + `wimse` SPIFFE/WIMSE** + `ferrousgate` OIDC + SpiceDB ReBAC |
 | **What can the agent do?** | Sweeping access, broad terms | **`telos` policy gate** on every action; Lean-proven structural guardrails |
 | **What happens when the agent acts?** | Vendor decides | **Every action is a `conduit::event` + a `workfold::WorkOrder` + a `sangdb` row + a `telos` verdict** — auditable, replayable, falsifiable |
-| **Where do the secrets live?** | Vendor KMS | **`kleis` AOF + `hashtrinity-crypto` PQC** + **OpenBao** (for vendor-secret wrapping in Phase 5+) |
+| **Where do the secrets live?** | Vendor KMS | **`kleis` AOF + `wirefold-crypto` PQC** + **OpenBao** (for vendor-secret wrapping in Phase 5+) |
 | **What does "deleting my data" look like?** | Vendor support ticket | **A `WorkOrder(kind=Delete, target=org)`** that runs through every substrate and emits a `conduit::event` confirming deletion |
 | **What does "auditing the agent" look like?** | Vendor log + trust portal | **The `conduit::event` log is the audit trail**; the `ptyktos-evals` second gate is the verification; the `workfold::Attribution` is the per-action record |
 
@@ -369,7 +369,7 @@ uses the same way the user does — through the existing substrate's
 
 The work is *wiring + policy + reconciliation + the personal-assistant
 feed*, not new Rust primitives. Backend Rust is **drivial** because
-biota + appfold + sangdb + hashtrinity + apeiron + bedrock all ship.
+biota + appfold + sangdb + wirefold + apeiron + bedrock all ship.
 
 | Phase | Work | Effort | Owner |
 |---|---|---|---|

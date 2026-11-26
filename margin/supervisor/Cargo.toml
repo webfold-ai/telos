@@ -3,7 +3,7 @@ name = "margin-supervisor"
 version = "0.1.0"
 edition = "2021"
 description = "Two-week autonomous operator for Margin: phases, cycles, receipts, git telemetry"
-license = "MIT"
+license = "Apache-2.0"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

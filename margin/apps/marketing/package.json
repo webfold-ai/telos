@@ -4,7 +4,7 @@
   "private": true,
   "description": "Margin marketing landing page \u2014 static export for Cloudflare Pages",
   "author": "JCodesMore",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "engines": {
     "node": ">=24"
   },

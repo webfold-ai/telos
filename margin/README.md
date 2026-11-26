@@ -1,3 +1,18 @@
+> **Migrated from Ptyktos/margin @ 031339d on 2026-10-23; the old repo is retired.**
+> This directory is the whole margin repository, subsumed into
+> `Ptyktos/ptyktos-coding-agent` with its 117 commits preserved under
+> `crates/margin/` (`git log --follow -- crates/margin/<path>` works). It keeps its own Cargo
+> workspace and `Cargo.lock` and is excluded from the root workspace, exactly like `crates/intent`.
+> Build and test from this directory (`cd crates/margin && cargo test`). Three git dependencies
+> (`kleis`, `telos-client`, `memoryfold`) need network/credentials for the Ptyktos GitHub org and the
+> `gitlab.tas.twn.network` mirror. See `docs/margin-in-the-harness.md` at the repo root for how margin
+> maps onto the agent harness, and `docs/research/hakken-2609.04494.md` for the paper review.
+> Not migrated: `Ptyktos/margin-site` (the marketing site) stays its own repo. Three unmerged branches
+> of the old repo (`feat/phase1-events-wiring` 8ff07c9, `yokoszn/agent-observability-stack` 45e58c8,
+> `yokoszn/agent-scratch-gitignore` 6b34e48) were not part of `main` and are not imported.
+> Original paths inside this README and the docs (`/home/hermes/projects/margin`, "this repo") are
+> left verbatim as historical record.
+
 # Margin — Autonomous P&L Business Operator on Circle Arc
 
 **One line:** An autonomous AI business operator and conglomerate CFO/COO that is given a bounded testnet-USDC treasury on Circle Arc and must earn the right to keep spending by producing verified, realized operating profit. **Objective function:** realized, attributable net operating income — not completed tasks or synthetic vanity metrics.
@@ -80,3 +95,18 @@ uv tool install git+https://github.com/the-canteen-dev/ARC-cli
 # Circle CLI (agent wallets, x402, crosschain USDC)
 npm install -g @circle-fin/cli
 ```
+
+## Rescued from margin's unmerged branches (2026-10-24)
+
+Before Ptyktos/margin is archived, the unique files on its unmerged branches were copied here:
+
+- `docs/INVESTOR-PRIMER.md` and `docs/GROK-CONDUIT-AIGATEWAY-TELOS-MEMORYFOLD-CARETAKERD-PTYKTOSAPI.md`
+  from `yokoszn/agent-scratch-gitignore` (commits cf3b514, Clay Townsend, 2026-10-02; d3f10ea; 6b34e48).
+- Already contained in `main`, nothing to copy: `feat/phase1-events-wiring`, `feat/telos-phase1`,
+  `yokoszn/phase1-conduit-events` (trees identical to or fully merged into `main`).
+- Deliberately not copied: `yokoszn/agent-observability-stack` (its `services/events` is an older version of what
+  `main` has after the QC commit; the branch also deletes `crates/workorder`) and the `.gitignore` scratch lines
+  (`.harness/` is tracked on `main`).
+
+`crates/spend_rule` (margin-spend-rule) now compiles: the three structs that hold `String` no longer derive `Copy`
+(E0204 as imported). Its 8 tests pass.
