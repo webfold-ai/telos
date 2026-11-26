@@ -1,6 +1,0 @@
-{
-  "name": "margin-evidence-dashboard",
-  "private": true,
-  "type": "commonjs",
-  "description": "Scopes this directory to CommonJS: server.js uses require() and the ptyktos-coding-agent root package.json declares \"type\": \"module\"."
-}

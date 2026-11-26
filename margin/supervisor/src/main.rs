@@ -325,7 +325,7 @@ fn phase_work(phase: &Phase, _cycle_no: u64) -> serde_json::Value {
                 "services/planner",
                 "services/arc-adapter",
                 "apps/control-plane",
-                "apps/evidence-dashboard",
+                "services/evidence-dashboard",
             ];
             let done: Vec<&str> = planned
                 .iter()
