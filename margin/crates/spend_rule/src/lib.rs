@@ -8,7 +8,7 @@
 //! audit rows emitted by `aim-broker::AgentUsageSink` and
 //! `ptyktos-mcp-sdk::McpAuditSink`. Aggregation is **fold-based**
 //! (no gradients, no autotune) — same shape as
-//! `memoryfold::usage_rollup`'s B/U count face.
+//! `iotadb::memory::usage_rollup`'s B/U count face.
 //!
 //! ## Wire shape
 //!
@@ -23,7 +23,7 @@
 //!
 //! ## Sibling repos
 //!
-//! - `memoryfold::audit::LorelakeAuditSink` writes the row.
+//! - `iotadb::memory::audit::LorelakeAuditSink` writes the row.
 //! - `conduit::telos_gate` (Phase 5.2) is the gating middleware that
 //!   calls `evaluate()` BEFORE the upstream call.
 //! - `ptyktos-coding-agent`'s operator surface renders the cap
@@ -42,7 +42,7 @@ use std::collections::BTreeMap;
 use thiserror::Error;
 
 /// One tool's spend cap, in micro-USD per ISO-week.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ToolSpendCap {
     pub tenant_id: String,
     pub tool_name: String,
@@ -55,7 +55,7 @@ pub struct ToolSpendCap {
 
 /// One audit row's cost. The aggregator collects these per
 /// `(tenant_id, tool_name)` per ISO-week.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ToolCallCost {
     pub tenant_id: String,
     pub tool_name: String,
@@ -73,7 +73,7 @@ pub struct ToolCallCost {
 /// The aggregator's response — per-(tenant, tool, week) running
 /// total. `evaluate()` returns a [`SpendDecision`] that the
 /// `conduit::telos_gate` middleware acts on.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct RunningSpend {
     pub tenant_id: String,
     pub tool_name: String,
@@ -120,7 +120,7 @@ pub enum SpendDecision {
 }
 
 /// Why a call was denied.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SpendDenialReason {
     /// The running total plus the proposed call would exceed the cap.

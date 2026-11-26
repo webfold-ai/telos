@@ -3,7 +3,7 @@ name = "margin-adapters"
 version = "0.1.0"
 edition = "2021"
 description = "Fold adapters for Margin: x402 payment, evidence store, and TreasurySnapshot for AgentContext"
-license = "MIT"
+license = "Apache-2.0"
 
 [dependencies]
 rust_decimal = { version = "1", features = ["serde-with-str"] }

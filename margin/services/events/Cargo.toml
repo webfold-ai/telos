@@ -3,7 +3,7 @@ name = "margin-events"
 version = "0.1.0"
 edition = "2021"
 description = "Margin's append-only event surface: publishes every state transition to the Ptyktos hcom ledger (kleis kvlog) under a stable ptyktos://margin/<workorder>/<state> URI, and tails it for the personal-assistant feed."
-license = "MIT"
+license = "Apache-2.0"
 
 [dependencies]
 # kleis is the durable substrate conduit::hcom itself writes through

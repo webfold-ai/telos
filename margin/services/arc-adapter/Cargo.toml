@@ -3,7 +3,7 @@ name = "margin-arc-adapter"
 version = "0.1.0"
 edition = "2021"
 description = "Arc chain adapter for Margin: builds, signs (testnet keys only), and settles txs; converts Arc receipts into ledger events with external verification"
-license = "MIT"
+license = "Apache-2.0"
 
 [dependencies]
 rust_decimal = { version = "1", features = ["serde-with-str"] }
