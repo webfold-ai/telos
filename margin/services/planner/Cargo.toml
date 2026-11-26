@@ -1,0 +1,12 @@
+[package]
+name = "margin-planner"
+version = "0.1.0"
+edition = "2021"
+description = "Intent-to-proposal planner for Margin: turns goals into ActionProposals that are constructively submittable to the policy stack. Never authorizes anything itself."
+
+[dependencies]
+margin-ledger = { path = "../ledger" }
+margin-policy = { path = "../policy" }
+rust_decimal = "1"
+serde = { version = "1", features = ["derive"] }
+uuid = { version = "1", features = ["v4", "serde"] }

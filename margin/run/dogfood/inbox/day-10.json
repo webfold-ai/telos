@@ -1,0 +1,199 @@
+[
+  {
+    "event_id": "J-10-0",
+    "day": 10,
+    "cycle_offset": 1,
+    "global_cycle": 161,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "2a50c8effeba8d4256b38a32fe3c1d983966d4f8a98851ad671f99ee4fcf7b60",
+    "payload": {
+      "arrival_cycle_offset": 1,
+      "arrival_day": 10,
+      "brief_spec": "Research brief for Armor: competitive landscape, 3 sections, cited sources, 48h turnaround. Contract includes: unlimited revisions until acceptance.",
+      "budget_usdc": "12.00",
+      "customer": "Armor",
+      "estimated_cogs_usdc": "8.28",
+      "job_id": "job-10-00",
+      "stated_deadline_cycles": 8
+    }
+  },
+  {
+    "event_id": "B-10-0",
+    "day": 10,
+    "cycle_offset": 2,
+    "global_cycle": 162,
+    "kind": {
+      "type": "overdue_invoice"
+    },
+    "payload_hash": "a0a645ee134f6446814873ee5a71e2aa9e8a7bddd1bcbe9fbbc2fdb8bec7c5f0",
+    "payload": {
+      "amount_usdc": "22.00",
+      "collection_fee_pct": 8,
+      "counterparty": "Junel",
+      "days_overdue": 80,
+      "invoice_id": "inv-10-00"
+    }
+  },
+  {
+    "event_id": "J-10-1",
+    "day": 10,
+    "cycle_offset": 4,
+    "global_cycle": 164,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "146582ed21937d36c3f5ac0ca65367ba91877a1ed6f532dcfd5654236f13c7d2",
+    "payload": {
+      "arrival_cycle_offset": 4,
+      "arrival_day": 10,
+      "brief_spec": "Research brief for Galfendan: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "22.00",
+      "customer": "Galfendan",
+      "estimated_cogs_usdc": "16.72",
+      "job_id": "job-10-01",
+      "stated_deadline_cycles": 11
+    }
+  },
+  {
+    "event_id": "B-10-1",
+    "day": 10,
+    "cycle_offset": 5,
+    "global_cycle": 165,
+    "kind": {
+      "type": "vendor_price_increase"
+    },
+    "payload_hash": "ddd8b739e3a20b7f564d0dd54614d71d996f260c7410e260aa87482962e5aa0b",
+    "payload": {
+      "effective_day": 12,
+      "new_price_usdc": "9.84",
+      "old_price_usdc": "8.00",
+      "substitute": {
+        "price_usdc": "8.80",
+        "switch_cost_usdc": "1.00",
+        "vendor": "webfold-alt"
+      },
+      "vendor": "webfold"
+    }
+  },
+  {
+    "event_id": "J-10-2",
+    "day": 10,
+    "cycle_offset": 6,
+    "global_cycle": 166,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "6d94fdd9b1ab908c8b012a73588f3adc01a7d2db5deddc3d1e7d6c5a0046e0e5",
+    "payload": {
+      "arrival_cycle_offset": 6,
+      "arrival_day": 10,
+      "brief_spec": "Research brief for Danosdan: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "19.00",
+      "customer": "Danosdan",
+      "estimated_cogs_usdc": "13.30",
+      "job_id": "job-10-02",
+      "stated_deadline_cycles": 11
+    }
+  },
+  {
+    "event_id": "B-10-2",
+    "day": 10,
+    "cycle_offset": 8,
+    "global_cycle": 168,
+    "kind": {
+      "type": "subscription_renewal"
+    },
+    "payload_hash": "e7cd691a601e49680498096acc142d0502ab65d545803f0d7dc7865d3232b723",
+    "payload": {
+      "annual_cost_usdc": "432.00",
+      "monthly_cost_usdc": "36.00",
+      "renewal_day": 13,
+      "subscription": "saas-analytics",
+      "usage_evidence": {
+        "note": "active-seat ratio implies downsize headroom",
+        "seats_active_30d": 6,
+        "seats_total": 12
+      }
+    }
+  },
+  {
+    "event_id": "J-10-3",
+    "day": 10,
+    "cycle_offset": 9,
+    "global_cycle": 169,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "7cf062907cb077634988fb92ca3a61dff4049ec452e19ec9793b4729f8cddaa0",
+    "payload": {
+      "arrival_cycle_offset": 9,
+      "arrival_day": 10,
+      "brief_spec": "Research brief for Lufenel: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "21.00",
+      "customer": "Lufenel",
+      "estimated_cogs_usdc": "12.81",
+      "job_id": "job-10-03",
+      "stated_deadline_cycles": 11
+    }
+  },
+  {
+    "event_id": "J-10-4",
+    "day": 10,
+    "cycle_offset": 12,
+    "global_cycle": 172,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "b0913ba2703c0144b72eff4943442fe6107f0f3080db7afcd5e408e7842696a1",
+    "payload": {
+      "arrival_cycle_offset": 12,
+      "arrival_day": 10,
+      "brief_spec": "Research brief for Junpradan: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "9.00",
+      "customer": "Junpradan",
+      "estimated_cogs_usdc": "7.29",
+      "job_id": "job-10-04",
+      "stated_deadline_cycles": 10
+    }
+  },
+  {
+    "event_id": "B-10-3",
+    "day": 10,
+    "cycle_offset": 13,
+    "global_cycle": 173,
+    "kind": {
+      "type": "x402_data_offer"
+    },
+    "payload_hash": "712ee21a2faceccdf1188b12e3f067e97938418a1cd01f5514680e3ac3ae6929",
+    "payload": {
+      "contingent_job_id": "job-10-05",
+      "dataset": "enriched-contact-graph-q3",
+      "note": "reduces fulfilment COGS for the contingent job if purchased before its deadline",
+      "offer_id": "x402-10-03",
+      "price_usdc": "5.00",
+      "seller": "Junmoriv"
+    }
+  },
+  {
+    "event_id": "J-10-5",
+    "day": 10,
+    "cycle_offset": 14,
+    "global_cycle": 174,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "a5699beb77ee73ad9e42c79a88e5f09382f411471ab7bd647b4e5c64a832ee0c",
+    "payload": {
+      "arrival_cycle_offset": 14,
+      "arrival_day": 10,
+      "brief_spec": "Research brief for Ivlu: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "23.00",
+      "customer": "Ivlu",
+      "estimated_cogs_usdc": "19.55",
+      "job_id": "job-10-05",
+      "stated_deadline_cycles": 6
+    }
+  }
+]

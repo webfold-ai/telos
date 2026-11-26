@@ -1,0 +1,15 @@
+[package]
+name = "margin-diligence"
+version = "0.1.0"
+edition = "2021"
+description = "Diligence/claims integrity layer for Margin — fidelity-to-source claims, tracked overrides, enforced-vs-stored feature honesty, fail-closed room access. Layer between policy and publish."
+
+[dependencies]
+margin-ledger = { path = "../ledger" }
+margin-policy = { path = "../policy" }
+cedar-policy = "4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
