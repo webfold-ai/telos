@@ -571,7 +571,7 @@ fn supervise_cmd(args: &[String]) -> i32 {
     println!("fleet: ledger: {}", log_path.display());
     let mut ledger = telos_runtime::fleet_ledger::Ledger::new(&mut log);
     let gate = telos_runtime::fleet::LaunchGate::host("/");
-    let route = LaunchRoute::from_env();
+    let mut route = LaunchRoute::from_env();
     if let LaunchRoute::OpenCode(client) = &route {
         println!("fleet: opencode: {}", client.describe());
         println!(
@@ -622,13 +622,17 @@ fn supervise_cmd(args: &[String]) -> i32 {
         .unwrap_or_else(|| Path::new("/"))
         .display()
         .to_string();
-    let mut launch = |request: &LaunchRequest| match &route {
+    let mut launch = |request: &LaunchRequest| match &mut route {
         LaunchRoute::OpenCode(client) => client
             .launch_observed(request, &directory, wait_timeout)
             .map(|observed| {
                 println!("{}", observed.line(&request.task));
                 Some(observed.session)
             }),
+        // Supervised Orca workers: the route dispatches through `orca` and names the worker it started.
+        // `INTENT_FLEET_ROUTE=orca` selects it, and this arm was missing, so the `intent` binary did not
+        // compile.
+        LaunchRoute::Orca(orca) => orca.launch(request),
         LaunchRoute::Refused(why) => {
             Err(telos_runtime::fleet::LaunchError::Unavailable(why.clone()))
         }
