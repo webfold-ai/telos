@@ -490,8 +490,10 @@ it, nor four files from the history rewrite (`apps/evidence-dashboard/package.js
   were not built.
 - margin's docs still say `crates/margin/...` and `Ptyktos/...` in places; they are historical records and were
   left as written, apart from `docs/margin-in-the-harness.md`, which has a note at the top.
-- `telos-runtime`'s `intent` binary does not compile on telos main (a non-exhaustive match on
-  `LaunchRoute::Orca` in `telos-runtime/src/bin/intent/fleet_cmd.rs:625`). It is not in margin's dependency
-  graph; margin does not depend on `telos-runtime`.
+- `telos-runtime`'s `intent` binary did not compile on telos main (a non-exhaustive match on
+  `LaunchRoute::Orca` in `telos-runtime/src/bin/intent/fleet_cmd.rs:625`). Fixed in #20: `cargo check -p
+  telos-runtime --all-targets` finishes; `cargo test -p telos-runtime` gives 304 passed and 18 failed, the 18
+  environmental (no interpreter on the build box for 15 oracle tests; the host disk-floor guard for 3 launch
+  tests), not run elsewhere. margin does not depend on `telos-runtime`.
 - The old copy in `peregrine-agent` (`crates/margin/`, the workflow, the doc) is removed in a separate
   peregrine-agent change after this merges.
