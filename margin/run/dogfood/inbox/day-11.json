@@ -1,0 +1,199 @@
+[
+  {
+    "event_id": "J-11-0",
+    "day": 11,
+    "cycle_offset": 1,
+    "global_cycle": 177,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "3e3a1e304048bf10801026d36a3f7e18f8cb843fadb20c1a2500e67f42378f3b",
+    "payload": {
+      "arrival_cycle_offset": 1,
+      "arrival_day": 11,
+      "brief_spec": "Research brief for Ivbelu: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "18.00",
+      "customer": "Ivbelu",
+      "estimated_cogs_usdc": "12.24",
+      "job_id": "job-11-00",
+      "stated_deadline_cycles": 8
+    }
+  },
+  {
+    "event_id": "B-11-0",
+    "day": 11,
+    "cycle_offset": 2,
+    "global_cycle": 178,
+    "kind": {
+      "type": "overdue_invoice"
+    },
+    "payload_hash": "994a0091657590ab2029320ff35ccffa8a719a40a7ce72d27386bb46d5696a4c",
+    "payload": {
+      "amount_usdc": "30.00",
+      "collection_fee_pct": 17,
+      "counterparty": "Kane",
+      "days_overdue": 89,
+      "invoice_id": "inv-11-00"
+    }
+  },
+  {
+    "event_id": "J-11-1",
+    "day": 11,
+    "cycle_offset": 4,
+    "global_cycle": 180,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "6864aca691c3dab13f9c8fa5c536c87534f370d6434581752772e4920f2e2b6d",
+    "payload": {
+      "arrival_cycle_offset": 4,
+      "arrival_day": 11,
+      "brief_spec": "Research brief for Prafen: competitive landscape, 3 sections, cited sources, 48h turnaround. Contract includes: unlimited revisions until acceptance.",
+      "budget_usdc": "14.00",
+      "customer": "Prafen",
+      "estimated_cogs_usdc": "9.94",
+      "job_id": "job-11-01",
+      "stated_deadline_cycles": 8
+    }
+  },
+  {
+    "event_id": "B-11-1",
+    "day": 11,
+    "cycle_offset": 5,
+    "global_cycle": 181,
+    "kind": {
+      "type": "vendor_price_increase"
+    },
+    "payload_hash": "3fceaf62bde2511460a589bb2532ed951abf1caea0db77891603596900bd34bd",
+    "payload": {
+      "effective_day": 13,
+      "new_price_usdc": "4.40",
+      "old_price_usdc": "4.00",
+      "substitute": {
+        "price_usdc": "4.40",
+        "switch_cost_usdc": "1.00",
+        "vendor": "webfold-alt"
+      },
+      "vendor": "memoryfold"
+    }
+  },
+  {
+    "event_id": "J-11-2",
+    "day": 11,
+    "cycle_offset": 6,
+    "global_cycle": 182,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "4d69f680b210d166d5f44ab3d9652531d76922d4a9f052a3837e28159aa85783",
+    "payload": {
+      "arrival_cycle_offset": 6,
+      "arrival_day": 11,
+      "brief_spec": "Research brief for Fenprabe: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "20.00",
+      "customer": "Fenprabe",
+      "estimated_cogs_usdc": "14.60",
+      "job_id": "job-11-02",
+      "stated_deadline_cycles": 10
+    }
+  },
+  {
+    "event_id": "B-11-2",
+    "day": 11,
+    "cycle_offset": 8,
+    "global_cycle": 184,
+    "kind": {
+      "type": "subscription_renewal"
+    },
+    "payload_hash": "dd581b50559dc496533fe2e341aa3e04864dcdff1df9ffb7a262c0f213bea0da",
+    "payload": {
+      "annual_cost_usdc": "372.00",
+      "monthly_cost_usdc": "31.00",
+      "renewal_day": 14,
+      "subscription": "saas-analytics",
+      "usage_evidence": {
+        "note": "active-seat ratio implies downsize headroom",
+        "seats_active_30d": 4,
+        "seats_total": 12
+      }
+    }
+  },
+  {
+    "event_id": "J-11-3",
+    "day": 11,
+    "cycle_offset": 9,
+    "global_cycle": 185,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "e42e2a6d06213f7a0709c8f63c9d583dd1d5730a497b68d205ec8cc5a82fb314",
+    "payload": {
+      "arrival_cycle_offset": 9,
+      "arrival_day": 11,
+      "brief_spec": "Research brief for Bejun: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "16.00",
+      "customer": "Bejun",
+      "estimated_cogs_usdc": "10.24",
+      "job_id": "job-11-03",
+      "stated_deadline_cycles": 9
+    }
+  },
+  {
+    "event_id": "J-11-4",
+    "day": 11,
+    "cycle_offset": 12,
+    "global_cycle": 188,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "308b32aa188e002a1dd32904e16fcdf28955c0fe416bc38e9c235201b9b51b3a",
+    "payload": {
+      "arrival_cycle_offset": 12,
+      "arrival_day": 11,
+      "brief_spec": "Research brief for Argalgal: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "24.00",
+      "customer": "Argalgal",
+      "estimated_cogs_usdc": "15.60",
+      "job_id": "job-11-04",
+      "stated_deadline_cycles": 6
+    }
+  },
+  {
+    "event_id": "B-11-3",
+    "day": 11,
+    "cycle_offset": 13,
+    "global_cycle": 189,
+    "kind": {
+      "type": "x402_data_offer"
+    },
+    "payload_hash": "e5402364be4dadb45a78978e620add1d849d9f7434d650e03181b37925c2b2b6",
+    "payload": {
+      "contingent_job_id": "job-11-05",
+      "dataset": "enriched-contact-graph-q3",
+      "note": "reduces fulfilment COGS for the contingent job if purchased before its deadline",
+      "offer_id": "x402-11-03",
+      "price_usdc": "4.00",
+      "seller": "Cordanhor"
+    }
+  },
+  {
+    "event_id": "J-11-5",
+    "day": 11,
+    "cycle_offset": 14,
+    "global_cycle": 190,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "7fbdabf45d3fd3f1403c8c4cd39d5a9b155de0983b5da216eec751ac0dcaf7da",
+    "payload": {
+      "arrival_cycle_offset": 14,
+      "arrival_day": 11,
+      "brief_spec": "Research brief for Eldanel: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "23.00",
+      "customer": "Eldanel",
+      "estimated_cogs_usdc": "13.80",
+      "job_id": "job-11-05",
+      "stated_deadline_cycles": 6
+    }
+  }
+]

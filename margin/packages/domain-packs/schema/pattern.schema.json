@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ptyktos.example/margin/domain-pack-pattern.schema.json",
+  "title": "Domain pack play pattern",
+  "type": "object",
+  "required": ["pattern_id", "domain", "name", "purpose", "trigger", "play", "economics", "attribution", "controls"],
+  "properties": {
+    "pattern_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+\\.[a-z0-9-]+$"
+    },
+    "domain": { "type": "string" },
+    "name": { "type": "string" },
+    "purpose": { "type": "string", "enum": ["research", "marketing", "tooling", "settlement"] },
+    "notes": { "type": "string" },
+    "trigger": {
+      "type": "object",
+      "description": "State facts that surface this pattern at GENERATE. Thresholds (days, counts, decimal-string amounts) are additionalProperties.",
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["receivable_overdue", "subscription_unused", "state_query"]
+        }
+      },
+      "additionalProperties": { "type": ["number", "string"] }
+    },
+    "play": {
+      "type": "object",
+      "required": ["action_class", "capability"],
+      "properties": {
+        "action_class": { "type": "string", "description": "Matches planner action classes" },
+        "capability": { "type": "string", "description": "capability-gateway name, e.g. communication.send_email" },
+        "script_ref": { "type": "string", "description": "Path to the execution script this pattern drives" }
+      }
+    },
+    "economics": {
+      "type": "object",
+      "required": ["estimated_cost_nominal", "cost_overrun_factor", "expected_revenue_low", "provenance"],
+      "properties": {
+        "estimated_cost_nominal": { "$ref": "#/$defs/decimal_string" },
+        "cost_overrun_factor": { "$ref": "#/$defs/decimal_string" },
+        "expected_revenue_low": { "$ref": "#/$defs/decimal_string" },
+        "provenance": {
+          "type": "object",
+          "required": ["basis"],
+          "properties": {
+            "basis": { "type": "string", "enum": ["tenant_observed", "industry_benchmark", "assumption"] },
+            "source": { "type": "string" },
+            "observed_n": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    },
+    "attribution": {
+      "type": "object",
+      "required": ["method", "attribution_window_days"],
+      "properties": {
+        "method": {
+          "type": "string",
+          "enum": ["holdout", "ab_test", "before_after", "matched_control", "direct_reconciliation"]
+        },
+        "attribution_window_days": { "type": "integer", "minimum": 1 },
+        "reconciliation": { "type": "string", "description": "How realized outcome is verified externally" }
+      }
+    },
+    "controls": {
+      "type": "object",
+      "required": ["stop_conditions", "kill_threshold", "scale_threshold"],
+      "properties": {
+        "stop_conditions": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1
+        },
+        "kill_threshold": { "type": "string", "description": "Kill when realized profit < this decimal after window" },
+        "scale_threshold": { "type": "string", "description": "Scale when realized profit > this decimal after window" }
+      }
+    }
+  },
+  "$defs": {
+    "decimal_string": {
+      "type": "string",
+      "pattern": "^-?\\d+\\.\\d{2,}$",
+      "description": "rust_decimal-compatible 2dp string, e.g. 0.40"
+    }
+  }
+}

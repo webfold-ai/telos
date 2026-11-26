@@ -1,0 +1,199 @@
+[
+  {
+    "event_id": "J-8-0",
+    "day": 8,
+    "cycle_offset": 1,
+    "global_cycle": 129,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "c01ba3ac2d7acde68bf08be53e865afdc36f7f211d3a4e9c4249de99c96460d1",
+    "payload": {
+      "arrival_cycle_offset": 1,
+      "arrival_day": 8,
+      "brief_spec": "Research brief for Ivcormor: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "16.00",
+      "customer": "Ivcormor",
+      "estimated_cogs_usdc": "10.40",
+      "job_id": "job-08-00",
+      "stated_deadline_cycles": 8
+    }
+  },
+  {
+    "event_id": "B-8-0",
+    "day": 8,
+    "cycle_offset": 2,
+    "global_cycle": 130,
+    "kind": {
+      "type": "overdue_invoice"
+    },
+    "payload_hash": "a91e9e87d04ac4f6f22fa3f3c47503085937217f68eda2ea915409a1db7987db",
+    "payload": {
+      "amount_usdc": "18.00",
+      "collection_fee_pct": 19,
+      "counterparty": "Osbe",
+      "days_overdue": 89,
+      "invoice_id": "inv-08-00"
+    }
+  },
+  {
+    "event_id": "J-8-1",
+    "day": 8,
+    "cycle_offset": 4,
+    "global_cycle": 132,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "ad1ef13d92c0242250a06ea7e54b50818afe13f20690fe8ec55ddaa4ca198a7b",
+    "payload": {
+      "arrival_cycle_offset": 4,
+      "arrival_day": 8,
+      "brief_spec": "Research brief for Osmor: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "20.00",
+      "customer": "Osmor",
+      "estimated_cogs_usdc": "15.40",
+      "job_id": "job-08-01",
+      "stated_deadline_cycles": 7
+    }
+  },
+  {
+    "event_id": "B-8-1",
+    "day": 8,
+    "cycle_offset": 5,
+    "global_cycle": 133,
+    "kind": {
+      "type": "vendor_price_increase"
+    },
+    "payload_hash": "c2d99fe971ea987cd80cbdda831ffe03df2ef35a58b050ef151b16850000c6c5",
+    "payload": {
+      "effective_day": 10,
+      "new_price_usdc": "8.96",
+      "old_price_usdc": "7.00",
+      "substitute": {
+        "price_usdc": "7.70",
+        "switch_cost_usdc": "1.00",
+        "vendor": "webfold-alt"
+      },
+      "vendor": "countfold"
+    }
+  },
+  {
+    "event_id": "J-8-2",
+    "day": 8,
+    "cycle_offset": 6,
+    "global_cycle": 134,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "71b5e3e63868ae46cc213b7799ff6a1c4b620d1745365e83457419b4eb5880e5",
+    "payload": {
+      "arrival_cycle_offset": 6,
+      "arrival_day": 8,
+      "brief_spec": "Research brief for Ivivlu: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "19.00",
+      "customer": "Ivivlu",
+      "estimated_cogs_usdc": "13.49",
+      "job_id": "job-08-02",
+      "stated_deadline_cycles": 6
+    }
+  },
+  {
+    "event_id": "B-8-2",
+    "day": 8,
+    "cycle_offset": 8,
+    "global_cycle": 136,
+    "kind": {
+      "type": "subscription_renewal"
+    },
+    "payload_hash": "b7c8d0e23ad094c7f384f946450d957eb62b52a48f8d06a55047c7d1563b7dca",
+    "payload": {
+      "annual_cost_usdc": "408.00",
+      "monthly_cost_usdc": "34.00",
+      "renewal_day": 11,
+      "subscription": "saas-analytics",
+      "usage_evidence": {
+        "note": "active-seat ratio implies downsize headroom",
+        "seats_active_30d": 2,
+        "seats_total": 22
+      }
+    }
+  },
+  {
+    "event_id": "J-8-3",
+    "day": 8,
+    "cycle_offset": 9,
+    "global_cycle": 137,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "d246ac9a99ab295df788f66880173599aab8e2045db0e1c23b3ad362c57627b4",
+    "payload": {
+      "arrival_cycle_offset": 9,
+      "arrival_day": 8,
+      "brief_spec": "Research brief for Fenne: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "16.00",
+      "customer": "Fenne",
+      "estimated_cogs_usdc": "10.40",
+      "job_id": "job-08-03",
+      "stated_deadline_cycles": 8
+    }
+  },
+  {
+    "event_id": "J-8-4",
+    "day": 8,
+    "cycle_offset": 12,
+    "global_cycle": 140,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "b187cd03a05fd7de9989f3019bef379896e66faadb65df8f3e3cc41d4a3783dd",
+    "payload": {
+      "arrival_cycle_offset": 12,
+      "arrival_day": 8,
+      "brief_spec": "Research brief for Nehorcor: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "20.00",
+      "customer": "Nehorcor",
+      "estimated_cogs_usdc": "16.80",
+      "job_id": "job-08-04",
+      "stated_deadline_cycles": 6
+    }
+  },
+  {
+    "event_id": "B-8-3",
+    "day": 8,
+    "cycle_offset": 13,
+    "global_cycle": 141,
+    "kind": {
+      "type": "x402_data_offer"
+    },
+    "payload_hash": "3e5d4c605d5419e7269baae0a11930e433b3fee70d2cb411582b057062e39c27",
+    "payload": {
+      "contingent_job_id": "job-08-05",
+      "dataset": "enriched-contact-graph-q3",
+      "note": "reduces fulfilment COGS for the contingent job if purchased before its deadline",
+      "offer_id": "x402-08-03",
+      "price_usdc": "2.00",
+      "seller": "Necor"
+    }
+  },
+  {
+    "event_id": "J-8-5",
+    "day": 8,
+    "cycle_offset": 14,
+    "global_cycle": 142,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "c19a1cf9c1abb33cc5dd80e1128e2ac2cd1fa806c3dc059667ba1d916ec3d8f1",
+    "payload": {
+      "arrival_cycle_offset": 14,
+      "arrival_day": 8,
+      "brief_spec": "Research brief for Kaarfen: competitive landscape, 3 sections, cited sources, 48h turnaround. Contract includes: unlimited revisions until acceptance.",
+      "budget_usdc": "17.00",
+      "customer": "Kaarfen",
+      "estimated_cogs_usdc": "11.90",
+      "job_id": "job-08-05",
+      "stated_deadline_cycles": 6
+    }
+  }
+]
