@@ -487,8 +487,8 @@ See the numbers in the pull request; they are not repeated here so this file doe
 
 ### Not done
 
-- `margin/apps/marketing` and `margin/apps/evidence-dashboard` (Node) were not built; the dashboard workflow was
-  not run.
+- `margin/apps/marketing` and the Node `margin/apps/evidence-dashboard` are deleted: the marketing site is its own repo
+  and the dashboard is the Rust `margin/services/evidence-dashboard`.
 - margin's docs still say `margin-policy`, `crates/margin` and `Ptyktos/...` in places; they are historical
   records and were left as written.
 - `margin/rules/jdm/commercial-rules.json` (margin's table, with a `vendor_terms` table the policy engine never

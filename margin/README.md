@@ -53,7 +53,7 @@ Margin does not play with synthetic mock data or toy invoice scripts. **Margin a
 
 ```
 /apps/control-plane        # the autonomous loop operator
-/apps/evidence-dashboard   # reviewer-facing P&L/runway/actions/audit
+/services/evidence-dashboard  # reviewer-facing P&L/runway/actions/audit (Rust)
 /apps/mattermost-bot       # first interface: /margin status|explain|opportunities|audit
 /services/ledger           # event-sourced double-entry, append-only, Arc tx refs
 /services/planner          # portfolio selection under P&L constraints
