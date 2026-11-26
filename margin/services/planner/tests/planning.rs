@@ -127,6 +127,23 @@ fn refuses_missing_stop_conditions_or_rollback() {
     assert!(matches!(planner.plan(i), Err(PlanError::NoRollbackPlan)));
 }
 
+// A blank string is not a plan: whitespace rollback and blank-only stop conditions are refused.
+#[test]
+fn blank_rollback_or_stop_conditions_are_missing() {
+    let engine = PolicyEngine::margin().unwrap();
+    let planner = Planner::new(agent(), &engine);
+    for blank in ["", "   ", "\t\n"] {
+        let mut i = intent();
+        i.rollback = Some(blank.into());
+        assert!(matches!(planner.plan(i), Err(PlanError::NoRollbackPlan)), "{blank:?}");
+    }
+    let mut i = intent();
+    i.stop_conditions = vec!["".into(), "  ".into()];
+    assert!(matches!(planner.plan(i), Err(PlanError::NoStopConditions)));
+    // a real plan still passes
+    assert!(planner.plan(intent()).is_ok());
+}
+
 // Money rule: decimal arithmetic only, worst case = nominal × factor, 2dp HALF_UP.
 #[test]
 fn worst_case_cost_is_exact_decimal_arithmetic() {
