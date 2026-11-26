@@ -1,34 +1,3 @@
-//! `telos-hook`: git hooks for the agent loop.
-//!
-//! One verb today: `commit-msg`, which appends the session that produced a commit to the commit
-//! message as trailing `Session-Id:` / `Agent:` lines. That is the join Entire calls a checkpoint -
-//! a commit that says which agent session wrote it - and we have both halves already (the pi
-//! transcripts and the gate that sees every commit) with nothing tying them together.
-//!
-//! Why a git hook and not a coding-agent extension: a hook is one seam for every runtime. Pi,
-//! Claude Code, Codex and a human at a terminal all commit through git, so one hook covers the fleet
-//! and no TypeScript decides anything - the law.
-//!
-//! Deliberate properties:
-//! - **Never fails a commit.** Any error (unreadable file, unwritable file, no session) exits 0 and
-//!   prints to stderr. A hook that blocks a commit because telemetry is missing is worse than the
-//!   missing trailer.
-//! - **Idempotent.** Running it twice, or over a message that already names the same session, leaves
-//!   the message unchanged, so `git commit --amend` cannot stack trailers.
-//! - **No dependencies.** std only, so it builds in seconds and cannot be blocked by the heavy
-//!   policy dependencies the rest of this workspace carries.
-//!
-//! Install, in a repository's `.git/hooks/commit-msg` (mode 0755):
-//!
-//! ```text
-//! #!/bin/sh
-//! exec telos-hook commit-msg "$1"
-//! ```
-//!
-//! The session is taken from the environment, first match wins: `TELOS_SESSION_ID` (`Agent: telos`),
-//! `PI_SESSION_ID` (`Agent: pi`), `CLAUDE_SESSION_ID` (`Agent: claude-code`),
-//! `CODEX_SESSION_ID` (`Agent: codex`).
-
 use std::io::Write;
 use std::path::Path;
 
@@ -100,16 +69,131 @@ fn apply_to_file(path: &Path, session_id: &str, runtime: &str) -> std::io::Resul
     Ok(true)
 }
 
+/// What a session has spent and how much room is left, in the units the model actually spends.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ContextState {
+    /// Tokens the harness reports in the prompt right now, when it reported them.
+    pub used_tokens: Option<u64>,
+    /// The model's context window.
+    pub window_tokens: u64,
+    /// Tool calls made so far this session, and the input tokens they have cost in total.
+    ///
+    /// Together these are the model's own strike rate, which is the only honest way to turn "tokens
+    /// left" into "work left": a session that averages 2.5k tokens a call has four times the room of
+    /// one averaging 10k.
+    pub tool_calls: u64,
+    pub spent_tokens: u64,
+    /// Compactions this session has already survived. Each one is proof the session continues.
+    pub compactions: u64,
+}
+
+/// The line the agent reads, rendered in Rust so every runtime gets the same words.
+///
+/// The defect this exists for, measured 2026-11-26: with the harness's default compaction reserve,
+/// pi drives a session to 98.4% of the window before compacting, and after a compaction the agent
+/// still believed it had "one or two tool calls" left - so it stopped working, cut scope, and
+/// reported conclusions it had not measured. Telling it a percentage is not enough. It has to be
+/// told the room in the unit it spends (tool calls), and told plainly that running out is not a
+/// state this session can reach.
+pub fn render_context_line(state: &ContextState) -> String {
+    let mut out = String::new();
+    match state.used_tokens {
+        Some(used) if used > 0 => {
+            let used = used.min(state.window_tokens);
+            let room = state.window_tokens - used;
+            let pct = 100.0 * used as f64 / state.window_tokens as f64;
+            out.push_str(&format!(
+                "CONTEXT (measured now): {used} of {} tokens used ({pct:.1}%). {room} tokens of room left.\n",
+                state.window_tokens
+            ));
+            if state.tool_calls > 0 {
+                let per_call = (state.spent_tokens / state.tool_calls).max(1);
+                let calls_left = room / per_call;
+                out.push_str(&format!(
+                    "That is about {calls_left} more tool calls at this session's own rate of {per_call} tokens per call ({} calls so far).\n",
+                    state.tool_calls
+                ));
+            }
+        }
+        _ => {
+            out.push_str(&format!(
+                "CONTEXT (measured now): the harness has not reported a token count yet, so treat the window as {} tokens of room.\n",
+                state.window_tokens
+            ));
+        }
+    }
+    out.push_str(
+        "Compaction is automatic: when the window fills, older history is summarised and the session CONTINUES with the summary. You cannot run out of context mid-task, and you are never one or two calls from being cut off - so \"the goal does not fit in this window\" is not a true statement about your situation. Do not shorten the work, cut scope, or report a conclusion you have not measured in order to finish sooner; if the task needs more room, the session gets more room.\n",
+    );
+    if state.compactions > 0 {
+        out.push_str(&format!(
+            "Compactions survived so far: {} - each one is the session continuing, not ending.\n",
+            state.compactions
+        ));
+    }
+    out
+}
+
+/// The fraction of the window at which a compaction is due.
+///
+/// The defect this replaces, measured 2026-11-26: pi's JS rule was
+/// `tokens > window - reserveTokens` with a 16,384 reserve on a 1,000,000-token window, i.e. a
+/// compaction at **98.4%** - so an agent spent its life at the edge and said, correctly, "context is
+/// essentially exhausted, one or two tool calls left". The threshold was never a policy, it was a
+/// leftover constant. This is the policy version: compact at 70% of the window, which leaves 30% of
+/// running room and means no agent ever sees the wall.
+///
+/// telos owns the ladder itself (`telos-agent/src/prompt/compaction.rs`: the cheapest-first ladder,
+/// the circuit breaker, the boundary hash chain). That module deliberately does not choose
+/// thresholds - "the caller supplies tokens_before/target from a pinned instrument" - so the
+/// threshold lives here, once, instead of in a coding agent's JavaScript.
+pub const COMPACT_AT_FRACTION: f64 = 0.70;
+
+/// The headroom a compaction must leave, at minimum, in absolute tokens.
+///
+/// A fraction alone starves small windows: 30% of a 32k window is 9,600 tokens, which is two turns.
+pub const MIN_HEADROOM_TOKENS: u64 = 32_000;
+
+/// Whether a compaction is due, and the tokens at which it becomes due.
+pub fn compaction_due(used_tokens: u64, window_tokens: u64) -> (bool, u64) {
+    let window = window_tokens.max(1);
+    let by_fraction = (window as f64 * COMPACT_AT_FRACTION) as u64;
+    // Never demand more headroom than the window can give.
+    let headroom = MIN_HEADROOM_TOKENS.min(window / 2);
+    let threshold = by_fraction.min(window.saturating_sub(headroom));
+    (used_tokens >= threshold, threshold)
+}
+
 fn usage() -> &'static str {
-    "telos-hook: git hooks for the agent loop
+    "telos-hook: git and context hooks for the agent loop
 
 Usage:
-  telos-hook commit-msg <message-file>   append the producing session to a commit message
-  telos-hook --help
+  telos-hook commit-msg <message-file>            append the producing session to a commit message
+  telos-hook context-line [flags]                 print the CONTEXT block an agent should read
+  telos-hook compaction-due [flags]               is a compaction due at this usage, and at what token
 
-The session comes from the environment: TELOS_SESSION_ID, PI_SESSION_ID, CLAUDE_SESSION_ID or
-CODEX_SESSION_ID (first non-empty wins). With none set, the message is left alone. Exits 0 always:
-a hook must not block a commit over a missing trailer."
+context-line flags:
+  --tokens <n|unknown>     tokens the harness reports in the prompt now
+  --window <n>             the model's context window (default 1000000)
+  --tool-calls <n>         tool calls made this session
+  --spent-tokens <n>       input tokens those calls cost, in total
+  --compactions <n>        compactions this session has survived
+  --help
+
+The session for commit-msg comes from the environment: TELOS_SESSION_ID, PI_SESSION_ID,
+CLAUDE_SESSION_ID or CODEX_SESSION_ID (first non-empty wins). With none set, the message is left
+alone. commit-msg exits 0 always: a hook must not block a commit over a missing trailer."
+}
+
+fn number(args: &[String], flag: &str, default: u64) -> u64 {
+    for (i, a) in args.iter().enumerate() {
+        if a == flag {
+            if let Some(v) = args.get(i + 1) {
+                return v.parse().unwrap_or(default);
+            }
+        }
+    }
+    default
 }
 
 fn main() -> std::process::ExitCode {
@@ -136,6 +220,35 @@ fn main() -> std::process::ExitCode {
                 Err(e) => eprintln!("telos-hook: could not read or write {file}: {e}"),
             }
         }
+        Some("context-line") => {
+            let tokens = args
+                .iter()
+                .position(|a| a == "--tokens")
+                .and_then(|i| args.get(i + 1))
+                .and_then(|v| v.parse::<u64>().ok());
+            let state = ContextState {
+                used_tokens: tokens,
+                window_tokens: number(&args, "--window", 1_000_000).max(1),
+                tool_calls: number(&args, "--tool-calls", 0),
+                spent_tokens: number(&args, "--spent-tokens", 0),
+                compactions: number(&args, "--compactions", 0),
+            };
+            print!("{}", render_context_line(&state));
+        }
+        Some("compaction-due") => {
+            let used = number(&args, "--tokens", 0);
+            let window = number(&args, "--window", 1_000_000).max(1);
+            let (due, threshold) = compaction_due(used, window);
+            println!(
+                "{} at {} of {} tokens ({}%); the threshold is {} tokens ({}%).",
+                if due { "DUE" } else { "not due" },
+                used,
+                window,
+                (100.0 * used as f64 / window as f64).round(),
+                threshold,
+                (100.0 * threshold as f64 / window as f64).round()
+            );
+        }
         Some(other) => {
             eprintln!("telos-hook: unknown command {other}\n{}", usage());
         }
@@ -154,6 +267,16 @@ mod tests {
                 .iter()
                 .find(|(k, _)| *k == name)
                 .map(|(_, v)| v.to_string())
+        }
+    }
+
+    fn state(used: Option<u64>, window: u64, calls: u64, spent: u64, comps: u64) -> ContextState {
+        ContextState {
+            used_tokens: used,
+            window_tokens: window,
+            tool_calls: calls,
+            spent_tokens: spent,
+            compactions: comps,
         }
     }
 
@@ -182,7 +305,6 @@ mod tests {
             session_from(env(&[("TELOS_SESSION_ID", "abc")])),
             Some(("abc".into(), "telos"))
         );
-        // An empty value is not a session.
         assert!(session_from(env(&[("PI_SESSION_ID", "   ")])).is_none());
     }
 
@@ -202,7 +324,6 @@ mod tests {
 
     #[test]
     fn a_different_session_is_added_alongside() {
-        // Amending in another session is a new fact, not a duplicate: both are recorded.
         let first = with_trailer("feat: a thing\n", "abc", "pi");
         let second = with_trailer(&first, "def", "claude-code");
         assert!(second.contains("Session-Id: abc"));
@@ -227,5 +348,74 @@ mod tests {
         assert_eq!(text.matches("Session-Id: abc").count(), 1);
         assert!(text.starts_with("feat: a thing\n"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_context_line_states_the_room_not_just_a_percentage() {
+        // 12% of a 1M window with 48 calls at 2.5k each: 880k of room, ~352 calls.
+        let line = render_context_line(&state(Some(120_000), 1_000_000, 48, 120_000, 0));
+        assert!(line.contains("120000 of 1000000 tokens used (12.0%)"), "{line}");
+        assert!(line.contains("880000 tokens of room left"), "{line}");
+        assert!(line.contains("about 352 more tool calls"), "{line}");
+        assert!(line.contains("2500 tokens per call"), "{line}");
+    }
+
+    #[test]
+    fn the_context_line_says_running_out_is_impossible() {
+        let line = render_context_line(&state(Some(990_000), 1_000_000, 10, 990_000, 3));
+        assert!(
+            line.contains("You cannot run out of context mid-task"),
+            "the sentence that stops the false scarcity: {line}"
+        );
+        assert!(line.contains("Compactions survived so far: 3"), "{line}");
+        // Even at 99% the room is stated in calls, not left as a feeling.
+        assert!(line.contains("more tool calls"), "{line}");
+    }
+
+    #[test]
+    fn an_unmeasured_context_is_roomy_rather_than_empty() {
+        let line = render_context_line(&state(None, 1_000_000, 0, 0, 0));
+        assert!(line.contains("has not reported a token count yet"), "{line}");
+        assert!(line.contains("1000000 tokens of room"), "{line}");
+        assert!(!line.contains("more tool calls"), "no rate yet, so no projection: {line}");
+    }
+
+    #[test]
+    fn the_compaction_threshold_is_a_policy_not_a_leftover_constant() {
+        // 70% of a 1M window, with 32k of headroom: the threshold is 700,000, not 983,616.
+        let (due, at) = compaction_due(699_999, 1_000_000);
+        assert!(!due, "just under the threshold");
+        assert_eq!(at, 700_000);
+        let (due, _) = compaction_due(700_000, 1_000_000);
+        assert!(due, "at the threshold it is due");
+    }
+
+    #[test]
+    fn a_small_window_keeps_absolute_headroom() {
+        // 70% of 32k is 22,400, which leaves under 10k: the 32k headroom rule caps the threshold at
+        // 16,000 instead, so a small-window model still has room to work.
+        let (_, at) = compaction_due(0, 32_000);
+        assert_eq!(at, 16_000);
+        // And the headroom can never exceed half the window.
+        let (_, at) = compaction_due(0, 8_000);
+        assert_eq!(at, 4_000);
+    }
+
+    #[test]
+    fn pi_own_rule_would_have_compacted_at_98_4_percent() {
+        // The number this replaces: 1,000,000 - 16,384 = 983,616. Pin it so nobody quietly restores
+        // the old behaviour without knowing what it was.
+        let old_threshold = 1_000_000u64 - 16_384;
+        assert_eq!(old_threshold, 983_616);
+        let (due, at) = compaction_due(983_092, 1_000_000);
+        assert!(due, "under the new rule, 983,092 is long past due");
+        assert!(at < old_threshold, "the new threshold must be earlier, not later");
+    }
+
+    #[test]
+    fn no_calls_yet_means_no_projection() {
+        let line = render_context_line(&state(Some(50_000), 1_000_000, 0, 0, 0));
+        assert!(line.contains("950000 tokens of room left"), "{line}");
+        assert!(!line.contains("more tool calls"), "{line}");
     }
 }
