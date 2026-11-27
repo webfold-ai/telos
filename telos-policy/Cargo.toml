@@ -32,7 +32,7 @@ gsm = { path = "vendor/decision-engine/crates/gsm" }
 # holds even at the PSP edge. The `prism` SDK reference is vendored at
 # `vendor/prism/` for design parity; its Rust SDK pulls in 30+ crates and
 # reqwest, which would conflict with substrate.
-transport = { git = "https://github.com/Ptyktos/transport", rev = "74e3ce1beb2988cb4ddf20c20a501e73e83bd9e4", default-features = false, features = ["native"] }
+transport = { git = "https://github.com/webfold-ai/transport", rev = "74e3ce1beb2988cb4ddf20c20a501e73e83bd9e4", default-features = false, features = ["native"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util"] }
