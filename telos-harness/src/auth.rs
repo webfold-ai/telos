@@ -330,6 +330,11 @@ pub const READ_ONLY_COMMANDS: &[&str] = &[
     "unzip",
     "sha256sum",
     "cmp",
+    // `cd` changes the shell's own working directory and nothing else, so it is a read in
+    // the sense this gate cares about. It has to be here: `cd <dir> && telos-hook harness
+    // generate …` is how an agent bootstraps a harness from another directory, and judging
+    // it a mutation made the command need the harness it was about to create.
+    "cd",
 ];
 
 /// The `git` subcommands that cannot write.
@@ -344,6 +349,20 @@ const GIT_READ_ONLY: &[&str] = &[
     "blame",
     "cat-file",
     "remote",
+];
+
+/// The `orca` (the agent-orchestrator IDE CLI) subcommands that cannot write, as
+/// `(group, actions)`: `orca orchestration check|inbox`, `orca worktree ps`,
+/// `orca bot list|item|work|chats|connectors`, `orca terminal list|read` and
+/// `orca repo list`. These are how an agent finds out what it is supposed to be doing, so
+/// they must work with no harness at all — the same reason reads are allowed at all.
+/// Everything else under `orca` (send, create, kill, remove) mutates and is gated.
+const ORCA_READ_ONLY: &[(&str, &[&str])] = &[
+    ("orchestration", &["check", "inbox"]),
+    ("worktree", &["ps", "list"]),
+    ("bot", &["list", "item", "work", "chats", "connectors"]),
+    ("terminal", &["list", "read"]),
+    ("repo", &["list"]),
 ];
 
 /// Is the whole command read-only? Every segment of a compound command must be,
@@ -422,6 +441,14 @@ fn segment_is_read_only(seg: &str) -> bool {
     if name == "git" {
         let sub = rest.split_whitespace().next().unwrap_or("");
         return GIT_READ_ONLY.contains(&sub) && !rest.contains("--output");
+    }
+    if name == "orca" {
+        let mut words = rest.split_whitespace();
+        let group = words.next().unwrap_or("");
+        let action = words.next().unwrap_or("");
+        return ORCA_READ_ONLY
+            .iter()
+            .any(|(g, acts)| *g == group && acts.contains(&action));
     }
     if !READ_ONLY_COMMANDS.contains(&name) {
         return false;
@@ -639,6 +666,66 @@ mod tests {
             let v = authorize(&Freshness::Absent, &bash(cmd));
             assert!(v.allowed(), "{cmd} must be read-only: {}", v.message());
         }
+    }
+
+    #[test]
+    fn the_orca_read_side_is_allowed_without_a_harness() {
+        // Reported from a live session: an agent could not ask what it was supposed to be
+        // doing, because the gate demanded a harness first.
+        for cmd in [
+            "orca orchestration check --from orca_session_id:abc",
+            "orca orchestration inbox --json",
+            "orca worktree ps",
+            "orca bot list",
+            "orca bot item msg_123",
+            "orca bot work",
+            "orca bot chats",
+            "orca bot connectors",
+            "orca terminal list",
+            "orca terminal read term_abc --tail 40",
+            "orca repo list",
+        ] {
+            let v = authorize(&Freshness::Absent, &bash(cmd));
+            assert!(v.allowed(), "{cmd} must be read-only: {}", v.message());
+        }
+        // ... and everything that mutates is still gated.
+        for cmd in [
+            "orca orchestration send --type worker_done",
+            "orca terminal send term_abc --body hi",
+            "orca worktree create --name x",
+            "orca terminal kill term_abc",
+        ] {
+            assert!(
+                !authorize(&Freshness::Absent, &bash(cmd)).allowed(),
+                "{cmd} must be gated"
+            );
+        }
+    }
+
+    #[test]
+    fn the_bootstrap_command_survives_a_leading_cd() {
+        // The deadlock: `cd <dir> && telos-hook harness generate …` is how an agent
+        // bootstraps a harness in another directory, and judging the `cd` a mutation made
+        // the command need the harness it was about to create.
+        for cmd in [
+            "cd /repo && telos-hook harness generate \"a task\" --task-id t",
+            "cd /repo && /home/ctown/.local/bin/telos-hook harness generate \"a task\" --repo /repo",
+            "cd /repo && telos-hook harness state",
+        ] {
+            let v = authorize(&Freshness::Absent, &bash(cmd));
+            assert!(v.allowed(), "{cmd} must survive the bootstrap: {}", v.message());
+        }
+        // A `cd` does not launder the mutation that follows it.
+        assert!(!authorize(
+            &Freshness::Absent,
+            &bash("cd /repo && cargo build --release")
+        )
+        .allowed());
+        assert!(!authorize(
+            &Freshness::Absent,
+            &bash("cd /repo && orca terminal send term_abc --body hi")
+        )
+        .allowed());
     }
 
     #[test]
