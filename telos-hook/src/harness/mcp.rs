@@ -190,25 +190,36 @@ impl Handler for HarnessServer {
     }
 }
 
+/// The text a caller (and, through conduit, a model) reads.
+///
+/// `harness_state` is always prose, whether or not a harness exists: the key and the
+/// verdict on the first line, then the counts. The machine-readable copy is in
+/// `structuredContent`, so a text consumer never has to tell JSON from prose.
 fn render(v: &Value) -> String {
-    if let Some(s) = v.get("state").and_then(|s| s.as_object()) {
-        let mut out = format!(
-            "{} — {}\n",
-            v["key"].as_str().unwrap_or(""),
-            v["status"].as_str().unwrap_or("")
-        );
-        let task = s.get("task").and_then(Value::as_str).unwrap_or("");
-        let phase = s.get("phase").and_then(Value::as_str).unwrap_or("");
-        out.push_str(&format!("task: {task}\nphase: {phase}\n"));
-        out.push_str(&format!(
-            "constraints: {} · steps: {} · receipts: {} · records: {}\n",
-            s.get("constraints").unwrap_or(&Value::Null),
-            s.get("steps").unwrap_or(&Value::Null),
-            s.get("receipts").unwrap_or(&Value::Null),
-            s.get("records").unwrap_or(&Value::Null),
-        ));
-        if let Some(reason) = s.get("stale_reason").and_then(Value::as_str) {
-            out.push_str(&format!("stale because: {reason}\n"));
+    if let (Some(key), Some(status)) = (
+        v.get("key").and_then(Value::as_str),
+        v.get("status").and_then(Value::as_str),
+    ) {
+        let mut out = format!("{key} — {status}\n");
+        match v.get("state").and_then(|s| s.as_object()) {
+            Some(s) => {
+                out.push_str(&format!(
+                    "task: {}\nphase: {}\n",
+                    s.get("task").and_then(Value::as_str).unwrap_or(""),
+                    s.get("phase").and_then(Value::as_str).unwrap_or(""),
+                ));
+                out.push_str(&format!(
+                    "constraints: {} · steps: {} · receipts: {} · records: {}\n",
+                    s.get("constraints").unwrap_or(&Value::Null),
+                    s.get("steps").unwrap_or(&Value::Null),
+                    s.get("receipts").unwrap_or(&Value::Null),
+                    s.get("records").unwrap_or(&Value::Null),
+                ));
+                if let Some(reason) = s.get("stale_reason").and_then(Value::as_str) {
+                    out.push_str(&format!("stale because: {reason}\n"));
+                }
+            }
+            None => out.push_str("no harness has been generated for this key yet\n"),
         }
         return out;
     }
