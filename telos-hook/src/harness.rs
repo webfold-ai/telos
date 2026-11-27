@@ -1,0 +1,748 @@
+//! The harness surface: `telos-hook harness <command>`, the PreToolUse `gate`,
+//! and the stdio MCP server (`telos-hook harness-mcp`).
+//!
+//! One engine, three faces, no second copy of the policy:
+//!
+//! * the CLI is what a human or an agent types;
+//! * `gate` is what `~/.claude/settings.json` runs on PreToolUse — it reads the
+//!   hook payload and calls [`telos_harness::authorize`], the same function the
+//!   CLI's `auth` and the MCP tool `harness_authorize` call;
+//! * `harness-mcp` is what `conduit` federates, so claude / pi / codex / opencode
+//!   all read and update *their own* harness through the same API.
+//!
+//! The old gate was a 418-line bash script re-implementing a read-only allowlist
+//! because the engine's `authorize_action` had been deleted; its own header said
+//! the classifier "belongs back in the engine". That is this file.
+
+use serde_json::{json, Value};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use telos_harness::{
+    auth::{floor_trip, Action, Verdict},
+    compile, Freshness, HarnessKey, HarnessStore, KeyedLogStore, Receipt,
+};
+
+pub mod mcp;
+
+const USAGE: &str = "\
+telos-hook harness <command> — the per-task harness, keyed by (task, repo), stored in iotadb-log.
+
+  generate \"<task>\" [--repo <path>] [--task-id <id>] [--session-id <s>] [--phase <label>] [--store <dir>]
+        compile the constraint list for this task and file it under its key
+  state   [--repo <path>] [--task-id <id>] [--session-id <s>] [--store <dir>] [--json]
+        the key, the phase, the counts and FRESH|STALE|ABSENT
+  phase <label> [same flags]        move this task's phase (a record, not an edit)
+  verify  [same flags] [--json]     run this task's verification steps, truthfully
+  auth <edit|bash> <target> [same flags]
+        the engine's decision for one action: exit 0 allows, exit 2 refuses
+  render  [same flags]              the markdown twin of the record (what .harness/HARNESS.md held)
+  keys    [--store <dir>]           every key this store holds
+
+  gate                              the PreToolUse gate: read the hook payload on stdin
+  harness-mcp                       the stdio MCP server (conduit federates it)
+
+The identity comes from --task-id, else $TELOS_TASK_ID / $OPERATELY_TASK_ID, else
+--session-id / $TELOS_SESSION_ID / $PI_SESSION_ID / $CLAUDE_SESSION_ID / $CODEX_SESSION_ID.
+A harness MUST be keyed: generating without one would recreate the shared slot this replaces.
+
+Nothing is ever written inside a repository. The store is $TELOS_HARNESS_DIR, else
+$XDG_STATE_HOME/telos/harness, else ~/.local/state/telos/harness, one durable log per key.";
+
+/// `telos-hook harness …`
+pub fn run(argv: &[String]) -> ExitCode {
+    let Some(command) = argv.first().map(String::as_str) else {
+        println!("{USAGE}");
+        return ExitCode::SUCCESS;
+    };
+    match command {
+        "--help" | "-h" | "help" => {
+            println!("{USAGE}");
+            ExitCode::SUCCESS
+        }
+        "generate" => {
+            let args = &argv[1..];
+            let task = positionals(
+                args,
+                &["--repo", "--task-id", "--session-id", "--store", "--phase"],
+            )
+            .first()
+            .cloned()
+            .unwrap_or_default();
+            let task = task.trim().to_string();
+            if task.is_empty() || task.starts_with('-') {
+                eprintln!(
+                    "telos-hook harness generate: the task text `{task}` is empty or looks like a flag.\n\
+                     Usage: telos-hook harness generate \"<task>\" [--task-id <id>] [--repo <path>]"
+                );
+                return ExitCode::from(2);
+            }
+            with_ctx(args, |ctx| {
+                let phase = flag(args, "--phase");
+                let v = do_generate(ctx, &task, phase.as_deref())?;
+                println!("harness written: {}", v["key"].as_str().unwrap_or(""));
+                println!("status: FRESH (offset {})", v["offset"]);
+                println!(
+                    "constraints: {} · steps: {} · task_hash {}",
+                    v["constraints"],
+                    v["steps"],
+                    v["task_hash"].as_str().unwrap_or("")
+                );
+                println!("store: {}", v["log"].as_str().unwrap_or(""));
+                Ok(())
+            })
+        }
+        "state" => {
+            let args = &argv[1..];
+            with_ctx(args, |ctx| {
+                let v = do_state(ctx)?;
+                if has(args, "--json") {
+                    println!("{v}");
+                } else {
+                    let status = v["status"].as_str().unwrap_or("ABSENT");
+                    if let Some(s) = v.get("state").filter(|s| !s.is_null()) {
+                        println!("key: {}", v["key"].as_str().unwrap_or(""));
+                        println!("phase: {}", s["phase"].as_str().unwrap_or(""));
+                        println!("task: {}", s["task"].as_str().unwrap_or(""));
+                        println!(
+                            "constraints: {} · steps: {} · receipts: {} · records: {}",
+                            s["constraints"], s["steps"], s["receipts"], s["records"]
+                        );
+                    } else {
+                        println!("no harness for {}", v["key"].as_str().unwrap_or(""));
+                    }
+                    println!("status: {status}");
+                }
+                if status_is_fresh(&v) {
+                    Ok(())
+                } else {
+                    Err(ExitCode::from(1))
+                }
+            })
+        }
+        "phase" => {
+            let args = &argv[1..];
+            let label = positionals(args, &["--repo", "--task-id", "--session-id", "--store"])
+                .first()
+                .cloned()
+                .unwrap_or_default();
+            if label.trim().is_empty() {
+                eprintln!("telos-hook harness phase: a phase label is required");
+                return ExitCode::from(2);
+            }
+            with_ctx(args, |ctx| {
+                let v = do_phase(ctx, label.trim())?;
+                println!("phase: {} (offset {})", label.trim(), v["offset"]);
+                Ok(())
+            })
+        }
+        "verify" => {
+            let args = &argv[1..];
+            with_ctx(args, |ctx| {
+                let v = do_verify(ctx, false)?;
+                if has(args, "--json") {
+                    println!("{v}");
+                }
+                if v["failed"].as_u64().unwrap_or(0) > 0 {
+                    Err(ExitCode::from(1))
+                } else {
+                    Ok(())
+                }
+            })
+        }
+        "auth" => {
+            let args = &argv[1..];
+            let pos = positionals(args, &["--repo", "--task-id", "--session-id", "--store"]);
+            let (Some(kind), Some(target)) = (pos.first(), pos.get(1)) else {
+                eprintln!(
+                    "telos-hook harness auth: needs a kind (edit|bash) and a target\n\n{USAGE}"
+                );
+                return ExitCode::from(2);
+            };
+            with_ctx(args, |ctx| {
+                let v = do_authorize(ctx, kind, target)?;
+                if v["allowed"].as_bool().unwrap_or(false) {
+                    println!("ALLOW {}", v["reason"].as_str().unwrap_or(""));
+                    Ok(())
+                } else {
+                    eprintln!(
+                        "REFUSE [{}] {}",
+                        v["rule"].as_str().unwrap_or(""),
+                        v["detail"].as_str().unwrap_or("")
+                    );
+                    Err(ExitCode::from(2))
+                }
+            })
+        }
+        "render" => {
+            let args = &argv[1..];
+            with_ctx(args, |ctx| {
+                let s = ctx.store.state(&ctx.key).map_err(io_err)?.ok_or_else(|| {
+                    eprintln!(
+                        "telos-hook harness render: no harness for {}",
+                        ctx.key.uri()
+                    );
+                    ExitCode::from(1)
+                })?;
+                print!("{}", compile::render_markdown(&s.harness));
+                Ok(())
+            })
+        }
+        "keys" => {
+            let store = store_for(&argv[1..]);
+            match store.keys() {
+                Ok(keys) => {
+                    for k in keys {
+                        println!("{}", k.uri());
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("telos-hook harness keys: {e}");
+                    ExitCode::from(1)
+                }
+            }
+        }
+        other => {
+            eprintln!("telos-hook harness: unknown command `{other}`\n\n{USAGE}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn status_is_fresh(v: &Value) -> bool {
+    v["status"].as_str() == Some("FRESH")
+}
+
+fn io_err(e: telos_harness::StoreError) -> ExitCode {
+    eprintln!("telos-hook harness: {e}");
+    ExitCode::from(1)
+}
+
+/// Resolve the context, run, and turn an error into the right exit code.
+fn with_ctx(args: &[String], f: impl FnOnce(&Ctx) -> Result<(), ExitCode>) -> ExitCode {
+    match ctx_for(args, None) {
+        Ok(ctx) => match f(&ctx) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(code) => code,
+        },
+        Err(e) => {
+            eprintln!("telos-hook harness: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Argument and context resolution
+// ---------------------------------------------------------------------------
+
+pub(crate) fn flag(args: &[String], name: &str) -> Option<String> {
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == name {
+            return args.get(i + 1).cloned();
+        }
+        if let Some(v) = args[i].strip_prefix(&format!("{name}=")) {
+            return Some(v.to_string());
+        }
+        i += 1;
+    }
+    None
+}
+
+fn has(args: &[String], name: &str) -> bool {
+    args.iter().any(|a| a == name)
+}
+
+/// Every argument that is not a flag or a flag's value.
+fn positionals(args: &[String], _value_flags: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if a.starts_with("--") {
+            let takes_value = !a.contains('=')
+                && matches!(
+                    a.as_str(),
+                    "--repo" | "--task-id" | "--session-id" | "--store" | "--phase"
+                );
+            i += if takes_value { 2 } else { 1 };
+            continue;
+        }
+        out.push(a.clone());
+        i += 1;
+    }
+    out
+}
+
+fn env_first(names: &[&str]) -> Option<String> {
+    for n in names {
+        if let Ok(v) = std::env::var(n) {
+            let v = v.trim().to_string();
+            if !v.is_empty() {
+                return Some(v);
+            }
+        }
+    }
+    None
+}
+
+/// The session id the runtime exports, if any.
+pub(crate) fn session_from_env() -> Option<String> {
+    env_first(&[
+        "TELOS_SESSION_ID",
+        "PI_SESSION_ID",
+        "CLAUDE_SESSION_ID",
+        "CODEX_SESSION_ID",
+    ])
+}
+
+pub(crate) fn task_from_env() -> Option<String> {
+    env_first(&["TELOS_TASK_ID", "OPERATELY_TASK_ID", "TELOS_WORKORDER_ID"])
+}
+
+/// A resolved key, the repository root it was resolved in, and the store.
+pub(crate) struct Ctx {
+    pub key: HarnessKey,
+    pub root: PathBuf,
+    pub session: Option<String>,
+    pub store: KeyedLogStore,
+}
+
+pub(crate) fn store_for(args: &[String]) -> KeyedLogStore {
+    match flag(args, "--store") {
+        Some(dir) => KeyedLogStore::new(dir),
+        None => KeyedLogStore::default_store(),
+    }
+}
+
+/// Resolve `--repo` (default: the toplevel of `$PWD`, else `$PWD`) and the identity.
+pub(crate) fn ctx_for(args: &[String], root: Option<PathBuf>) -> Result<Ctx, String> {
+    let root = match root {
+        Some(r) => r,
+        None => {
+            let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+            let given = flag(args, "--repo")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| cwd.clone());
+            let abs = if given.is_absolute() {
+                given
+            } else {
+                cwd.join(given)
+            };
+            telos_harness::key::toplevel(&abs).unwrap_or(abs)
+        }
+    };
+    let session = flag(args, "--session-id").or_else(session_from_env);
+    let task = flag(args, "--task-id")
+        .or_else(task_from_env)
+        .or_else(|| session.clone())
+        .ok_or_else(|| {
+            "no task id and no session id. A harness is keyed by one of them — pass --task-id <id> \
+             (or set TELOS_TASK_ID / OPERATELY_TASK_ID), or run inside a session that exports one. \
+             An unkeyed harness is the shared slot this replaces."
+                .to_string()
+        })?;
+    let key = HarnessKey::new(telos_harness::repo_identity(&root), task);
+    Ok(Ctx {
+        key,
+        root,
+        session,
+        store: store_for(args),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// The operations, shared by the CLI and the MCP tools
+// ---------------------------------------------------------------------------
+
+/// Compile and file a harness. Returns the JSON the CLI and the MCP tool print.
+pub(crate) fn do_generate(ctx: &Ctx, task: &str, phase: Option<&str>) -> Result<Value, ExitCode> {
+    let mut harness = compile::generate(&ctx.key, &ctx.root, task, ctx.session.as_deref(), now());
+    if let Some(phase) = phase {
+        harness.phase = phase.to_string();
+    }
+    let offset = ctx.store.put_harness(&ctx.key, &harness).map_err(io_err)?;
+    Ok(json!({
+        "key": ctx.key.uri(),
+        "repo": ctx.key.repo,
+        "task": ctx.key.task,
+        "status": "FRESH",
+        "offset": offset,
+        "constraints": harness.constraints.len(),
+        "steps": harness.steps.len(),
+        "task_hash": harness.task_hash,
+        "log": ctx.key.log_path(ctx.store.dir()).display().to_string(),
+    }))
+}
+
+pub(crate) fn do_state(ctx: &Ctx) -> Result<Value, ExitCode> {
+    let state = ctx.store.state(&ctx.key).map_err(io_err)?;
+    let status = match &state {
+        Some(s) => s.harness.freshness(),
+        None => Freshness::Absent,
+    };
+    let detail = state.as_ref().map(|s| {
+        let reasons = match &status {
+            Freshness::Stale { reason } => Some(reason.clone()),
+            _ => None,
+        };
+        json!({
+            "phase": s.phase,
+            "task": s.harness.task,
+            "constraints": s.harness.constraints.len(),
+            "steps": s.harness.steps.len(),
+            "task_hash": s.harness.task_hash,
+            "records": s.records,
+            "last_offset": s.last_offset,
+            "receipts": s.receipts.len(),
+            "created_unix": s.harness.created_unix,
+            "updated_unix": s.updated_unix,
+            "stale_reason": reasons,
+            "repo_root": s.harness.repo_root,
+        })
+    });
+    Ok(json!({
+        "key": ctx.key.uri(),
+        "repo": ctx.key.repo,
+        "task": ctx.key.task,
+        "status": status.verdict_word(),
+        "state": detail,
+    }))
+}
+
+pub(crate) fn do_phase(ctx: &Ctx, label: &str) -> Result<Value, ExitCode> {
+    match ctx.store.state(&ctx.key) {
+        Ok(Some(_)) => {}
+        Ok(None) => {
+            eprintln!(
+                "telos-hook harness phase: no harness for {} — move a phase only after generate",
+                ctx.key.uri()
+            );
+            return Err(ExitCode::from(1));
+        }
+        Err(e) => return Err(io_err(e)),
+    }
+    let offset = ctx.store.set_phase(&ctx.key, label).map_err(io_err)?;
+    Ok(json!({"key": ctx.key.uri(), "phase": label, "offset": offset}))
+}
+
+/// Run every executable verification step and record a receipt for each. The
+/// output is a claim about what ran, never a claim that something passed without
+/// running it.
+pub(crate) fn do_verify(ctx: &Ctx, quiet: bool) -> Result<Value, ExitCode> {
+    let state = match ctx.store.state(&ctx.key) {
+        Ok(Some(s)) => s,
+        Ok(None) => {
+            eprintln!(
+                "telos-hook harness verify: no harness for {}",
+                ctx.key.uri()
+            );
+            return Err(ExitCode::from(1));
+        }
+        Err(e) => return Err(io_err(e)),
+    };
+    let mut results = Vec::new();
+    let mut failed = 0usize;
+    for step in &state.harness.steps {
+        let Some(command) = &step.command else {
+            if !quiet {
+                println!("SKIP  {} — {}", step.id, step.text);
+            }
+            results.push(json!({"step": step.id, "skipped": true, "text": step.text}));
+            continue;
+        };
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(command)
+            .current_dir(&state.harness.repo_root)
+            .output();
+        let (exit_code, text, passed) = match out {
+            Ok(o) => {
+                let mut combined = String::from_utf8_lossy(&o.stdout).to_string();
+                combined.push_str(&String::from_utf8_lossy(&o.stderr));
+                (
+                    o.status.code().unwrap_or(-1),
+                    tail(&combined, 2000),
+                    o.status.success(),
+                )
+            }
+            Err(e) => (-1, format!("could not run: {e}"), false),
+        };
+        if !passed {
+            failed += 1;
+        }
+        let receipt = Receipt {
+            step_id: step.id.clone(),
+            command: command.clone(),
+            exit_code,
+            passed,
+            at_unix: now(),
+            output_tail: text.clone(),
+        };
+        ctx.store.put_receipt(&ctx.key, receipt).map_err(io_err)?;
+        if !quiet {
+            println!(
+                "{}  {} — `{command}` (exit {exit_code})",
+                if passed { "PASS" } else { "FAIL" },
+                step.id
+            );
+            if !passed && !text.trim().is_empty() {
+                println!("      {}", text.trim().replace('\n', "\n      "));
+            }
+        }
+        results.push(json!({"step": step.id, "command": command, "exit": exit_code, "passed": passed, "output": text}));
+    }
+    if state.harness.steps.is_empty() && !quiet {
+        println!("no executable verification steps for this repo root");
+    }
+    Ok(json!({"key": ctx.key.uri(), "failed": failed, "steps": results}))
+}
+
+pub(crate) fn do_authorize(ctx: &Ctx, kind: &str, target: &str) -> Result<Value, ExitCode> {
+    let action = match kind {
+        "edit" | "write" | "notebook-edit" => Action::Edit {
+            path: target.to_string(),
+        },
+        "bash" | "command" => Action::Bash {
+            command: target.to_string(),
+        },
+        other => {
+            eprintln!("telos-hook harness auth: unknown kind `{other}` (edit|bash)");
+            return Err(ExitCode::from(2));
+        }
+    };
+    let verdict = telos_harness::authorize(&ctx.store, &ctx.key, &action).map_err(io_err)?;
+    Ok(match verdict {
+        Verdict::Allow { reason } => {
+            json!({"allowed": true, "reason": reason, "key": ctx.key.uri()})
+        }
+        Verdict::Refuse { rule, detail } => {
+            json!({"allowed": false, "rule": rule.name(), "detail": detail, "key": ctx.key.uri()})
+        }
+    })
+}
+
+pub(crate) fn now() -> i64 {
+    telos_harness::store::now_unix()
+}
+
+fn tail(s: &str, n: usize) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    if chars.len() <= n {
+        return s.to_string();
+    }
+    chars[chars.len() - n..].iter().collect()
+}
+
+// ---------------------------------------------------------------------------
+// The PreToolUse gate
+// ---------------------------------------------------------------------------
+
+/// `telos-hook gate` — the PreToolUse hook. Exit 0 allows, exit 2 blocks and
+/// shows stderr to the model.
+///
+/// Two abstentions, both inherited deliberately from the gate this replaces,
+/// because a gate that guesses is worse than one that abstains:
+/// * a payload it cannot classify has no tool name, so there is nothing to
+///   authorise;
+/// * a target outside every git repository has no repository harness to protect
+///   (other hooks own where files may be written).
+pub fn gate() -> ExitCode {
+    match std::env::var("TELOS_HARNESS_GATE").or_else(|_| std::env::var("SYNDESI_HARNESS_GATE")) {
+        Ok(v) if v.eq_ignore_ascii_case("off") => return ExitCode::SUCCESS,
+        _ => {}
+    }
+    let mut payload = String::new();
+    if std::io::stdin().read_to_string(&mut payload).is_err() {
+        return ExitCode::SUCCESS;
+    }
+    let Ok(v) = serde_json::from_str::<Value>(&payload) else {
+        return ExitCode::SUCCESS;
+    };
+    let tool = v
+        .get("tool_name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if tool.is_empty() {
+        return ExitCode::SUCCESS;
+    }
+    let cwd = v.get("cwd").and_then(Value::as_str).map(PathBuf::from);
+    let payload_session = v
+        .get("session_id")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let store = KeyedLogStore::default_store();
+
+    let (action, root) = match tool.as_str() {
+        "Edit" | "Write" | "NotebookEdit" => {
+            let path = v
+                .get("tool_input")
+                .and_then(|t| t.get("file_path").or_else(|| t.get("notebook_path")))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if path.is_empty() {
+                return ExitCode::SUCCESS;
+            }
+            // The floor is absolute and does not need a repository.
+            if let Some((needle, text)) = floor_trip(&path) {
+                eprintln!(
+                    "[harness] blocked (machine-floor): {text} — the target is `{path}` (pattern `{needle}`). Rank 0: no harness authorises this."
+                );
+                return ExitCode::from(2);
+            }
+            // Edits are authorised against the repository that OWNS the file.
+            let dir = Path::new(&path)
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| PathBuf::from("."));
+            let home = std::env::var("HOME").unwrap_or_default();
+            if !home.is_empty() && path.starts_with(&format!("{home}/.claude")) {
+                return ExitCode::SUCCESS;
+            }
+            (Action::Edit { path }, telos_harness::key::toplevel(&dir))
+        }
+        "Bash" => {
+            let command = v
+                .get("tool_input")
+                .and_then(|t| t.get("command"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if command.trim().is_empty() {
+                return ExitCode::SUCCESS;
+            }
+            (
+                Action::Bash {
+                    command: command.clone(),
+                },
+                bash_root(&command, cwd.as_deref()),
+            )
+        }
+        _ => return ExitCode::SUCCESS,
+    };
+
+    let Some(root) = root else {
+        // No repository: nothing to protect, and nothing to authorise against.
+        return ExitCode::SUCCESS;
+    };
+    let Some(task) = task_from_env()
+        .or(payload_session)
+        .or_else(session_from_env)
+    else {
+        eprintln!(
+            "[harness] not checked: this session exports no task id and the payload carries no session id, so the \
+             action cannot be keyed to a harness. Set TELOS_TASK_ID (the Operately task) in the environment that \
+             launches the agent."
+        );
+        return ExitCode::SUCCESS;
+    };
+    let key = HarnessKey::new(telos_harness::repo_identity(&root), task);
+    let verdict = match telos_harness::authorize(&store, &key, &action) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("[harness] not checked: the store failed: {e}");
+            return ExitCode::SUCCESS;
+        }
+    };
+    if verdict.allowed() {
+        return ExitCode::SUCCESS;
+    }
+    eprintln!("{}", verdict.message());
+    eprintln!("(key {})", key.uri());
+    if verdict.exit_code() == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(2)
+    }
+}
+
+/// The repository a bash command will run in: its `cwd`, adjusted by a leading
+/// `cd DIR` or a `git -C DIR`, because PreToolUse reports the cwd as of *before*
+/// the command runs.
+fn bash_root(command: &str, cwd: Option<&Path>) -> Option<PathBuf> {
+    let base = match cwd {
+        Some(c) => c.to_path_buf(),
+        None => std::env::current_dir().ok()?,
+    };
+    let trimmed = command.trim_start();
+    let dir = if let Some(rest) = trimmed.strip_prefix("git -C ") {
+        rest.split_whitespace().next().map(PathBuf::from)
+    } else if let Some(rest) = trimmed.strip_prefix("cd ") {
+        let head = rest.split("&&").next().unwrap_or(rest);
+        let head = head.split(';').next().unwrap_or(head).trim();
+        let head = head.trim_matches(|c| c == '"' || c == '\'').trim();
+        if head.is_empty() {
+            None
+        } else {
+            Some(PathBuf::from(head))
+        }
+    } else {
+        None
+    };
+    let target = match dir {
+        Some(d) if d.is_absolute() => d,
+        Some(d) => base.join(d),
+        None => base,
+    };
+    telos_harness::key::toplevel(&target)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_leading_cd_moves_the_repository_the_command_is_judged_in() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        for d in [a.path(), b.path()] {
+            std::fs::create_dir_all(d.join(".git")).unwrap();
+            std::fs::write(d.join(".git/config"), "[core]\n").unwrap();
+        }
+        let got = bash_root(&format!("cd {} && ls", b.path().display()), Some(a.path())).unwrap();
+        assert_eq!(got, b.path().canonicalize().unwrap());
+        let got = bash_root("ls", Some(a.path())).unwrap();
+        assert_eq!(got, a.path().canonicalize().unwrap());
+        let outside = tempfile::tempdir().unwrap();
+        assert!(
+            bash_root("ls", Some(outside.path())).is_none(),
+            "not a repo: nothing to protect"
+        );
+    }
+
+    #[test]
+    fn a_git_dash_c_moves_the_repository_too() {
+        let repo = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(repo.path().join(".git")).unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let got = bash_root(
+            &format!("git -C {} status", repo.path().display()),
+            Some(other.path()),
+        )
+        .unwrap();
+        assert_eq!(got, repo.path().canonicalize().unwrap());
+    }
+
+    #[test]
+    fn positionals_do_not_eat_flag_values() {
+        let args: Vec<String> = ["a task", "--repo", "/x", "--task-id=t1", "--json"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(positionals(&args, &[]), vec!["a task"]);
+        assert_eq!(flag(&args, "--repo").as_deref(), Some("/x"));
+        assert_eq!(flag(&args, "--task-id").as_deref(), Some("t1"));
+        assert!(has(&args, "--json"));
+    }
+
+    #[test]
+    fn the_usage_names_the_store_rather_than_a_repo_slot() {
+        assert!(USAGE.contains("Nothing is ever written inside a repository"));
+        assert!(USAGE.contains("iotadb-log"));
+    }
+}
