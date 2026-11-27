@@ -149,6 +149,9 @@ pub fn render_context_line(state: &ContextState) -> String {
 /// threshold lives here, once, instead of in a coding agent's JavaScript.
 pub const COMPACT_AT_FRACTION: f64 = 0.70;
 
+/// [`COMPACT_AT_FRACTION`] in per-mille, the unit the shared formula takes.
+const COMPACT_AT_PERMILLE: u32 = 700;
+
 /// The headroom a compaction must leave, at minimum, in absolute tokens.
 ///
 /// A fraction alone starves small windows: 30% of a 32k window is 9,600 tokens, which is two turns.
@@ -156,12 +159,18 @@ pub const MIN_HEADROOM_TOKENS: u64 = 32_000;
 
 /// Whether a compaction is due, and the tokens at which it becomes due.
 pub fn compaction_due(used_tokens: u64, window_tokens: u64) -> (bool, u64) {
+    let threshold = compaction_threshold_for(window_tokens);
+    (used_tokens >= threshold, threshold)
+}
+
+/// The token count at which a compaction is due in a window of `window_tokens`: the host policy here (70% of the
+/// window, at least [`MIN_HEADROOM_TOKENS`] left, never more headroom than half the window) fed to the one formula in
+/// `telos-window`.
+pub fn compaction_threshold_for(window_tokens: u64) -> u64 {
     let window = window_tokens.max(1);
-    let by_fraction = (window as f64 * COMPACT_AT_FRACTION) as u64;
     // Never demand more headroom than the window can give.
     let headroom = MIN_HEADROOM_TOKENS.min(window / 2);
-    let threshold = by_fraction.min(window.saturating_sub(headroom));
-    (used_tokens >= threshold, threshold)
+    telos_window::compaction_threshold(window, COMPACT_AT_PERMILLE, 0, headroom)
 }
 
 fn usage() -> &'static str {
@@ -171,6 +180,7 @@ Usage:
   telos-hook commit-msg <message-file>            append the producing session to a commit message
   telos-hook context-line [flags]                 print the CONTEXT block an agent should read
   telos-hook compaction-due [flags]               is a compaction due at this usage, and at what token
+  telos-hook compaction-threshold --window <n>    only the threshold, as one integer (for a harness to read)
 
 context-line flags:
   --tokens <n|unknown>     tokens the harness reports in the prompt now
@@ -234,6 +244,10 @@ fn main() -> std::process::ExitCode {
                 compactions: number(&args, "--compactions", 0),
             };
             print!("{}", render_context_line(&state));
+        }
+        Some("compaction-threshold") => {
+            // Just the number, for a harness that wants the policy without parsing prose.
+            println!("{}", compaction_threshold_for(number(&args, "--window", 1_000_000)));
         }
         Some("compaction-due") => {
             let used = number(&args, "--tokens", 0);
@@ -399,6 +413,18 @@ mod tests {
         // And the headroom can never exceed half the window.
         let (_, at) = compaction_due(0, 8_000);
         assert_eq!(at, 4_000);
+    }
+
+    #[test]
+    fn the_per_mille_constant_is_the_fraction_constant() {
+        assert_eq!(f64::from(COMPACT_AT_PERMILLE), COMPACT_AT_FRACTION * 1000.0);
+    }
+
+    #[test]
+    fn the_threshold_command_agrees_with_compaction_due() {
+        for window in [1u64, 8_000, 32_000, 200_000, 1_000_000, 2_000_000] {
+            assert_eq!(compaction_threshold_for(window), compaction_due(0, window).1, "window {window}");
+        }
     }
 
     #[test]

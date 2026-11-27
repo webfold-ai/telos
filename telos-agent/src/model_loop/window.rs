@@ -193,15 +193,14 @@ impl Budget {
         window: ContextWindow,
         reserved_output_tokens: u64,
     ) -> Result<Self, WindowRefusal> {
-        let ceiling = window
-            .context_tokens
-            .saturating_sub(reserved_output_tokens)
-            .saturating_sub(window.headroom_tokens);
-        let by_ratio = u64::try_from(
-            u128::from(window.context_tokens) * u128::from(window.ratio_permille) / 1_000,
-        )
-        .unwrap_or(u64::MAX);
-        let threshold_tokens = by_ratio.min(ceiling);
+        // The formula is `telos_window::compaction_threshold`, shared with `telos-hook`; this crate supplies the
+        // declared figures.
+        let threshold_tokens = telos_window::compaction_threshold(
+            window.context_tokens,
+            window.ratio_permille,
+            reserved_output_tokens,
+            window.headroom_tokens,
+        );
         let target_tokens = threshold_tokens / 2;
         if target_tokens == 0 {
             // A threshold of zero or one cannot compact anything into half of
