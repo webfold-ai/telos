@@ -1,0 +1,1012 @@
+//! `telos-session` — one canonical transcript, imported from and exported to every harness.
+//!
+//! Three harnesses keep their own session store, all three append-only and all three shaped
+//! differently: pi writes a JSONL tree of `{type: message|compaction|model_change}` records with
+//! `id`/`parentId`; Claude Code writes a JSONL of `{type: user|assistant}` records with
+//! `uuid`/`parentUuid`; opencode writes one JSON file per message under `storage/message/<ses>/`
+//! with the content in `storage/part/<msg>/`. None of them can read another's, so a conversation
+//! started in one is invisible to the next.
+//!
+//! This maps all three onto ONE canonical record and back:
+//!
+//! ```text
+//! { "schema":"telos.session.v1", "seq":12, "source":"pi", "role":"assistant",
+//!   "kind":"text|tool_call|tool_result|compaction|meta", "text":"…", "tool_name":"bash",
+//!   "call_id":"…", "args":"…", "ts":"2026-11-07T09:18:03.509Z", "id":"…", "parent":"…" }
+//! ```
+//!
+//! Why a canonical transcript and not the event log: the event log is telos's own record with a
+//! digest chain and typed payloads, and an imported pi turn did not happen under telos's
+//! supervision. Writing it in would claim provenance it does not have. The canonical transcript
+//! carries `source` and `source_path` on every record instead, so a reader always knows whose
+//! clock and whose words it is looking at.
+//!
+//! Verbs:
+//!
+//! ```text
+//! telos-session discover                       list the sessions the three stores hold
+//! telos-session import  --from pi|claude-code|opencode (--file F | --dir D) [--out O]
+//! telos-session export  --to pi|claude-code --file O.canonical.jsonl [--out O] [--session-id S]
+//! telos-session find    --file O.canonical.jsonl <needle>   grep a transcript, user/assistant only
+//! ```
+//!
+//! Every command reads and writes JSONL; `--out -` means stdout.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub const SCHEMA: &str = "telos.session.v1";
+
+/// One canonical record. Flat on purpose: a transcript is a sequence of things said and done, and
+/// every field that a harness needs in order to rebuild its own file is carried verbatim.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Record {
+    pub schema: String,
+    pub seq: u64,
+    /// `pi` | `claude-code` | `opencode`
+    pub source: String,
+    /// `user` | `assistant` | `system` | `tool`
+    pub role: String,
+    /// `text` | `tool_call` | `tool_result` | `compaction` | `meta`
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tool_name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub call_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub args: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ts: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub parent: String,
+    /// The session this record came from, in the source harness's own id space.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub session: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source_path: String,
+    /// The working directory the session was started in, when the store records it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cwd: String,
+    /// Model id, when the record names one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub model: String,
+}
+
+impl Record {
+    fn new(source: &str, session: &str, path: &Path, seq: u64) -> Self {
+        Record {
+            schema: SCHEMA.to_string(),
+            seq,
+            source: source.to_string(),
+            role: String::new(),
+            kind: String::new(),
+            text: String::new(),
+            tool_name: String::new(),
+            call_id: String::new(),
+            args: String::new(),
+            ts: String::new(),
+            id: String::new(),
+            parent: String::new(),
+            session: session.to_string(),
+            source_path: path.display().to_string(),
+            cwd: String::new(),
+            model: String::new(),
+        }
+    }
+
+    fn keep(&self) -> bool {
+        // A record with nothing to say is not a transcript line: pi emits empty assistant frames
+        // (aborted turns, usage-only blocks) and they would otherwise become noise in every import.
+        self.kind == "meta" || !self.text.is_empty() || !self.args.is_empty()
+    }
+}
+
+// ═══════════════════════════════════════════════
+// Content blocks, shared by pi and Claude Code
+// ═══════════════════════════════════════════════
+
+/// A harness `content` field is either a string or an array of blocks; both shapes appear in both
+/// stores, so one function reads both.
+fn blocks(content: &Value) -> Vec<(String, String, String)> {
+    // (kind, text_or_args, call_id) — kind is text|tool_call|tool_result
+    let mut out = Vec::new();
+    match content {
+        Value::String(s) => {
+            if !s.trim().is_empty() {
+                out.push(("text".to_string(), s.clone(), String::new()));
+            }
+        }
+        Value::Array(items) => {
+            for b in items {
+                let ty = b.get("type").and_then(Value::as_str).unwrap_or("");
+                match ty {
+                    "text" => {
+                        if let Some(t) = b.get("text").and_then(Value::as_str) {
+                            if !t.trim().is_empty() {
+                                out.push(("text".to_string(), t.to_string(), String::new()));
+                            }
+                        }
+                    }
+                    "tool_use" | "toolCall" | "tool-call" => {
+                        let name = b.get("name").and_then(Value::as_str).unwrap_or("");
+                        let id = b.get("id").and_then(Value::as_str).unwrap_or("");
+                        let args = b.get("input").or_else(|| b.get("arguments"));
+                        let args = args
+                            .map(|v| serde_json::to_string(v).unwrap_or_default())
+                            .unwrap_or_default();
+                        out.push(("tool_call".to_string(), format!("{name}\u{1f}{args}"), id.to_string()));
+                    }
+                    "tool_result" | "toolResult" | "tool-result" => {
+                        let id = b.get("tool_use_id").or_else(|| b.get("toolCallId"));
+                        let id = id.and_then(Value::as_str).unwrap_or("");
+                        let text = match b.get("content") {
+                            Some(Value::String(s)) => s.clone(),
+                            Some(v) => serde_json::to_string(v).unwrap_or_default(),
+                            None => String::new(),
+                        };
+                        out.push(("tool_result".to_string(), text, id.to_string()));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+// ═══════════════════════════════════════════════
+// pi
+// ═══════════════════════════════════════════════
+
+fn import_pi(path: &Path, text: &str) -> Vec<Record> {
+    let mut out: Vec<Record> = Vec::new();
+    let mut session = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("pi-session")
+        .to_string();
+    let mut cwd = String::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let ty = v.get("type").and_then(Value::as_str).unwrap_or("");
+        let id = v.get("id").and_then(Value::as_str).unwrap_or("");
+        let parent = v.get("parentId").and_then(Value::as_str).unwrap_or("");
+        let ts = v.get("timestamp").and_then(Value::as_str).unwrap_or("");
+        let mut push = |r: Record| {
+            let mut r = r;
+            r.seq = out.len() as u64;
+            if r.keep() {
+                out.push(r);
+            }
+        };
+        match ty {
+            "session" => {
+                if let Some(s) = v.get("id").and_then(Value::as_str) {
+                    session = s.to_string();
+                }
+                cwd = v.get("cwd").and_then(Value::as_str).unwrap_or("").to_string();
+                let mut r = Record::new("pi", &session, path, 0);
+                r.kind = "meta".into();
+                r.role = "system".into();
+                r.ts = ts.into();
+                r.cwd = cwd.clone();
+                r.text = "session start".into();
+                push(r);
+            }
+            "model_change" => {
+                let provider = v.get("provider").and_then(Value::as_str).unwrap_or("");
+                let model = v.get("modelId").and_then(Value::as_str).unwrap_or("");
+                let mut r = Record::new("pi", &session, path, 0);
+                r.kind = "meta".into();
+                r.role = "system".into();
+                r.ts = ts.into();
+                r.model = model.to_string();
+                r.text = format!("model {provider}/{model}");
+                push(r);
+            }
+            "compaction" => {
+                let mut r = Record::new("pi", &session, path, 0);
+                r.kind = "compaction".into();
+                r.role = "system".into();
+                r.ts = ts.into();
+                r.id = id.into();
+                r.parent = parent.into();
+                r.text = v
+                    .get("summary")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                push(r);
+            }
+            "message" => {
+                let msg = v.get("message").cloned().unwrap_or(Value::Null);
+                let role = msg.get("role").and_then(Value::as_str).unwrap_or("user");
+                let model = msg.get("model").and_then(Value::as_str).unwrap_or("");
+                let content = msg.get("content").cloned().unwrap_or(Value::Null);
+                for (kind, payload, call_id) in blocks(&content) {
+                    let mut r = Record::new("pi", &session, path, 0);
+                    let tool_msg = role == "toolResult";
+                    r.role = if tool_msg { "tool".into() } else { role.to_string() };
+                    // pi writes a tool result's payload as a `text` block, so the block type
+                    // alone would re-import as an assistant sentence. The message role wins.
+                    r.kind = if tool_msg { "tool_result".into() } else { kind.clone() };
+                    r.ts = ts.into();
+                    r.id = id.into();
+                    r.parent = parent.into();
+                    r.cwd = cwd.clone();
+                    r.model = model.to_string();
+                    match kind.as_str() {
+                        "tool_call" => {
+                            let (name, args) = payload.split_once('\u{1f}').unwrap_or((&payload, ""));
+                            r.tool_name = name.to_string();
+                            r.args = args.to_string();
+                            r.call_id = call_id;
+                        }
+                        "tool_result" => {
+                            r.call_id = call_id;
+                            r.role = "tool".into();
+                            r.text = payload;
+                        }
+                        _ => r.text = payload,
+                    }
+                    push(r);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+// ═══════════════════════════════════════════════
+// Claude Code
+// ═══════════════════════════════════════════════
+
+fn import_claude(path: &Path, text: &str) -> Vec<Record> {
+    let mut out: Vec<Record> = Vec::new();
+    let mut session = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("claude-session")
+        .to_string();
+    let mut cwd = String::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let ty = v.get("type").and_then(Value::as_str).unwrap_or("");
+        if let Some(s) = v.get("sessionId").and_then(Value::as_str) {
+            session = s.to_string();
+        }
+        if let Some(c) = v.get("cwd").and_then(Value::as_str) {
+            cwd = c.to_string();
+        }
+        let id = v
+            .get("uuid")
+            .and_then(Value::as_str)
+            .or_else(|| v.get("leafUuid").and_then(Value::as_str))
+            .unwrap_or("");
+        let parent = v.get("parentUuid").and_then(Value::as_str).unwrap_or("");
+        let ts = v.get("timestamp").and_then(Value::as_str).unwrap_or("");
+        let mut push = |r: Record| {
+            let mut r = r;
+            r.seq = out.len() as u64;
+            if r.keep() {
+                out.push(r);
+            }
+        };
+        match ty {
+            "user" | "assistant" => {
+                let msg = v.get("message").cloned().unwrap_or(Value::Null);
+                let model = msg.get("model").and_then(Value::as_str).unwrap_or("");
+                let content = msg.get("content").cloned().unwrap_or(Value::Null);
+                let model = model.to_string();
+                for (kind, payload, call_id) in blocks(&content) {
+                    let mut r = Record::new("claude-code", &session, path, 0);
+                    r.role = if kind == "tool_result" { "tool".into() } else { ty.to_string() };
+                    r.kind = kind.clone();
+                    r.ts = ts.into();
+                    r.id = id.into();
+                    r.parent = parent.into();
+                    r.cwd = cwd.clone();
+                    r.model = model.clone();
+                    match kind.as_str() {
+                        "tool_call" => {
+                            let (name, args) = payload.split_once('\u{1f}').unwrap_or((&payload, ""));
+                            r.tool_name = name.to_string();
+                            r.args = args.to_string();
+                            r.call_id = call_id;
+                        }
+                        "tool_result" => {
+                            r.call_id = call_id;
+                            r.text = payload;
+                        }
+                        _ => r.text = payload,
+                    }
+                    push(r);
+                }
+            }
+            "summary" => {
+                let mut r = Record::new("claude-code", &session, path, 0);
+                r.kind = "compaction".into();
+                r.role = "system".into();
+                r.ts = ts.into();
+                r.text = v
+                    .get("summary")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                push(r);
+            }
+            "system" => {
+                let mut r = Record::new("claude-code", &session, path, 0);
+                r.kind = "meta".into();
+                r.role = "system".into();
+                r.ts = ts.into();
+                r.text = v
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .unwrap_or("system")
+                    .to_string();
+                push(r);
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+// ═══════════════════════════════════════════════
+// opencode — one JSON file per message, content in `storage/part/<msg>/`
+// ═══════════════════════════════════════════════
+
+fn import_opencode(dir: &Path) -> Vec<Record> {
+    let mut out: Vec<Record> = Vec::new();
+    // storage/message/<ses>/<msg>.json, plus storage/part/<msg>/<part>.json beside it.
+    let msg_root = dir.join("message");
+    let part_root = dir.join("part");
+    let Ok(sessions) = std::fs::read_dir(&msg_root) else {
+        return out;
+    };
+    let mut ses: Vec<PathBuf> = sessions.filter_map(|e| e.ok().map(|e| e.path())).collect();
+    ses.sort();
+    for ses_dir in ses {
+        let session = ses_dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_string();
+        let mut msgs: Vec<PathBuf> = std::fs::read_dir(&ses_dir)
+            .map(|r| r.filter_map(|e| e.ok().map(|e| e.path())).collect())
+            .unwrap_or_default();
+        // Message order is `time.created` (milliseconds), not the filename.
+        msgs.sort_by_key(|p| {
+            std::fs::read_to_string(p)
+                .ok()
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                .and_then(|v| v.get("time").and_then(|t| t.get("created")).and_then(Value::as_u64))
+                .unwrap_or(0)
+        });
+        for m in msgs {
+            let Ok(t) = std::fs::read_to_string(&m) else { continue };
+            let Ok(v) = serde_json::from_str::<Value>(&t) else { continue };
+            let id = v.get("id").and_then(Value::as_str).unwrap_or("");
+            let role = v.get("role").and_then(Value::as_str).unwrap_or("user");
+            let ts_ms = v
+                .get("time")
+                .and_then(|t| t.get("created"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            let model = v
+                .get("model")
+                .and_then(|m| m.get("modelID"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let ts = iso_from_ms(ts_ms);
+            let mut push = |r: Record| {
+                let mut r = r;
+                r.seq = out.len() as u64;
+                if r.keep() {
+                    out.push(r);
+                }
+            };
+            // Parts carry the words: text, tool, or tool result.
+            let mut parts: Vec<PathBuf> = std::fs::read_dir(part_root.join(id))
+                .map(|r| r.filter_map(|e| e.ok().map(|e| e.path())).collect())
+                .unwrap_or_default();
+            parts.sort();
+            for p in parts {
+                let Ok(pt) = std::fs::read_to_string(&p) else { continue };
+                let Ok(pv) = serde_json::from_str::<Value>(&pt) else { continue };
+                let ty = pv.get("type").and_then(Value::as_str).unwrap_or("");
+                let mut r = Record::new("opencode", &session, &m, 0);
+                r.role = role.to_string();
+                r.ts = ts.clone();
+                r.id = id.to_string();
+                r.model = model.clone();
+                match ty {
+                    "text" => {
+                        r.kind = "text".into();
+                        r.text = pv.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+                    }
+                    "tool" => {
+                        r.kind = "tool_call".into();
+                        r.tool_name = pv.get("tool").and_then(Value::as_str).unwrap_or("").to_string();
+                        let call = pv.get("callID").and_then(Value::as_str).unwrap_or("");
+                        r.call_id = call.to_string();
+                        let state = pv.get("state").cloned().unwrap_or(Value::Null);
+                        r.args = state
+                            .get("input")
+                            .map(|v| serde_json::to_string(v).unwrap_or_default())
+                            .unwrap_or_default();
+                        push(r);
+                        // The result rides on the same part: `state.status == "completed"`.
+                        if state.get("status").and_then(Value::as_str) == Some("completed") {
+                            let mut rr = Record::new("opencode", &session, &m, 0);
+                            rr.role = "tool".into();
+                            rr.kind = "tool_result".into();
+                            rr.ts = ts.clone();
+                            rr.id = id.to_string();
+                            rr.call_id = call.to_string();
+                            rr.text = state
+                                .get("output")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string();
+                            push(rr);
+                        }
+                        continue;
+                    }
+                    _ => continue,
+                }
+                push(r);
+            }
+        }
+    }
+    out
+}
+
+/// `2026-11-07T09:18:03.509Z` from milliseconds, without a date crate (the store only needs a
+/// stable string and a human-readable one; both harnesses compare by position, not by parse).
+fn iso_from_ms(ms: u64) -> String {
+    if ms == 0 {
+        return String::new();
+    }
+    let secs = ms / 1000;
+    let millis = ms % 1000;
+    // Days since the epoch → civil date (Howard Hinnant's algorithm).
+    let z = (secs / 86_400) as i64 + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    let sod = secs % 86_400;
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{millis:03}Z",
+        sod / 3600,
+        (sod % 3600) / 60,
+        sod % 60
+    )
+}
+
+// ═══════════════════════════════════════════════
+// Export
+// ═══════════════════════════════════════════════
+
+/// Build a harness-shaped JSONL from the canonical records. Both targets want a parent-linked
+/// chain, so the exporter renumbers the records it writes: a canonical file may be a merge of
+/// several sessions and the target store wants one chain.
+pub fn export(records: &[Record], to: &str, session_id: &str) -> Result<String, String> {
+    let mut out = String::new();
+    let mut prev: Option<String> = None;
+    let mut n = 0u64;
+    let stamp = records
+        .iter()
+        .find(|r| !r.ts.is_empty())
+        .map(|r| r.ts.clone())
+        .unwrap_or_default();
+    match to {
+        "pi" => {
+            let cwd = records
+                .iter()
+                .find(|r| !r.cwd.is_empty())
+                .map(|r| r.cwd.clone())
+                .unwrap_or_default();
+            let head = serde_json::json!({
+                "type": "session", "version": 3, "id": session_id,
+                "timestamp": stamp, "cwd": cwd,
+            });
+            writeln!(out, "{head}").map_err(|e| e.to_string())?;
+            for r in records.iter().filter(|r| r.kind != "meta") {
+                n += 1;
+                let id = format!("{session_id}-{n}");
+                let parent = prev.clone();
+                let msg = match r.kind.as_str() {
+                    _ if r.role == "tool" => serde_json::json!({
+                        "role": "toolResult",
+                        "content": [{ "type": "tool_result", "tool_use_id": r.call_id, "content": r.text }],
+                    }),
+                    "tool_call" => serde_json::json!({
+                        "role": r.role,
+                        "content": [{ "type": "tool_use", "id": r.call_id, "name": r.tool_name,
+                                      "input": serde_json::from_str::<Value>(&r.args).unwrap_or(Value::Null) }],
+                    }),
+                    "tool_result" => serde_json::json!({
+                        "role": "toolResult",
+                        "content": [{ "type": "tool_result", "tool_use_id": r.call_id, "content": r.text }],
+                    }),
+                    "compaction" => {
+                        let rec = serde_json::json!({
+                            "type": "compaction", "id": id, "parentId": parent,
+                            "timestamp": r.ts, "summary": r.text,
+                        });
+                        writeln!(out, "{rec}").map_err(|e| e.to_string())?;
+                        prev = Some(id);
+                        continue;
+                    }
+                    _ => serde_json::json!({
+                        "role": r.role,
+                        "content": [{ "type": "text", "text": r.text }],
+                    }),
+                };
+                let rec = serde_json::json!({
+                    "type": "message", "id": id, "parentId": parent,
+                    "timestamp": r.ts, "message": msg,
+                });
+                writeln!(out, "{rec}").map_err(|e| e.to_string())?;
+                prev = Some(id);
+            }
+        }
+        "claude-code" => {
+            let cwd = records
+                .iter()
+                .find(|r| !r.cwd.is_empty())
+                .map(|r| r.cwd.clone())
+                .unwrap_or_default();
+            for r in records.iter().filter(|r| r.kind != "meta") {
+                n += 1;
+                let uuid = format!("{session_id}-{n}");
+                let ty = if r.role == "assistant" { "assistant" } else { "user" };
+                if r.kind == "compaction" {
+                    let rec = serde_json::json!({
+                        "type": "summary", "summary": r.text, "leafUuid": uuid,
+                        "timestamp": r.ts, "sessionId": session_id, "cwd": cwd,
+                    });
+                    writeln!(out, "{rec}").map_err(|e| e.to_string())?;
+                    continue;
+                }
+                let content = match r.kind.as_str() {
+                    _ if r.role == "tool" => serde_json::json!([{
+                        "type": "tool_result", "tool_use_id": r.call_id, "content": r.text,
+                    }]),
+                    "tool_call" => serde_json::json!([{
+                        "type": "tool_use", "id": r.call_id, "name": r.tool_name,
+                        "input": serde_json::from_str::<Value>(&r.args).unwrap_or(Value::Null),
+                    }]),
+                    "tool_result" => serde_json::json!([{
+                        "type": "tool_result", "tool_use_id": r.call_id, "content": r.text,
+                    }]),
+                    _ => serde_json::json!([{ "type": "text", "text": r.text }]),
+                };
+                let rec = serde_json::json!({
+                    "type": ty,
+                    "uuid": uuid,
+                    "parentUuid": prev,
+                    "timestamp": r.ts,
+                    "sessionId": session_id,
+                    "cwd": cwd,
+                    "message": { "role": ty, "content": content },
+                });
+                writeln!(out, "{rec}").map_err(|e| e.to_string())?;
+                prev = Some(uuid);
+            }
+        }
+        other => return Err(format!("cannot export to {other:?} (known: pi, claude-code)")),
+    }
+    Ok(out)
+}
+
+// ═══════════════════════════════════════════════
+// Discovery
+// ═══════════════════════════════════════════════
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Found {
+    pub source: String,
+    pub bytes: u64,
+    pub path: String,
+}
+
+/// Every session file the three stores hold on this machine, newest first.
+pub fn discover() -> Vec<Found> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let mut out = Vec::new();
+    let mut add_dir = |source: &str, dir: PathBuf, want: &dyn Fn(&Path) -> bool| {
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if want(&p) {
+                    let bytes = e.metadata().map(|m| m.len()).unwrap_or(0);
+                    out.push(Found {
+                        source: source.to_string(),
+                        bytes,
+                        path: p.display().to_string(),
+                    });
+                }
+            }
+        }
+    };
+    let is_jsonl = |p: &Path| p.extension().and_then(|e| e.to_str()) == Some("jsonl");
+    // pi: ~/.pi/agent/sessions/<workspace-slug>/*.jsonl
+    let pi = PathBuf::from(&home).join(".pi/agent/sessions");
+    if let Ok(ws) = std::fs::read_dir(&pi) {
+        for w in ws.flatten() {
+            add_dir("pi", w.path(), &is_jsonl);
+        }
+    }
+    // Claude Code: ~/.claude/projects/<slug>/*.jsonl
+    let cc = PathBuf::from(&home).join(".claude/projects");
+    if let Ok(ps) = std::fs::read_dir(&cc) {
+        for p in ps.flatten() {
+            add_dir("claude-code", p.path(), &is_jsonl);
+        }
+    }
+    // opencode: .../storage/message/<ses>/ — one directory per session.
+    let oc = PathBuf::from(&home).join(".local/share/opencode/storage/message");
+    if let Ok(ses) = std::fs::read_dir(&oc) {
+        for s in ses.flatten() {
+            let p = s.path();
+            let bytes = std::fs::read_dir(&p)
+                .map(|rd| {
+                    rd.flatten()
+                        .filter_map(|e| e.metadata().ok().map(|m| m.len()))
+                        .sum()
+                })
+                .unwrap_or(0);
+            out.push(Found {
+                source: "opencode".into(),
+                bytes,
+                path: p.display().to_string(),
+            });
+        }
+    }
+    out.sort_by_key(|a| std::cmp::Reverse(a.bytes));
+    out
+}
+
+// ═══════════════════════════════════════════════
+// CLI
+// ═══════════════════════════════════════════════
+
+fn usage() -> String {
+    [
+        "telos-session — one canonical transcript, imported from and exported to every harness",
+        "",
+        "  telos-session discover [--json]",
+        "  telos-session import --from pi|claude-code|opencode (--file F | --dir D) [--out O]",
+        "  telos-session export --to pi|claude-code --file F [--out O] [--session-id S]",
+        "  telos-session find --file F <needle>",
+        "",
+        "`--out -` writes to stdout. The canonical schema is telos.session.v1.",
+    ]
+    .join("\n")
+}
+
+pub fn run(args: &[String]) -> Result<(), String> {
+    let arg = |name: &str| -> Option<String> {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+    };
+    let cmd = args.first().map(String::as_str).unwrap_or("");
+    match cmd {
+        "discover" => {
+            let found = discover();
+            if args.iter().any(|a| a == "--json") {
+                for f in &found {
+                    println!("{}", serde_json::to_string(f).map_err(|e| e.to_string())?);
+                }
+            } else {
+                for f in &found {
+                    println!("{:>10}  {:<12} {}", f.bytes, f.source, f.path);
+                }
+                eprintln!("{} sessions", found.len());
+            }
+            Ok(())
+        }
+        "import" => {
+            let from = arg("--from").ok_or("import needs --from pi|claude-code|opencode")?;
+            if !matches!(from.as_str(), "pi" | "claude-code" | "opencode") {
+                // Named before anything is read, so a typo is a typo and not a file error.
+                return Err(format!(
+                    "unknown source {from:?} (pi, claude-code, opencode)"
+                ));
+            }
+            let records = if let Some(dir) = arg("--dir") {
+                match from.as_str() {
+                    "opencode" => import_opencode(Path::new(&dir)),
+                    other => return Err(format!("{other} imports a file, not a directory")),
+                }
+            } else {
+                let file = arg("--file").ok_or("import needs --file <path> or --dir <path>")?;
+                let path = Path::new(&file);
+                let text = std::fs::read_to_string(path).map_err(|e| format!("{file}: {e}"))?;
+                match from.as_str() {
+                    "pi" => import_pi(path, &text),
+                    "claude-code" => import_claude(path, &text),
+                    other => return Err(format!("unknown source {other:?} (pi, claude-code, opencode)")),
+                }
+            };
+            let mut out = String::new();
+            for r in &records {
+                writeln!(out, "{}", serde_json::to_string(r).map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?;
+            }
+            write_out(arg("--out"), &out)?;
+            eprintln!("{} records", records.len());
+            Ok(())
+        }
+        "export" => {
+            let to = arg("--to").ok_or("export needs --to pi|claude-code")?;
+            let file = arg("--file").ok_or("export needs --file <canonical.jsonl>")?;
+            let text = std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?;
+            let mut records = Vec::new();
+            for line in text.lines().filter(|l| !l.trim().is_empty()) {
+                records.push(serde_json::from_str::<Record>(line).map_err(|e| e.to_string())?);
+            }
+            let sid = arg("--session-id").unwrap_or_else(|| "telos-export".into());
+            let out = export(&records, &to, &sid)?;
+            write_out(arg("--out"), &out)?;
+            Ok(())
+        }
+        "find" => {
+            let file = arg("--file").ok_or("find needs --file <canonical.jsonl>")?;
+            let needle = args
+                .iter()
+                .skip_while(|a| a.as_str() != "--file")
+                .skip(2)
+                .find(|a| !a.starts_with("--"))
+                .cloned()
+                .ok_or("find needs a needle")?;
+            let text = std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?;
+            let needle_l = needle.to_lowercase();
+            let mut hits: BTreeMap<String, u32> = BTreeMap::new();
+            for line in text.lines() {
+                let Ok(r) = serde_json::from_str::<Record>(line) else { continue };
+                let hay = format!("{} {} {}", r.text, r.tool_name, r.args).to_lowercase();
+                if hay.contains(&needle_l) {
+                    *hits.entry(r.session.clone()).or_default() += 1;
+                    println!("[{}] {} {}: {}", r.session, r.role, r.kind, truncate(&r.text, 160));
+                }
+            }
+            eprintln!("{} hits", hits.values().sum::<u32>());
+            Ok(())
+        }
+        "-h" | "--help" | "" => {
+            println!("{}", usage());
+            Ok(())
+        }
+        other => Err(format!("unknown command {other}\n{}", usage())),
+    }
+}
+
+fn truncate(s: &str, n: usize) -> String {
+    let s: String = s.chars().take(n).collect();
+    s.replace('\n', " ⏎ ")
+}
+
+fn write_out(out: Option<String>, body: &str) -> Result<(), String> {
+    match out.as_deref() {
+        Some("-") | None => {
+            print!("{body}");
+            Ok(())
+        }
+        Some(path) => {
+            // Write beside and rename: a half-written transcript is not a transcript.
+            let tmp = format!("{path}.tmp");
+            std::fs::write(&tmp, body).map_err(|e| format!("{tmp}: {e}"))?;
+            std::fs::rename(&tmp, path).map_err(|e| format!("{path}: {e}"))
+        }
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Err(e) = run(&args) {
+        eprintln!("telos-session: {e}");
+        std::process::exit(2);
+    }
+}
+
+// ═══════════════════════════════════════════════
+// Tests — fixtures are the real shapes, trimmed
+// ═══════════════════════════════════════════════
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PI: &str = r###"{"type":"session","version":3,"id":"01a1b549","timestamp":"2026-11-07T09:13:52.876Z","cwd":"/home/ctown/projects"}
+{"type":"model_change","id":"51fe884a","parentId":null,"timestamp":"2026-11-07T09:13:53.067Z","provider":"minimax","modelId":"MiniMax-M3"}
+{"type":"message","id":"974b0867","parentId":"080f62ec","timestamp":"2026-11-07T09:18:02.122Z","message":{"role":"user","content":[{"type":"text","text":"alright use orca cli check other running claude agents"}]}}
+{"type":"message","id":"a16bc25a","parentId":"974b0867","timestamp":"2026-11-07T09:18:03.509Z","message":{"role":"assistant","content":[{"type":"text","text":"Checking."},{"type":"tool_use","id":"t1","name":"bash","input":{"command":"orca-ide app list"}}],"provider":"minimax","model":"MiniMax-M3"}}
+{"type":"message","id":"b16bc25b","parentId":"a16bc25a","timestamp":"2026-11-07T09:18:04.000Z","message":{"role":"toolResult","content":[{"type":"tool_result","tool_use_id":"t1","content":"app-1\napp-2"}]}}
+{"type":"compaction","id":"f68bbcf1","parentId":"b16bc25b","timestamp":"2026-11-08T06:50:17.481Z","summary":"## Goal\n- Document the SRE map"}
+{"type":"message","id":"c16bc25c","parentId":"f68bbcf1","timestamp":"2026-11-08T06:50:20.000Z","message":{"role":"assistant","content":[]}}"###;
+
+    const CLAUDE: &str = r###"{"type":"user","uuid":"u1","parentUuid":null,"timestamp":"2026-11-07T09:18:02.122Z","sessionId":"a48cc772","cwd":"/home/ctown/projects","message":{"role":"user","content":"alright use orca cli"}}
+{"type":"assistant","uuid":"u2","parentUuid":"u1","timestamp":"2026-11-07T09:18:03.509Z","sessionId":"a48cc772","cwd":"/home/ctown/projects","message":{"role":"assistant","model":"gpt-6","content":[{"type":"text","text":"Checking."},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}
+{"type":"user","uuid":"u3","parentUuid":"u2","timestamp":"2026-11-07T09:18:04.000Z","sessionId":"a48cc772","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"a.txt"}]}}
+{"type":"summary","summary":"Earlier turns","leafUuid":"u4","sessionId":"a48cc772"}"###;
+
+    #[test]
+    fn pi_imports_the_tree_and_keeps_every_turn() {
+        let recs = import_pi(Path::new("/tmp/x/01a1b549.jsonl"), PI);
+        // meta(session) + meta(model) + user + text + tool_call + tool_result + compaction
+        // (the empty assistant frame at the end is dropped)
+        assert_eq!(recs.len(), 7, "{recs:#?}");
+        assert_eq!(recs[0].kind, "meta");
+        assert_eq!(recs[0].cwd, "/home/ctown/projects");
+        assert_eq!(recs[2].role, "user");
+        assert!(recs[2].text.contains("orca cli"));
+        assert_eq!(recs[4].kind, "tool_call");
+        assert_eq!(recs[4].tool_name, "bash");
+        assert!(recs[4].args.contains("orca-ide app list"));
+        assert_eq!(recs[5].kind, "tool_result");
+        assert!(recs[5].text.contains("app-1"));
+        assert_eq!(recs[6].kind, "compaction");
+        // parents are the harness's own ids, so the tree survives the import
+        assert_eq!(recs[4].parent, "974b0867");
+        assert_eq!(recs[4].source, "pi");
+    }
+
+    #[test]
+    fn claude_code_imports_blocks_and_tool_results() {
+        let recs = import_claude(Path::new("/tmp/x/a48cc772.jsonl"), CLAUDE);
+        assert_eq!(recs.len(), 5, "{recs:#?}");
+        assert_eq!(recs[0].role, "user");
+        assert_eq!(recs[1].id, "u2");
+        assert_eq!(recs[2].kind, "tool_call");
+        assert_eq!(recs[2].tool_name, "Bash");
+        assert_eq!(recs[3].kind, "tool_result");
+        assert_eq!(recs[3].role, "tool");
+        assert_eq!(recs[4].kind, "compaction");
+    }
+
+    #[test]
+    fn a_pi_transcript_exports_as_claude_code_and_survives_a_round_trip() {
+        let recs = import_pi(Path::new("/tmp/x/s.jsonl"), PI);
+        let out = export(&recs, "claude-code", "sess-1").expect("export");
+        assert_eq!(out.lines().count(), 5, "{out}");
+        // The exported file is one parent-linked chain in Claude Code's own shape.
+        let first: Value = serde_json::from_str(out.lines().next().unwrap()).unwrap();
+        assert_eq!(first["type"], "user");
+        assert_eq!(first["sessionId"], "sess-1");
+        assert_eq!(first["cwd"], "/home/ctown/projects");
+        // and it imports back as claude-code with the same words
+        let back = import_claude(Path::new("/tmp/x/export.jsonl"), &out);
+        assert!(back.iter().any(|r| r.text.contains("orca cli")), "{back:#?}");
+        assert!(back.iter().any(|r| r.kind == "tool_call" && r.tool_name == "bash"));
+        assert!(back.iter().any(|r| r.kind == "compaction"));
+    }
+
+    #[test]
+    fn a_claude_transcript_exports_as_pi_and_keeps_tool_calls() {
+        let recs = import_claude(Path::new("/tmp/x/c.jsonl"), CLAUDE);
+        let out = export(&recs, "pi", "sess-2").expect("export");
+        let head: Value = serde_json::from_str(out.lines().next().unwrap()).unwrap();
+        assert_eq!(head["type"], "session");
+        assert_eq!(head["id"], "sess-2");
+        let back = import_pi(Path::new("/tmp/x/export.jsonl"), &out);
+        assert!(back.iter().any(|r| r.tool_name == "Bash"), "{back:#?}");
+    }
+
+    #[test]
+    fn an_unknown_target_is_an_error_not_a_silent_skip() {
+        let err = export(&[], "cursor", "s").unwrap_err();
+        assert!(err.contains("cannot export"), "{err}");
+    }
+
+    #[test]
+    fn milliseconds_become_the_iso_stamp_the_stores_use() {
+        // 2026-11-07T09:18:02.122Z, the timestamp pi's own record carries
+        assert_eq!(iso_from_ms(1_794_043_082_122), "2026-11-07T09:18:02.122Z");
+        assert_eq!(iso_from_ms(0), "");
+    }
+
+    #[test]
+    fn an_opencode_store_reads_its_messages_and_parts() {
+        let root = std::env::temp_dir().join(format!("tse-{}", std::process::id()));
+        let ses = root.join("message").join("ses_abc");
+        let part = root.join("part").join("msg_1");
+        std::fs::create_dir_all(&ses).unwrap();
+        std::fs::create_dir_all(&part).unwrap();
+        std::fs::write(
+            ses.join("msg_1.json"),
+            r#"{"id":"msg_1","sessionID":"ses_abc","role":"user","time":{"created":1794043082122},"model":{"providerID":"kimi","modelID":"k2p5"}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            part.join("prt_1.json"),
+            r#"{"type":"text","text":"hello from opencode"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            part.join("prt_2.json"),
+            r#"{"type":"tool","tool":"bash","callID":"c1","state":{"status":"completed","input":{"command":"ls"},"output":"a.txt"}}"#,
+        )
+        .unwrap();
+        let recs = import_opencode(&root);
+        assert_eq!(recs.len(), 3, "{recs:#?}");
+        assert_eq!(recs[0].text, "hello from opencode");
+        assert_eq!(recs[0].ts, "2026-11-07T09:18:02.122Z");
+        assert_eq!(recs[1].kind, "tool_call");
+        assert_eq!(recs[1].tool_name, "bash");
+        assert_eq!(recs[2].kind, "tool_result");
+        assert_eq!(recs[2].text, "a.txt");
+        std::fs::remove_dir_all(&root).ok();
+    }
+}
+
+#[cfg(test)]
+mod cli_tests {
+    use super::*;
+
+    fn args(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn discover_lists_the_three_stores_without_inventing_one() {
+        // It must never panic on a machine that has none of them, and every row it does emit
+        // names a real source.
+        let found = discover();
+        for f in &found {
+            assert!(
+                matches!(f.source.as_str(), "pi" | "claude-code" | "opencode"),
+                "{f:?}"
+            );
+            assert!(!f.path.is_empty());
+        }
+    }
+
+    #[test]
+    fn an_unknown_source_is_refused_by_name() {
+        let err = run(&args(&["import", "--from", "cursor", "--file", "x"])).unwrap_err();
+        assert!(err.contains("unknown source"), "{err}");
+    }
+
+    #[test]
+    fn the_help_names_every_verb() {
+        let h = usage();
+        for v in ["discover", "import", "export", "find"] {
+            assert!(h.contains(v), "{h}");
+        }
+    }
+}
