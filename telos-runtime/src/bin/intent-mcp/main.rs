@@ -113,21 +113,15 @@ mod state;
 #[path = "../../decide.rs"]
 mod decide;
 
-/// Protocol revisions this server knows. The client's requested revision is
-/// echoed when it is one of these; otherwise the newest is offered and the
-/// client decides whether to continue (`zeron/crates/mcp/src/jsonrpc.rs:20`).
-const PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
-const LATEST_PROTOCOL: &str = "2025-06-18";
+// The protocol itself (framing, the initialize handshake and version negotiation, ping, tools/list, tools/call
+// validation, notifications, the JSON-RPC error codes) is `conduit-mcp`, the one copy this server, zeron's and
+// webfold's used to hand-roll. This file supplies the tool catalogue and runs the tools.
 
-const PARSE_ERROR: i64 = -32700;
-const INVALID_REQUEST: i64 = -32600;
-const METHOD_NOT_FOUND: i64 = -32601;
-const INVALID_PARAMS: i64 = -32602;
+use std::io::Write;
 
-use std::io::{BufRead, Write};
-
-use telos_agent::types::exit;
+use conduit_mcp::{handle_line, CallError, Describe, Handler, ServerInfo, Tool, ToolResult};
 use serde_json::{json, Value};
+use telos_agent::types::exit;
 
 use crate::catalog::{catalog, INSTRUCTIONS};
 use crate::decide_tool::intent_decide;
@@ -158,6 +152,55 @@ fn main() {
     }
 }
 
+/// What `initialize` and `tools/list` report, and the tools `tools/call` runs.
+struct Intent<'a> {
+    options: &'a Options,
+}
+
+impl Describe for Intent<'_> {
+    fn info(&self) -> ServerInfo {
+        let mut info = ServerInfo::new("intent-mcp", env!("CARGO_PKG_VERSION"));
+        info.instructions = Some(INSTRUCTIONS.to_string());
+        info
+    }
+
+    fn tools(&self) -> Vec<Tool> {
+        catalog().iter().filter_map(Tool::from_json).collect()
+    }
+}
+
+impl Handler for Intent<'_> {
+    fn call(&self, name: &str, arguments: Value) -> Result<ToolResult, CallError> {
+        let options = self.options;
+        let arguments = &arguments;
+        // A tool answers `(value, text)` when it renders its own text, or a bare value that is pretty-printed. An
+        // `Err(message)` is a tool that ran and refused: a result with `isError`, a message the model should read.
+        let outcome: Result<(Value, Option<String>), String> = match name {
+            "intent_state" => intent_state(options, arguments).map(|v| (v, None)),
+            "intent_return" => intent_return(options, arguments).map(|v| (v, None)),
+            "intent_decide" => intent_decide(options, arguments).map(|(v, t)| (v, Some(t))),
+            "intent_launch" => intent_launch(options, arguments).map(|(v, t)| (v, Some(t))),
+            // W47/T2: the conversation surface. Every one renders its own text, so the named state, the cursor and
+            // the refusal read the same through `content` and `structuredContent`.
+            "session_open" => session_open(options, arguments).map(|(v, t)| (v, Some(t))),
+            "session_send" => session_send(options, arguments).map(|(v, t)| (v, Some(t))),
+            "session_events" => session_events(options, arguments).map(|(v, t)| (v, Some(t))),
+            "session_answer" => session_answer(options, arguments).map(|(v, t)| (v, Some(t))),
+            "session_status" => session_status(options, arguments).map(|(v, t)| (v, Some(t))),
+            // An orchestration tool that is not in this wave is a refusal, never a stub: the harness is told the name
+            // does not exist here rather than answered with an empty success.
+            other => return Err(CallError::UnknownTool(other.to_string())),
+        };
+        Ok(match outcome {
+            Ok((value, text)) => {
+                let text = text.unwrap_or_else(|| pretty(&value));
+                ToolResult::text(text).with_structured(wrap_structured(value))
+            }
+            Err(message) => ToolResult::error(message),
+        })
+    }
+}
+
 /// Serve MCP on this process's stdin/stdout until stdin closes.
 ///
 /// Cost: O(bytes read + bytes written) over the whole session. One line is held
@@ -165,143 +208,11 @@ fn main() {
 /// O(state) + O(ledger rows) for the record `intent_state` folds; nothing is
 /// queued and no frame is buffered beyond the line being answered.
 fn serve(options: &Options) -> Result<(), String> {
+    let server = Intent { options };
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
-    for line in stdin.lock().lines() {
-        let line = line.map_err(|error| format!("read stdin: {error}"))?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        let message: Value = match serde_json::from_str(&line) {
-            Ok(value) => value,
-            Err(error) => {
-                write_line(
-                    &mut out,
-                    &error_response(Value::Null, PARSE_ERROR, &format!("parse error: {error}")),
-                )?;
-                continue;
-            }
-        };
-        // A notification carries no id and is not answered; a response to a
-        // server-initiated request is dropped, because this server sends none.
-        let Some(response) = answer(options, message) else {
-            continue;
-        };
-        write_line(&mut out, &response)?;
-    }
-    Ok(())
-}
-
-fn write_line(out: &mut impl Write, value: &Value) -> Result<(), String> {
-    let line = serde_json::to_string(value).map_err(|error| format!("serialize reply: {error}"))?;
-    writeln!(out, "{line}").map_err(|error| format!("write stdout: {error}"))?;
-    out.flush()
-        .map_err(|error| format!("flush stdout: {error}"))
-}
-
-/// Classify one inbound message. `None` is a notification or a client response:
-/// neither is answered.
-fn answer(options: &Options, message: Value) -> Option<Value> {
-    let Some(object) = message.as_object() else {
-        return Some(error_response(
-            Value::Null,
-            INVALID_REQUEST,
-            "expected a JSON-RPC object",
-        ));
-    };
-    let method = object.get("method").and_then(Value::as_str)?;
-    let id = object.get("id").cloned()?;
-    let params = object.get("params").cloned().unwrap_or(Value::Null);
-    Some(handle(options, id, method, params))
-}
-
-fn handle(options: &Options, id: Value, method: &str, params: Value) -> Value {
-    match method {
-        "initialize" => {
-            let requested = params
-                .get("protocolVersion")
-                .and_then(Value::as_str)
-                .unwrap_or(LATEST_PROTOCOL);
-            let version = if PROTOCOL_VERSIONS.contains(&requested) {
-                requested
-            } else {
-                LATEST_PROTOCOL
-            };
-            ok_response(
-                id,
-                json!({
-                    "protocolVersion": version,
-                    "capabilities": { "tools": { "listChanged": false } },
-                    "serverInfo": {
-                        "name": "intent-mcp",
-                        "version": env!("CARGO_PKG_VERSION"),
-                    },
-                    "instructions": INSTRUCTIONS,
-                }),
-            )
-        }
-        "ping" => ok_response(id, json!({})),
-        "tools/list" => ok_response(id, json!({ "tools": catalog() })),
-        "tools/call" => {
-            let Some(name) = params.get("name").and_then(Value::as_str) else {
-                return error_response(id, INVALID_PARAMS, "tools/call needs a tool name");
-            };
-            let arguments = params
-                .get("arguments")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-            match name {
-                "intent_state" => match intent_state(options, &arguments) {
-                    Ok(value) => tool_ok(id, value),
-                    Err(message) => tool_error(id, message),
-                },
-                "intent_return" => match intent_return(options, &arguments) {
-                    Ok(value) => tool_ok(id, value),
-                    Err(message) => tool_error(id, message),
-                },
-                "intent_decide" => match intent_decide(options, &arguments) {
-                    Ok((value, text)) => tool_ok_text(id, value, text),
-                    Err(message) => tool_error(id, message),
-                },
-                "intent_launch" => match intent_launch(options, &arguments) {
-                    Ok((value, text)) => tool_ok_text(id, value, text),
-                    Err(message) => tool_error(id, message),
-                },
-                // W47/T2: the conversation surface. Every one renders its own
-                // text, so the named state, the cursor and the refusal read the
-                // same through `content` and `structuredContent`.
-                "session_open" => match session_open(options, &arguments) {
-                    Ok((value, text)) => tool_ok_text(id, value, text),
-                    Err(message) => tool_error(id, message),
-                },
-                "session_send" => match session_send(options, &arguments) {
-                    Ok((value, text)) => tool_ok_text(id, value, text),
-                    Err(message) => tool_error(id, message),
-                },
-                "session_events" => match session_events(options, &arguments) {
-                    Ok((value, text)) => tool_ok_text(id, value, text),
-                    Err(message) => tool_error(id, message),
-                },
-                "session_answer" => match session_answer(options, &arguments) {
-                    Ok((value, text)) => tool_ok_text(id, value, text),
-                    Err(message) => tool_error(id, message),
-                },
-                "session_status" => match session_status(options, &arguments) {
-                    Ok((value, text)) => tool_ok_text(id, value, text),
-                    Err(message) => tool_error(id, message),
-                },
-                // An orchestration tool that is not in this wave is a refusal,
-                // never a stub: the harness is told the name does not exist here
-                // rather than answered with an empty success.
-                other => error_response(id, INVALID_PARAMS, &format!("unknown tool: {other}")),
-            }
-        }
-        // Optional capabilities this server does not advertise; answered empty
-        // rather than errored, so a permissive client logs no noise.
-        "resources/list" => ok_response(id, json!({ "resources": [] })),
-        "prompts/list" => ok_response(id, json!({ "prompts": [] })),
-        other => error_response(id, METHOD_NOT_FOUND, &format!("unknown method: {other}")),
-    }
+    conduit_mcp::serve_stdio(&server, stdin.lock(), &mut out).map_err(|error| format!("stdio: {error}"))?;
+    out.flush().map_err(|error| format!("flush stdout: {error}"))
 }
 
 fn wrap_structured(value: Value) -> Value {
@@ -319,50 +230,49 @@ fn pretty(value: &Value) -> String {
     }
 }
 
-fn tool_ok(id: Value, value: Value) -> Value {
-    ok_response(
-        id,
-        json!({
-            "content": [{ "type": "text", "text": pretty(&value) }],
-            "structuredContent": wrap_structured(value),
-            "isError": false,
-        }),
-    )
-}
+#[cfg(test)]
+mod protocol_tests {
+    use super::*;
 
-/// `tool_ok` with a text rendering the tool chose itself. `intent_decide` needs
-/// it because its answer is a per-input table whose refusal line and threshold
-/// matter more than its JSON, and rendering that table through [`pretty`] would
-/// bury both under the answer's own fields.
-fn tool_ok_text(id: Value, value: Value, text: String) -> Value {
-    ok_response(
-        id,
-        json!({
-            "content": [{ "type": "text", "text": text }],
-            "structuredContent": wrap_structured(value),
-            "isError": false,
-        }),
-    )
-}
+    /// Nothing exists behind these paths and no budget is granted, so a tool called here can only refuse.
+    fn options() -> Options {
+        Options {
+            state: std::path::PathBuf::from("/nonexistent/fleet.toml"),
+            events: std::path::PathBuf::from("/nonexistent/events.jsonl"),
+            sessions: false,
+            decide_server: "127.0.0.1:1".into(),
+            account: None,
+            allowance: telos_runtime::budget::MicroUsd::new(0),
+            launch_root: std::path::PathBuf::from("/"),
+        }
+    }
 
-fn tool_error(id: Value, message: String) -> Value {
-    ok_response(
-        id,
-        json!({
-            "content": [{ "type": "text", "text": message }],
-            "isError": true,
-        }),
-    )
-}
+    fn reply(server: &Intent<'_>, line: &str) -> Value {
+        serde_json::from_str(&handle_line(server, line).expect("a reply")).unwrap()
+    }
 
-fn ok_response(id: Value, result: Value) -> Value {
-    json!({ "jsonrpc": "2.0", "id": id, "result": result })
-}
+    #[test]
+    fn the_catalogue_is_adopted_whole_and_every_listed_tool_is_one_this_server_can_call() {
+        let options = options();
+        let server = Intent { options: &options };
+        let listed = server.tools();
+        let raw = catalog();
+        assert_eq!(listed.len(), raw.len(), "a descriptor that does not convert would vanish");
+        for tool in &listed {
+            // Calling with no arguments may refuse (isError) but must never be an unknown tool.
+            let r = server.call(&tool.name, json!({}));
+            assert!(!matches!(r, Err(CallError::UnknownTool(_))), "{} is listed but not callable", tool.name);
+        }
+        assert_eq!(server.call("not_a_tool", json!({})), Err(CallError::UnknownTool("not_a_tool".into())));
+    }
 
-fn error_response(id: Value, code: i64, message: &str) -> Value {
-    json!({
-        "jsonrpc": "2.0",
-        "id": id,
-        "error": { "code": code, "message": message },
-    })
+    #[test]
+    fn initialize_names_this_server_and_carries_the_usage_text() {
+        let options = options();
+        let server = Intent { options: &options };
+        let r = reply(&server, r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#);
+        assert_eq!(r["result"]["serverInfo"]["name"], "intent-mcp");
+        assert_eq!(r["result"]["protocolVersion"], "2025-03-26");
+        assert_eq!(r["result"]["instructions"], INSTRUCTIONS);
+    }
 }
