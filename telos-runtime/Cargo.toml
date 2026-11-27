@@ -6,6 +6,8 @@ rust-version = "1.88"
 description = "Modes (workspace | companion), the companion daemon and the cron/heartbeat scheduler."
 
 [dependencies]
+# The one MCP server protocol core; the intent-mcp binary supplies only its tools.
+conduit-mcp = { git = "https://github.com/webfold-ai/conduit", rev = "8b1381d2e926f81bd20a8d97b6d30902a966a298", package = "conduit-mcp" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
