@@ -187,7 +187,9 @@ pub fn destructive(command: &str) -> Option<&'static str> {
             "shutdown" | "reboot" | "halt" | "poweroff" => {
                 return Some("shutdown/reboot/halt/poweroff")
             }
-            "fdisk" | "parted" | "wipefs" | "userdel" => return Some("disk or account destruction"),
+            "fdisk" | "parted" | "wipefs" | "userdel" => {
+                return Some("disk or account destruction")
+            }
             p if p.starts_with("mkfs") => return Some("mkfs"),
             "dd" if words
                 .iter()
@@ -195,17 +197,20 @@ pub fn destructive(command: &str) -> Option<&'static str> {
             {
                 return Some("dd")
             }
-            "chmod" if (words.contains(&"-R") || words.contains(&"-r")) && words.contains(&"777") => {
+            "chmod"
+                if (words.contains(&"-R") || words.contains(&"-r")) && words.contains(&"777") =>
+            {
                 return Some("world-writable root")
             }
             "rm" if recursive_force_delete_of_a_root(&words) => {
                 return Some("recursive-force-delete of a root")
             }
-            "git" if words.contains(&"push")
-                && (words.contains(&"--force")
-                    || words.contains(&"-f")
-                    || words.contains(&"--mirror")
-                    || words.iter().any(|w| w.starts_with("+refs/"))) =>
+            "git"
+                if words.contains(&"push")
+                    && (words.contains(&"--force")
+                        || words.contains(&"-f")
+                        || words.contains(&"--mirror")
+                        || words.iter().any(|w| w.starts_with("+refs/"))) =>
             {
                 return Some("force-push")
             }
@@ -227,9 +232,10 @@ pub fn destructive(command: &str) -> Option<&'static str> {
 /// A recursive force delete aimed at a filesystem root, `~`, `$HOME` or `/*` —
 /// the delete a human cannot undo.
 fn recursive_force_delete_of_a_root(words: &[&str]) -> bool {
-    let recursive = words.iter().any(|w| {
-        w.starts_with('-') && !w.starts_with("--") && w.contains('r') && w.contains('f')
-    }) || words.contains(&"--recursive")
+    let recursive = words
+        .iter()
+        .any(|w| w.starts_with('-') && !w.starts_with("--") && w.contains('r') && w.contains('f'))
+        || words.contains(&"--recursive")
         || words.contains(&"--force");
     if !recursive {
         return false;
