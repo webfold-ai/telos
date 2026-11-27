@@ -43,12 +43,6 @@ impl Action {
         }
     }
 
-    fn target(&self) -> &str {
-        match self {
-            Action::Edit { path } => path,
-            Action::Bash { command } => command,
-        }
-    }
 }
 
 /// Why the engine said no — and which rule said it, so a refusal can be argued
@@ -139,9 +133,9 @@ pub fn authorize(freshness: &Freshness, action: &Action) -> Verdict {
         Freshness::Absent => Verdict::Refuse {
             rule: Rule::Absent,
             detail: format!(
-                "no harness for this key, and `{}` is not read-only. The loop starts at HARNESS:\
+                "no harness for this key, and {} is not read-only. The loop starts at HARNESS:\
                  \n  telos-hook harness generate \"<task>\" --task-id <task-id> --repo <repo>",
-                first_word(action.target())
+                what_is_gated(action)
             ),
         },
         Freshness::Stale { reason } => Verdict::Refuse {
@@ -154,8 +148,26 @@ pub fn authorize(freshness: &Freshness, action: &Action) -> Verdict {
     }
 }
 
-fn first_word(s: &str) -> &str {
-    s.split_whitespace().next().unwrap_or("")
+/// What a refusal should name: the segment that is actually gated, not the first word of
+/// the line. `cd /repo && cargo build` is refused for the `cargo`, and saying "`cd` is
+/// not read-only" would send an agent to argue with the wrong half of its command.
+fn what_is_gated(action: &Action) -> String {
+    match action {
+        Action::Edit { path } => format!("`{path}`"),
+        Action::Bash { command } => {
+            for seg in segments(command) {
+                if writes_via_redirect(&seg) {
+                    return "a shell redirection".to_string();
+                }
+                if !segment_is_read_only(&seg) {
+                    let word = seg.split_whitespace().next().unwrap_or("");
+                    let name = word.rsplit('/').next().unwrap_or(word);
+                    return format!("`{name}`");
+                }
+            }
+            "this command".to_string()
+        }
+    }
 }
 
 /// The machine floor: a path containing any floor pattern. Checked on the whole
@@ -700,6 +712,19 @@ mod tests {
                 "{cmd} must be gated"
             );
         }
+    }
+
+    #[test]
+    fn a_refusal_names_the_segment_that_is_gated() {
+        // `cd` is read-only now, so naming it in a refusal sends the agent to argue with the
+        // wrong half of its command.
+        let v = authorize(&Freshness::Absent, &bash("cd /repo && cargo build --release"));
+        assert!(v.message().contains("`cargo`"), "{}", v.message());
+        assert!(!v.message().contains("`cd`"), "{}", v.message());
+        let v = authorize(&Freshness::Absent, &bash("grep x f > out"));
+        assert!(v.message().contains("a shell redirection"), "{}", v.message());
+        let v = authorize(&Freshness::Absent, &edit("src/lib.rs"));
+        assert!(v.message().contains("`src/lib.rs`"), "{}", v.message());
     }
 
     #[test]
