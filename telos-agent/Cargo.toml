@@ -37,3 +37,7 @@ memoryfold = { git = "https://github.com/webfold-ai/iotadb", rev = "d91097192c2f
 [[bin]]
 name = "telos-agent"
 path = "src/main.rs"
+
+[[bin]]
+name = "telos-session"
+path = "src/bin/telos-session.rs"
