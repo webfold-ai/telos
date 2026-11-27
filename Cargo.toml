@@ -19,6 +19,7 @@ members = [
     "telos-runtime",
     "telos-gate",
     "telos-hook",
+    "telos-harness",
     "telos-window",
     # margin: the autonomous P&L operator, merged into the telos workspace (MIGRATION.md step (b))
     "margin/apps/control-plane",
