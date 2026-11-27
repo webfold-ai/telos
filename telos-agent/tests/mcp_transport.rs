@@ -109,6 +109,7 @@ fn fixture_spec(mode: &str, trace: &Path, timeout_ms: u64) -> StdioSpec {
         cwd: None,
         url: None,
         token: None,
+        headers: BTreeMap::new(),
         timeout_ms,
     }
 }
