@@ -695,6 +695,35 @@ pub use crate::prompt::events::{
     MemoryCurationSkipped, ToolRetentionEvent,
 };
 
+/// A foreign harness's session, imported with its provenance intact.
+///
+/// **Additive kind (schema v1, no version bump).** A session that happened under pi, Claude Code or
+/// opencode did not happen under telos's supervision, so its turns are not telos events and must
+/// not be replayed as if they were. This event says what was imported, from which bytes, and how
+/// many records it carried — the digest chain then commits to that claim like any other, while the
+/// foreign words stay in the canonical transcript (`telos-session`), referenced by `source_sha256`
+/// and `canonical_sha256`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForeignSessionImported {
+    /// `pi` | `claude-code` | `opencode`
+    pub source: String,
+    /// The file (or opencode session directory) the records came from.
+    pub source_path: String,
+    /// sha256 of the exact bytes read — the provenance the chain commits to.
+    pub source_sha256: String,
+    /// The session id in the source harness's own id space.
+    pub session: String,
+    /// How many canonical records the import produced.
+    pub records: u64,
+    /// The first and last record timestamps, when the store carries them.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub first_ts: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub last_ts: String,
+    /// sha256 of the canonical transcript this event points at.
+    pub canonical_sha256: String,
+}
+
 /// The event union. Internally tagged (`type`), carried inside [`Event`] with
 /// the explicit schema version `v` and the sequence number `seq`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -760,6 +789,9 @@ pub enum EventKind {
     MemoryCurationSkipped(MemoryCurationSkipped),
     /// W05: a mid-turn tool-set change was observed with the prefix retained.
     ToolRetention(ToolRetentionEvent),
+    /// A foreign harness session was imported (see [`ForeignSessionImported`]): the
+    /// provenance row, not the foreign turns themselves.
+    ForeignSessionImported(ForeignSessionImported),
     /// W27/T1: a generic `Started`/`Finished` outcome row for a component with
     /// no specific event kind.
     Outcome(OutcomeEvent),
@@ -859,6 +891,7 @@ impl EventKind {
             EventKind::Compaction(_) => "compaction",
             EventKind::MemoryCurationSkipped(_) => "memory_curation_skipped",
             EventKind::ToolRetention(_) => "tool_retention",
+            EventKind::ForeignSessionImported(_) => "foreign_session_imported",
             EventKind::Outcome(_) => "outcome",
             EventKind::Feedback(_) => "feedback",
             EventKind::GuardTrip(_) => "guard_trip",

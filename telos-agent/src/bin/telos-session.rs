@@ -631,6 +631,50 @@ pub fn export(records: &[Record], to: &str, session_id: &str) -> Result<String, 
     Ok(out)
 }
 
+
+/// Record the import in a telos event log: one provenance event, appended through the real
+/// writer so the digest chain and `seq` stay valid. The foreign turns themselves stay in the
+/// canonical transcript — they did not happen under telos's supervision, and replaying them as
+/// telos events would claim provenance that does not exist. The chain commits to *this* claim:
+/// which bytes, which session, how many records, and the digest of the transcript they became.
+fn record_import(
+    log_path: &Path,
+    source: &str,
+    source_path: &str,
+    source_bytes: &[u8],
+    records: &[Record],
+    canonical: &str,
+) -> Result<(), String> {
+    use telos_agent::eventlog::EventLog;
+    use telos_agent::types::{EventKind, ForeignSessionImported};
+
+    let sha = telos_core::store::hash::sha256_hex;
+    let session = records
+        .iter()
+        .find(|r| !r.session.is_empty())
+        .map(|r| r.session.clone())
+        .unwrap_or_default();
+    let first_ts = records.iter().find(|r| !r.ts.is_empty()).map(|r| r.ts.clone()).unwrap_or_default();
+    let last_ts = records.iter().rev().find(|r| !r.ts.is_empty()).map(|r| r.ts.clone()).unwrap_or_default();
+
+    let mut log = match EventLog::open(log_path) {
+        Ok(l) => l,
+        Err(_) => EventLog::create(log_path).map_err(|e| e.to_string())?,
+    };
+    log.append(EventKind::ForeignSessionImported(ForeignSessionImported {
+        source: source.to_string(),
+        source_path: source_path.to_string(),
+        source_sha256: sha(source_bytes),
+        session,
+        records: records.len() as u64,
+        first_ts,
+        last_ts,
+        canonical_sha256: sha(canonical.as_bytes()),
+    }))
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 // ═══════════════════════════════════════════════
 // Discovery
 // ═══════════════════════════════════════════════
@@ -708,7 +752,7 @@ fn usage() -> String {
         "telos-session — one canonical transcript, imported from and exported to every harness",
         "",
         "  telos-session discover [--json]",
-        "  telos-session import --from pi|claude-code|opencode (--file F | --dir D) [--out O]",
+        "  telos-session import --from pi|claude-code|opencode (--file F | --dir D) [--out O] [--into LOG]",
         "  telos-session export --to pi|claude-code --file F [--out O] [--session-id S]",
         "  telos-session find --file F <needle>",
         "",
@@ -767,6 +811,25 @@ pub fn run(args: &[String]) -> Result<(), String> {
             for r in &records {
                 writeln!(out, "{}", serde_json::to_string(r).map_err(|e| e.to_string())?)
                     .map_err(|e| e.to_string())?;
+            }
+            if let Some(log) = arg("--into") {
+                // The provenance row. `--file` bytes are what the digest commits to; for a
+                // directory (opencode) the canonical transcript is the only stable byte image.
+                let (source_path, source_bytes) = if let Some(dir) = arg("--dir") {
+                    (dir.clone(), out.as_bytes().to_vec())
+                } else {
+                    let f = arg("--file").unwrap_or_default();
+                    (f.clone(), std::fs::read(&f).map_err(|e| format!("{f}: {e}"))?)
+                };
+                record_import(
+                    Path::new(&log),
+                    &from,
+                    &source_path,
+                    &source_bytes,
+                    &records,
+                    &out,
+                )?;
+                eprintln!("recorded in {log}");
             }
             write_out(arg("--out"), &out)?;
             eprintln!("{} records", records.len());
@@ -852,7 +915,7 @@ fn main() {
 mod tests {
     use super::*;
 
-    const PI: &str = r###"{"type":"session","version":3,"id":"01a1b549","timestamp":"2026-11-07T09:13:52.876Z","cwd":"/home/ctown/projects"}
+    pub(super) const PI: &str = r###"{"type":"session","version":3,"id":"01a1b549","timestamp":"2026-11-07T09:13:52.876Z","cwd":"/home/ctown/projects"}
 {"type":"model_change","id":"51fe884a","parentId":null,"timestamp":"2026-11-07T09:13:53.067Z","provider":"minimax","modelId":"MiniMax-M3"}
 {"type":"message","id":"974b0867","parentId":"080f62ec","timestamp":"2026-11-07T09:18:02.122Z","message":{"role":"user","content":[{"type":"text","text":"alright use orca cli check other running claude agents"}]}}
 {"type":"message","id":"a16bc25a","parentId":"974b0867","timestamp":"2026-11-07T09:18:03.509Z","message":{"role":"assistant","content":[{"type":"text","text":"Checking."},{"type":"tool_use","id":"t1","name":"bash","input":{"command":"orca-ide app list"}}],"provider":"minimax","model":"MiniMax-M3"}}
@@ -1000,6 +1063,53 @@ mod cli_tests {
     fn an_unknown_source_is_refused_by_name() {
         let err = run(&args(&["import", "--from", "cursor", "--file", "x"])).unwrap_err();
         assert!(err.contains("unknown source"), "{err}");
+    }
+
+    #[test]
+    fn an_import_can_be_recorded_in_the_event_log_with_its_provenance() {
+        // The foreign turns stay in the transcript; the log gets ONE row that says which bytes
+        // produced it, and the digest chain commits to that row.
+        let dir = std::env::temp_dir().join(format!("tsei-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("s.jsonl");
+        std::fs::write(&src, super::tests::PI).unwrap();
+        let out = dir.join("s.canon.jsonl");
+        let log = dir.join("events.jsonl");
+        run(&args(&[
+            "import",
+            "--from",
+            "pi",
+            "--file",
+            src.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--into",
+            log.to_str().unwrap(),
+        ]))
+        .expect("import");
+
+        let replayed = telos_agent::eventlog::replay(&log).expect("replay");
+        // the anchor plus the provenance row
+        let ev = replayed
+            .events
+            .iter()
+            .find_map(|e| match &e.kind {
+                telos_agent::types::EventKind::ForeignSessionImported(p) => Some(p.clone()),
+                _ => None,
+            })
+            .expect("provenance event");
+        assert_eq!(ev.source, "pi");
+        assert_eq!(ev.records, 7);
+        assert_eq!(ev.session, "01a1b549");
+        assert_eq!(ev.source_sha256.len(), 64);
+        assert_eq!(ev.canonical_sha256.len(), 64);
+        assert_eq!(ev.last_ts, "2026-11-08T06:50:17.481Z");
+        // the canonical transcript is the one the event points at
+        let body = std::fs::read_to_string(&out).unwrap();
+        assert_eq!(ev.canonical_sha256, telos_core::store::hash::sha256_hex(body.as_bytes()));
+        // and the chain is valid after the append
+        replayed.chain.require_verified(&log).expect("chain");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
