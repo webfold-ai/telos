@@ -14,6 +14,7 @@ agent-loop = { path = "vendor/agent_loop" }
 # pure core, so the event log and the canonical fold share one hash.
 telos-core = { path = "../telos-core" }
 telos-pure-core = { path = "../telos-pure-core" }
+telos-window = { path = "../telos-window" }
 toml = "0.9"
 sha2 = "0.10"
 regex = "1"
