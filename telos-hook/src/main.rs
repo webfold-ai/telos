@@ -106,8 +106,8 @@ pub fn render_context_line(state: &ContextState) -> String {
                 "CONTEXT (measured now): {used} of {} tokens used ({pct:.1}%). {room} tokens of room left.\n",
                 state.window_tokens
             ));
-            if state.tool_calls > 0 {
-                let per_call = (state.spent_tokens / state.tool_calls).max(1);
+            if let Some(per_call) = state.spent_tokens.checked_div(state.tool_calls) {
+                let per_call = per_call.max(1);
                 let calls_left = room / per_call;
                 out.push_str(&format!(
                     "That is about {calls_left} more tool calls at this session's own rate of {per_call} tokens per call ({} calls so far).\n",
@@ -173,6 +173,68 @@ pub fn compaction_threshold_for(window_tokens: u64) -> u64 {
     telos_window::compaction_threshold(window, COMPACT_AT_PERMILLE, 0, headroom)
 }
 
+/// The operating rules, as one block.
+///
+/// These were prose inside the Pi extension, which meant the same words could drift from what
+/// Claude Code and Codex were told - and they were the last logic left in TypeScript after the
+/// context line moved here. The text lives in Rust now and the extension pastes back stdout.
+pub const RULES: &str = r#"
+== PEREGRINE/TELOS HARNESS: OPERATING RULES (enforced at every tool call by peregrine-governance) ==
+1. GOAL: your work is bound to ONE Operately task (space, goal, milestone). Read its definition
+   of done once, then work the steps against it. New information never changes the goal unless
+   the owner or your coordinator says so: note it, finish the step, re-plan against the same DoD.
+2. LOOP: PLAN against the DoD -> EXECUTE one step -> VERIFY that step -> REPLAN, or DONE.
+   VERIFY means checking the step you just executed against what it was supposed to prove.
+   It does not mean re-running a check whose input has not changed: if the artifact is
+   unchanged since you verified it, that result stands. Cite it. Do not recompute it and
+   do not report it again as new.
+3. DONE means worker_done carrying: the PR/MR URL or commit sha, the Operately task id,
+   and the evidence this work actually needs — a test count for code, a rendered artefact
+   and its measured properties for a document, a number for a measurement. The DoD decides
+   which. Do not carry a checklist into a task that does not ask for it, and do not invent
+   a number to fill a slot.
+4. FINISHED OR BLOCKED: report it and stop. A completed task with nothing changed since the
+   last report is reported as "state: unchanged since <sha>", carrying the evidence already
+   recorded. That is a result, not idleness. Do not pull another task, and do not re-run
+   checks to produce motion.
+5. Commits reference your Operately task id in the message. Never run a server or watcher through
+   cargo-slot (build/test/check/clippy only). Never a recursive force-delete: use
+   find <dir> -mindepth 1 -delete && rmdir <dir> inside your own worktree or cache dir.
+6. Write only inside your worktree or your own cache dir. Never /tmp, /var/tmp or ~/projects/planning.
+"#;
+
+/// The steering rules: the two that exist because of the measured failure of 2026-11-24.
+pub const STEERING_RULES: &str = r#"
+
+7. LENGTH FOLLOWS THE WORK. Report what you ran, what it measured, and what remains. The length of
+   an answer is a consequence of the work, never a substitute for it: never shorten an answer by
+   skipping a step, and never report a conclusion you did not measure. If the work is not done, say
+   what is left, then do it.
+8. CONTEXT IS A NUMBER, NOT A FEELING. The CONTEXT line below is the harness's own measurement.
+   Compaction is automatic - the history is summarised and the session continues - so running out of
+   context is never a reason to stop, wrap up early, or answer from a summary instead of the work.
+   If you believe you are low on context, read the number; do not narrate it.
+"#;
+
+/// The block an agent reads at the start of every turn: the rules, the binding, the steering rules.
+///
+/// `bound_task` is the Operately id this session is working, if any. The unbound line is what makes
+/// the gate's refusals make sense to the agent rather than looking arbitrary.
+pub fn render_rules(bound_task: Option<&str>) -> String {
+    let mut out = String::from(RULES);
+    out.push('\n');
+    match bound_task {
+        Some(id) if !id.trim().is_empty() => {
+            out.push_str(&format!("BOUND TASK: {}\n", id.trim()));
+        }
+        _ => out.push_str(
+            "BOUND TASK: none. Mutating tools are refused until you call bind_task with your Operately task id.\n",
+        ),
+    }
+    out.push_str(STEERING_RULES);
+    out
+}
+
 fn usage() -> &'static str {
     "telos-hook: git and context hooks for the agent loop
 
@@ -181,6 +243,7 @@ Usage:
   telos-hook context-line [flags]                 print the CONTEXT block an agent should read
   telos-hook compaction-due [flags]               is a compaction due at this usage, and at what token
   telos-hook compaction-threshold --window <n>    only the threshold, as one integer (for a harness to read)
+  telos-hook rules [--bound-task <id>]           the operating rules and the bound task
 
 context-line flags:
   --tokens <n|unknown>     tokens the harness reports in the prompt now
@@ -262,6 +325,14 @@ fn main() -> std::process::ExitCode {
                 threshold,
                 (100.0 * threshold as f64 / window as f64).round()
             );
+        }
+        Some("rules") => {
+            let bound = args
+                .iter()
+                .position(|a| a == "--bound-task")
+                .and_then(|i| args.get(i + 1))
+                .cloned();
+            print!("{}", render_rules(bound.as_deref()));
         }
         Some(other) => {
             eprintln!("telos-hook: unknown command {other}\n{}", usage());
@@ -436,6 +507,21 @@ mod tests {
         let (due, at) = compaction_due(983_092, 1_000_000);
         assert!(due, "under the new rule, 983,092 is long past due");
         assert!(at < old_threshold, "the new threshold must be earlier, not later");
+    }
+
+    #[test]
+    fn the_rules_carry_the_binding_and_both_rule_sets() {
+        let bound = render_rules(Some("caretaker-x-entireio-the-BhNS3POjQZeiyiXjCzTwcJ"));
+        assert!(bound.contains("OPERATING RULES"), "{bound}");
+        assert!(bound.contains("BOUND TASK: caretaker-x-entireio"), "{bound}");
+        assert!(bound.contains("LENGTH FOLLOWS THE WORK"), "{bound}");
+        assert!(bound.contains("CONTEXT IS A NUMBER"), "{bound}");
+
+        let unbound = render_rules(None);
+        assert!(unbound.contains("BOUND TASK: none"), "{unbound}");
+        assert!(!unbound.contains("BOUND TASK: caretaker"), "{unbound}");
+        // An empty id is unbound, not a task with no name.
+        assert!(render_rules(Some("  ")).contains("BOUND TASK: none"));
     }
 
     #[test]
