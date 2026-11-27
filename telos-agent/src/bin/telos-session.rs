@@ -25,7 +25,7 @@
 //!
 //! ```text
 //! telos-session discover                       list the sessions the three stores hold
-//! telos-session import  --from pi|claude-code|opencode (--file F | --dir D) [--out O]
+//! telos-session import  --from pi|claude-code|opencode|codex (--file F | --dir D) [--out O]
 //! telos-session export  --to pi|claude-code --file O.canonical.jsonl [--out O] [--session-id S]
 //! telos-session find    --file O.canonical.jsonl <needle>   grep a transcript, user/assistant only
 //! ```
@@ -47,7 +47,7 @@ pub const SCHEMA: &str = "telos.session.v1";
 pub struct Record {
     pub schema: String,
     pub seq: u64,
-    /// `pi` | `claude-code` | `opencode`
+    /// `pi` | `claude-code` | `opencode` | `codex`
     pub source: String,
     /// `user` | `assistant` | `system` | `tool`
     pub role: String,
@@ -479,6 +479,134 @@ fn import_claude(path: &Path, text: &str) -> Vec<Record> {
 }
 
 // ═══════════════════════════════════════════════
+// Codex — `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`
+// ═══════════════════════════════════════════════
+
+fn codex_text(content: &Value) -> String {
+    match content {
+        Value::String(s) => s.clone(),
+        Value::Array(items) => items
+            .iter()
+            .filter_map(|b| b.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+/// Codex writes `{timestamp, type, payload}` lines. `payload.type` `message` carries user/assistant text
+/// (`developer` is the injected instructions and is skipped); `function_call`/`custom_tool_call` and their
+/// `*_output` carry tools; `turn_context` names the model and cwd. Usage comes from
+/// `token_usage_record` lines, one per model response with a `response_id`; the cumulative
+/// `token_count` events are NOT used (measured on a real session: summing their deltas double counts, since the
+/// running total is not monotonic). One usage record per distinct response id. OpenAI counts cached tokens inside `input_tokens`;
+/// they are split out here (`input` = uncached, `cache_read` = cached) so the four counters mean what they
+/// mean for the other harnesses.
+fn import_codex(path: &Path, text: &str) -> Vec<Record> {
+    let mut out: Vec<Record> = Vec::new();
+    let mut session = path.file_stem().and_then(|s| s.to_str()).unwrap_or("codex-session").to_string();
+    let (mut cwd, mut model) = (String::new(), String::new());
+    let mut seen = std::collections::BTreeSet::new();
+    for line in text.lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { continue };
+        let ts = v.get("timestamp").and_then(Value::as_str).unwrap_or("");
+        let p = v.get("payload").cloned().unwrap_or(Value::Null);
+        let pty = p.get("type").and_then(Value::as_str).unwrap_or("");
+        let mut push = |r: Record| {
+            let mut r = r;
+            r.seq = out.len() as u64;
+            if r.keep() {
+                out.push(r);
+            }
+        };
+        match v.get("type").and_then(Value::as_str).unwrap_or("") {
+            "session_meta" => {
+                if let Some(s) = p.get("id").and_then(Value::as_str) {
+                    session = s.to_string();
+                }
+                cwd = p.get("cwd").and_then(Value::as_str).unwrap_or("").to_string();
+                let mut r = Record::new("codex", &session, path, 0);
+                r.kind = "meta".into();
+                r.role = "system".into();
+                r.ts = ts.into();
+                r.cwd = cwd.clone();
+                r.text = "session start".into();
+                push(r);
+            }
+            "turn_context" => {
+                if let Some(m) = p.get("model").and_then(Value::as_str) {
+                    model = m.to_string();
+                }
+                if let Some(c) = p.get("cwd").and_then(Value::as_str) {
+                    cwd = c.to_string();
+                }
+            }
+            "response_item" => {
+                let mut r = Record::new("codex", &session, path, 0);
+                r.ts = ts.into();
+                r.cwd = cwd.clone();
+                r.model = model.clone();
+                r.id = p.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+                match pty {
+                    "message" => {
+                        let role = p.get("role").and_then(Value::as_str).unwrap_or("");
+                        if role != "user" && role != "assistant" {
+                            continue;
+                        }
+                        r.role = role.into();
+                        r.kind = "text".into();
+                        r.text = codex_text(p.get("content").unwrap_or(&Value::Null));
+                    }
+                    "function_call" | "custom_tool_call" => {
+                        r.role = "assistant".into();
+                        r.kind = "tool_call".into();
+                        r.tool_name = p.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+                        r.call_id = p.get("call_id").and_then(Value::as_str).unwrap_or("").to_string();
+                        r.args = match p.get("arguments").or_else(|| p.get("input")) {
+                            Some(Value::String(s)) => s.clone(),
+                            Some(o) => o.to_string(),
+                            None => String::new(),
+                        };
+                    }
+                    "function_call_output" | "custom_tool_call_output" => {
+                        r.role = "tool".into();
+                        r.kind = "tool_result".into();
+                        r.call_id = p.get("call_id").and_then(Value::as_str).unwrap_or("").to_string();
+                        r.text = match p.get("output") {
+                            Some(Value::String(s)) => s.clone(),
+                            Some(o) => o.to_string(),
+                            None => String::new(),
+                        };
+                    }
+                    _ => continue,
+                }
+                push(r);
+            }
+            "token_usage_record" => {
+                let rid = p.get("response_id").and_then(Value::as_str).unwrap_or("");
+                if rid.is_empty() || !seen.insert(rid.to_string()) {
+                    continue;
+                }
+                let Some(t) = p.get("usage") else { continue };
+                let g = |k: &str| t.get(k).and_then(Value::as_u64).unwrap_or(0);
+                let u = Usage {
+                    input: g("input_tokens").saturating_sub(g("cached_input_tokens")),
+                    output: g("output_tokens"),
+                    cache_read: g("cached_input_tokens"),
+                    cache_write: g("cache_write_input_tokens"),
+                    reasoning: g("reasoning_output_tokens"),
+                };
+                if !u.is_zero() {
+                    push(Record::usage_record("codex", &session, path, rid, ts, &model, u));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+// ═══════════════════════════════════════════════
 // opencode — one JSON file per message, content in `storage/part/<msg>/`
 // ═══════════════════════════════════════════════
 
@@ -779,6 +907,21 @@ pub fn discover() -> Vec<Found> {
             add_dir("claude-code", p.path(), &is_jsonl);
         }
     }
+    // Codex: ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl
+    let cx = PathBuf::from(&home).join(".codex/sessions");
+    if let Ok(ys) = std::fs::read_dir(&cx) {
+        for y in ys.flatten() {
+            if let Ok(ms) = std::fs::read_dir(y.path()) {
+                for m in ms.flatten() {
+                    if let Ok(ds) = std::fs::read_dir(m.path()) {
+                        for d in ds.flatten() {
+                            add_dir("codex", d.path(), &is_jsonl);
+                        }
+                    }
+                }
+            }
+        }
+    }
     // opencode: .../storage/message/<ses>/ — one directory per session.
     let oc = PathBuf::from(&home).join(".local/share/opencode/storage/message");
     if let Ok(ses) = std::fs::read_dir(&oc) {
@@ -811,7 +954,7 @@ fn usage() -> String {
         "telos-session — one canonical transcript, imported from and exported to every harness",
         "",
         "  telos-session discover [--json]",
-        "  telos-session import --from pi|claude-code|opencode (--file F | --dir D) [--out O]",
+        "  telos-session import --from pi|claude-code|opencode|codex (--file F | --dir D) [--out O]",
         "  telos-session export --to pi|claude-code --file F [--out O] [--session-id S]",
         "  telos-session find --file F <needle>",
         "",
@@ -845,10 +988,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
         "import" => {
             let from = arg("--from").ok_or("import needs --from pi|claude-code|opencode")?;
-            if !matches!(from.as_str(), "pi" | "claude-code" | "opencode") {
+            if !matches!(from.as_str(), "pi" | "claude-code" | "opencode" | "codex") {
                 // Named before anything is read, so a typo is a typo and not a file error.
                 return Err(format!(
-                    "unknown source {from:?} (pi, claude-code, opencode)"
+                    "unknown source {from:?} (pi, claude-code, opencode, codex)"
                 ));
             }
             let records = if let Some(dir) = arg("--dir") {
@@ -863,7 +1006,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 match from.as_str() {
                     "pi" => import_pi(path, &text),
                     "claude-code" => import_claude(path, &text),
-                    other => return Err(format!("unknown source {other:?} (pi, claude-code, opencode)")),
+                    "codex" => import_codex(path, &text),
+                    other => return Err(format!("unknown source {other:?} (pi, claude-code, opencode, codex)")),
                 }
             };
             let mut out = String::new();
@@ -1092,7 +1236,7 @@ mod cli_tests {
         let found = discover();
         for f in &found {
             assert!(
-                matches!(f.source.as_str(), "pi" | "claude-code" | "opencode"),
+                matches!(f.source.as_str(), "pi" | "claude-code" | "opencode" | "codex"),
                 "{f:?}"
             );
             assert!(!f.path.is_empty());
@@ -1166,5 +1310,45 @@ mod usage_tests {
         assert!(!pi.contains("usage"), "{pi}");
         let back = import_pi(Path::new("s1.jsonl"), &pi);
         assert!(usages(&back).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod codex_tests {
+    use super::*;
+
+    // SYNTHETIC: hand-written in the shape Codex writes: a repeated token_usage_record and a cumulative
+    // token_count that must not be summed.
+    const CODEX: &str = r#"{"timestamp":"2026-01-01T00:00:00.000Z","type":"session_meta","payload":{"id":"cx-1","cwd":"/w"}}
+{"timestamp":"2026-01-01T00:00:01.000Z","type":"turn_context","payload":{"model":"gpt-x","cwd":"/w"}}
+{"timestamp":"2026-01-01T00:00:02.000Z","type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"injected instructions"}]}}
+{"timestamp":"2026-01-01T00:00:03.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"fix it"}]}}
+{"timestamp":"2026-01-01T00:00:04.000Z","type":"response_item","payload":{"type":"function_call","name":"shell","call_id":"c1","arguments":"{\"cmd\":\"ls\"}"}}
+{"timestamp":"2026-01-01T00:00:05.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"a b"}}
+{"timestamp":"2026-01-01T00:00:06.000Z","type":"token_usage_record","payload":{"response_id":"r1","usage":{"input_tokens":100,"cached_input_tokens":60,"cache_write_input_tokens":0,"output_tokens":10,"reasoning_output_tokens":4}}}
+{"timestamp":"2026-01-01T00:00:07.000Z","type":"token_usage_record","payload":{"response_id":"r1","usage":{"input_tokens":100,"cached_input_tokens":60,"cache_write_input_tokens":0,"output_tokens":10,"reasoning_output_tokens":4}}}
+{"timestamp":"2026-01-01T00:00:08.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":1,"reasoning_output_tokens":0}}}}
+{"timestamp":"2026-01-01T00:00:09.000Z","type":"token_usage_record","payload":{"response_id":"r2","usage":{"input_tokens":150,"cached_input_tokens":140,"cache_write_input_tokens":0,"output_tokens":20,"reasoning_output_tokens":5}}}
+"#;
+
+    #[test]
+    fn codex_imports_text_tools_and_one_usage_per_response_id() {
+        let recs = import_codex(Path::new("rollout.jsonl"), CODEX);
+        assert!(recs.iter().all(|r| r.source == "codex" && r.session == "cx-1"));
+        assert!(!recs.iter().any(|r| r.text.contains("injected")), "developer text is not transcript");
+        assert_eq!(recs.iter().filter(|r| r.kind == "text").count(), 1);
+        let call = recs.iter().find(|r| r.kind == "tool_call").unwrap();
+        assert_eq!((call.tool_name.as_str(), call.call_id.as_str()), ("shell", "c1"));
+        assert_eq!(recs.iter().find(|r| r.kind == "tool_result").unwrap().text, "a b");
+        let u: Vec<Usage> = recs.iter().filter_map(|r| r.usage).collect();
+        // One per response id (r1 is repeated), the cumulative token_count is ignored, cached is split out of input.
+        assert_eq!(
+            u,
+            vec![
+                Usage { input: 40, output: 10, cache_read: 60, cache_write: 0, reasoning: 4 },
+                Usage { input: 10, output: 20, cache_read: 140, cache_write: 0, reasoning: 5 },
+            ]
+        );
+        assert!(recs.iter().filter(|r| r.usage.is_some()).all(|r| r.model == "gpt-x"));
     }
 }
