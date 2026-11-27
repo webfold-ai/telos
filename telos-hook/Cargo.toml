@@ -11,3 +11,4 @@ name = "telos-hook"
 path = "src/main.rs"
 
 [dependencies]
+telos-window = { path = "../telos-window" }
