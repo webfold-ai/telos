@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use telos_agent::seam;
-use telos_agent::tools::mcp::StdioSpec;
+use telos_agent::tools::mcp::{StdioSpec, StdioSpecExt};
 use telos_agent::types::{ApprovalMode, ToolCall, Toolset};
 use telos_agent::HostBoundary;
 use serde_json::{json, Value};
