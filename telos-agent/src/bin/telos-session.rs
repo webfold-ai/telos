@@ -78,6 +78,60 @@ pub struct Record {
     /// Model id, when the record names one.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub model: String,
+    /// The git branch the session was on, when the store records it (Claude Code does, per line).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub branch: String,
+    /// Token usage of ONE model response, carried only by a `meta` record whose text is `usage`
+    /// (one per response, never repeated per content block). Additive: absent on every record
+    /// written before this field existed, and ignored by both exporters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Usage>,
+}
+
+/// Tokens of one model response, in the four counters every harness reports. `reasoning` is
+/// informational and already counted inside `output` by every provider that reports it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Usage {
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+    #[serde(default)]
+    pub reasoning: u64,
+}
+
+impl Usage {
+    fn is_zero(&self) -> bool {
+        self.input == 0 && self.output == 0 && self.cache_read == 0 && self.cache_write == 0
+    }
+}
+
+/// Read a `usage` object in either harness's spelling. pi writes `input/output/cacheRead/
+/// cacheWrite/reasoning`; Claude Code writes `input_tokens/output_tokens/cache_read_input_tokens/
+/// cache_creation_input_tokens` and the thinking count under `output_tokens_details`. An all-zero
+/// usage (an aborted pi turn) is no usage.
+fn usage_of(u: &Value) -> Option<Usage> {
+    let n = |keys: &[&str]| {
+        keys.iter()
+            .find_map(|k| u.get(*k).and_then(Value::as_u64))
+            .unwrap_or(0)
+    };
+    let usage = Usage {
+        input: n(&["input", "input_tokens"]),
+        output: n(&["output", "output_tokens"]),
+        cache_read: n(&["cacheRead", "cache_read_input_tokens"]),
+        cache_write: n(&["cacheWrite", "cache_creation_input_tokens"]),
+        reasoning: u
+            .get("reasoning")
+            .and_then(Value::as_u64)
+            .or_else(|| {
+                u.get("output_tokens_details")
+                    .and_then(|d| d.get("thinking_tokens"))
+                    .and_then(Value::as_u64)
+            })
+            .unwrap_or(0),
+    };
+    (!usage.is_zero()).then_some(usage)
 }
 
 impl Record {
@@ -99,7 +153,22 @@ impl Record {
             source_path: path.display().to_string(),
             cwd: String::new(),
             model: String::new(),
+            branch: String::new(),
+            usage: None,
         }
+    }
+
+    /// The one-per-response usage record: `meta`, role `system`, text `usage`, id = the response's id.
+    fn usage_record(source: &str, session: &str, path: &Path, id: &str, ts: &str, model: &str, usage: Usage) -> Self {
+        let mut r = Record::new(source, session, path, 0);
+        r.kind = "meta".into();
+        r.role = "system".into();
+        r.text = "usage".into();
+        r.id = id.into();
+        r.ts = ts.into();
+        r.model = model.into();
+        r.usage = Some(usage);
+        r
     }
 
     fn keep(&self) -> bool {
@@ -266,6 +335,11 @@ fn import_pi(path: &Path, text: &str) -> Vec<Record> {
                     }
                     push(r);
                 }
+                if role == "assistant" {
+                    if let Some(u) = msg.get("usage").and_then(usage_of) {
+                        push(Record::usage_record("pi", &session, path, id, ts, model, u));
+                    }
+                }
             }
             _ => {}
         }
@@ -285,6 +359,12 @@ fn import_claude(path: &Path, text: &str) -> Vec<Record> {
         .unwrap_or("claude-session")
         .to_string();
     let mut cwd = String::new();
+    // A Claude Code response is written as one line per content block, every line repeating the same
+    // `message.id` and a `usage` that grows while it streams. One usage record per response: the
+    // index of the one already pushed, replaced by the later line (last write wins, as the final
+    // line carries the final output count).
+    let mut usage_at: BTreeMap<String, usize> = BTreeMap::new();
+    let mut branch = String::new();
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() {
@@ -299,6 +379,9 @@ fn import_claude(path: &Path, text: &str) -> Vec<Record> {
         }
         if let Some(c) = v.get("cwd").and_then(Value::as_str) {
             cwd = c.to_string();
+        }
+        if let Some(b) = v.get("gitBranch").and_then(Value::as_str) {
+            branch = b.to_string();
         }
         let id = v
             .get("uuid")
@@ -329,6 +412,7 @@ fn import_claude(path: &Path, text: &str) -> Vec<Record> {
                     r.parent = parent.into();
                     r.cwd = cwd.clone();
                     r.model = model.clone();
+                    r.branch = branch.clone();
                     match kind.as_str() {
                         "tool_call" => {
                             let (name, args) = payload.split_once('\u{1f}').unwrap_or((&payload, ""));
@@ -343,6 +427,25 @@ fn import_claude(path: &Path, text: &str) -> Vec<Record> {
                         _ => r.text = payload,
                     }
                     push(r);
+                }
+                if ty == "assistant" {
+                    let key = msg
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .or_else(|| v.get("requestId").and_then(Value::as_str))
+                        .unwrap_or(id)
+                        .to_string();
+                    if let Some(u) = msg.get("usage").and_then(usage_of) {
+                        if let Some(&at) = usage_at.get(&key) {
+                            out[at].usage = Some(u);
+                        } else {
+                            let mut r = Record::usage_record("claude-code", &session, path, &key, ts, &model, u);
+                            r.branch = branch.clone();
+                            usage_at.insert(key, out.len());
+                            r.seq = out.len() as u64;
+                            out.push(r);
+                        }
+                    }
                 }
             }
             "summary" => {
@@ -1008,5 +1111,60 @@ mod cli_tests {
         for v in ["discover", "import", "export", "find"] {
             assert!(h.contains(v), "{h}");
         }
+    }
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::*;
+
+    // SYNTHETIC fixtures: hand-written lines in the shape each harness writes, not captured from a
+    // real session. Their job is to pin the dedupe and the zero rule, not to claim real numbers.
+    const CLAUDE: &str = r#"{"type":"user","uuid":"u1","sessionId":"s1","cwd":"/w","gitBranch":"feat/x","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":"hello"}}
+{"type":"assistant","uuid":"a1","parentUuid":"u1","sessionId":"s1","gitBranch":"feat/x","timestamp":"2026-01-01T00:00:01Z","message":{"id":"msg_1","model":"m-1","role":"assistant","content":[{"type":"text","text":"hi"}],"usage":{"input_tokens":10,"output_tokens":1,"cache_read_input_tokens":100,"cache_creation_input_tokens":5}}}
+{"type":"assistant","uuid":"a2","parentUuid":"a1","sessionId":"s1","gitBranch":"feat/x","timestamp":"2026-01-01T00:00:02Z","message":{"id":"msg_1","model":"m-1","role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}],"usage":{"input_tokens":10,"output_tokens":40,"cache_read_input_tokens":100,"cache_creation_input_tokens":5,"output_tokens_details":{"thinking_tokens":7}}}}
+"#;
+
+    const PI: &str = r#"{"type":"session","id":"p1","cwd":"/w","timestamp":"2026-01-01T00:00:00.000Z"}
+{"type":"message","id":"e1","parentId":null,"timestamp":"2026-01-01T00:00:01.000Z","message":{"role":"assistant","model":"m-2","content":[{"type":"text","text":"ok"}],"usage":{"input":3,"output":4,"cacheRead":5,"cacheWrite":6,"reasoning":2}}}
+{"type":"message","id":"e2","parentId":"e1","timestamp":"2026-01-01T00:00:02.000Z","message":{"role":"assistant","model":"m-2","content":[],"usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}}}
+"#;
+
+    fn usages(recs: &[Record]) -> Vec<&Record> {
+        recs.iter().filter(|r| r.usage.is_some()).collect()
+    }
+
+    #[test]
+    fn a_claude_response_written_as_two_lines_is_one_usage_and_the_last_line_wins() {
+        let recs = import_claude(Path::new("s1.jsonl"), CLAUDE);
+        let u = usages(&recs);
+        assert_eq!(u.len(), 1, "one response, one usage record: {u:?}");
+        assert_eq!(u[0].id, "msg_1");
+        assert_eq!(u[0].model, "m-1");
+        assert_eq!(
+            u[0].usage,
+            Some(Usage { input: 10, output: 40, cache_read: 100, cache_write: 5, reasoning: 7 })
+        );
+        assert!(recs.iter().all(|r| r.branch == "feat/x"));
+    }
+
+    #[test]
+    fn a_pi_usage_is_read_and_an_all_zero_aborted_turn_is_no_usage() {
+        let recs = import_pi(Path::new("p1.jsonl"), PI);
+        let u = usages(&recs);
+        assert_eq!(u.len(), 1, "{u:?}");
+        assert_eq!(
+            u[0].usage,
+            Some(Usage { input: 3, output: 4, cache_read: 5, cache_write: 6, reasoning: 2 })
+        );
+    }
+
+    #[test]
+    fn usage_never_reaches_an_exported_harness_file() {
+        let recs = import_claude(Path::new("s1.jsonl"), CLAUDE);
+        let pi = export(&recs, "pi", "s1").unwrap();
+        assert!(!pi.contains("usage"), "{pi}");
+        let back = import_pi(Path::new("s1.jsonl"), &pi);
+        assert!(usages(&back).is_empty());
     }
 }
