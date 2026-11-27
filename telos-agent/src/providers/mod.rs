@@ -157,8 +157,33 @@ pub fn provider_spec(provider: &str, ctx: &EndpointCtx) -> Result<ProviderSpec, 
                 auth_optional: false,
             })
         }
+        // The model plane in front of every provider: `webfold-ai/ai-gateway` serves one
+        // OpenAI-shaped surface and routes to whichever vendor should answer, so a runtime
+        // needs no vendor adapter of its own. Like `xiaomi` it invents no default endpoint -
+        // the gateway runs where its operator put it.
+        "gateway" | "ai-gateway" => {
+            let base = match ctx.gateway_base_url.clone() {
+                Some(url) if !url.trim().is_empty() => url,
+                _ => std::env::var("AI_GATEWAY_URL").map_err(|_| {
+                    AgentError::Usage(
+                        "gateway needs providers.gateway.base_url (or AI_GATEWAY_URL); no \
+                         default endpoint is invented"
+                            .into(),
+                    )
+                })?,
+            };
+            let base = base.trim_end_matches('/').to_string();
+            Ok(ProviderSpec {
+                provider: "gateway".into(),
+                url: format!("{base}/chat/completions"),
+                env_keys: &["AI_GATEWAY_TOKEN", "AI_GATEWAY_API_KEY"],
+                auth_name: "ai-gateway",
+                model_prefix: "",
+                auth_optional: false,
+            })
+        }
         other => Err(AgentError::Usage(format!(
-            "unknown provider {other:?} (known: deepseek, google, opencode, openrouter, xiaomi)"
+            "unknown provider {other:?} (known: deepseek, gateway, google, opencode, openrouter, xiaomi)"
         ))),
     }
 }
@@ -206,6 +231,10 @@ pub struct EndpointCtx {
     pub google_project: Option<String>,
     pub google_location: Option<String>,
     pub xiaomi_base_url: Option<String>,
+    /// The model plane's base URL (`http://host:port/api/v1`). Absent means
+    /// `AI_GATEWAY_URL` is consulted, and failing that the provider is a usage
+    /// error - the gateway runs where its operator put it.
+    pub gateway_base_url: Option<String>,
 }
 
 // ═══════════════════════════════════════════════
@@ -868,6 +897,36 @@ mod tests {
         // The route MUST NOT be reachable by masquerading as another provider.
         let deepseek = provider_spec("deepseek", &EndpointCtx::default()).expect("deepseek");
         assert_ne!(deepseek.url, spec.url);
+    }
+
+    #[test]
+    fn gateway_is_the_model_plane_and_invents_no_endpoint() {
+        // Configured: one OpenAI-shaped surface, the trailing slash trimmed so the
+        // path does not double (`/api/v1//chat/completions`).
+        let spec = provider_spec(
+            "gateway",
+            &EndpointCtx {
+                gateway_base_url: Some("http://10.0.63.10:3111/api/v1/".into()),
+                ..Default::default()
+            },
+        )
+        .expect("configured");
+        assert_eq!(spec.url, "http://10.0.63.10:3111/api/v1/chat/completions");
+        assert_eq!(spec.provider, "gateway");
+        assert!(spec.env_keys.contains(&"AI_GATEWAY_TOKEN"), "{spec:?}");
+        // `ai-gateway` is the same provider under the name the repo carries.
+        assert_eq!(
+            provider_spec(
+                "ai-gateway",
+                &EndpointCtx {
+                    gateway_base_url: Some("http://10.0.63.10:3111/api/v1".into()),
+                    ..Default::default()
+                }
+            )
+            .expect("configured")
+            .url,
+            "http://10.0.63.10:3111/api/v1/chat/completions"
+        );
     }
 
     #[test]
