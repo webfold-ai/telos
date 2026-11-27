@@ -35,84 +35,20 @@ use std::sync::Arc;
 
 use crate::types::{ToolCall, ToolSpec, Toolset};
 
-pub mod http;
-pub mod stdio;
+// The client itself (both transports, the shared types and the spec validation) is `conduit-mcp`'s `client` module. This
+// crate keeps what is its own: the catalog, the path jail a stdio server's `cwd` must stay inside, and reading
+// `[mcp_servers.<name>]` out of its TOML config.
+pub use conduit_mcp::client::{
+    http, stdio, ClientIdentity, Content, HttpSession, McpTransport, RemoteTool, ServerInfo, StdioSession, StdioSpec,
+    ToolOutcome,
+};
 
-pub use http::HttpSession;
-pub use stdio::{StdioSession, StdioSpec};
+mod spec;
+pub use spec::{StdioSpecExt, MCP_SERVERS_KEY};
 
-/// One tool as the server advertised it (`tools/list`).
-#[derive(Clone, Debug)]
-pub struct RemoteTool {
-    pub name: String,
-    pub description: String,
-    /// The server's `inputSchema`. Required: a missing schema is a typed
-    /// refusal, never a fabricated empty one.
-    pub input_schema: serde_json::Value,
-}
-
-/// The server's identity from its `initialize` result.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ServerInfo {
-    pub name: String,
-    pub version: String,
-    /// The revision the server negotiated. Recorded, not enforced: the three
-    /// methods this client issues are unchanged across the revisions it speaks
-    /// (see [`stdio::PROTOCOL_VERSION`]).
-    pub protocol_version: String,
-}
-
-/// One `content` block from a `tools/call` result. A block this client does not
-/// model is kept verbatim — it is never dropped on the floor.
-#[derive(Clone, Debug)]
-pub enum Content {
-    Text(String),
-    Other(serde_json::Value),
-}
-
-impl Content {
-    fn render(&self) -> String {
-        match self {
-            Content::Text(text) => text.clone(),
-            Content::Other(value) => value.to_string(),
-        }
-    }
-}
-
-/// What `tools/call` returned.
-#[derive(Clone, Debug)]
-pub struct ToolOutcome {
-    pub content: Vec<Content>,
-    /// The server's own verdict on the call. `true` is a failure the server
-    /// handled, which is data, not a transport error.
-    pub is_error: bool,
-}
-
-impl ToolOutcome {
-    /// The blocks joined by newlines, for the tool result the model reads.
-    pub fn render(&self) -> String {
-        if self.content.is_empty() {
-            return "(the server returned no content)".into();
-        }
-        self.content
-            .iter()
-            .map(Content::render)
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-}
-
-/// The client side of one MCP server connection. [`StdioSession`] (a spawned
-/// child) and [`HttpSession`] (a bound endpoint) are the two implementations;
-/// both drive the same lifecycle and register through the same checks, so what
-/// the model is offered does not depend on which one is bound.
-pub trait McpTransport: Send {
-    /// Spawn/connect and complete the `initialize` handshake.
-    fn initialize(&mut self) -> Result<ServerInfo, String>;
-    /// `tools/list`: everything the server advertises.
-    fn list_tools(&mut self) -> Result<Vec<RemoteTool>, String>;
-    /// `tools/call`.
-    fn call_tool(&mut self, tool: &str, args: &serde_json::Value) -> Result<ToolOutcome, String>;
+/// What this crate announces in `initialize`.
+fn identity() -> ClientIdentity {
+    ClientIdentity::new("telos-agent", env!("CARGO_PKG_VERSION"))
 }
 
 /// A bound server session: one transport behind a lock, shared by the catalog
@@ -272,8 +208,17 @@ impl McpCatalog {
         work_dir: &Path,
     ) -> Result<ConnectReport, String> {
         let mut session: Box<dyn McpTransport> = match spec.url {
-            Some(_) => Box::new(HttpSession::connect(spec)?),
-            None => Box::new(StdioSession::spawn(spec, work_dir)?),
+            Some(_) => Box::new(HttpSession::connect_as(spec, identity())?),
+            None => {
+                // A stdio server's `cwd` must stay inside the session work dir: the containment is this crate's single
+                // owner (the path jail), so it is resolved here and the client is handed a directory, not a policy.
+                let cwd = match spec.cwd.as_deref() {
+                    Some(cwd) => super::path_jail::resolve_within(work_dir, cwd)
+                        .map_err(|e| format!("mcp {}: cwd {cwd:?}: {e}", spec.name))?,
+                    None => work_dir.to_path_buf(),
+                };
+                Box::new(StdioSession::spawn_as(spec, &cwd, identity())?)
+            }
         };
         let info = session.initialize()?;
         let remote = session.list_tools()?;
