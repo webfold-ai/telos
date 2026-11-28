@@ -50,6 +50,7 @@
 pub mod auth;
 pub mod compile;
 pub mod key;
+pub mod read_floor;
 pub mod record;
 pub mod store;
 

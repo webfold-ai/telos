@@ -39,6 +39,9 @@ telos-hook harness <command> — the per-task harness, keyed by (task, repo), st
   render  [same flags]              the markdown twin of the record (what .harness/HARNESS.md held)
   keys    [--store <dir>]           every key this store holds
 
+  version                           the build identity (the install step compares this)
+  check --runtime pi --tool T --input JSON
+        the read floor for one Pi tool call: prints a JSON decision, allow or deny
   gate                              the PreToolUse gate: read the hook payload on stdin
   harness-mcp                       the stdio MCP server (conduit federates it)
 
@@ -150,6 +153,11 @@ pub fn run(argv: &[String]) -> ExitCode {
                 }
             })
         }
+        "version" => {
+            println!("telos-hook {} (read-floor 1)", env!("CARGO_PKG_VERSION"));
+            ExitCode::SUCCESS
+        }
+        "check" => check_for_pi(&argv[1..]),
         "auth" => {
             let args = &argv[1..];
             let pos = positionals(args, &["--repo", "--task-id", "--session-id", "--store"]);
@@ -550,15 +558,31 @@ fn tail(s: &str, n: usize) -> String {
 /// * a target outside every git repository has no repository harness to protect
 ///   (other hooks own where files may be written).
 pub fn gate() -> ExitCode {
+    let mut payload = String::new();
+    let read_ok = std::io::stdin().read_to_string(&mut payload).is_ok();
+    let parsed = serde_json::from_str::<Value>(&payload).ok();
+    // The read floor runs FIRST and is not behind `TELOS_HARNESS_GATE=off`, a repository, a task key or a
+    // read-only allowance: a secret is refused whatever the harness says. An unreadable or unparseable
+    // payload is refused too (fail closed).
+    match (&parsed, read_ok) {
+        (Some(v), true) => {
+            if let Some(refusal) = read_floor_verdict(v) {
+                eprintln!("{}", refusal.message());
+                return ExitCode::from(2);
+            }
+        }
+        _ => {
+            eprintln!(
+                "[secrets-floor] blocked (unparseable): the hook payload could not be read; refused fail-closed."
+            );
+            return ExitCode::from(2);
+        }
+    }
     match std::env::var("TELOS_HARNESS_GATE").or_else(|_| std::env::var("SYNDESI_HARNESS_GATE")) {
         Ok(v) if v.eq_ignore_ascii_case("off") => return ExitCode::SUCCESS,
         _ => {}
     }
-    let mut payload = String::new();
-    if std::io::stdin().read_to_string(&mut payload).is_err() {
-        return ExitCode::SUCCESS;
-    }
-    let Ok(v) = serde_json::from_str::<Value>(&payload) else {
+    let Some(v) = parsed else {
         return ExitCode::SUCCESS;
     };
     let tool = v
@@ -658,6 +682,62 @@ pub fn gate() -> ExitCode {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(2)
+    }
+}
+
+/// The read floor for one hook payload (`tool_name`, `tool_input`, `cwd`). `None` = not a secret read.
+fn read_floor_verdict(v: &Value) -> Option<telos_harness::read_floor::Refusal> {
+    let tool = v.get("tool_name").and_then(Value::as_str).unwrap_or("");
+    if tool.is_empty() {
+        return None;
+    }
+    let input = v.get("tool_input").cloned().unwrap_or(Value::Null);
+    let cwd = v
+        .get("cwd")
+        .and_then(Value::as_str)
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_else(|| PathBuf::from("/"));
+    let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()));
+    telos_harness::read_floor::check(tool, &input, &cwd, &home).err()
+}
+
+/// `telos-hook harness check --runtime pi --tool T --input JSON` — the seam peregrine-governance calls for
+/// every Pi tool call. Prints `{"decision":"allow|deny","reason":...}` and exits 0; an input that does not
+/// parse is a deny. Pi spells the tools `read`/`grep`/`bash`/`write`/`edit`; the floor is the same.
+fn check_for_pi(args: &[String]) -> ExitCode {
+    let tool = flag(args, "--tool").unwrap_or_default();
+    let input = flag(args, "--input").unwrap_or_default();
+    let deny = |reason: String| {
+        println!("{}", json!({"decision": "deny", "reason": reason}));
+        ExitCode::SUCCESS
+    };
+    let Ok(input) = serde_json::from_str::<Value>(&input) else {
+        return deny("[secrets-floor] the tool input could not be parsed; refused fail-closed.".into());
+    };
+    let cwd = input
+        .get("cwd")
+        .and_then(Value::as_str)
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_else(|| PathBuf::from("/"));
+    let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()));
+    if matches!(tool.to_ascii_lowercase().as_str(), "write" | "edit") {
+        let path = input
+            .get("path")
+            .or_else(|| input.get("file_path"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if let Some((needle, text)) = floor_trip(path) {
+            return deny(format!("[harness] blocked (machine-floor): {text} (pattern `{needle}`)."));
+        }
+    }
+    match telos_harness::read_floor::check(&tool, &input, &cwd, &home) {
+        Ok(()) => {
+            println!("{}", json!({"decision": "allow"}));
+            ExitCode::SUCCESS
+        }
+        Err(r) => deny(r.message()),
     }
 }
 
