@@ -1,6 +1,8 @@
 use std::io::Write;
 use std::path::Path;
 
+mod harness;
+
 /// The trailer's field names. One place, so the hook and any reader agree.
 pub const SESSION_FIELD: &str = "Session-Id";
 pub const AGENT_FIELD: &str = "Agent";
@@ -245,6 +247,13 @@ Usage:
   telos-hook compaction-threshold --window <n>    only the threshold, as one integer (for a harness to read)
   telos-hook rules [--bound-task <id>]           the operating rules and the bound task
 
+  telos-hook harness <command>                    the keyed per-task harness (generate|state|phase|verify|auth|render|keys)
+  telos-hook gate                                 the PreToolUse gate: the hook payload on stdin, 0 allows / 2 refuses
+  telos-hook harness-mcp                          the harness as an MCP server (conduit federates it)
+
+`telos-hook harness --help` describes the harness flags. A harness is keyed by (task or session, repo)
+and stored in iotadb-log outside every repository, so two tasks never share one.
+
 context-line flags:
   --tokens <n|unknown>     tokens the harness reports in the prompt now
   --window <n>             the model's context window (default 1000000)
@@ -271,6 +280,23 @@ fn number(args: &[String], flag: &str, default: u64) -> u64 {
 
 fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // The harness family owns its exit codes (the gate's 0/2 contract is the point), so it returns
+    // before the git-hook dispatch below, which always exits 0.
+    match args.first().map(String::as_str) {
+        Some("harness") => return harness::run(&args[1..]),
+        Some("gate") => return harness::gate(),
+        Some("harness-mcp") => {
+            eprintln!("telos-hook harness-mcp — {}", harness::mcp::identity_hint());
+            return match harness::mcp::serve() {
+                Ok(()) => std::process::ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("telos-hook harness-mcp: {e}");
+                    std::process::ExitCode::from(1)
+                }
+            };
+        }
+        _ => {}
+    }
     match args.first().map(String::as_str) {
         Some("--help") | Some("-h") | None => {
             println!("{}", usage());
