@@ -561,7 +561,7 @@ impl SessionHost {
         &mut self,
         document: &str,
     ) -> Result<Vec<crate::tools::mcp::ConnectReport>, String> {
-        let specs = crate::tools::mcp::StdioSpec::parse_document(document)?;
+        let specs = <crate::tools::mcp::StdioSpec as crate::tools::mcp::StdioSpecExt>::parse_document(document)?;
         if specs.is_empty() {
             return Ok(Vec::new());
         }
