@@ -154,7 +154,7 @@ pub fn run(argv: &[String]) -> ExitCode {
             })
         }
         "version" => {
-            println!("telos-hook {} (read-floor 1)", env!("CARGO_PKG_VERSION"));
+            println!("{}", version_line());
             ExitCode::SUCCESS
         }
         "check" => check_for_pi(&argv[1..]),
@@ -702,6 +702,12 @@ fn read_floor_verdict(v: &Value) -> Option<telos_harness::read_floor::Refusal> {
     telos_harness::read_floor::check(tool, &input, &cwd, &home).err()
 }
 
+/// The one canonical version line: `telos-hook version` and `telos-hook harness version` both print it, and the
+/// install step compares it between the new and the live binary.
+pub fn version_line() -> String {
+    format!("telos-hook {} (read-floor 1)", env!("CARGO_PKG_VERSION"))
+}
+
 /// `telos-hook harness check --runtime pi --tool T --input JSON` — the seam peregrine-governance calls for
 /// every Pi tool call. Prints `{"decision":"allow|deny","reason":...}` and exits 0; an input that does not
 /// parse is a deny. Pi spells the tools `read`/`grep`/`bash`/`write`/`edit`; the floor is the same.
@@ -710,7 +716,8 @@ fn check_for_pi(args: &[String]) -> ExitCode {
     let input = flag(args, "--input").unwrap_or_default();
     let deny = |reason: String| {
         println!("{}", json!({"decision": "deny", "reason": reason}));
-        ExitCode::SUCCESS
+        // The exit code mirrors the decision, so a caller that reads only the exit code fails closed.
+        ExitCode::from(2)
     };
     let Ok(input) = serde_json::from_str::<Value>(&input) else {
         return deny("[secrets-floor] the tool input could not be parsed; refused fail-closed.".into());

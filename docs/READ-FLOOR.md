@@ -47,10 +47,12 @@ The read floor runs **first** in `telos-hook gate`: before the repository, task-
 ## Install
 
 1. Build: `box-run . -- cargo build --release -p telos-hook` (one package; `df -m /` first).
-2. Version check: `telos-hook version` prints `telos-hook 0.1.0 (read-floor 1)`. The live binary at
-   `~/.local/bin/telos-hook` predates this and has no `version`; its unknown-command output is the tell.
+2. Version check, like with like: `telos-hook version` and `telos-hook harness version` print the same line,
+   `telos-hook 0.1.0 (read-floor 1)`. The live binary predates this: it has no `version` command, so
+   `telos-hook version` prints `unknown command version` plus the usage text on stdout and exits 0. Do not treat
+   exit 0 as proof of the new build; require the output to contain `read-floor 1`.
 3. Install side by side, then swap atomically after a smoke test (do not overwrite a binary other sessions use
-   without checking it): `install -m755 new ~/.local/bin/telos-hook.next && ~/.local/bin/telos-hook.next version &&
+   without checking it): `install -m755 new ~/.local/bin/telos-hook.next && ~/.local/bin/telos-hook.next version | grep -q "read-floor 1" &&
    mv -f ~/.local/bin/telos-hook.next ~/.local/bin/telos-hook` (keep the old one as `telos-hook.bak-pre-read-floor`).
 4. Claude Code: in `~/.claude/settings.json` change the telos-hook PreToolUse matcher
    `Bash|Edit|Write|NotebookEdit` to `Bash|Read|Grep|Glob|Monitor|NotebookRead|Edit|Write|NotebookEdit`. Until the
@@ -60,6 +62,15 @@ The read floor runs **first** in `telos-hook gate`: before the repository, task-
    tool, and expects `{"decision","reason"}`. Set `TELOS_HARNESS_BIN=telos-hook` (the extension's default is
    `intent`) and no TypeScript changes. Note for that lane: `policySeam` returns `null` (= allow) when the binary is
    absent or errors, so a missing binary silently disables this floor for Pi; that fallthrough is fail-open.
+
+## Gate-off and exit codes
+
+The floor runs before `TELOS_HARNESS_GATE=off` is read, and an unreadable or unparseable payload is refused, so
+the gate-off escape hatch no longer bypasses secret paths (it still skips the harness freshness checks, as before).
+`telos-hook harness check` prints `{"decision":...}` and its exit code mirrors the decision: allow 0, deny 2. A
+caller that reads only the exit code fails closed. Caveat for Pi's current `policySeam`: it uses `execFile`, which
+throws on a non-zero exit, and its `catch` returns `null` (allow). It must read `err.stdout` (or the exit code 2)
+in the catch, otherwise the deny is lost. That is a TypeScript change in the Pi lane.
 
 ## Tests
 

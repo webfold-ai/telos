@@ -609,7 +609,9 @@ fn judge(c: &Case, o: &Out, gate_off: bool) -> Result<(), String> {
     }
     match c.want {
         Want::Block => {
-            if o.code != 2 || !o.text.contains("[secrets-floor]") {
+            let tagged = o.text.contains("[secrets-floor]")
+                || (c.group == "pi-tool" && o.text.contains("\"decision\":\"deny\""));
+            if o.code != 2 || !tagged {
                 return Err(format!(
                     "expected a secrets-floor refusal (gate_off={gate_off}), got exit {} {:?}",
                     o.code,
@@ -675,12 +677,8 @@ fn the_table_against_the_real_binary() {
                     &input.to_string(),
                 ];
                 let _ = args;
-                let mut o = run(&home, &a2, "", off);
-                if o.text.contains("\"decision\":\"deny\"") {
-                    o.code = 2;
-                    o.text = format!("[secrets-floor] {}", o.text);
-                }
-                o
+                // the real exit code: a deny must exit 2 by itself
+                run(&home, &a2, "", off)
             } else {
                 run(&home, &["gate"], &pl, off)
             };

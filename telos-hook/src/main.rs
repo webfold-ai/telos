@@ -285,6 +285,10 @@ fn main() -> std::process::ExitCode {
     match args.first().map(String::as_str) {
         Some("harness") => return harness::run(&args[1..]),
         Some("gate") => return harness::gate(),
+        Some("version") | Some("--version") => {
+            println!("{}", harness::version_line());
+            return std::process::ExitCode::SUCCESS;
+        }
         Some("harness-mcp") => {
             eprintln!("telos-hook harness-mcp — {}", harness::mcp::identity_hint());
             return match harness::mcp::serve() {
