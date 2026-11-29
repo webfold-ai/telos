@@ -1,0 +1,13 @@
+[package]
+name = "smartstring"
+version = "1.0.1"
+edition = "2021"
+license = "Apache-2.0"
+authors = ["Webfold AI"]
+description = "Webfold std::String adapter for SWC JSX entity buffering"
+repository = "https://github.com/webfold-ai/telos"
+publish = false
+
+[features]
+default = ["std"]
+std = []
