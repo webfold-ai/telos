@@ -1,6 +1,8 @@
 //! Synthetic routing contracts, first checked against the previous dependency.
-use gsm::{get_gsm_rule, lookup_from_error_info, GsmDecision, GsmErrorInfo, GsmLookup, GsmRule};
 use std::cell::RefCell;
+use telos_policy::policy::gsm::{
+    get_gsm_rule, lookup_from_error_info, GsmDecision, GsmErrorInfo, GsmLookup, GsmRule,
+};
 use telos_policy::policy::routing;
 use telos_policy::{ActionProposal, AgentContext, Dec, PolicyEngine, UNLIMITED_JDM};
 
