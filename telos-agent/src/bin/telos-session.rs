@@ -687,100 +687,290 @@ fn import_opencode(dir: &Path) -> Vec<Record> {
             let Ok(t) = std::fs::read_to_string(&m) else { continue };
             let Ok(v) = serde_json::from_str::<Value>(&t) else { continue };
             let id = v.get("id").and_then(Value::as_str).unwrap_or("");
-            let role = v.get("role").and_then(Value::as_str).unwrap_or("user");
-            let ts_ms = v
-                .get("time")
-                .and_then(|t| t.get("created"))
-                .and_then(Value::as_u64)
-                .unwrap_or(0);
-            // A user message names its model under `model.modelID`; an assistant message (the one that
-            // carries `tokens`, `cost` and `path`) has `modelID` at the top.
-            let model = v
-                .get("model")
-                .and_then(|m| m.get("modelID"))
-                .or_else(|| v.get("modelID"))
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            let cwd = v.get("path").and_then(|p| p.get("cwd")).and_then(Value::as_str).unwrap_or("").to_string();
-            let ts = iso_from_ms(ts_ms);
-            let mut push = |r: Record| {
-                let mut r = r;
-                r.seq = out.len() as u64;
-                if r.keep() {
-                    out.push(r);
-                }
-            };
             // Parts carry the words: text, tool, or tool result.
-            let mut parts: Vec<PathBuf> = std::fs::read_dir(part_root.join(id))
+            let mut files: Vec<PathBuf> = std::fs::read_dir(part_root.join(id))
                 .map(|r| r.filter_map(|e| e.ok().map(|e| e.path())).collect())
                 .unwrap_or_default();
-            parts.sort();
-            for p in parts {
-                let Ok(pt) = std::fs::read_to_string(&p) else { continue };
-                let Ok(pv) = serde_json::from_str::<Value>(&pt) else { continue };
-                let ty = pv.get("type").and_then(Value::as_str).unwrap_or("");
-                let mut r = Record::new("opencode", &session, &m, 0);
-                r.role = role.to_string();
-                r.ts = ts.clone();
-                r.id = id.to_string();
-                r.model = model.clone();
-                r.cwd = cwd.clone();
-                match ty {
-                    "text" => {
-                        r.kind = "text".into();
-                        r.text = pv.get("text").and_then(Value::as_str).unwrap_or("").to_string();
-                    }
-                    "tool" => {
-                        r.kind = "tool_call".into();
-                        r.tool_name = pv.get("tool").and_then(Value::as_str).unwrap_or("").to_string();
-                        let call = pv.get("callID").and_then(Value::as_str).unwrap_or("");
-                        r.call_id = call.to_string();
-                        let state = pv.get("state").cloned().unwrap_or(Value::Null);
-                        r.args = state
-                            .get("input")
-                            .map(|v| serde_json::to_string(v).unwrap_or_default())
-                            .unwrap_or_default();
-                        push(r);
-                        // The result rides on the same part: `state.status == "completed"`.
-                        if state.get("status").and_then(Value::as_str) == Some("completed") {
-                            let mut rr = Record::new("opencode", &session, &m, 0);
-                            rr.role = "tool".into();
-                            rr.kind = "tool_result".into();
-                            rr.ts = ts.clone();
-                            rr.id = id.to_string();
-                            rr.call_id = call.to_string();
-                            rr.text = state
-                                .get("output")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_string();
-                            push(rr);
-                        }
-                        continue;
-                    }
-                    _ => continue,
-                }
-                push(r);
-            }
-            // The assistant message carries what the response cost in tokens (`tokens.input/output/
-            // reasoning/cache.read/cache.write`; `cost` is money and is left to the service's price
-            // list). One usage record per assistant message, id = the message id.
-            if role == "assistant" {
-                if let Some(t) = v.get("tokens") {
-                    let g = |k: &str| t.get(k).and_then(Value::as_u64).unwrap_or(0);
-                    let c = |k: &str| t.get("cache").and_then(|c| c.get(k)).and_then(Value::as_u64).unwrap_or(0);
-                    let u = Usage { input: g("input"), output: g("output"), cache_read: c("read"), cache_write: c("write"), reasoning: g("reasoning") };
-                    if !u.is_zero() {
-                        let mut ur = Record::usage_record("opencode", &session, &m, id, &ts, &model, u);
-                        ur.cwd = cwd.clone();
-                        push(ur);
-                    }
-                }
-            }
+            files.sort();
+            let parts: Vec<Value> = files
+                .iter()
+                .filter_map(|p| std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str(&t).ok()))
+                .collect();
+            opencode_message(&mut out, &session, &m, id, &v, &parts);
         }
     }
     out
+}
+
+/// One opencode message and its parts as canonical records. The message JSON and the part JSON have the same
+/// shape in the legacy `storage/` files and in the `message.data` / `part.data` columns of `opencode.db`, so both
+/// sources come through here.
+fn opencode_message(out: &mut Vec<Record>, session: &str, m: &Path, id: &str, v: &Value, parts: &[Value]) {
+    let role = v.get("role").and_then(Value::as_str).unwrap_or("user");
+    let ts_ms = v
+        .get("time")
+        .and_then(|t| t.get("created"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    // A user message names its model under `model.modelID`; an assistant message (the one that
+    // carries `tokens`, `cost` and `path`) has `modelID` at the top.
+    let model = v
+        .get("model")
+        .and_then(|m| m.get("modelID"))
+        .or_else(|| v.get("modelID"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let cwd = v.get("path").and_then(|p| p.get("cwd")).and_then(Value::as_str).unwrap_or("").to_string();
+    let ts = iso_from_ms(ts_ms);
+    let mut push = |r: Record| {
+        let mut r = r;
+        r.seq = out.len() as u64;
+        if r.keep() {
+            out.push(r);
+        }
+    };
+    for pv in parts {
+        let ty = pv.get("type").and_then(Value::as_str).unwrap_or("");
+        let mut r = Record::new("opencode", session, m, 0);
+        r.role = role.to_string();
+        r.ts = ts.clone();
+        r.id = id.to_string();
+        r.model = model.clone();
+        r.cwd = cwd.clone();
+        match ty {
+            "text" => {
+                r.kind = "text".into();
+                r.text = pv.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+            }
+            "tool" => {
+                r.kind = "tool_call".into();
+                r.tool_name = pv.get("tool").and_then(Value::as_str).unwrap_or("").to_string();
+                let call = pv.get("callID").and_then(Value::as_str).unwrap_or("");
+                r.call_id = call.to_string();
+                let state = pv.get("state").cloned().unwrap_or(Value::Null);
+                r.args = state
+                    .get("input")
+                    .map(|v| serde_json::to_string(v).unwrap_or_default())
+                    .unwrap_or_default();
+                push(r);
+                // The result rides on the same part: `state.status == "completed"`.
+                if state.get("status").and_then(Value::as_str) == Some("completed") {
+                    let mut rr = Record::new("opencode", session, m, 0);
+                    rr.role = "tool".into();
+                    rr.kind = "tool_result".into();
+                    rr.ts = ts.clone();
+                    rr.id = id.to_string();
+                    rr.call_id = call.to_string();
+                    rr.text = state
+                        .get("output")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    push(rr);
+                }
+                continue;
+            }
+            _ => continue,
+        }
+        push(r);
+    }
+    // The assistant message carries what the response cost in tokens (`tokens.input/output/
+    // reasoning/cache.read/cache.write`; `cost` is money and is left to the service's price
+    // list). One usage record per assistant message, id = the message id.
+    if role == "assistant" {
+        if let Some(t) = v.get("tokens") {
+            let g = |k: &str| t.get(k).and_then(Value::as_u64).unwrap_or(0);
+            let c = |k: &str| t.get("cache").and_then(|c| c.get(k)).and_then(Value::as_u64).unwrap_or(0);
+            let u = Usage { input: g("input"), output: g("output"), cache_read: c("read"), cache_write: c("write"), reasoning: g("reasoning") };
+            if !u.is_zero() {
+                let mut ur = Record::usage_record("opencode", session, m, id, &ts, &model, u);
+                ur.cwd = cwd.clone();
+                push(ur);
+            }
+        }
+    }
+}
+
+// ═══════════════════════════════════════════════
+// opencode-db — opencode's current store, `opencode.db`, read through the system `sqlite3` CLI
+// ═══════════════════════════════════════════════
+//
+// OPTIONAL source, off unless asked for (`discover --with opencode-db`, `import --from opencode-db`). SQLite is
+// never linked by this code: the reader runs the user's own `sqlite3` as a child process, `-readonly -json`, with
+// FIXED queries (the only value ever put in one is a session id that passed `valid_sql_id`), no shell, a timeout and
+// an output cap. It touches only the `session`, `message` and `part` tables (the file also holds credential tables,
+// which no query here names). With no `sqlite3` installed the source is "unavailable", not a failure.
+
+use std::io::Read as _;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+const SQLITE_TIMEOUT: Duration = Duration::from_secs(60);
+const SQLITE_OUTPUT_CAP: usize = 256 * 1024 * 1024;
+
+#[derive(Debug, PartialEq, Eq)]
+enum SqliteErr {
+    /// No `sqlite3` on PATH: reported, never a failure.
+    Unavailable,
+    Failed(String),
+}
+
+impl SqliteErr {
+    fn say(&self) -> String {
+        match self {
+            SqliteErr::Unavailable => "unavailable: sqlite3 not installed".into(),
+            SqliteErr::Failed(e) => format!("failed: {e}"),
+        }
+    }
+}
+
+/// A session id as opencode writes it (`ses_...`): letters, digits, `_`, `-`; nothing that could leave a quoted literal.
+fn valid_sql_id(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 128 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// The database path: absolute, an existing regular file named `*.db`. Passed as one argv element (absolute, so it
+/// cannot be read as an option).
+fn valid_db_path(p: &Path) -> Result<PathBuf, String> {
+    if !p.is_absolute() {
+        return Err(format!("{}: the database path must be absolute", p.display()));
+    }
+    if p.extension().and_then(|e| e.to_str()) != Some("db") {
+        return Err(format!("{}: not a .db file", p.display()));
+    }
+    let c = std::fs::canonicalize(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    if !c.is_file() {
+        return Err(format!("{}: not a file", c.display()));
+    }
+    Ok(c)
+}
+
+/// Run one fixed query and parse sqlite3's `-json` rows (no output at all means no rows).
+fn sqlite_json(db: &Path, sql: &str) -> Result<Vec<Value>, SqliteErr> {
+    let mut child = match Command::new("sqlite3")
+        .arg("-readonly")
+        .arg("-json")
+        .arg(db)
+        .arg(sql)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(SqliteErr::Unavailable),
+        Err(e) => return Err(SqliteErr::Failed(e.to_string())),
+    };
+    let mut out = child.stdout.take().ok_or_else(|| SqliteErr::Failed("no stdout".into()))?;
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = (&mut out).take(SQLITE_OUTPUT_CAP as u64 + 1).read_to_end(&mut buf);
+        buf
+    });
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) if started.elapsed() > SQLITE_TIMEOUT => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                return Err(SqliteErr::Failed(format!("sqlite3 timed out after {}s", SQLITE_TIMEOUT.as_secs())));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(e) => return Err(SqliteErr::Failed(e.to_string())),
+        }
+    };
+    let buf = reader.join().map_err(|_| SqliteErr::Failed("reader thread".into()))?;
+    if buf.len() > SQLITE_OUTPUT_CAP {
+        return Err(SqliteErr::Failed(format!("output over the {} MiB cap", SQLITE_OUTPUT_CAP >> 20)));
+    }
+    if !status.success() {
+        return Err(SqliteErr::Failed(format!("sqlite3 exited {status}")));
+    }
+    let text = String::from_utf8_lossy(&buf);
+    if text.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    serde_json::from_str::<Vec<Value>>(&text).map_err(|e| SqliteErr::Failed(format!("not JSON rows: {e}")))
+}
+
+fn opencode_db_default() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| !p.as_os_str().is_empty())
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
+    let p = base.join("opencode/opencode.db");
+    p.is_file().then_some(p)
+}
+
+/// One row per session in the database: `path` is `<db>#<session id>`, which `import --from opencode-db --file` takes.
+fn discover_opencode_db(db: &Path) -> Result<Vec<Found>, SqliteErr> {
+    let rows = sqlite_json(
+        db,
+        "SELECT s.id AS id, (SELECT COALESCE(SUM(length(m.data)), 0) FROM message m WHERE m.session_id = s.id) AS bytes \
+         FROM session s ORDER BY s.time_created",
+    )?;
+    Ok(rows
+        .iter()
+        .filter_map(|r| {
+            let id = r.get("id")?.as_str()?;
+            valid_sql_id(id).then(|| Found {
+                source: "opencode-db".into(),
+                bytes: r.get("bytes").and_then(Value::as_u64).unwrap_or(0),
+                path: format!("{}#{id}", db.display()),
+            })
+        })
+        .collect())
+}
+
+/// One session of the database as canonical records.
+fn import_opencode_db(db: &Path, session: &str) -> Result<Vec<Record>, SqliteErr> {
+    if !valid_sql_id(session) {
+        return Err(SqliteErr::Failed(format!("{session:?} is not a session id")));
+    }
+    // Only the fields `opencode_message` reads are selected, never `data` whole: one message row can carry megabytes,
+    // and `sqlite3 -json` takes minutes to quote a value that size (measured: 2.7 MB in 2m30s).
+    let msgs = sqlite_json(
+        db,
+        &format!(
+            "SELECT id, time_created, json_extract(data, '$.role') AS role, json_extract(data, '$.time.created') AS created, \
+             COALESCE(json_extract(data, '$.model.modelID'), json_extract(data, '$.modelID')) AS model, \
+             json_extract(data, '$.path.cwd') AS cwd, json_extract(data, '$.tokens.input') AS t_in, \
+             json_extract(data, '$.tokens.output') AS t_out, json_extract(data, '$.tokens.reasoning') AS t_reason, \
+             json_extract(data, '$.tokens.cache.read') AS t_cr, json_extract(data, '$.tokens.cache.write') AS t_cw \
+             FROM message WHERE session_id = '{session}' ORDER BY time_created, id"
+        ),
+    )?;
+    let part_rows = sqlite_json(db, &format!("SELECT message_id, data FROM part WHERE session_id = '{session}' ORDER BY message_id, id"))?;
+    let mut parts: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    for r in &part_rows {
+        let (Some(mid), Some(d)) = (r.get("message_id").and_then(Value::as_str), r.get("data").and_then(Value::as_str)) else { continue };
+        if let Ok(v) = serde_json::from_str::<Value>(d) {
+            parts.entry(mid.to_string()).or_default().push(v);
+        }
+    }
+    let mut out = Vec::new();
+    for r in &msgs {
+        let Some(id) = r.get("id").and_then(Value::as_str) else { continue };
+        let n = |k: &str| r.get(k).and_then(Value::as_u64);
+        let created = n("created").or_else(|| n("time_created")).unwrap_or(0);
+        let mut v = serde_json::json!({
+            "role": r.get("role").and_then(Value::as_str).unwrap_or("user"),
+            "time": { "created": created },
+            "modelID": r.get("model").and_then(Value::as_str).unwrap_or(""),
+            "path": { "cwd": r.get("cwd").and_then(Value::as_str).unwrap_or("") },
+        });
+        if n("t_in").is_some() || n("t_out").is_some() {
+            v["tokens"] = serde_json::json!({
+                "input": n("t_in").unwrap_or(0), "output": n("t_out").unwrap_or(0), "reasoning": n("t_reason").unwrap_or(0),
+                "cache": { "read": n("t_cr").unwrap_or(0), "write": n("t_cw").unwrap_or(0) },
+            });
+        }
+        opencode_message(&mut out, session, db, id, &v, parts.get(id).map(Vec::as_slice).unwrap_or(&[]));
+    }
+    Ok(out)
 }
 
 /// `2026-11-07T09:18:03.509Z` from milliseconds, without a date crate (the store only needs a
@@ -1019,8 +1209,9 @@ fn usage() -> String {
     [
         "telos-session — one canonical transcript, imported from and exported to every harness",
         "",
-        "  telos-session discover [--json]",
+        "  telos-session discover [--json] [--with opencode-db]",
         "  telos-session import --from pi|claude-code|opencode|codex (--file F | --dir D) [--out O]",
+        "  telos-session import --from opencode-db --file <opencode.db>#<session id>   (optional; reads the db with the system sqlite3 CLI)",
         "  telos-session export --to pi|claude-code --file F [--out O] [--session-id S]",
         "  telos-session find --file F <needle>",
         "",
@@ -1039,7 +1230,16 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let cmd = args.first().map(String::as_str).unwrap_or("");
     match cmd {
         "discover" => {
-            let found = discover();
+            let mut found = discover();
+            // The optional source, only when asked for: `--with opencode-db`. No sqlite3 on this machine is a note, not an error.
+            if args.windows(2).any(|w| w[0] == "--with" && w[1] == "opencode-db") {
+                if let Some(db) = opencode_db_default() {
+                    match discover_opencode_db(&db) {
+                        Ok(rows) => found.extend(rows),
+                        Err(e) => eprintln!("opencode-db: {}", e.say()),
+                    }
+                }
+            }
             if args.iter().any(|a| a == "--json") {
                 for f in &found {
                     println!("{}", serde_json::to_string(f).map_err(|e| e.to_string())?);
@@ -1054,13 +1254,26 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
         "import" => {
             let from = arg("--from").ok_or("import needs --from pi|claude-code|opencode")?;
-            if !matches!(from.as_str(), "pi" | "claude-code" | "opencode" | "codex") {
+            if !matches!(from.as_str(), "pi" | "claude-code" | "opencode" | "codex" | "opencode-db") {
                 // Named before anything is read, so a typo is a typo and not a file error.
                 return Err(format!(
-                    "unknown source {from:?} (pi, claude-code, opencode, codex)"
+                    "unknown source {from:?} (pi, claude-code, opencode, codex, opencode-db)"
                 ));
             }
-            let records = if let Some(dir) = arg("--dir") {
+            let records = if from == "opencode-db" {
+                // `--file <opencode.db>#<session id>`, the path `discover --with opencode-db` reports.
+                let spec = arg("--file").ok_or("opencode-db needs --file <opencode.db>#<session id>")?;
+                let (db, ses) = spec.rsplit_once('#').ok_or("opencode-db needs --file <opencode.db>#<session id>")?;
+                let db = valid_db_path(Path::new(db))?;
+                match import_opencode_db(&db, ses) {
+                    Ok(r) => r,
+                    Err(SqliteErr::Unavailable) => {
+                        eprintln!("opencode-db: {}", SqliteErr::Unavailable.say());
+                        Vec::new()
+                    }
+                    Err(e) => return Err(format!("opencode-db: {}", e.say())),
+                }
+            } else if let Some(dir) = arg("--dir") {
                 match from.as_str() {
                     "opencode" => import_opencode(Path::new(&dir)),
                     other => return Err(format!("{other} imports a file, not a directory")),
@@ -1302,7 +1515,7 @@ mod cli_tests {
         let found = discover();
         for f in &found {
             assert!(
-                matches!(f.source.as_str(), "pi" | "claude-code" | "opencode" | "codex"),
+                matches!(f.source.as_str(), "pi" | "claude-code" | "opencode" | "codex" | "opencode-db"),
                 "{f:?}"
             );
             assert!(!f.path.is_empty());
@@ -1506,5 +1719,128 @@ mod real_format_tests {
         assert!(recs.iter().all(|r| r.session == "ses_b"), "only ses_b");
         let recs = import_opencode(&storage.join("message/ses_a"));
         assert!(recs.iter().all(|r| r.session == "ses_a") && recs.iter().any(|r| r.usage.is_some()));
+    }
+}
+
+#[cfg(test)]
+mod opencode_db_tests {
+    use super::*;
+
+    fn have_sqlite3() -> bool {
+        Command::new("sqlite3").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
+    }
+
+    #[test]
+    fn a_missing_sqlite3_is_unavailable_not_a_failure() {
+        // The CLI is looked up on PATH; an empty PATH has none. The call reports `Unavailable`, which `import` and
+        // `discover` turn into a note and zero records.
+        let r = Command::new("/nonexistent-sqlite3-for-this-test").spawn();
+        assert!(matches!(r, Err(ref e) if e.kind() == std::io::ErrorKind::NotFound));
+        assert_eq!(SqliteErr::Unavailable.say(), "unavailable: sqlite3 not installed");
+    }
+
+    #[test]
+    fn ids_and_paths_are_validated_before_any_process_starts() {
+        assert!(valid_sql_id("ses_3f8638ab-1"));
+        for bad in ["", "a'b", "a;b", "a b", "ses_x' OR '1'='1", "../x", "a\"b"] {
+            assert!(!valid_sql_id(bad), "{bad:?}");
+        }
+        assert!(valid_db_path(Path::new("relative.db")).is_err());
+        assert!(valid_db_path(Path::new("/definitely/not/here.db")).is_err());
+        assert!(valid_db_path(Path::new("/etc/hostname")).is_err(), "not a .db file");
+        assert!(import_opencode_db(Path::new("/x.db"), "a'; DROP TABLE message;--").is_err());
+    }
+
+    /// SYNTHETIC database written with the sqlite3 CLI at test time, with the real table and column names of
+    /// opencode.db (`session`, `message(id, session_id, time_created, data)`, `part(id, message_id, session_id,
+    /// data)`) and invented values. Skipped, and said so, when sqlite3 is not installed.
+    #[test]
+    fn a_synthetic_opencode_db_imports_one_session_with_usage_and_parts() {
+        if !have_sqlite3() {
+            eprintln!("SKIPPED: sqlite3 is not installed on this machine; the opencode.db reader is not exercised here");
+            return;
+        }
+        // TELOS_TEST_SCRATCH lets a test binary built elsewhere run where sqlite3 exists.
+        let base = std::env::var("TELOS_TEST_SCRATCH").map(PathBuf::from).unwrap_or_else(|_| Path::new(env!("CARGO_MANIFEST_DIR")).join("target"));
+        let dir = base.join(format!("ocdb-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("opencode.db");
+        let sql = r#"
+CREATE TABLE session (id text PRIMARY KEY, time_created integer NOT NULL);
+CREATE TABLE message (id text PRIMARY KEY, session_id text NOT NULL, time_created integer NOT NULL, time_updated integer NOT NULL, data text NOT NULL);
+CREATE TABLE part (id text PRIMARY KEY, message_id text NOT NULL, session_id text NOT NULL, time_created integer NOT NULL, time_updated integer NOT NULL, data text NOT NULL);
+INSERT INTO session VALUES ('ses_a', 1), ('ses_b', 2);
+INSERT INTO message VALUES ('msg_u1', 'ses_a', 1767225601000, 0, '{"role":"user","time":{"created":1767225601000},"model":{"providerID":"p","modelID":"m-db"}}');
+INSERT INTO message VALUES ('msg_a1', 'ses_a', 1767225602000, 0, '{"role":"assistant","time":{"created":1767225602000},"modelID":"m-db","path":{"cwd":"/w","root":"/w"},"cost":0,"tokens":{"input":21,"output":8,"reasoning":1,"cache":{"read":30,"write":2}}}');
+INSERT INTO message VALUES ('msg_b1', 'ses_b', 1767225700000, 0, '{"role":"user","time":{"created":1767225700000}}');
+INSERT INTO part VALUES ('prt_1', 'msg_u1', 'ses_a', 0, 0, '{"type":"text","text":"synthetic prompt"}');
+INSERT INTO part VALUES ('prt_2', 'msg_a1', 'ses_a', 0, 0, '{"type":"text","text":"synthetic answer"}');
+INSERT INTO part VALUES ('prt_3', 'msg_a1', 'ses_a', 0, 0, '{"type":"tool","tool":"bash","callID":"c1","state":{"status":"completed","input":{"command":"ls"},"output":"a b"}}');
+INSERT INTO message VALUES ('msg_b2', 'ses_b', 1767225800000, 0, '{"role":"assistant","time":{"created":1767225800000},"modelID":"m-db","tokens":{"input":5,"output":1,"reasoning":0,"cache":{"read":0,"write":0}},"pad":"' || hex(zeroblob(1500000)) || '"}');
+INSERT INTO part VALUES ('prt_4', 'msg_b1', 'ses_b', 0, 0, '{"type":"text","text":"other session"}');
+"#;
+        let st = Command::new("sqlite3").arg(&db).arg(sql).status().unwrap();
+        assert!(st.success());
+
+        let found = discover_opencode_db(&db).unwrap();
+        let ids: Vec<&str> = found.iter().map(|f| f.path.rsplit('#').next().unwrap()).collect();
+        assert_eq!(ids, vec!["ses_a", "ses_b"]);
+        assert!(found.iter().all(|f| f.source == "opencode-db"));
+
+        let recs = import_opencode_db(&db, "ses_a").unwrap();
+        assert!(recs.iter().all(|r| r.session == "ses_a" && r.source == "opencode"), "only ses_a, canonical source opencode");
+        assert_eq!(recs[0].role, "user");
+        let u: Vec<&Record> = recs.iter().filter(|r| r.usage.is_some()).collect();
+        assert_eq!(u.len(), 1);
+        assert_eq!(u[0].usage, Some(Usage { input: 21, output: 8, cache_read: 30, cache_write: 2, reasoning: 1 }));
+        assert_eq!((u[0].model.as_str(), u[0].cwd.as_str(), u[0].id.as_str()), ("m-db", "/w", "msg_a1"));
+        assert!(recs.iter().any(|r| r.kind == "tool_result" && r.text == "a b"));
+        // a 3 MB message row (the real db has one of 2.7 MB) must not make the reader slow: only fields are selected
+        let t = Instant::now();
+        let b = import_opencode_db(&db, "ses_b").unwrap();
+        assert!(t.elapsed() < Duration::from_secs(10), "{:?}", t.elapsed());
+        assert_eq!(b.iter().filter(|r| r.usage.is_some()).count(), 1);
+        assert!(import_opencode_db(&db, "ses_zzz").unwrap().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod no_linked_sqlite_tests {
+    use std::path::Path;
+
+    /// The gate for this source: nothing the sessions importer adds may link SQLite. It reads `opencode.db` with the
+    /// user's own `sqlite3` binary instead. Every workspace manifest is scanned for a SQLite binding; the one
+    /// pre-existing hit is `telos-core` (statistics and the memory index, `rusqlite` with `bundled`), named below so
+    /// it cannot grow: a new crate, or `telos-agent` itself, taking `rusqlite` / `libsqlite3-sys` fails here.
+    const ALLOWED_PRE_EXISTING: &[&str] = &["telos-core"];
+    const BINDINGS: &[&str] = &["rusqlite", "libsqlite3-sys", "sqlx-sqlite", "sqlite3-src", "sqlite-wasm"];
+
+    #[test]
+    fn no_manifest_but_the_named_pre_existing_one_depends_on_a_sqlite_binding() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let mut hits = Vec::new();
+        for e in std::fs::read_dir(root).unwrap().flatten() {
+            let manifest = e.path().join("Cargo.toml");
+            let Ok(text) = std::fs::read_to_string(&manifest) else { continue };
+            let live: String = text.lines().filter(|l| !l.trim_start().starts_with('#')).collect::<Vec<_>>().join("\n");
+            if BINDINGS.iter().any(|b| live.contains(b)) {
+                hits.push(e.file_name().to_string_lossy().into_owned());
+            }
+        }
+        hits.sort();
+        let unexpected: Vec<&String> = hits.iter().filter(|h| !ALLOWED_PRE_EXISTING.contains(&h.as_str())).collect();
+        assert!(unexpected.is_empty(), "a SQLite binding appeared in: {unexpected:?}");
+    }
+
+    #[test]
+    fn the_sessions_importer_source_never_names_a_sqlite_crate() {
+        let src = include_str!("telos-session.rs");
+        // Built at run time so this file does not contain the words it forbids.
+        for b in BINDINGS {
+            let needle = format!("{b}::");
+            let use_line = format!("use {b}");
+            assert!(!src.lines().any(|l| !l.trim_start().starts_with("//") && !l.contains("BINDINGS") && (l.contains(&needle) || l.contains(&use_line))), "{b}");
+        }
     }
 }
