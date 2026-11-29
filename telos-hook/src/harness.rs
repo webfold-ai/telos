@@ -23,6 +23,7 @@ use telos_harness::{
     compile, Freshness, HarnessKey, HarnessStore, KeyedLogStore, Receipt,
 };
 
+mod completion;
 pub mod mcp;
 
 const USAGE: &str = "\
@@ -38,6 +39,11 @@ telos-hook harness <command> — the per-task harness, keyed by (task, repo), st
         the engine's decision for one action: exit 0 allows, exit 2 refuses
   render  [same flags]              the markdown twin of the record (what .harness/HARNESS.md held)
   keys    [--store <dir>]           every key this store holds
+
+  completion bind --binding <json> [same flags]
+        persist this task/repo's owner-approved PRs and acceptance criteria through conduit
+  completion reconcile [same flags]
+        backfill current GitHub state through the same lifecycle reconciliation path
 
   version                           the build identity (the install step compares this)
   check --runtime pi --tool T --input JSON
@@ -135,7 +141,11 @@ pub fn run(argv: &[String]) -> ExitCode {
             }
             with_ctx(args, |ctx| {
                 let v = do_phase(ctx, label.trim())?;
-                println!("phase: {} (offset {})", label.trim(), v["offset"]);
+                if has(args, "--json") {
+                    println!("{v}");
+                } else {
+                    println!("phase: {} (offset {})", label.trim(), v["offset"]);
+                }
                 Ok(())
             })
         }
@@ -151,6 +161,15 @@ pub fn run(argv: &[String]) -> ExitCode {
                 } else {
                     Ok(())
                 }
+            })
+        }
+        "completion" => {
+            let args = &argv[1..];
+            with_ctx(args, |ctx| {
+                let command = args.first().map(String::as_str).unwrap_or("");
+                let v = completion::invoke(ctx, command, flag(args, "--binding").as_deref())?;
+                println!("{v}");
+                Ok(())
             })
         }
         "version" => {
@@ -433,7 +452,9 @@ pub(crate) fn do_phase(ctx: &Ctx, label: &str) -> Result<Value, ExitCode> {
         Err(e) => return Err(io_err(e)),
     }
     let offset = ctx.store.set_phase(&ctx.key, label).map_err(io_err)?;
-    Ok(json!({"key": ctx.key.uri(), "phase": label, "offset": offset}))
+    // CLI and MCP both pass here. A phase claim is a wakeup, not proof of delivery.
+    let completion = completion::lifecycle(ctx)?;
+    Ok(json!({"key": ctx.key.uri(), "phase": label, "offset": offset, "completion": completion}))
 }
 
 /// Run every executable verification step and record a receipt for each. The
@@ -505,7 +526,12 @@ pub(crate) fn do_verify(ctx: &Ctx, quiet: bool) -> Result<Value, ExitCode> {
     if state.harness.steps.is_empty() && !quiet {
         println!("no executable verification steps for this repo root");
     }
-    Ok(json!({"key": ctx.key.uri(), "failed": failed, "steps": results}))
+    let completion = if failed == 0 {
+        completion::lifecycle(ctx)?
+    } else {
+        Value::Null
+    };
+    Ok(json!({"key": ctx.key.uri(), "failed": failed, "steps": results, "completion": completion}))
 }
 
 pub(crate) fn do_authorize(ctx: &Ctx, kind: &str, target: &str) -> Result<Value, ExitCode> {
@@ -720,7 +746,9 @@ fn check_for_pi(args: &[String]) -> ExitCode {
         ExitCode::from(2)
     };
     let Ok(input) = serde_json::from_str::<Value>(&input) else {
-        return deny("[secrets-floor] the tool input could not be parsed; refused fail-closed.".into());
+        return deny(
+            "[secrets-floor] the tool input could not be parsed; refused fail-closed.".into(),
+        );
     };
     let cwd = input
         .get("cwd")
@@ -736,7 +764,9 @@ fn check_for_pi(args: &[String]) -> ExitCode {
             .and_then(Value::as_str)
             .unwrap_or("");
         if let Some((needle, text)) = floor_trip(path) {
-            return deny(format!("[harness] blocked (machine-floor): {text} (pattern `{needle}`)."));
+            return deny(format!(
+                "[harness] blocked (machine-floor): {text} (pattern `{needle}`)."
+            ));
         }
     }
     match telos_harness::read_floor::check(&tool, &input, &cwd, &home) {
