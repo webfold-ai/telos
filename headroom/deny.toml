@@ -1,8 +1,11 @@
-# cargo-deny configuration for the Rust workspace. Intentionally permissive
-# during Phase 0 — tighten before Phase 2 goes to production.
+# Check the complete context feature graph. Copyleft is not an allowed fallback.
 
 [graph]
-all-features = false
+all-features = true
+
+[advisories]
+ignore = []
+unmaintained = "all"
 
 [licenses]
 version = 2
@@ -18,7 +21,6 @@ allow = [
     "CC0-1.0",
     "Zlib",
     "0BSD",
-    "MPL-2.0",
 ]
 confidence-threshold = 0.8
 exceptions = []
