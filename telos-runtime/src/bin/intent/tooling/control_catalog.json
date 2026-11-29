@@ -1379,7 +1379,7 @@
   },
   {
     "name": "ctrl-w20-ct4-rebuild-determinism",
-    "why": "C-T4: remove both normalizations so input order leaks into the aggregate (no seq sort, no primary-key order)",
+    "why": "C-T4: remove the seq normalisation and the rebuild reset so input order leaks into the aggregate; primary-key order is structural in the typed tables now, so it is no longer a seedable edit",
     "edits": [
       [
         "telos-core/src/stats/sqlite.rs",
@@ -1388,8 +1388,8 @@
       ],
       [
         "telos-core/src/stats/sqlite.rs",
-        "         FROM blocks ORDER BY session, turn, attempt, idx",
-        "         FROM blocks"
+        "    store.reset()?;\n",
+        ""
       ]
     ],
     "accept": [
@@ -3142,10 +3142,10 @@
   },
   {
     "name": "ctrl-w32-k8-needle-becomes-a-pattern",
-    "why": "K8: the index needle is interpolated into an unescaped LIKE, so `_` is a wildcard",
+    "why": "K8: the needle is cut at its first `%` or `_` (a wildcard-style pattern), so `_` and `%` stop being literals",
     "path": "telos-core/src/memory/index.rs",
-    "old": "        let like = format!(\"%{}%\", like_literal(&needle.to_ascii_lowercase()));",
-    "new": "        let like = format!(\"%{}%\", needle.to_ascii_lowercase());",
+    "old": "        let hit = |field: &str| field.to_ascii_lowercase().contains(&needle);",
+    "new": "        let needle = needle.split(['%', '_']).next().unwrap_or(\"\").to_string();\n        let hit = |field: &str| field.to_ascii_lowercase().contains(&needle);",
     "accept": [
       "cargo",
       "test",

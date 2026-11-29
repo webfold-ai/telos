@@ -27,10 +27,7 @@ libc = "0.2.189"
 toml = "0.9"
 toml_edit = "0.25"
 
-# rusqlite 0.32 (not 0.31): cargo allows exactly ONE `links = "sqlite3"` package in a
-# graph, and the workspace this crate is consumed from (peregrine-agent) pins
-# rusqlite 0.32 for its own crates. Two versions of rusqlite in one graph is a
-# hard resolution error ("only one package in the dependency graph may specify
-# the same links value"), so the version is aligned here, with `bundled` so
-# both sides link the SAME libsqlite3-sys.
-rusqlite = { version = "0.32", features = ["bundled"] }
+# Durable derived state (the stats store, the memory index) lives in iotadb-log, the same
+# crate telos-harness keeps keyed harnesses in. No SQLite is linked: RUSTSEC-2026-0459.
+# Pinned to the same rev as telos-harness so one iotadb-log is in the graph.
+iotadb-log = { git = "https://github.com/webfold-ai/iotadb", rev = "d3b8214895e55d2e802be27a9a1aabf293271fb7", package = "iotadb-log" }

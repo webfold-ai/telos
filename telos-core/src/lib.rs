@@ -22,6 +22,7 @@ pub mod clock;
 pub mod components;
 pub mod config;
 pub mod cores;
+pub mod derived_log;
 pub mod dotenv;
 pub mod eval;
 pub mod history;
