@@ -1378,7 +1378,7 @@ fn main() {
 mod tests {
     use super::*;
 
-    const PI: &str = r###"{"type":"session","version":3,"id":"01a1b549","timestamp":"2026-11-07T09:13:52.876Z","cwd":"/home/ctown/projects"}
+    const PI: &str = r###"{"type":"session","version":3,"id":"01a1b549","timestamp":"2026-11-07T09:13:52.876Z","cwd":"/home/user/projects"}
 {"type":"model_change","id":"51fe884a","parentId":null,"timestamp":"2026-11-07T09:13:53.067Z","provider":"minimax","modelId":"MiniMax-M3"}
 {"type":"message","id":"974b0867","parentId":"080f62ec","timestamp":"2026-11-07T09:18:02.122Z","message":{"role":"user","content":[{"type":"text","text":"alright use orca cli check other running claude agents"}]}}
 {"type":"message","id":"a16bc25a","parentId":"974b0867","timestamp":"2026-11-07T09:18:03.509Z","message":{"role":"assistant","content":[{"type":"text","text":"Checking."},{"type":"tool_use","id":"t1","name":"bash","input":{"command":"orca-ide app list"}}],"provider":"minimax","model":"MiniMax-M3"}}
@@ -1386,8 +1386,8 @@ mod tests {
 {"type":"compaction","id":"f68bbcf1","parentId":"b16bc25b","timestamp":"2026-11-08T06:50:17.481Z","summary":"## Goal\n- Document the SRE map"}
 {"type":"message","id":"c16bc25c","parentId":"f68bbcf1","timestamp":"2026-11-08T06:50:20.000Z","message":{"role":"assistant","content":[]}}"###;
 
-    const CLAUDE: &str = r###"{"type":"user","uuid":"u1","parentUuid":null,"timestamp":"2026-11-07T09:18:02.122Z","sessionId":"a48cc772","cwd":"/home/ctown/projects","message":{"role":"user","content":"alright use orca cli"}}
-{"type":"assistant","uuid":"u2","parentUuid":"u1","timestamp":"2026-11-07T09:18:03.509Z","sessionId":"a48cc772","cwd":"/home/ctown/projects","message":{"role":"assistant","model":"gpt-6","content":[{"type":"text","text":"Checking."},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}
+    const CLAUDE: &str = r###"{"type":"user","uuid":"u1","parentUuid":null,"timestamp":"2026-11-07T09:18:02.122Z","sessionId":"a48cc772","cwd":"/home/user/projects","message":{"role":"user","content":"alright use orca cli"}}
+{"type":"assistant","uuid":"u2","parentUuid":"u1","timestamp":"2026-11-07T09:18:03.509Z","sessionId":"a48cc772","cwd":"/home/user/projects","message":{"role":"assistant","model":"gpt-6","content":[{"type":"text","text":"Checking."},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}
 {"type":"user","uuid":"u3","parentUuid":"u2","timestamp":"2026-11-07T09:18:04.000Z","sessionId":"a48cc772","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"a.txt"}]}}
 {"type":"summary","summary":"Earlier turns","leafUuid":"u4","sessionId":"a48cc772"}"###;
 
@@ -1398,7 +1398,7 @@ mod tests {
         // (the empty assistant frame at the end is dropped)
         assert_eq!(recs.len(), 7, "{recs:#?}");
         assert_eq!(recs[0].kind, "meta");
-        assert_eq!(recs[0].cwd, "/home/ctown/projects");
+        assert_eq!(recs[0].cwd, "/home/user/projects");
         assert_eq!(recs[2].role, "user");
         assert!(recs[2].text.contains("orca cli"));
         assert_eq!(recs[4].kind, "tool_call");
@@ -1434,7 +1434,7 @@ mod tests {
         let first: Value = serde_json::from_str(out.lines().next().unwrap()).unwrap();
         assert_eq!(first["type"], "user");
         assert_eq!(first["sessionId"], "sess-1");
-        assert_eq!(first["cwd"], "/home/ctown/projects");
+        assert_eq!(first["cwd"], "/home/user/projects");
         // and it imports back as claude-code with the same words
         let back = import_claude(Path::new("/tmp/x/export.jsonl"), &out);
         assert!(back.iter().any(|r| r.text.contains("orca cli")), "{back:#?}");

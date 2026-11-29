@@ -3,7 +3,7 @@ publish = false
 name = "agent-loop"
 version = "0.1.0"
 edition = "2021"
-description = "Reusable Rust agent decision-and-execution loop core — action vocabulary + native tool execution, turn/scheduling planning, and the policy-gate/tool-dispatch seams a host (syndesi, telos, conduit) plugs its own enforcement and MCP federation into. Extracted from github.com/Ptyktos/syndesi's production agent loop (TIM-SPEC.md T9). Supersedes this repo's original bare-metal ELF experiment, kept under legacy/."
+description = "Reusable Rust agent decision-and-execution loop core — action vocabulary + native tool execution, turn/scheduling planning, and the policy-gate/tool-dispatch seams a host (syndesi, telos, conduit) plugs its own enforcement and MCP federation into. Extracted from github.com/Webfold/syndesi's production agent loop (TIM-SPEC.md T9). Supersedes this repo's original bare-metal ELF experiment, kept under legacy/."
 
 [lib]
 name = "agent_loop"

@@ -13,8 +13,8 @@ description = "Core Headroom types and compression transform traits (Rust)."
 # - iotadb::memory: BM25 + hybrid scorers in src/relevance (the substrate used to ship these as a
 #   separate `memoryfold` crate; it is now a module of the one store repo)
 # - modelfold:  decision substrate; signals/ now uses AutoUnit
-# - sangdb:     THE substrate datastore. The CCR persistent backing store is
-#               sangdb::OntologyStore (row face + chunk store + the
+# - iotadb:     THE substrate datastore. The CCR persistent backing store is
+#               iotadb::OntologyStore (row face + chunk store + the
 #               `merge_max_converges` CRDT via resolve_by_max). NOT kleis —
 #               kleis is the credential plane (Unkey/OpenBao), not a KV cache.
 modelfold  = { git = "https://github.com/webfold-ai/modelfold", rev = "6f07ff837d6c" }
@@ -213,8 +213,8 @@ ort = { version = "=2.0.0-rc.12", default-features = false, optional = true, fea
 # of this change — flagged in the PR).
 default = ["ml"]
 ml = ["dep:ort", "dep:fastembed", "dep:magika"]
-# Ptyktos refactor: opt-in AutoUnit ML tier in signals/auto_unit_tier.rs.
-# Off by default; consumers that want the Ptyktos-canonical decision
+# Webfold refactor: opt-in AutoUnit ML tier in signals/auto_unit_tier.rs.
+# Off by default; consumers that want the Webfold-canonical decision
 # substrate (modelfold::auto::AutoUnit) as a Tier-4 in the LineImportance
 # detector stack enable this feature. The Tiered combinator gracefully
 # handles an empty tier stack when this is off.

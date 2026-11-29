@@ -10,7 +10,7 @@
 //! server needs (`initialize`, `ping`, `tools/list`, `tools/call`, and the
 //! `initialized` notification), the newline-delimited JSON-RPC loop, the error
 //! codes and the `{content, structuredContent, isError}` result shape are taken
-//! from `zeron`'s hand-rolled server (`ptyktos-coding-agent` @ `4ce06310`,
+//! from `zeron`'s hand-rolled server (`webfold-coding-agent` @ `4ce06310`,
 //! `crates/zeron/crates/mcp/src/jsonrpc.rs`, sha256 `822eb84c…`). Three
 //! deliberate differences, each because this crate has no async runtime:
 //!

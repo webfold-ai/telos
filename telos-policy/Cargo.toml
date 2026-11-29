@@ -12,7 +12,7 @@ description = "Cedar (identity) + real GoRules ZEN JDM (commercial rules) + P&L 
 #     the per-decision receipt hash is HashDOS-resistant and reproducible
 #     across machines (same input → same bytes → same content hash).
 #     This is what makes `decision.policy_versions` eligible for content
-#     hashing inside Ptyktos/telos-verify's Lean proofs.
+#     hashing inside Webfold/telos-verify's Lean proofs.
 #   - apeiron provides the receipt fingerprint primitive — the
 #     `ContentHash` type in apeiron's `crypto` module (path `apeiron::map::hashtrinity::crypto`) is what gives `Decision`
 #     a stable 32-byte digest that downstream receipts (telos-receipt)

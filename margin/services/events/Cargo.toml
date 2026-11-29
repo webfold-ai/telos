@@ -11,7 +11,7 @@ license = "Apache-2.0"
 # (conduit/src/hcom.rs: `Kvlog::open(&dir, "hcom")`). Margin writes the same
 # lake with the same key format so conduit reads these events natively once
 # conduit is buildable again — see docs/GROK-...-PTYKTOSAPI.md section 3.
-# Pinned at the Ptyktos GitHub master revision, matching the pinning discipline
+# Pinned at the Webfold GitHub master revision, matching the pinning discipline
 # already used by apps/control-plane (telos-client, memoryfold).
 kleis = { git = "https://github.com/webfold-ai/iotadb" }
 serde = { version = "1", features = ["derive"] }

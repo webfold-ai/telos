@@ -2,7 +2,7 @@
 
 ## Blocker: Operately task API unreachable
 
-**What:** Cannot list/update Margin project tasks via `projects.tas.twn.network/api/external/v1/*`
+**What:** Cannot list/update Margin project tasks via `the project tracker API`
 **Impact:** Commit `994f7ba` (fix: credit.applied LTV routing in A/B driver) has no linked Operately task
 **Next human decision:** Create/assign an Operately task for the A/B harness credit.applied bug, or confirm this task area needs no tracking
 

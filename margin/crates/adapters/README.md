@@ -68,12 +68,12 @@ GATE:    cargo test --no-default-features → all tests green
 | `margin-policy` | local path | ✅ | Part of this repo |
 | `fold-memoryfold` | path dep | ⚠️ | Requires `fold-memory` feature; private git deps |
 | `fold-webfold` | path dep | ⚠️ | Requires `fold-web` feature; private git deps |
-| `fold-autofold` | git dep | ⚠️ | Requires `fold-auto` feature; Ptyktos private |
+| `fold-autofold` | git dep | ⚠️ | Requires `fold-auto` feature; Webfold private |
 
 The `fold-*` features are **optional and disabled by default**. The public CI build uses `--no-default-features` and ships without fold integrations. Swap plan:
 
 - `fold-memory`: when `wirefold`/memoryfold deps go public → flip feature flag
 - `fold-web`: when `transcode`/ruler deps go public → swap `path = "../../references/webfold"` for the public github mirror
-- `fold-auto`: when `autofold-standalone` github.com/Ptyktos/autofold-standalone is public → add as git dep
+- `fold-auto`: when `autofold-standalone` github.com/webfold-ai/autofold-standalone is public → add as git dep
 
 See `services/fold-adapters/README.md` for the full fold integration surface.

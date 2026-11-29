@@ -1,18 +1,18 @@
 //! `margin-spend-rule` — per-tool-per-tenant weekly spend cap for
-//! Ptyktos MCP traffic (Meta 6.7 of swot-pageindex.md).
+//! Webfold MCP traffic (Meta 6.7 of swot-pageindex.md).
 //!
 //! ## Design
 //!
 //! The rule aggregates MCP tool-call cost per `(tenant_id, tool_name)`
-//! per ISO-week. Aggregation source: the `ptyktos.agent_usage.v1`
+//! per ISO-week. Aggregation source: the `webfold.agent_usage.v1`
 //! audit rows emitted by `aim-broker::AgentUsageSink` and
-//! `ptyktos-mcp-sdk::McpAuditSink`. Aggregation is **fold-based**
+//! `webfold-mcp-sdk::McpAuditSink`. Aggregation is **fold-based**
 //! (no gradients, no autotune) — same shape as
 //! `iotadb::memory::usage_rollup`'s B/U count face.
 //!
 //! ## Wire shape
 //!
-//! The cost column in `ptyktos.agent_usage.v1` is the sum of:
+//! The cost column in `webfold.agent_usage.v1` is the sum of:
 //! - per-call LLM token cost (`InputTokens` * `output_tokens_per_input`)
 //! - per-call downstream HTTP/DB cost (operator-configured per tool)
 //!
@@ -26,12 +26,12 @@
 //! - `iotadb::memory::audit::LorelakeAuditSink` writes the row.
 //! - `conduit::telos_gate` (Phase 5.2) is the gating middleware that
 //!   calls `evaluate()` BEFORE the upstream call.
-//! - `ptyktos-coding-agent`'s operator surface renders the cap
+//! - `webfold-coding-agent`'s operator surface renders the cap
 //!   values + the running totals.
 //!
 //! ## Why this lives in margin
 //!
-//! Margin is the Ptyktos substrate's money-domain adapter. Spend
+//! Margin is the Webfold substrate's money-domain adapter. Spend
 //! rules are a money-domain concern; this crate sits next to
 //! `services/policy` (the Cedar engine) and `services/ledger`
 //! (the exact-decimal accounting).
@@ -59,7 +59,7 @@ pub struct ToolSpendCap {
 pub struct ToolCallCost {
     pub tenant_id: String,
     pub tool_name: String,
-    /// The audit row's `cost_usd_micros` (per `ptyktos.agent_usage.v1`
+    /// The audit row's `cost_usd_micros` (per `webfold.agent_usage.v1`
     /// schema — see `aim-core::schema::AgentUsageEvent`).
     pub cost_usd_micros: u64,
     /// ISO-week key (`YYYY-Www`). Computed from the row's
@@ -141,7 +141,7 @@ pub enum SpendError {
 
 /// Fold-based aggregator. Maintains the running `(tenant, tool,
 /// week)` total in memory (the persistence layer is the consumer's
-/// choice — sangdb Lorelake is the canonical Ptyktos substrate
+/// choice — iotadb Lorelake is the canonical Webfold substrate
 /// sink; this module is the in-memory fold).
 #[derive(Clone, Debug, Default)]
 pub struct SpendAggregator {

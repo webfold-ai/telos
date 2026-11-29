@@ -137,7 +137,7 @@ mod tests {
         let base = ["--token-file", "t", "--receipts", "r"];
         let with = |extra: &[&str]| p(&[&base[..], extra].concat());
         assert!(with(&["--listen", "0.0.0.0:8099"]).is_err());
-        assert!(with(&["--listen", "10.0.0.5:8099"]).is_err());
+        assert!(with(&["--listen", "192.0.2.5:8099"]).is_err());
         assert!(with(&["--listen", "0.0.0.0:8099", "--behind-tls-proxy"]).is_ok());
         assert!(with(&["--listen", "[::1]:8099"]).is_ok());
         assert!(with(&["--listen", "localhost"]).is_err());

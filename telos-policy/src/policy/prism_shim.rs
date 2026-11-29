@@ -3,7 +3,7 @@
 //! `vendor/prism/` is the Apache-2.0 hyperswitch-prism Rust workspace (cloned
 //! for design parity, ~85MB, 30+ workspace crates). It is **not** path-deped
 //! from telos-policy because the SDK pulls in `reqwest`, `tonic`, and
-//! `uniffi` — three crates the Ptyktos substrate directive explicitly bans
+//! `uniffi` — three crates the Webfold substrate directive explicitly bans
 //! ("transport replaces reqwest/hyper/native-tls/openssl"; apeiron/biota
 //! replace uniffi).
 //!
