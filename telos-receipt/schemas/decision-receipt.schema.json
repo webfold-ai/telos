@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://webfold.github.io/telos/schemas/decision-receipt.json",
+  "$id": "https://ptyktos.github.io/margin/schemas/decision-receipt.json",
   "title": "DecisionReceipt",
   "description": "Append-only. Emitted by every EXECUTE step. Hash of canonical JSON is anchored on Arc.",
   "type": "object",

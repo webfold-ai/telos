@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://webfold.github.io/telos/schemas/economic-event.json",
+  "$id": "https://ptyktos.github.io/margin/schemas/economic-event.json",
   "title": "EconomicEvent",
   "type": "object",
   "additionalProperties": false,
