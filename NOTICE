@@ -15,3 +15,9 @@ This repository vendors third-party source:
 - telos-agent/vendor/agent_loop is extracted from the owner's own earlier agent loop.
 See ATTRIBUTION.md and docs/LINEAGE.md. Dependencies are fetched by Cargo under their own licences;
 see THIRD-PARTY-LICENSES.md (unverified).
+
+The Webfold string adapter in compat/smartstring is original Apache-2.0 code
+backed by std::String. It supplies the resolved SWC JSX entity reader's buffer
+API; no upstream smartstring implementation is included. It uses heap storage
+and makes no inline-allocation or performance-parity claim. See the adapter
+README for its supported API/features and consumer-root patch requirement.
