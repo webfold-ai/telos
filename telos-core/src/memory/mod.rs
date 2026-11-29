@@ -3,7 +3,7 @@
 //!
 //! Memory and skills are append-only, provenance-stamped records the agent is
 //! the first-class consumer **and curator** of. The `.jsonl` files are
-//! authoritative; [`MemoryIndex`] is a rebuildable derived SQLite index. `class`
+//! authoritative; [`MemoryIndex`] is a rebuildable derived index (iotadb-log, no SQLite). `class`
 //! and `origin` are derived from the [`WritePath`], never writer-supplied; there
 //! are no hard deletes (a "delete" is a tombstone record); and a promotion is
 //! refused without an operator decision and a receipt.

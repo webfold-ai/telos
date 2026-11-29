@@ -33,7 +33,6 @@ Reduction: **46 MB → 5.2 MB (89%)**, **2399 → 222 files (91%)**.
 | headroom piece | Ptyktos equivalent | Notes |
 |---|---|---|
 | `crates/headroom-core/src/relevance/{bm25,hybrid}.rs` | `memoryfold::FusionModel::with_bm25` | Ptyktos BM25 is the canonical scorer; headroom's relevance module can swap to a `memoryfold` path-dep. Tracked as a follow-up refactor. |
-| `crates/headroom-core/src/ccr/backends/sqlite.rs` | `kleis::AOF` + `sangdb` | CCR cache is hash → original payload; kleis is the Ptyktos-native append-only KV log. SQLite backend could become a kleis-backed backend. Tracked as follow-up. |
 | `crates/headroom-core/src/signals/` | `modelfold::auto::AutoUnit` decision signals | AutoUnit produces the "should-compress" decision; headroom's `signals/` is the upstream scoring layer. AutoUnit is the canonical decision substrate. |
 | `crates/headroom-core/src/transforms/{smart_crusher,text_crusher}/` | `modelfold::spectral::Coupling::embed` + `wirefold::Table` | Ptyktos substrate provides the fold primitives for the transformation pipeline. Direct port retained until refactor lands. |
 | `crates/headroom-proxy/` (axum proxy) | `ptyktos` daemon + napi | The Ptyktos daemon is the canonical subprocess host; headroom-proxy runs as a sidecar binary. |

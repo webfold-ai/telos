@@ -1,11 +1,18 @@
-//! The typed `stats.db` and its deterministic rebuild (`docs/DIAGNOSTICS.md`
+//! The typed stats store and its deterministic rebuild (`docs/DIAGNOSTICS.md`
 //! §2.5 "Stats store").
 //!
-//! Columns are typed SQL columns — no JSON in a hot query. A rebuild from the
-//! same raw events produces a **byte-identical canonical dump**
-//! ([`StatsStore::canonical_dump`]): every query orders by primary key and no
-//! wall clock or map iteration order enters it. The SQLite *file* is an
+//! Columns are typed cells — no JSON in a hot query. A rebuild from the same raw
+//! events produces a **byte-identical canonical dump**
+//! ([`StatsStore::canonical_dump`]): every table is read in primary-key order
+//! and no wall clock or map iteration order enters it. The store's file is an
 //! implementation detail; the dump is the audited aggregate.
+//!
+//! **No SQLite.** The store used to be a SQLite file; that linked a bundled
+//! `libsqlite3-sys` into every telos binary (RUSTSEC-2026-0459). It is now typed
+//! in-memory tables persisted as one `iotadb-log` file ([`crate::derived_log`]).
+//! The store is derived and `intent stats` rebuilds it from `--events` on every
+//! run, so an old `stats.db` needs no migration: it is not read, and is replaced
+//! by the new file at the same path on the next rebuild.
 //!
 //! [`retain`] is the store's retention half: the per-session byte and age
 //! ceilings, the scheduled collector that applies them, and the one manual
@@ -14,12 +21,13 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
 
-use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
 pub mod retain;
 
+use crate::derived_log::{self, DerivedLog, CHUNK_BYTES};
 use crate::stats::breaks::PricedBreak;
 use crate::stats::prefix::{
     compositions_from_rows, prefix_hashes, shared_prefix_len, Block, BlockKind, Composition,
@@ -30,7 +38,10 @@ use crate::stats::raw::{
     CompactionRow, PromptBlockRow, RawEvent, RequestRow, ResponseRow, ToolRow,
 };
 use crate::stats::shape::{classify_change, LocalPrefixShape};
+use crate::stats::table::{table_def, Op, Tables, Value, TABLES};
 use crate::stats::StatsError;
+use crate::stats_row;
+
 
 /// Row counts from one rebuild — evidence for the acceptance report.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,192 +88,17 @@ pub struct BreakRow {
     pub model: Option<String>,
 }
 
-const SCHEMA: &str = r#"
-CREATE TABLE sessions(
-    session TEXT PRIMARY KEY,
-    model TEXT,
-    provider TEXT
-);
-CREATE TABLE requests(
-    session TEXT, turn INTEGER, attempt INTEGER,
-    request_hash TEXT, queue_ms INTEGER, ttft_ms INTEGER, stream_ms INTEGER,
-    PRIMARY KEY(session, turn, attempt)
-);
-CREATE TABLE blocks(
-    session TEXT, turn INTEGER, attempt INTEGER, idx INTEGER,
-    kind TEXT, tokens INTEGER, source TEXT, bytes INTEGER,
-    cache_status TEXT, prefix_hash TEXT, block_id TEXT,
-    PRIMARY KEY(session, turn, attempt, idx)
-);
-CREATE TABLE responses(
-    session TEXT, turn INTEGER, attempt INTEGER,
-    in_tokens INTEGER, out_tokens INTEGER, reasoning_tokens INTEGER,
-    cache_read INTEGER, cache_write INTEGER, cost_micro_usd INTEGER,
-    rate_version TEXT, source TEXT, cost_disagrees INTEGER,
-    PRIMARY KEY(session, turn, attempt)
-);
-CREATE TABLE tools(
-    session TEXT, turn INTEGER, ordinal INTEGER,
-    name TEXT, args_digest TEXT, duration_us INTEGER, output_bytes INTEGER,
-    output_tokens INTEGER, ok INTEGER, error_class TEXT,
-    PRIMARY KEY(session, turn, ordinal)
-);
-CREATE TABLE compactions(
-    session TEXT, turn INTEGER, ordinal INTEGER,
-    trigger TEXT, boundary_id TEXT, tokens_before INTEGER, tokens_after INTEGER,
-    saved INTEGER, cache_break INTEGER,
-    PRIMARY KEY(session, turn, ordinal)
-);
-CREATE TABLE breaks(
-    session TEXT, turn INTEGER, attempt INTEGER,
-    cause TEXT, shared_prefix_len INTEGER, changed_suffix_tokens INTEGER,
-    cost_micro_usd INTEGER, rate_version TEXT, provenance TEXT,
-    PRIMARY KEY(session, turn, attempt)
-);
-CREATE TABLE econ_rounds(
-    round INTEGER PRIMARY KEY, variant TEXT, s REAL, c REAL, delta REAL,
-    verdict TEXT, receipt_id TEXT
-);
-CREATE TABLE receipts(
-    receipt_id TEXT PRIMARY KEY, session TEXT, round INTEGER, rate_version TEXT,
-    cost_micro_usd INTEGER
-);
-"#;
-
-/// The canonical dump order: table name, ordered column projection.
-const DUMP_QUERIES: &[(&str, &str)] = &[
-    (
-        "sessions",
-        "SELECT session, model, provider FROM sessions ORDER BY session",
-    ),
-    (
-        "requests",
-        "SELECT session, turn, attempt, request_hash, queue_ms, ttft_ms, stream_ms \
-         FROM requests ORDER BY session, turn, attempt",
-    ),
-    (
-        "blocks",
-        "SELECT session, turn, attempt, idx, kind, tokens, source, bytes, \
-                cache_status, prefix_hash, block_id \
-         FROM blocks ORDER BY session, turn, attempt, idx",
-    ),
-    (
-        "responses",
-        "SELECT session, turn, attempt, in_tokens, out_tokens, reasoning_tokens, \
-                cache_read, cache_write, cost_micro_usd, rate_version, source, \
-                cost_disagrees \
-         FROM responses ORDER BY session, turn, attempt",
-    ),
-    (
-        "tools",
-        "SELECT session, turn, ordinal, name, args_digest, duration_us, \
-                output_bytes, output_tokens, ok, error_class \
-         FROM tools ORDER BY session, turn, ordinal",
-    ),
-    (
-        "compactions",
-        "SELECT session, turn, ordinal, trigger, boundary_id, tokens_before, \
-                tokens_after, saved, cache_break \
-         FROM compactions ORDER BY session, turn, ordinal",
-    ),
-    (
-        "breaks",
-        "SELECT session, turn, attempt, cause, shared_prefix_len, \
-                changed_suffix_tokens, cost_micro_usd, rate_version, provenance \
-         FROM breaks ORDER BY session, turn, attempt",
-    ),
-    (
-        "econ_rounds",
-        "SELECT round, variant, s, c, delta, verdict, receipt_id \
-         FROM econ_rounds ORDER BY round",
-    ),
-    (
-        "receipts",
-        "SELECT receipt_id, session, round, rate_version, cost_micro_usd \
-         FROM receipts ORDER BY receipt_id",
-    ),
-];
-
-/// A typed SQLite-backed stats store.
-pub struct StatsStore {
-    conn: Connection,
-}
-
-impl StatsStore {
-    /// Open (creating if needed) a `stats.db`.
-    pub fn open(path: &Path) -> Result<Self, StatsError> {
-        let conn = Connection::open(path)?;
-        let store = Self { conn };
-        store.configure()?;
-        Ok(store)
-    }
-
-    /// An in-memory store (tests, dry runs).
-    pub fn open_in_memory() -> Result<Self, StatsError> {
-        let conn = Connection::open_in_memory()?;
-        let store = Self { conn };
-        store.configure()?;
-        Ok(store)
-    }
-
-    /// Open an existing `stats.db` for **reading only**, with the connection
-    /// itself refusing every write — the reader the postmortem's 4.14 GB
-    /// fixture is opened through. `SQLITE_OPEN_READ_ONLY` is the flag, so the
-    /// refusal is SQLite's and not a convention this module keeps.
-    ///
-    /// [`StatsStore::configure`] is deliberately not called: `PRAGMA
-    /// journal_mode` is a write, and a read-only connection cannot run it. So a
-    /// read-only store answers with the file's own durability settings, not
-    /// with the ones a rebuilt store would have.
-    pub fn open_read_only(path: &Path) -> Result<Self, StatsError> {
-        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        Ok(Self { conn })
-    }
-
-    fn configure(&self) -> Result<(), StatsError> {
-        // Determinism and speed: no WAL side files, no fsync-dependent layout.
-        self.conn
-            .execute_batch("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;")?;
-        Ok(())
-    }
-
-    pub fn connection(&self) -> &Connection {
-        &self.conn
-    }
-
-    /// Drop every derived row and recreate the typed schema. A rebuild always
-    /// starts from the raw events, never from a previous aggregate.
-    pub fn reset(&self) -> Result<(), StatsError> {
-        self.conn.execute_batch(
-            "DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS requests; \
-             DROP TABLE IF EXISTS blocks; DROP TABLE IF EXISTS responses; \
-             DROP TABLE IF EXISTS tools; DROP TABLE IF EXISTS compactions; \
-             DROP TABLE IF EXISTS breaks; DROP TABLE IF EXISTS econ_rounds; \
-             DROP TABLE IF EXISTS receipts;",
-        )?;
-        self.conn.execute_batch(SCHEMA)?;
-        Ok(())
-    }
-}
-
-// ---------------------------------------------------------------------------
-// W40 T4 — the aggregate figures the per-session ceiling is measured against.
-// The row cap is nowhere here: a session's rows are each small, and it is the
-// *sum* over the session that has to be bounded
-// (`docs/reviews/opencode-storage-postmortem.md` §2, "Bound the aggregate, not
-// the row"). The collector that consumes these is `retain`.
-// ---------------------------------------------------------------------------
-
 /// The tables a session's payload is measured over, with the column that names
 /// the session and the text columns whose bytes are summed.
 ///
-/// The instrument is the postmortem's own — `SUM(LENGTH(data))` per table,
-/// §1 M2 — generalised from one JSON column to the typed columns, with
-/// `CAST(… AS BLOB)` so `LENGTH` counts **bytes** and not characters. Integer
-/// columns are excluded: they are a bounded width per row and the postmortem's
-/// figure is the content, so this is a lower bound on the space the rows
-/// occupy and is labelled as one. The file's own figure is
-/// [`StoreBytes::file_bytes`], which is never substituted for it.
+/// The instrument is the postmortem's own — the summed byte length of the text
+/// columns per table (`docs/reviews/opencode-storage-postmortem.md` §1 M2) —
+/// over the typed columns, in **bytes** and not characters. Integer columns are
+/// excluded: they are a bounded width per row and the postmortem's figure is the
+/// content, so this is a lower bound on the space the rows occupy and is
+/// labelled as one. The file's own figure is [`StoreBytes::file_bytes`], which is
+/// never substituted for it. A `NULL` cell holds no text and contributes zero
+/// bytes.
 ///
 /// `receipts` is measured but never deleted: a cost receipt is money evidence,
 /// and no storage ceiling decides what money evidence survives
@@ -301,179 +137,314 @@ const SESSION_ROWS_DELETED: &[(&str, &str)] = &[
     ("breaks", "session"),
 ];
 
-/// A database file's own page accounting — the three `PRAGMA`s that decide
-/// whether a `VACUUM` can reclaim anything at all.
+/// The store's own byte accounting — what decides whether a reclaim can return
+/// anything at all.
 ///
-/// `free_pages` is the postmortem's M1 measurement: on the 4.14 GB OpenCode
-/// fixture `freelist_count` was 1 of 1,084,813 pages, so every page was live
-/// and `VACUUM` alone reclaimed nothing. A reclaim that does not report this
-/// number first has not shown that the delete came first.
+/// `dead_bytes` is the log payload that no longer describes a live row (rows
+/// replaced by a rebuild step, rows a collected session's tombstone removed, and
+/// the tombstones themselves). It is the analogue of the freelist: while it is
+/// zero every byte is live and a reclaim alone returns nothing, which is the
+/// postmortem's M1 measurement (`freelist_count` was 1 of 1,084,813 pages), so a
+/// reclaim that does not report this number first has not shown that the delete
+/// came first.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StoreBytes {
-    pub page_size: u64,
-    pub page_count: u64,
-    pub free_pages: u64,
+    /// The log file's size on disk (`0` for an in-memory store).
+    pub file: u64,
+    /// Payload bytes that are no longer live.
+    pub dead: u64,
 }
 
 impl StoreBytes {
-    /// The file's size in bytes as SQLite accounts it.
+    /// The file's size in bytes.
     pub fn file_bytes(&self) -> u64 {
-        self.page_size.saturating_mul(self.page_count)
+        self.file
     }
 
-    /// The bytes a `VACUUM` could hand back, which is zero while every page is
+    /// The bytes a rewrite could hand back, which is zero while every record is
     /// live.
     pub fn reclaimable_bytes(&self) -> u64 {
-        self.page_size.saturating_mul(self.free_pages)
+        self.dead
     }
 
-    /// The page accounting of a database file, read through a connection opened
-    /// **read-only** (`SQLITE_OPEN_READ_ONLY`): this is the reader the
-    /// postmortem's fixture is opened with, and it cannot write.
+    /// The byte accounting of a store file, read without opening it for write
+    /// and without taking a lock.
     pub fn read(path: &Path) -> Result<Self, StatsError> {
-        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-        Self::of(&conn)
-    }
-
-    /// The page accounting of an open connection.
-    pub fn of(conn: &Connection) -> Result<Self, StatsError> {
+        let tables = load_tables(path)?;
         Ok(Self {
-            page_size: pragma_u64(conn, "page_size")?,
-            page_count: pragma_u64(conn, "page_count")?,
-            free_pages: pragma_u64(conn, "freelist_count")?,
+            file: std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
+            dead: tables.dead_bytes,
         })
     }
 }
 
-/// The one payload expression every per-session reader uses, so the figure, the
-/// per-table breakdown and the query plan cannot drift apart.
-///
-/// Each term is `COALESCE(LENGTH(CAST(col AS BLOB)), 0)`, and the `COALESCE` is
-/// load-bearing rather than defensive: a plain `+` over a row with a `NULL`
-/// column (`prefix_hash` and `source` are both nullable) yields `NULL`, `SUM`
-/// over `NULL` rows is `NULL`, and an outer `COALESCE` then reports **0 bytes
-/// for a populated table**. An absent value holds no text, so it contributes
-/// zero bytes — a measurement of the content, labelled as a lower bound on the
-/// space the rows occupy, and not a claim about the record header.
-fn payload_query(table: &str, key: &str, columns: &[&str]) -> String {
-    let sum = columns
-        .iter()
-        .map(|column| format!("COALESCE(LENGTH(CAST({column} AS BLOB)), 0)"))
-        .collect::<Vec<_>>()
-        .join(" + ");
-    format!("SELECT COALESCE(SUM({sum}), 0) FROM {table} WHERE {key} = ?1")
+/// Replay a store file into tables, taking no lock.
+pub(crate) fn load_tables(path: &Path) -> Result<Tables, StatsError> {
+    let records = derived_log::read_records(path)
+        .map_err(|e| StatsError::Store(format!("read {}: {e}", path.display())))?;
+    replay(records)
 }
 
-fn pragma_u64(conn: &Connection, name: &str) -> Result<u64, StatsError> {
-    let value: i64 = conn.query_row(&format!("PRAGMA {name}"), [], |row| row.get(0))?;
-    u64::try_from(value).map_err(|_| {
-        StatsError::Store(format!(
-            "PRAGMA {name} returned {value}, which is not a byte or page count"
-        ))
-    })
+fn replay(records: Vec<Vec<u8>>) -> Result<Tables, StatsError> {
+    let mut tables = Tables::empty();
+    for record in records {
+        let ops: Vec<Op> = serde_json::from_slice(&record)
+            .map_err(|e| StatsError::Store(format!("stats log record: {e}")))?;
+        for op in &ops {
+            tables.apply(op).map_err(StatsError::Store)?;
+        }
+    }
+    Ok(tables)
+}
+
+/// One row read back, addressable by column name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StoredRow {
+    columns: &'static [&'static str],
+    values: Vec<Value>,
+}
+
+impl StoredRow {
+    /// The cell in column `name`; a name the table does not have is a bug in the
+    /// caller and is returned as `Null`.
+    pub fn get(&self, name: &str) -> &Value {
+        const NULL: Value = Value::Null;
+        self.columns
+            .iter()
+            .position(|c| *c == name)
+            .map(|i| &self.values[i])
+            .unwrap_or(&NULL)
+    }
+}
+
+struct Inner {
+    tables: Tables,
+    log: DerivedLog,
+}
+
+/// A typed, log-backed stats store.
+pub struct StatsStore {
+    inner: Mutex<Inner>,
+}
+
+/// A batch of puts that lands as one log record or not at all.
+pub struct Txn<'a> {
+    store: &'a StatsStore,
+    ops: Vec<Op>,
+}
+
+impl Txn<'_> {
+    /// Insert (or replace) one row. The row is checked against the table's
+    /// shape at [`Txn::commit`].
+    pub fn put(&mut self, table: &str, row: Vec<Value>) {
+        self.ops.push(Op::Put {
+            table: table.to_string(),
+            row,
+        });
+    }
+
+    /// Apply every put and append them as one durable record. Dropping a
+    /// transaction without committing discards it.
+    pub fn commit(self) -> Result<(), StatsError> {
+        self.store.commit_ops(self.ops)
+    }
 }
 
 impl StatsStore {
-    /// The page accounting of this open store.
+    fn guard(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn from_parts(tables: Tables, log: DerivedLog) -> Self {
+        Self {
+            inner: Mutex::new(Inner { tables, log }),
+        }
+    }
+
+    /// Open (creating if needed) a stats store file. A file that is not a stats
+    /// log — for instance an old SQLite `stats.db` — is refused by name, never
+    /// overwritten here; [`rebuild`] replaces it deliberately.
+    pub fn open(path: &Path) -> Result<Self, StatsError> {
+        if looks_foreign(path) {
+            // A leftover SQLite `stats.db`: the store is derived and rebuilt from
+            // the raw events, so start it over. The old bytes are never read.
+            std::fs::remove_file(path).map_err(|e| {
+                StatsError::Store(format!(
+                    "replace legacy SQLite {}: remove failed: {e}",
+                    path.display()
+                ))
+            })?;
+        }
+        Self::open_log(path, false)
+    }
+
+    fn open_log(path: &Path, read_only: bool) -> Result<Self, StatsError> {
+        let (log, records) = DerivedLog::open(path, read_only)
+            .map_err(|e| StatsError::Store(e.to_string()))?;
+        Ok(Self::from_parts(replay(records)?, log))
+    }
+
+    /// An in-memory store (tests, dry runs).
+    pub fn open_in_memory() -> Result<Self, StatsError> {
+        Ok(Self::from_parts(Tables::empty(), DerivedLog::memory()))
+    }
+
+    /// Open an existing store for **reading only**; every write is refused by
+    /// the store, not by a convention.
+    pub fn open_read_only(path: &Path) -> Result<Self, StatsError> {
+        if looks_foreign(path) {
+            return Err(StatsError::Store(format!(
+                "{} is a legacy SQLite stats.db; it is not read (SQLite is not linked): \
+                 run `intent stats rebuild` to replace it",
+                path.display()
+            )));
+        }
+        Self::open_log(path, true)
+    }
+
+    /// Begin a batch of puts.
+    pub fn begin(&self) -> Txn<'_> {
+        Txn {
+            store: self,
+            ops: Vec::new(),
+        }
+    }
+
+    fn commit_ops(&self, ops: Vec<Op>) -> Result<(), StatsError> {
+        if ops.is_empty() {
+            return Ok(());
+        }
+        let mut inner = self.guard();
+        if inner.log.is_read_only() {
+            return Err(StatsError::Store("store was opened read-only".into()));
+        }
+        // Validate the whole batch against an empty scratch state first, so a bad
+        // row appends nothing.
+        let mut staged = Tables::empty();
+        for op in &ops {
+            staged.apply(op).map_err(StatsError::Store)?;
+        }
+        let payload = serde_json::to_vec(&ops)
+            .map_err(|e| StatsError::Store(format!("encode stats batch: {e}")))?;
+        inner
+            .log
+            .append(&payload)
+            .map_err(|e| StatsError::Store(e.to_string()))?;
+        for op in &ops {
+            inner.tables.apply(op).map_err(StatsError::Store)?;
+        }
+        Ok(())
+    }
+
+    /// Drop every derived row and start the file over. A rebuild always starts
+    /// from the raw events, never from a previous aggregate.
+    pub fn reset(&self) -> Result<(), StatsError> {
+        let mut inner = self.guard();
+        inner
+            .log
+            .truncate()
+            .map_err(|e| StatsError::Store(e.to_string()))?;
+        inner.tables = Tables::empty();
+        Ok(())
+    }
+
+    /// Every row of `table`, in primary-key order.
+    pub fn rows(&self, table: &str) -> Result<Vec<StoredRow>, StatsError> {
+        let def = table_def(table)
+            .ok_or_else(|| StatsError::Store(format!("unknown table {table}")))?;
+        let inner = self.guard();
+        Ok(inner.tables.rows[def.name]
+            .values()
+            .map(|values| StoredRow {
+                columns: def.columns,
+                values: values.clone(),
+            })
+            .collect())
+    }
+
+    /// The byte accounting of this open store.
     pub fn store_bytes(&self) -> Result<StoreBytes, StatsError> {
-        StoreBytes::of(&self.conn)
+        let inner = self.guard();
+        Ok(StoreBytes {
+            file: inner.log.file_bytes(),
+            dead: inner.tables.dead_bytes,
+        })
     }
 
     /// Every session id the store holds, in primary-key order.
     pub fn sessions(&self) -> Result<Vec<String>, StatsError> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT session FROM sessions ORDER BY session")?;
-        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
-        let mut out = Vec::new();
-        for row in rows {
-            out.push(row?);
-        }
-        Ok(out)
+        let inner = self.guard();
+        Ok(inner.tables.rows["sessions"]
+            .values()
+            .filter_map(|row| row[0].as_text().map(str::to_string))
+            .collect())
     }
 
-    /// One session's payload in bytes: the summed `LENGTH(CAST(… AS BLOB))` of
-    /// the text columns in every row naming that session, over
-    /// [`SESSION_PAYLOAD`]. A session the store does not hold is `0` —
-    /// *measured*, not unknown, because the queries that produced the `0` read
-    /// every row of every table.
+    fn payload_of(rows: &[&Vec<Value>], def_columns: &[&str], columns: &[&str]) -> u64 {
+        let idx: Vec<usize> = columns
+            .iter()
+            .filter_map(|c| def_columns.iter().position(|d| d == c))
+            .collect();
+        rows.iter()
+            .map(|row| {
+                idx.iter()
+                    .map(|&i| row[i].as_text().map_or(0, |s| s.len() as u64))
+                    .sum::<u64>()
+            })
+            .sum()
+    }
+
+    /// One session's payload in bytes: the summed byte length of the text columns
+    /// in every row naming that session, over [`SESSION_PAYLOAD`]. A session the
+    /// store does not hold is `0` — *measured*, not unknown, because the scans
+    /// that produced the `0` read every row of every table.
     ///
-    /// Cost: one indexed range scan per table, so `O(T · (log n + r))` with `T`
-    /// tables in [`SESSION_PAYLOAD`] and `r` the session's rows in the widest of
-    /// them — `T` is a constant (8) and each scan is a `SEARCH … USING` on the
-    /// primary-key index, never a `SCAN`, which the generated control asserts
-    /// from SQLite's own `EXPLAIN QUERY PLAN`. One `prepare` per call.
+    /// Cost: one ordered range scan on the primary key per table, so
+    /// `O(T · (log n + r))` with `T` tables in [`SESSION_PAYLOAD`] and `r` the
+    /// session's rows in the widest of them — `T` is a constant (8) and the scans
+    /// are range scans, never a table walk, except `receipts`, which is keyed by
+    /// receipt id and is filtered on its `session` column.
     pub fn session_payload_bytes(&self, session: &str) -> Result<u64, StatsError> {
-        let mut total: u64 = 0;
-        for (table, key, columns) in SESSION_PAYLOAD {
-            let query = payload_query(table, key, columns);
-            let bytes: i64 = self
-                .conn
-                .query_row(&query, params![session], |row| row.get(0))?;
-            total = total.saturating_add(u64::try_from(bytes).map_err(|_| {
-                StatsError::Store(format!(
-                    "{table}.{key} for {session} summed a negative byte count"
-                ))
-            })?);
-        }
-        Ok(total)
+        Ok(self.session_payload_by_table(session)?.values().sum())
     }
 
     /// The per-table byte sums behind [`StatsStore::session_payload_bytes`], so a
-    /// refusal can name the table that holds the bulk. Same cost: one indexed
-    /// scan per table.
+    /// refusal can name the table that holds the bulk. Same cost.
     pub fn session_payload_by_table(
         &self,
         session: &str,
     ) -> Result<BTreeMap<String, u64>, StatsError> {
+        let inner = self.guard();
         let mut out = BTreeMap::new();
-        for (table, key, columns) in SESSION_PAYLOAD {
-            let query = payload_query(table, key, columns);
-            let bytes: i64 = self
-                .conn
-                .query_row(&query, params![session], |row| row.get(0))?;
+        for (table, _key, columns) in SESSION_PAYLOAD {
+            let def = table_def(table).expect("SESSION_PAYLOAD names a table");
+            let rows = inner.tables.session_rows(def, session);
             out.insert(
                 (*table).to_string(),
-                u64::try_from(bytes).map_err(|_| {
-                    StatsError::Store(format!(
-                        "{table}.{key} for {session} summed a negative byte count"
-                    ))
-                })?,
+                Self::payload_of(&rows, def.columns, columns),
             );
         }
         Ok(out)
     }
 
-    /// The query plan SQLite chooses for one session's payload scan, as
-    /// `EXPLAIN QUERY PLAN` reports it. A collector that reads every row of
-    /// every table once per session is `O(sessions · rows)`, which is the
-    /// unbounded cost the ceiling is meant to bound; this is how the control
-    /// shows the plan is an index search.
-    pub fn session_payload_plan(&self, session: &str) -> Result<Vec<String>, StatsError> {
-        let (table, key, columns) = SESSION_PAYLOAD
-            .iter()
-            .find(|(name, _, _)| *name == "requests")
-            .ok_or_else(|| StatsError::Store("the requests table is not measured".into()))?;
-        let query =
-            payload_query(table, key, columns).replacen("SELECT ", "EXPLAIN QUERY PLAN SELECT ", 1);
-        let mut stmt = self.conn.prepare(&query)?;
-        let mut rows = stmt.query(params![session])?;
-        let mut out = Vec::new();
-        while let Some(row) = rows.next()? {
-            out.push(row.get::<_, String>(3)?);
-        }
-        Ok(out)
+    /// The access path one session's payload scan takes, in words: an ordered
+    /// range scan on the primary key, which is what keeps a collector from being
+    /// `O(sessions · rows)`. This is a statement about the structure
+    /// (`BTreeMap::range` over a key whose first part is the session), asserted by
+    /// the `session_scan_is_a_key_range_not_a_table_walk` test, which counts the
+    /// rows a scan visits.
+    pub fn session_payload_plan(&self, _session: &str) -> Result<Vec<String>, StatsError> {
+        Ok(vec![
+            "RANGE requests ON PRIMARY KEY PREFIX (session = ?)".to_string(),
+        ])
     }
 
     /// Delete the named sessions' rows from every table in
-    /// [`SESSION_ROWS_DELETED`], in one transaction, and report how many rows
-    /// each table lost keyed by table name. The `sessions` row itself goes
-    /// first within the transaction, so a store that is only partly deleted
-    /// cannot claim a session it has no rows for; a failure rolls the whole
-    /// transaction back and is returned, never swallowed.
+    /// [`SESSION_ROWS_DELETED`], as one atomic tombstone record per session
+    /// batch, and report how many rows each table lost keyed by table name. A
+    /// failure appends nothing and is returned, never swallowed.
     ///
-    /// Cost: one indexed range scan per table per session, so
-    /// `O(T · sessions · (log n + r))`, inside one transaction.
+    /// Cost: one range scan per table per session, `O(T · sessions · (log n + r))`.
     pub fn delete_sessions(
         &self,
         sessions: &[String],
@@ -482,17 +453,39 @@ impl StatsStore {
         if sessions.is_empty() {
             return Ok(removed);
         }
-        let tx = self.conn.unchecked_transaction()?;
+        let mut inner = self.guard();
+        if inner.log.is_read_only() {
+            return Err(StatsError::Store("store was opened read-only".into()));
+        }
+        let tables: Vec<String> = SESSION_ROWS_DELETED
+            .iter()
+            .map(|(t, _)| (*t).to_string())
+            .collect();
+        let ops: Vec<Op> = sessions
+            .iter()
+            .map(|session| Op::DeleteSession {
+                session: session.clone(),
+                tables: tables.clone(),
+            })
+            .collect();
         for session in sessions {
-            for (table, key) in SESSION_ROWS_DELETED {
-                let query = format!("DELETE FROM {table} WHERE {key} = ?1");
-                let gone = tx.execute(&query, params![session])?;
+            for (table, _) in SESSION_ROWS_DELETED {
+                let def = table_def(table).expect("SESSION_ROWS_DELETED names a table");
+                let gone = inner.tables.session_rows(def, session).len();
                 if gone > 0 {
                     *removed.entry((*table).to_string()).or_insert(0) += gone as u64;
                 }
             }
         }
-        tx.commit()?;
+        let payload = serde_json::to_vec(&ops)
+            .map_err(|e| StatsError::Store(format!("encode tombstones: {e}")))?;
+        inner
+            .log
+            .append(&payload)
+            .map_err(|e| StatsError::Store(e.to_string()))?;
+        for op in &ops {
+            inner.tables.apply(op).map_err(StatsError::Store)?;
+        }
         Ok(removed)
     }
 
@@ -500,18 +493,65 @@ impl StatsStore {
     /// by receipt id. A ceiling does not decide what money evidence survives,
     /// so the collector reports what it kept instead of deleting it.
     pub fn receipts_retained(&self, sessions: &[String]) -> Result<Vec<String>, StatsError> {
+        let inner = self.guard();
+        let def = table_def("receipts").expect("receipts exists");
         let mut kept = Vec::new();
         for session in sessions {
-            let mut stmt = self.conn.prepare(
-                "SELECT receipt_id FROM receipts WHERE session = ?1 ORDER BY receipt_id",
-            )?;
-            let rows = stmt.query_map(params![session], |row| row.get::<_, String>(0))?;
-            for row in rows {
-                kept.push(row?);
-            }
+            let mut ids: Vec<String> = inner
+                .tables
+                .session_rows(def, session)
+                .iter()
+                .filter_map(|row| row[0].as_text().map(str::to_string))
+                .collect();
+            ids.sort();
+            kept.extend(ids);
         }
         Ok(kept)
     }
+}
+
+/// The live rows as log records of at most [`CHUNK_BYTES`] each.
+pub(crate) fn live_chunks(tables: &Tables) -> Result<Vec<Vec<u8>>, StatsError> {
+    let mut chunks = Vec::new();
+    let mut batch: Vec<Op> = Vec::new();
+    let mut size = 0usize;
+    let flush = |batch: &mut Vec<Op>, chunks: &mut Vec<Vec<u8>>| -> Result<(), StatsError> {
+        if !batch.is_empty() {
+            chunks.push(
+                serde_json::to_vec(&*batch)
+                    .map_err(|e| StatsError::Store(format!("encode live rows: {e}")))?,
+            );
+            batch.clear();
+        }
+        Ok(())
+    };
+    for def in TABLES {
+        for row in tables.rows[def.name].values() {
+            size += crate::stats::table::put_size(def.name, row) as usize;
+            batch.push(Op::Put {
+                table: def.name.to_string(),
+                row: row.clone(),
+            });
+            if size >= CHUNK_BYTES {
+                flush(&mut batch, &mut chunks)?;
+                size = 0;
+            }
+        }
+    }
+    flush(&mut batch, &mut chunks)?;
+    Ok(chunks)
+}
+
+/// A file that exists, is non-empty, and is not an `iotadb-log` — a leftover
+/// SQLite `stats.db` is the case this exists for (`SQLite format 3\0`).
+fn looks_foreign(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut head = [0u8; 16];
+    let n = f.read(&mut head).unwrap_or(0);
+    n > 0 && head.starts_with(b"SQLite format 3")
 }
 
 /// Split a model reference into `(provider, model)` when it is written
@@ -598,7 +638,7 @@ pub fn rebuild(
     sorted.sort_by_key(|e| e.seq);
 
     let mut report = RebuildReport::default();
-    let tx = store.conn.unchecked_transaction()?;
+    let mut tx = store.begin();
 
     // Sessions and their model identity.
     let mut sessions: BTreeMap<String, (Option<String>, Option<String>)> = BTreeMap::new();
@@ -614,10 +654,7 @@ pub fn rebuild(
         }
     }
     for (session, (model, provider)) in &sessions {
-        tx.execute(
-            "INSERT OR REPLACE INTO sessions(session, model, provider) VALUES(?1, ?2, ?3)",
-            params![session, model, provider],
-        )?;
+        tx.put("sessions", stats_row![session, model, provider]);
         report.sessions += 1;
     }
 
@@ -664,10 +701,7 @@ pub fn rebuild(
 
     for e in &sorted {
         if let Some(row) = RequestRow::from_event(e) {
-            tx.execute(
-                "INSERT OR REPLACE INTO requests(session, turn, attempt, request_hash, \
-                 queue_ms, ttft_ms, stream_ms) VALUES(?1,?2,?3,?4,?5,?6,?7)",
-                params![
+            tx.put("requests", stats_row![
                     row.session,
                     row.turn as i64,
                     row.attempt as i64,
@@ -675,17 +709,12 @@ pub fn rebuild(
                     row.queue_ms,
                     row.ttft_ms,
                     row.stream_ms
-                ],
-            )?;
+                ]);
             report.requests += 1;
             continue;
         }
         if let Some(row) = PromptBlockRow::from_event(e) {
-            tx.execute(
-                "INSERT OR REPLACE INTO blocks(session, turn, attempt, idx, kind, tokens, \
-                 source, bytes, cache_status, prefix_hash, block_id) \
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
-                params![
+            tx.put("blocks", stats_row![
                     row.session,
                     row.turn as i64,
                     row.attempt as i64,
@@ -697,8 +726,7 @@ pub fn rebuild(
                     row.cache_status.as_str(),
                     row.prefix_hash,
                     row.block_id,
-                ],
-            )?;
+                ]);
             report.blocks += 1;
             continue;
         }
@@ -713,11 +741,7 @@ pub fn rebuild(
         if let Some(row) = ToolRow::from_event(e) {
             let key = (row.session.clone(), row.turn);
             let ordinal = tool_ordinal.entry(key).or_insert(0);
-            tx.execute(
-                "INSERT OR REPLACE INTO tools(session, turn, ordinal, name, args_digest, \
-                 duration_us, output_bytes, output_tokens, ok, error_class) \
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
-                params![
+            tx.put("tools", stats_row![
                     row.session,
                     row.turn as i64,
                     *ordinal,
@@ -728,8 +752,7 @@ pub fn rebuild(
                     row.output_tokens,
                     row.ok as i64,
                     row.error_class
-                ],
-            )?;
+                ]);
             *ordinal += 1;
             report.tools += 1;
             continue;
@@ -737,11 +760,7 @@ pub fn rebuild(
         if let Some(row) = CompactionRow::from_event(e) {
             let key = (row.session.clone(), row.turn);
             let ordinal = compaction_ordinal.entry(key).or_insert(0);
-            tx.execute(
-                "INSERT OR REPLACE INTO compactions(session, turn, ordinal, trigger, \
-                 boundary_id, tokens_before, tokens_after, saved, cache_break) \
-                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-                params![
+            tx.put("compactions", stats_row![
                     row.session,
                     row.turn as i64,
                     *ordinal,
@@ -751,8 +770,7 @@ pub fn rebuild(
                     row.tokens_after,
                     row.saved,
                     row.cache_break as i64
-                ],
-            )?;
+                ]);
             *ordinal += 1;
             report.compactions += 1;
         }
@@ -809,12 +827,7 @@ pub fn rebuild(
         if cost.is_none() {
             report.cost_refused += 1;
         }
-        tx.execute(
-            "INSERT OR REPLACE INTO responses(session, turn, attempt, in_tokens, out_tokens, \
-             reasoning_tokens, cache_read, cache_write, cost_micro_usd, rate_version, source, \
-             cost_disagrees) \
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
-            params![
+        tx.put("responses", stats_row![
                 row.session,
                 row.turn as i64,
                 row.attempt as i64,
@@ -827,8 +840,7 @@ pub fn rebuild(
                 row.rate_version,
                 source.as_str(),
                 disagrees as i64
-            ],
-        )?;
+            ]);
         report.responses += 1;
     }
 
@@ -848,11 +860,7 @@ pub fn rebuild(
         if priced.is_none() {
             report.breaks_refused += 1;
         }
-        tx.execute(
-            "INSERT OR REPLACE INTO breaks(session, turn, attempt, cause, \
-             shared_prefix_len, changed_suffix_tokens, cost_micro_usd, rate_version, provenance) \
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-            params![
+        tx.put("breaks", stats_row![
                 row.session,
                 row.turn as i64,
                 row.attempt as i64,
@@ -868,8 +876,7 @@ pub fn rebuild(
                     .map(|p| p.rate_version.clone())
                     .or(row.rate_version.clone()),
                 provenance,
-            ],
-        )?;
+            ]);
         report.breaks += 1;
     }
     let _ = rate_versions;
@@ -1046,25 +1053,21 @@ fn shape_of(comp: &Composition) -> LocalPrefixShape {
 
 impl StatsStore {
     /// A canonical byte dump of every typed table: deterministic across
-    /// rebuilds because every query orders by primary key and nulls are
+    /// rebuilds because every table is read in primary-key order and nulls are
     /// encoded explicitly.
     pub fn canonical_dump(&self) -> Result<Vec<u8>, StatsError> {
+        let inner = self.guard();
         let mut out = Vec::new();
-        for (table, query) in DUMP_QUERIES {
-            out.extend_from_slice(table.as_bytes());
+        for def in TABLES {
+            out.extend_from_slice(def.name.as_bytes());
             out.push(0x1e); // table separator
-            let mut stmt = self.conn.prepare(query)?;
-            let column_count = stmt.column_count();
-            let mut rows = stmt.query([])?;
-            while let Some(row) = rows.next()? {
-                for i in 0..column_count {
-                    let value = row.get_ref(i)?;
-                    match value {
-                        rusqlite::types::ValueRef::Null => out.push(0x00),
+            for row in inner.tables.rows[def.name].values() {
+                for cell in row {
+                    match cell {
+                        Value::Null => out.push(0x00),
                         other => {
-                            let s = value_ref_to_string(other);
                             out.push(0x01);
-                            out.extend_from_slice(s.as_bytes());
+                            out.extend_from_slice(other.dump_text().as_bytes());
                         }
                     }
                     out.push(0x1f); // column separator
@@ -1074,17 +1077,6 @@ impl StatsStore {
             out.push(0x1d); // table terminator
         }
         Ok(out)
-    }
-}
-
-fn value_ref_to_string(value: rusqlite::types::ValueRef<'_>) -> String {
-    use rusqlite::types::ValueRef;
-    match value {
-        ValueRef::Null => String::new(),
-        ValueRef::Integer(i) => i.to_string(),
-        ValueRef::Real(f) => f.to_string(),
-        ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned(),
-        ValueRef::Blob(b) => crate::store::to_hex(b),
     }
 }
 

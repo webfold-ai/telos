@@ -1,4 +1,4 @@
-//! `intent stats` — the typed `stats.db` surface (W20 T3).
+//! `intent stats` — the typed stats-store surface (W20 T3).
 //!
 //! ```text
 //! intent stats [rebuild|cost|cache|prompt|breaks] [--events FILE] [--db FILE]
@@ -6,7 +6,7 @@
 //! ```
 //!
 //! Every number printed here is recomputed from the raw JSONL: the command
-//! rebuilds `stats.db` from `--events` and then reads typed SQL columns. A
+//! rebuilds the stats store (an iotadb-log file, no SQLite) from `--events` and then reads typed columns. A
 //! response with no `rate_version` is *refused* (cost `null`, counted), never
 //! approximated (`docs/DIAGNOSTICS.md` §2.5).
 
@@ -120,7 +120,7 @@ fn stats_run(args: &[String]) -> Result<i32> {
 
     let store =
         StatsStore::open(&db_path).with_context(|| format!("open {}", db_path.display()))?;
-    let report = rebuild(&store, &events, &rates).context("rebuild stats.db")?;
+    let report = rebuild(&store, &events, &rates).context("rebuild the stats store")?;
 
     let value = build_report(&opts, &events, &store, &report)?;
     if opts.json {
@@ -164,8 +164,6 @@ fn build_report(
     store: &StatsStore,
     report: &telos_core::stats::sqlite::RebuildReport,
 ) -> Result<Value> {
-    let conn = store.connection();
-
     // Responses → cost (refusal counted, never approximated).
     let models = telos_core::stats::sqlite::request_models(events);
     let mut per_response = Vec::new();
@@ -178,19 +176,13 @@ fn build_report(
     let mut refused_missing_version = 0usize;
     let mut refused_unknown_model = 0usize;
     {
-        let mut stmt = conn.prepare(
-            "SELECT session, turn, attempt, in_tokens, out_tokens, reasoning_tokens, \
-             cache_read, cache_write, cost_micro_usd, rate_version, source, cost_disagrees \
-             FROM responses ORDER BY session, turn, attempt",
-        )?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            let cost: Option<i64> = row.get(8)?;
-            let session: String = row.get(0)?;
-            let turn: i64 = row.get(1)?;
-            let attempt: i64 = row.get(2)?;
-            let rate_version: Option<String> = row.get(9)?;
-            let disagrees: i64 = row.get::<_, Option<i64>>(11)?.unwrap_or(0);
+        for row in store.rows("responses")? {
+            let cost: Option<i64> = row.get("cost_micro_usd").as_i64();
+            let session: String = row.get("session").as_text().unwrap_or_default().to_string();
+            let turn: i64 = row.get("turn").as_i64().unwrap_or(0);
+            let attempt: i64 = row.get("attempt").as_i64().unwrap_or(0);
+            let rate_version: Option<String> = row.get("rate_version").as_text().map(str::to_string);
+            let disagrees: i64 = row.get("cost_disagrees").as_i64().unwrap_or(0);
             // A refusal names *why*: a missing rate version is not the same as a
             // known version with an unknown model (`docs/DIAGNOSTICS.md` §0.3).
             let refusal = if cost.is_some() {
@@ -221,15 +213,15 @@ fn build_report(
                 "turn": turn,
                 "attempt": attempt,
                 "model": model,
-                "in_tokens": row.get::<_, Option<i64>>(3)?,
-                "out_tokens": row.get::<_, Option<i64>>(4)?,
-                "reasoning_tokens": row.get::<_, Option<i64>>(5)?,
-                "cache_read": row.get::<_, Option<i64>>(6)?,
-                "cache_write": row.get::<_, Option<i64>>(7)?,
+                "in_tokens": row.get("in_tokens").as_i64(),
+                "out_tokens": row.get("out_tokens").as_i64(),
+                "reasoning_tokens": row.get("reasoning_tokens").as_i64(),
+                "cache_read": row.get("cache_read").as_i64(),
+                "cache_write": row.get("cache_write").as_i64(),
                 "cost_micro_usd": cost,
                 "cost_usd": cost.map(usd),
                 "rate_version": rate_version,
-                "source": row.get::<_, Option<String>>(10)?,
+                "source": row.get("source").as_text(),
                 "refused": refusal,
                 "disagrees_with_recomputation": disagrees != 0,
             }));
@@ -254,19 +246,19 @@ fn build_report(
     let mut token_total: i64 = 0;
     let mut unknown_blocks: i64 = 0;
     {
-        let mut stmt = conn.prepare(
-            "SELECT SUM(CASE WHEN cache_status='read' THEN tokens ELSE 0 END), \
-                    SUM(CASE WHEN cache_status='write' THEN tokens ELSE 0 END), \
-                    SUM(CASE WHEN cache_status='miss' THEN tokens ELSE 0 END), \
-                    SUM(tokens), SUM(CASE WHEN tokens IS NULL THEN 1 ELSE 0 END) FROM blocks",
-        )?;
-        let mut rows = stmt.query([])?;
-        if let Some(row) = rows.next()? {
-            cache_read_total = row.get::<_, Option<i64>>(0)?.unwrap_or(0);
-            cache_write_total = row.get::<_, Option<i64>>(1)?.unwrap_or(0);
-            miss_total = row.get::<_, Option<i64>>(2)?.unwrap_or(0);
-            token_total = row.get::<_, Option<i64>>(3)?.unwrap_or(0);
-            unknown_blocks = row.get::<_, Option<i64>>(4)?.unwrap_or(0);
+        for row in store.rows("blocks")? {
+            match row.get("tokens").as_i64() {
+                Some(tokens) => {
+                    token_total += tokens;
+                    match row.get("cache_status").as_text() {
+                        Some("read") => cache_read_total += tokens,
+                        Some("write") => cache_write_total += tokens,
+                        Some("miss") => miss_total += tokens,
+                        _ => {}
+                    }
+                }
+                None => unknown_blocks += 1,
+            }
         }
     }
     // Unknown blocks are absent from `SUM(tokens)`, so the aggregate rate is
@@ -282,14 +274,9 @@ fn build_report(
     let mut breaks_refused_unknown_tokens = 0usize;
     let mut breaks_refused_rate_version = 0usize;
     {
-        let mut stmt = conn.prepare(
-            "SELECT session, turn, attempt, cause, shared_prefix_len, changed_suffix_tokens, \
-             cost_micro_usd, rate_version FROM breaks ORDER BY session, turn, attempt",
-        )?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            let cost: Option<i64> = row.get(6)?;
-            let changed: Option<i64> = row.get(5)?;
+        for row in store.rows("breaks")? {
+            let cost: Option<i64> = row.get("cost_micro_usd").as_i64();
+            let changed: Option<i64> = row.get("changed_suffix_tokens").as_i64();
             let refused = if cost.is_some() {
                 None
             } else if changed.is_none() {
@@ -300,15 +287,15 @@ fn build_report(
                 Some("unknown_rate_version")
             };
             breaks.push(json!({
-                "session": row.get::<_, String>(0)?,
-                "turn": row.get::<_, i64>(1)?,
-                "attempt": row.get::<_, i64>(2)?,
-                "cause": row.get::<_, String>(3)?,
-                "shared_prefix_len": row.get::<_, i64>(4)?,
+                "session": row.get("session").as_text(),
+                "turn": row.get("turn").as_i64(),
+                "attempt": row.get("attempt").as_i64(),
+                "cause": row.get("cause").as_text(),
+                "shared_prefix_len": row.get("shared_prefix_len").as_i64(),
                 "changed_suffix_tokens": changed,
                 "cost_micro_usd": cost,
                 "cost_usd": cost.map(usd),
-                "rate_version": row.get::<_, Option<String>>(7)?,
+                "rate_version": row.get("rate_version").as_text(),
                 // A refused break carries no priced counterfactual label.
                 "provenance": cost.map(|_| "counterfactual"),
                 "refused": refused,
