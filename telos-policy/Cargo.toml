@@ -37,3 +37,9 @@ transport = { git = "https://github.com/webfold-ai/transport", rev = "74e3ce1beb
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util"] }
+# Exercise the actual JSX entity reader using the same parser/AST versions
+# already resolved by zen-engine's SWC dependency graph.
+smartstring = "1.0.1"
+swc_common = "23.0.2"
+swc_ecma_ast = "25.0.0"
+swc_ecma_parser = "41.1.2"
