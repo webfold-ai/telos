@@ -51,4 +51,4 @@ the rest — which this file was separated from. The corpus itself lives elsewhe
 this repo holds the loop and the evidence it produced.
 
 This is **not** the syndesi agent loop. That one is Rust, and it lives in
-`Ptyktos/syndesi` as `src/agent.rs` and `src/loop_`.
+`Webfold/syndesi` as `src/agent.rs` and `src/loop_`.

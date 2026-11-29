@@ -19,7 +19,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 sha3 = "0.10"
 hex = "0.4"
 # Telos -- shared agent completion-loop governance engine, per
-# docs/specs/agent-completion-governance-intent.md (Ptyktos/syndesi). margin's
+# docs/specs/agent-completion-governance-intent.md (Webfold/syndesi). margin's
 # first external git dependency: every other margin-internal crate today is a
 # workspace `path` dependency.
 telos-receipt = { path = "../../../telos-receipt" }

@@ -1,4 +1,4 @@
-//! Benchmark: loro-crdt vs sangdb::ontology::conflicts (the canonical Ptyktos CRDT)
+//! Benchmark: loro-crdt vs iotadb::ontology::conflicts (the canonical Webfold CRDT)
 //!
 //! Measures the four operations a real multi-device CCR store needs:
 //!   1. `write`  — apply a new value under a timestamp
@@ -6,14 +6,14 @@
 //!   3. `merge`  — combine two divergent replicas (the CRDT test)
 //!   4. `gc`     — prune stale entries
 //!
-//! Loro's advantage is fancy CRDTs for rich text / JSON trees. Sangdb's CRDT
+//! Loro's advantage is fancy CRDTs for rich text / JSON trees. iotaDB's CRDT
 //! is `max` over a `LinearOrder` — for a versioned last-write-wins where the
 //! ordering is `(timestamp, source_id)`, that's the same answer Loro gives
 //! for a single cell, but with far fewer allocations.
 
 use std::time::Instant;
 
-// ── the sangdb shape ─────────────────────────────────────────────────────────
+// ── the iotadb shape ─────────────────────────────────────────────────────────
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PropertyValue {
@@ -21,7 +21,7 @@ pub enum PropertyValue {
     Number(f64),
 }
 
-// lifted verbatim from sangdb::ontology::conflicts
+// lifted verbatim from iotadb::ontology::conflicts
 #[derive(Clone, Debug, PartialEq)]
 struct Conflict {
     pub entity_id: String,

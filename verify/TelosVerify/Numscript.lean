@@ -3,7 +3,7 @@ import TelosVerify.Foundation
 /-!
 # Numscript runtime — five proof obligations
 
-The five behaviours the Ptyktos `numscript-engine` Rust crate (see
+The five behaviours the Webfold `numscript-engine` Rust crate (see
 `~/projects/numscript-engine/`) commits to, modeled directly on `song`'s own
 `List.foldl` rather than as independently-invented Lean verified via Charon/Aeneas
 (same pivot as `PolicyCombinators.lean` above). No Mathlib, no Batteries, no

@@ -351,7 +351,7 @@ refinement.
 (needle-in-history, multi-fact multi-session, recall-under-compaction) as OOD reporting;
 second frozen policy on the same suite (RRSI cross-policy replication), plus a **black-box
 differential reference** against the independent same-paper port `memoryfold::auto::rrsi`
-(`verdict::rrsi_selection`) in the same-org ptyktos-coding-agent ecosystem — reference only, no
+(`verdict::rrsi_selection`) in the same-org webfold-coding-agent ecosystem — reference only, no
 code copied, FSL-1.1-Apache-2.0 boundary per `docs/LINEAGE.md`. Evolution allowed only
 on the evolve split. Control: leak a held-out task id into the harness → critic rejects
 (fixture); held-out-derived feedback tagged `Evolve` → red (W27 `SplitTag` fixture);

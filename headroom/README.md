@@ -1,17 +1,17 @@
-# headroom/ — Ptyktos-vendored Rust port of Headroom CCR
+# headroom/ — Webfold-vendored Rust port of Headroom CCR
 
 The Rust port of Headroom (originally [headroomlabs-ai/headroom][upstream], Apache-2.0)
-is vendored here as a subtree of `ptyktos-coding-agent`. The canonical Ptyktos
-location is `ptyktos-coding-agent/headroom/`; the standalone `Ptyktos/headroom`
+is vendored here as a subtree of `webfold-coding-agent`. The canonical Webfold
+location is `webfold-coding-agent/headroom/`; the standalone `Webfold/headroom`
 github repo was deleted and the source migrated in commit `a9810524ac`.
 
 [upstream]: https://github.com/headroomlabs-ai/headroom
 
 ## What stayed, what went
 
-Following the same pattern used when Ptyktos absorbed pi-coding-agent
-(upstream `oh-my-pi` lives at `ptyktos-coding-agent/upstream/` as
-git-subtree for attribution; Ptyktos replaces what's underneath):
+Following the same pattern used when Webfold absorbed pi-coding-agent
+(upstream `oh-my-pi` lives at `webfold-coding-agent/upstream/` as
+git-subtree for attribution; Webfold replaces what's underneath):
 
 | Kept | Removed |
 |---|---|
@@ -20,25 +20,25 @@ git-subtree for attribution; Ptyktos replaces what's underneath):
 | `crates/headroom-simulators/` — test simulators | `sbom/` CycloneDX/SPDX (8.4 MB, regeneratable) |
 | `crates/headroom-parity/` — Rust↔Python parity harness | `plugins/`, `sdk/typescript/`, `examples/` |
 | `crates/headroom-py/` — pyo3 binding | `docker/`, `Dockerfile`, `docker-compose.yml`, `deploy/`, `server.json` |
-| `sql/` — proxy telemetry schema | `.github/` Python CI (replaced by Ptyktos supply-chain) |
+| `sql/` — proxy telemetry schema | `.github/` Python CI (replaced by Webfold supply-chain) |
 | `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `deny.toml` | `REALIGNMENT/` planning docs (9 files → this README) |
 | `LICENSE` Apache-2.0 | `CHANGELOG.md` (486 KB, git log is the changelog) |
 | `RUST_DEV.md` Rust port dev guide | `.claude/`, `.claude-plugin/`, `.codegraph/`, `.serena/`, `.harness/` IDE state |
-| `.cargo/` cargo config | `.gitguardian.yaml`, `.gitleaks.toml`, `.pre-commit-config.yaml` (replaced by Ptyktos deny.toml + supply-chain) |
+| `.cargo/` cargo config | `.gitguardian.yaml`, `.gitleaks.toml`, `.pre-commit-config.yaml` (replaced by Webfold deny.toml + supply-chain) |
 
 Reduction: **46 MB → 5.2 MB (89%)**, **2399 → 222 files (91%)**.
 
-## Redundancy with Ptyktos substrate
+## Redundancy with Webfold substrate
 
-| headroom piece | Ptyktos equivalent | Notes |
+| headroom piece | Webfold equivalent | Notes |
 |---|---|---|
-| `crates/headroom-core/src/relevance/{bm25,hybrid}.rs` | `memoryfold::FusionModel::with_bm25` | Ptyktos BM25 is the canonical scorer; headroom's relevance module can swap to a `memoryfold` path-dep. Tracked as a follow-up refactor. |
+| `crates/headroom-core/src/relevance/{bm25,hybrid}.rs` | `memoryfold::FusionModel::with_bm25` | Webfold BM25 is the canonical scorer; headroom's relevance module can swap to a `memoryfold` path-dep. Tracked as a follow-up refactor. |
 | `crates/headroom-core/src/signals/` | `modelfold::auto::AutoUnit` decision signals | AutoUnit produces the "should-compress" decision; headroom's `signals/` is the upstream scoring layer. AutoUnit is the canonical decision substrate. |
-| `crates/headroom-core/src/transforms/{smart_crusher,text_crusher}/` | `modelfold::spectral::Coupling::embed` + `wirefold::Table` | Ptyktos substrate provides the fold primitives for the transformation pipeline. Direct port retained until refactor lands. |
-| `crates/headroom-proxy/` (axum proxy) | `ptyktos` daemon + napi | The Ptyktos daemon is the canonical subprocess host; headroom-proxy runs as a sidecar binary. |
+| `crates/headroom-core/src/transforms/{smart_crusher,text_crusher}/` | `modelfold::spectral::Coupling::embed` + `wirefold::Table` | Webfold substrate provides the fold primitives for the transformation pipeline. Direct port retained until refactor lands. |
+| `crates/headroom-proxy/` (axum proxy) | `webfold` daemon + napi | The Webfold daemon is the canonical subprocess host; headroom-proxy runs as a sidecar binary. |
 
 These overlaps are the **real work** of integrating headroom into
-Ptyktos: replace each headroom-X with a path-dep to the Ptyktos
+Webfold: replace each headroom-X with a path-dep to the Webfold
 substrate module that already does it. After that, the only
 headroom-specific code left is the live-zone dispatch (which the
 upstream `REALIGNMENT/04-phase-B-live-zone.md` identifies as the
@@ -75,7 +75,7 @@ only piece of the original architecture worth keeping).
 ## Build
 
 ```bash
-cd ptyktos-coding-agent/headroom
+cd webfold-coding-agent/headroom
 cargo build --release -p headroom-core        # library only
 cargo build --release -p headroom-proxy       # the axum proxy binary
 cargo build --release -p headroom-simulators  # offline provider simulators
@@ -91,6 +91,6 @@ maturin develop --release -m crates/headroom-py/Cargo.toml
 ## Migration provenance
 
 - Upstream: <https://github.com/headroomlabs-ai/headroom>
-- Vendored into: `ptyktos-coding-agent/headroom/` at commit `a9810524ac`
-- Cleanup commit: `pending` — see `ptyktos-coding-agent` master history
-- Ptyktos/headroom github repo: deleted (was a private fork)
+- Vendored into: `webfold-coding-agent/headroom/` at commit `a9810524ac`
+- Cleanup commit: `pending` — see `webfold-coding-agent` master history
+- Webfold/headroom github repo: deleted (was a private fork)

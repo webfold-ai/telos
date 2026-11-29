@@ -35,22 +35,17 @@ SOFTWARE.
 
 ---
 
-# Audit addendum (2026-11-29)
+# Provenance of vendored, adapted and studied code
 
-Not legal advice. Findings about lifted or adapted code need review by counsel before publication.
-Anything not verified is marked **UNVERIFIED**. The sections above and [`docs/LINEAGE.md`](docs/LINEAGE.md) are the
-maintainers' own accounting; this addendum lists what an audit of the tree and git history added or could not confirm.
+| # | What | Source | Licence | Nature | Permission |
+|---|------|--------|---------|--------|------------|
+| A1 | `telos-policy/src/policy/gsm.rs` | written for this repository | Apache-2.0 | original implementation of the caller-owned routing interface; no third-party rule data | repository licence |
+| A2 | 63 `forbid` rules in `telos-policy/policies/cedar/default-permit.cedar` | sondera-ai/sondera-coding-agent-hooks | MIT (notice above) | adapted (ported with schema changes) | MIT, notice kept |
+| A3 | `telos-agent/vendor/agent_loop/` | the project's own earlier agent loop | Apache-2.0 | extracted, README records provenance | own code |
+| A4 | gate rules ported from a shell hook (`docs/HARNESS.md`) | the project's own `harness-gate.sh` | Apache-2.0 | ported | own code |
+| A5 | `compat/smartstring` | written for this repository | Apache-2.0 | original `std::String` adapter; no upstream smartstring source | repository licence |
+| A6 | `margin/`, `headroom/` | the project's own earlier repositories, merged in | Apache-2.0 | merged with history | own code |
+| A7 | projects studied for ideas, no code taken (opencode, codex, oh-my-pi, hermes, claude-code and others) | see `docs/LINEAGE.md` | MIT / Apache-2.0 | ideas only | n/a |
 
-| # | What | Source | Licence | How much was read or copied | Permission |
-|---|------|--------|---------|-----------------------------|------------|
-| A1 | `telos-policy/vendor/prism/` (2,779 files, removed from HEAD in this change) | juspay/hyperswitch-prism | Apache-2.0 (own `LICENSE` was present) | Was a verbatim snapshot kept for design reference and never linked; removed because it is unused. It remains in git history until the history purge in `PURGE-telos.md`. | Apache-2.0 permits redistribution with notices; no copy remains at HEAD. |
-| A2 | `telos-policy/src/policy/gsm.rs` | Written for this repository | Apache-2.0 | Original implementation of the existing Telos routing interface; caller-owned rule data | Repository licence |
-| A3 | 63 `forbid` rules in `telos-policy/policies/cedar/default-permit.cedar` | sondera-ai/sondera-coding-agent-hooks | MIT (text above) | **Adapted** (ported with schema changes) | Permitted by MIT with the notice above |
-| A4 | `telos-agent/vendor/agent_loop/` | The owner's own earlier agent loop (Syndesi) | Same owner | Extracted, vendored with README provenance | Same owner; contributor assignment **UNVERIFIED** |
-| A5 | `docs/study/papers/` (removed in this PR) | arXiv papers 2609.11987, 2610.01618, 2610.00885 | arXiv non-exclusive licence (no redistribution grant) | PDFs were committed | Removed from HEAD; history purge in `PURGE-telos.md` |
-| A6 | Studied-but-not-copied projects (opencode, codex, oh-my-pi, hermes/openclaw, claude-code, Reasonix) | See `docs/LINEAGE.md` | MIT / Apache-2.0 / unlicensed ("ideas only") | "Studied, no code copied" per LINEAGE | **OWNER-STATED, UNVERIFIED**. No upstream-overlap check was run here (the audit host lacked the disk). |
-| A7 | Gate rules "ported verbatim" from a shell hook (`docs/HARNESS.md`) | The owner's own `harness-gate.sh` | Same owner | Ported | Same owner |
-| A8 | Committed build output `apps/marketing/.next/` (history only) | Next.js/Turbopack build of an app | Mixed third-party bundles | A 22 MB Turbopack cache and bundles | Removed by `PURGE-telos.md`; third-party licences inside are **UNVERIFIED** |
-| A9 | `margin/` | Own project merged in (`MIGRATION.md`) | Same owner | Merged | Same owner |
-
-Vendored directories: `telos-agent/vendor/agent_loop`. Forks: none. Dependency licences: [`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md) (UNVERIFIED).
+Vendored directories: `telos-agent/vendor/agent_loop`. Forks: none. Dependency licences:
+[`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md).

@@ -15,8 +15,8 @@ default-members = [
     "crates/headroom-simulators",
 ]
 
-# Ptyktos substrate path-deps (Ptyktos-coding-agent/headroom lives inside
-# Ptyktos-coding-agent, alongside ../memoryfold, ../modelfold, ../kleis).
+# Webfold substrate path-deps (Webfold-coding-agent/headroom lives inside
+# Webfold-coding-agent, alongside ../memoryfold, ../modelfold, ../kleis).
 # These power the headroom-core refactor:
 #   - memoryfold → crates/headroom-core/src/relevance (BM25 + hybrid scorers) — now `iotadb::memory`
 #   - kleis      → crates/headroom-core/src/ccr/backends (SQLite backend replaced)
@@ -30,11 +30,11 @@ repository = "https://github.com/headroomlabs-ai/headroom"
 authors = ["Headroom Maintainers"]
 
 [workspace.dependencies]
-# Ptyktos substrate path-deps (ptyktos-coding-agent/headroom lives inside
-# ptyktos-coding-agent, alongside ../../memoryfold, ../../modelfold, ../../sangdb).
+# Webfold substrate path-deps (webfold-coding-agent/headroom lives inside
+# webfold-coding-agent, alongside ../../memoryfold, ../../modelfold, ../../iotadb).
 # These power the headroom-core refactor:
 #   - memoryfold → crates/headroom-core/src/relevance (BM25 + hybrid scorers) — now `iotadb::memory`
-#   - sangdb     → crates/headroom-core/src/ccr/backends (THE substrate datastore,
+#   - iotadb     → crates/headroom-core/src/ccr/backends (THE substrate datastore,
 #                  replaces the SQLite backend; kleis is the CREDENTIAL plane,
 #                  not a KV cache)
 #   - modelfold  → crates/headroom-core/src/signals (decision substrate)
