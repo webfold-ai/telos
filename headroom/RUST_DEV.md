@@ -295,13 +295,12 @@ recommendation no longer applies once you select a persistent backend.
 
 ### Backend selection
 
-`crates/headroom-core/src/ccr/backends/` ships three implementations of
+`crates/headroom-core/src/ccr/backends/` ships two implementations of
 the `CcrStore` trait:
 
 | Backend                | When to use                                 | Persistence | Multi-worker safe          |
 | ---------------------- | ------------------------------------------- | ----------- | -------------------------- |
 | `MemoryfoldCcrStore`    | Tests, single-worker prototyping            | No          | No                         |
-| `SqliteCcrStore` (default) | Single-instance prod / single-host fleet | Yes (file)  | Yes (sticky session)       |
 | `RedisCcrStore` (opt-in)   | Multi-host / horizontally-scaled prod     | Yes (Redis) | Yes (no stickiness needed) |
 
 `backends::from_config` picks one at startup from the operator's
@@ -312,12 +311,6 @@ in-memory.
 
 ### When does what work?
 
-- **`SqliteCcrStore`** is the default for new deploys. The DB file lives
-  on the local disk; multiple workers on the **same host** share it via
-  SQLite's WAL-mode locking, so `--workers N` works as long as a sticky
-  load balancer routes each session to the same host. Survives proxy
-  restarts: a new worker that opens the same DB file recovers every
-  in-flight `<<ccr:HASH>>` marker.
 - **`RedisCcrStore`** (cfg-gated behind the `redis` feature) is the
   drop-in for **horizontally-scaled** deployments. Every worker on
   every host hits the same Redis instance; no sticky session is
@@ -354,7 +347,7 @@ When uvicorn round-robins requests across workers, a session whose
 turn-1 landed on worker A may have turn-2 land on worker B. Worker B has
 zero knowledge of what worker A did, the `<<ccr:HASH>>` marker resolves
 to `None`, and the model sees an opaque directive it can't act on.
-Switching to `SqliteCcrStore` (default) or `RedisCcrStore` resolves the
+Switching to `RedisCcrStore` resolves the
 CCR fragmentation; a sticky-session load balancer resolves all of them.
 
 ### Detecting it in the wild

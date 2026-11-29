@@ -151,15 +151,6 @@ toml = "1.1"
 # hex via `headroom/ccr/tool_injection.py` regex. Pure-Rust by default,
 # no system dep, no SIMD-feature-gated flag (the crate auto-detects).
 blake3 = "1"
-# `rusqlite` for the SQLite-backed CCR store. Optional in this fork (see the
-# `sqlite` feature below) — upstream compiles it unconditionally as their
-# production default, but that makes this crate impossible to use alongside
-# any other consumer of a native SQLite binding (Cargo's `links` key allows
-# only one `sqlite3`-linking crate per dependency graph; `sqlx-sqlite` is a
-# real, common one). `InMemoryCcrStore` is the default backend in this fork
-# for exactly that reason. `bundled` builds SQLite from source when the
-# feature IS enabled, so deploys do not need a system libsqlite3.
-rusqlite = { version = "0.40", features = ["bundled"], optional = true }
 # `redis` for the optional multi-worker CCR backend. Cfg-gated behind
 # the `redis` feature so deploys that don't need it pay no compile
 # cost. Default features include the sync `Connection` API used in
@@ -231,17 +222,9 @@ auto-decide = []
 # (~10 MB of ONNX-adjacent tooling); off by default. Run with:
 #   cargo run --release -p headroom-core --example ccr_bench --features loro-bench
 loro-bench = ["dep:loro"]
-# Compile in the SQLite CCR backend (fork-local: NOT in `default`, unlike
-# upstream, where this ships unconditionally — see the Cargo.toml comment on
-# the `rusqlite` dependency for why). `InMemoryCcrStore` is this fork's
-# default backend; enable this feature only if a consumer specifically wants
-# persistent, single-instance CCR storage AND has confirmed no other crate in
-# its own graph links a native `sqlite3` (Cargo's `links` key allows only one).
-sqlite = ["dep:rusqlite"]
 # Compile in the Redis CCR backend. Enable for multi-worker deployments
 # that want a shared CCR store with no sticky-session at the LB. The
-# SQLite backend (always compiled) is the production default for
-# single-worker / single-instance setups.
+# in-process memoryfold backend is the default for single-worker / single-instance setups.
 redis = ["dep:redis"]
 
 [dev-dependencies]
