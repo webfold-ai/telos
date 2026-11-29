@@ -50,7 +50,7 @@ state transition subscribable.*
 
 **This repository** (`peregrine-coding-agent`) still owns the
 ecosystem-level docs:
-- `WEBFOLD-ECOSYSTEM.md` — the 94-repo Webfold substrate inventory
+- the ecosystem inventory (removed from this repository) — the 94-repo Webfold substrate inventory
 - `PEREGRINE-AUDIT.md` (in webfold-ai/peregrine-agent, `docs/`) — the omp.sh fork audit
 - `SYNTHESIS-SWOT.md` — syndesi vs oh-my-pi vs peregrine-coding-agent
 - `META-IMPROVEMENT-CONDITIONS.md` — the 12 + 3 meta-improvements + the

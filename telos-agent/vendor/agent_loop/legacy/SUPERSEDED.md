@@ -19,7 +19,7 @@ here, unmodified, so the history and the benchmark evidence are not lost —
 not because anything at the repo root depends on it.
 
 **The repo root is now the real thing**: a reusable Rust agent-loop core
-crate, extracted from `github.com/Ptyktos/syndesi`'s actual production
+crate, extracted from `syndesi`'s actual production
 agent loop (`src/loop_/control.rs`, `src/agent.rs`'s `CodeAction`
 dispatch, `PendingToolLoop`/`run_tool_batch`), per TIM-SPEC.md T9. See the
 root `README.md` for what that crate actually is.

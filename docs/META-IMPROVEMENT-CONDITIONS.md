@@ -1,6 +1,6 @@
 # The meta-improvements + the 0→1 conditions
 
-**Source of truth for the ecosystem inventory:** `WEBFOLD-ECOSYSTEM.md` (94
+**Source of truth for the ecosystem inventory:** the ecosystem inventory (removed from this repository) (94
 Peregrine repos, as-of 2026-09-28) + `PEREGRINE-AUDIT.md` (the omp.sh v18.3.1
 fork audit) + `SYNTHESIS-SWOT.md` (syndesi vs oh-my-pi vs peregrine-coding-agent)
 + this repo's `SWOT-VS-COMPETITORS.md` (incumbent models) + the
@@ -395,7 +395,7 @@ chose it. Once that's there, the rest compounds.
 ### Gate 7 · One product surface that's complete
 
 **Today:** every Peregrine repo is a partial surface. The doc layers
-keep growing (`WEBFOLD-ECOSYSTEM.md` lists 94 repos; the user has to combine
+keep growing (the ecosystem inventory (removed from this repository) lists 94 repos; the user has to combine
 them to get a complete product). The buyer can't *buy* a single
 thing yet.
 

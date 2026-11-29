@@ -1,7 +1,0 @@
-{
-  "connector": "jpmorganorbital",
-  "supported_suites": [
-    "PaymentService/Authorize",
-    "PaymentService/Get"
-  ]
-}

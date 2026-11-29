@@ -95,7 +95,7 @@ control-plane / sandboxing space.
 
 8. **No A2A spec compliance at the discovery layer.** Already noted in #2 — but it's worth restating: A2A is an emerging standard (Linux Foundation, Google, Cisco backing). Peregrine being absent from the A2A conversation is a long-term threat.
 
-9. **Less polished documentation.** nasiko has `docs/ARCHITECTURE.md`, `MCP_GATEWAY_DESIGN.md`, `A2A_REGISTRY_DESIGN.md`, etc. — 22+ design docs. Peregrine has WEBFOLD-ECOSYSTEM.md (just written), and webfold-ai/peregrine-agent has METHODOLOGY.md, AGENT-PACKAGE-BREAKDOWN.md. The gap is large and visible to adopters.
+9. **Less polished documentation.** nasiko has `docs/ARCHITECTURE.md`, `MCP_GATEWAY_DESIGN.md`, `A2A_REGISTRY_DESIGN.md`, etc. — 22+ design docs. Peregrine has the ecosystem inventory (removed) (just written), and webfold-ai/peregrine-agent has METHODOLOGY.md, AGENT-PACKAGE-BREAKDOWN.md. The gap is large and visible to adopters.
 
 10. **No mobile story.** peregrine has `crates/mobile`; nasiko has docs. Peregrine has no mobile path.
 
@@ -163,7 +163,7 @@ control-plane / sandboxing space.
 
 9. **Coop-style VM management for high-trust customers.** Add a coop-equivalent for the segment that needs VM isolation, even at the cost of redundancy with sangsec.
 
-10. **Catch up on docs.** Nasiko's 22 design docs are a public-relations surface Peregrine can't match yet. WEBFOLD-ECOSYSTEM.md is step 1; webfold-ai/peregrine-agent's METHODOLOGY.md, and telos's ARCHITECTURE.md, MIGRATION.md are the next.
+10. **Catch up on docs.** Nasiko's 22 design docs are a public-relations surface Peregrine can't match yet. the ecosystem inventory (removed) is step 1; webfold-ai/peregrine-agent's METHODOLOGY.md, and telos's ARCHITECTURE.md, MIGRATION.md are the next.
 
 ---
 
