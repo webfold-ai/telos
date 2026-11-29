@@ -9,7 +9,6 @@ old-org-name:proof/ Lean package paths and a path-proof example string
 old-org-name:headroom/ historical substrate names inside headroom's own manifests, comments and bench strings
 old-org-name:telos-agent/vendor/ vendored agent loop keeps its original manifest strings
 old-org-name:telos-policy/src/engine.rs test inputs: the cargo package name `ptyktos` appears inside shell-command strings the gate classifies
-old-org-name:margin/packages/domain-packs/schema/pattern.schema.json schema $id identifier other documents refer to
-old-org-name:telos-policy/schemas/action-proposal.schema.json JSON-schema $id values are identifiers other documents refer to; changing them breaks references
-old-org-name:telos-receipt/schemas/decision-receipt.schema.json JSON-schema $id values are identifiers other documents refer to; changing them breaks references
-old-org-name:telos-receipt/schemas/economic-event.schema.json JSON-schema $id values are identifiers other documents refer to; changing them breaks references
+old-org-name:telos-policy/schemas/ JSON-schema $id: identifiers consumers may reference; kept until an alias/version mapping is proved
+old-org-name:telos-receipt/schemas/ JSON-schema $id: identifiers consumers may reference; kept until an alias/version mapping is proved
+old-org-name:margin/packages/domain-packs/ JSON-schema $id: identifiers consumers may reference; kept until an alias/version mapping is proved

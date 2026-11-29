@@ -1,0 +1,48 @@
+{
+  "nodes": [
+    {
+      "id": "input-1",
+      "type": "inputNode",
+      "position": { "x": 0, "y": 0 },
+      "name": "request"
+    },
+    {
+      "id": "table-1",
+      "type": "decisionTableNode",
+      "position": { "x": 200, "y": 0 },
+      "name": "tool_call_risk",
+      "content": {
+        "hitPolicy": "first",
+        "inputs": [
+          { "id": "col-purpose", "field": "purpose", "name": "Purpose", "type": "expression" },
+          { "id": "col-cost", "field": "estimatedCostWorstCase", "name": "Estimated Cost", "type": "expression" }
+        ],
+        "outputs": [
+          { "id": "col-allowed", "field": "allowed", "name": "Allowed", "type": "expression" },
+          { "id": "col-cap", "field": "perActionCapUsdc", "name": "Per-Action Cap", "type": "expression" },
+          { "id": "col-dailycap", "field": "dailyCapUsdc", "name": "Daily Cap", "type": "expression" }
+        ],
+        "rules": [
+          { "_id": "r-low-read", "col-purpose": "\"verdict.tool.Read\"", "col-cost": "", "col-allowed": "true", "col-cap": "999999999.99", "col-dailycap": "999999999.99" },
+          { "_id": "r-low-glob", "col-purpose": "\"verdict.tool.Glob\"", "col-cost": "", "col-allowed": "true", "col-cap": "999999999.99", "col-dailycap": "999999999.99" },
+          { "_id": "r-low-grep", "col-purpose": "\"verdict.tool.Grep\"", "col-cost": "", "col-allowed": "true", "col-cap": "999999999.99", "col-dailycap": "999999999.99" },
+          { "_id": "r-low-think", "col-purpose": "\"verdict.tool.Think\"", "col-cost": "", "col-allowed": "true", "col-cap": "999999999.99", "col-dailycap": "999999999.99" },
+          { "_id": "r-medium-write", "col-purpose": "\"verdict.tool.Write\"", "col-cost": "", "col-allowed": "true", "col-cap": "0.10", "col-dailycap": "1.00" },
+          { "_id": "r-medium-edit", "col-purpose": "\"verdict.tool.Edit\"", "col-cost": "", "col-allowed": "true", "col-cap": "0.10", "col-dailycap": "1.00" },
+          { "_id": "r-high-bash", "col-purpose": "\"verdict.tool.Bash\"", "col-cost": "", "col-allowed": "false", "col-cap": "0", "col-dailycap": "0" },
+          { "_id": "r-deny-unknown", "col-purpose": "", "col-cost": "", "col-allowed": "false", "col-cap": "0", "col-dailycap": "0" }
+        ]
+      }
+    },
+    {
+      "id": "output-1",
+      "type": "outputNode",
+      "position": { "x": 400, "y": 0 },
+      "name": "response"
+    }
+  ],
+  "edges": [
+    { "id": "e1", "sourceId": "input-1", "type": "edge", "targetId": "table-1" },
+    { "id": "e2", "sourceId": "table-1", "type": "edge", "targetId": "output-1" }
+  ]
+}
