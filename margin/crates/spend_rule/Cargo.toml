@@ -3,7 +3,7 @@ publish = false
 name = "margin-spend-rule"
 version = "0.1.0"
 edition = "2021"
-description = "Per-tool-per-tenant weekly spend rule for Ptyktos MCP traffic (Meta 6.7 of swot-pageindex.md). Fold-aggregated; no gradients; ingest-side tally via memoryfold."
+description = "Per-tool-per-tenant weekly spend rule for Webfold MCP traffic (Meta 6.7 of swot-pageindex.md). Fold-aggregated; no gradients; ingest-side tally via memoryfold."
 license = "Apache-2.0"
 
 [dependencies]

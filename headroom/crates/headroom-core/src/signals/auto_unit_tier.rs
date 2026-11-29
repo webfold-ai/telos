@@ -1,6 +1,6 @@
 //! Tier-4 ML detector backed by `modelfold::auto::AutoUnit`.
 //!
-//! **Ptyktos refactor**: the canonical decision substrate is
+//! **Webfold refactor**: the canonical decision substrate is
 //! `modelfold::auto::AutoUnit::decide(&str) -> Decision`. This module
 //! wraps AutoUnit as another tier in the `Tiered<LineImportanceDetector>`
 //! stack, so the existing keyword/structural detection (cheap,
@@ -10,15 +10,15 @@
 //! # Why AutoUnit, not a fresh ML model
 //!
 //! - **Already closed-form, already integrated.** AutoUnit's `decide` is
-//!   the Ptyktos canonical decision path. Wiring it in here means the
+//!   the Webfold canonical decision path. Wiring it in here means the
 //!   rest of headroom (smart_crusher's planner, text_crusher, etc.)
-//!   reuses the same decision substrate that ptyktos-coding-agent uses
+//!   reuses the same decision substrate that webfold-coding-agent uses
 //!   for `gate_evaluate`, `decide_noul`, etc. — one model, one place.
-//! - **Same byte for byte as Ptyktos.** Whatever decision AutoUnit makes
-//!   for "ERROR: connection refused" in ptyktos-coding-agent's gate, it
+//! - **Same byte for byte as Webfold.** Whatever decision AutoUnit makes
+//!   for "ERROR: connection refused" in webfold-coding-agent's gate, it
 //!   makes here too. No drift between the two stacks.
 //! - **Same benchmark / codspeed path.** AutoUnit already has CI in
-//!   Ptyktos-coding-agent's `codspeed.yml` and
+//!   Webfold-coding-agent's `codspeed.yml` and
 //!   `benchfold/cohesive-benchfold` (the `jev_as_judge` bench).
 //!
 //! # Calibration
@@ -63,7 +63,7 @@ pub struct AutoUnitTier {
 #[cfg(feature = "auto-decide")]
 impl AutoUnitTier {
     /// Construct a tier wrapping an existing AutoUnit (typically a
-    /// Ptyktos-built one shared with the rest of the agent runtime).
+    /// Webfold-built one shared with the rest of the agent runtime).
     pub fn new(unit: AutoUnit) -> Self {
         Self { unit }
     }
@@ -106,7 +106,7 @@ impl LineImportanceDetector for AutoUnitTier {
     fn detect(&self, line: &str, _ctx: ImportanceContext) -> ImportanceSignal {
         // AutoUnit decides on a single text. Concatenate the line
         // with a category hint so the AutoUnit model has signal — the
-        // operator already has category training from Ptyktos's gate
+        // operator already has category training from Webfold's gate
         // surface, where category hints are part of the input shape.
         let decision = self.unit.decide(line);
         let signal = self.map_decision(&decision, AUTO_FLOOR_CONFIDENCE);

@@ -6,7 +6,7 @@ to live at the repo root: `Agent_loop.s`, `agent_loop_elf_emitter.py`
 `agent_loop.elf` binary, `bench/` (benchmark logs/results), and the original
 `README.md`.
 
-Investigated 2026-09-21 (see `github.com/Ptyktos/conduit`'s `TIM-SPEC.md`,
+Investigated 2026-09-21 (see `github.com/Webfold/conduit`'s `TIM-SPEC.md`,
 Part 4.6 T7 and the Part 5 addendum) and confirmed to have zero live
 dependents, zero Rust, zero `Cargo.toml`, no compiler in its build path at
 all — the binary is machine code written byte-by-byte by a Python script,

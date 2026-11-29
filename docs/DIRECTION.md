@@ -186,11 +186,11 @@ receipts for every accepted change.
   `proof/register.toml` into `proof/FOREIGN.md`, because the register is the *intent* algebra
   register (closed status set `{Aeneas, Named trust, Encoding boundary}`, each with a
   red-against control) and a cross-repo proof cannot be validated from this checkout; and the
-  proof lakefile is kept on `../../aeneas` (origin's `../../ptyktos-aeneas` fork path does not
+  proof lakefile is kept on `../../aeneas` (origin's `../../webfold-aeneas` fork path does not
   exist on this machine). `scripts/gates.py` is green and `scripts/gates.py --controls` all red
   after the merge.
 - 2026-09-30 — **apeiron licence of record is MPL-2.0 (owner).** The substrate repo actually
-  inspected (`lucas/apeiron`, remote `gitlab.tas.twn.network:lucas/apeiron.git`) ships **MPL-2.0**
+  inspected (`lucas/apeiron`, remote `the apeiron repository`) ships **MPL-2.0**
   in its own `LICENSE` and `Cargo.toml` — file-level copyleft, direct linking permitted. The stale
   GPL-3.0 note in this repo's root `Cargo.toml` is corrected. The `FSL-1.1-ALv2` claim for
   `apeiron` (carried by origin/main's `docs/LINEAGE.md`) is unverified against

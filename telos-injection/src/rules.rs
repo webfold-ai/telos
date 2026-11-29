@@ -3,8 +3,8 @@
 //! `sangsec`'s Sigma/Wazuh rule engines make for host-security detection. Every rule names which
 //! category it covers so a [`crate::Verdict`] always says WHY it fired, not just THAT it fired.
 //!
-//! Ported from `Ptyktos/sentryfold`'s prompt-injection half. That crate's other, genuinely
-//! separate concern — PII detection via a `pii-svc` consult — went to `Ptyktos/guardfold`'s
+//! Ported from `Webfold/sentryfold`'s prompt-injection half. That crate's other, genuinely
+//! separate concern — PII detection via a `pii-svc` consult — went to `Webfold/guardfold`'s
 //! `pii-consult` feature instead, so `Category` here only ever has one variant.
 
 use crate::regex_lite;

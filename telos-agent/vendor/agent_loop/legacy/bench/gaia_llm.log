@@ -1,8 +1,0 @@
-dataset=/home/ctown-admin/bench_fixtures_real/gaia_dev.jsonl
-bench=N113 gaia
-implementation=memoryfold streaming binary; GAIA protocol; deterministic floor via substring
-mode=live-judge-free
-cases=20 matched=9
-acc=0.450000
-level_1=0/0 level_2=9/20 level_3=0/0
-elapsed_s=22.379

@@ -44,7 +44,7 @@ TLS in front and pass `--behind-tls-proxy`.
   `cd telos-gate-core && cargo test` runs on its own (30 tests: socket-level tests of auth, limits,
   smuggling-shaped requests, timeouts, the receipt-before-answer ordering and fail-closed paths).
 * `src/main.rs` (this crate): the `Decider` over `PolicyEngine` + `DecisionReceipt`.
-  **Written but never compiled**: `telos-policy` depends on `Ptyktos/transport`, which cannot be
+  **Written but never compiled**: `telos-policy` depends on `Webfold/transport`, which cannot be
   fetched without credentials where this was written (`cargo check -p telos-policy` stops at
   "revision ... not found / HTTP 401"). Treat it as unverified until `cargo build -p telos-gate`
   passes in an environment that can fetch it.

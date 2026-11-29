@@ -346,7 +346,7 @@ These are text, not build inputs, except where marked. None is changed here:
 
 ## Port: intent-cli into telos-runtime (the `intent` binary)
 
-`ptyktos intent status|run` (peregrine `src/cmd/intent.rs`) shells out to an
+`webfold intent status|run` (peregrine `src/cmd/intent.rs`) shells out to an
 `intent` binary. That binary was intent-cli, which this step deletes from
 peregrine. It is now the `intent` target of `telos-runtime`. Peregrine finds it
 at run time through `INTENT_BIN` or `PATH` and does not depend on telos at build
@@ -385,7 +385,7 @@ time.
 
 | what | files | reason |
 |---|---|---|
-| `intent-tui` (`ui_cmd*`, the console behind bare `intent` and `intent tui`) | 86 in the crate; 3 routes | The TUI is a separate surface, and `ptyktos intent` needs only `status` and `run`. Owner instruction. |
+| `intent-tui` (`ui_cmd*`, the console behind bare `intent` and `intent tui`) | 86 in the crate; 3 routes | The TUI is a separate surface, and `webfold intent` needs only `status` and `run`. Owner instruction. |
 | `intent-harness` (`harness_cmd`, `intent harness`) | 16 in the crate; 1 route | Not in the owner's list. It had no telos copy, and its only caller was the harness route. Recorded here as a deviation: the route is stubbed. |
 | `intent-context` (`context_cmd`, `intent context`) | 7; 1 route | Not in the owner's list. Same reason as `intent-harness`: no telos copy, one route, stubbed. Deviation. |
 | `tests/` of intent-cli (integration tests) | 43 | The owner asked for bin and library code, so tests are excluded. They also depend on intent-tui, intent-harness, the intent `domains/` layout and recorded runs. Deviation: they can be recovered from `455e5fff`. |
@@ -443,7 +443,7 @@ margin (the autonomous P&L operator on Circle Arc) is not a separate product bes
 telos's, and it ran that gate twice. Step (b) first moved margin in whole (telos#19), then merged it (this change).
 
 Source: `webfold-ai/peregrine-agent` master `121a10e9`, `crates/margin/` (16 crates, 306 files), imported into
-peregrine-agent on 2026-10-23 from `Ptyktos/margin` @ `031339d`. History: `git subtree add` of `git subtree
+peregrine-agent on 2026-10-23 from `Webfold/margin` @ `031339d`. History: `git subtree add` of `git subtree
 split --prefix=crates/margin` (123 commits), plus two commits that bring `margin/` to exactly peregrine-agent
 master (the split misses post-import edits and four files from the history rewrite).
 
@@ -489,7 +489,7 @@ See the numbers in the pull request; they are not repeated here so this file doe
 
 - `margin/apps/marketing` and the Node `margin/apps/evidence-dashboard` are deleted: the marketing site is its own repo
   and the dashboard is the Rust `margin/services/evidence-dashboard`.
-- margin's docs still say `margin-policy`, `crates/margin` and `Ptyktos/...` in places; they are historical
+- margin's docs still say `margin-policy`, `crates/margin` and `Webfold/...` in places; they are historical
   records and were left as written.
 - `margin/rules/jdm/commercial-rules.json` (margin's table, with a `vendor_terms` table the policy engine never
   read) is still there; telos's spend bands live in `telos-policy/src/spend_bands.jdm.json`. Nothing was merged
@@ -543,7 +543,7 @@ decision, not a move, and it is not implied by moving the directory.
 
 The crate names (`headroom-core`, `headroom-simulators`, `headroom-py`) are unchanged by this step: they are the
 component's own names and the files in `headroom/` refer to each other by them. The *repository* naming around them —
-`Ptyktos/…`, `ptyktos-coding-agent`, `memoryfold` — is recorded where it still exists rather than rewritten here, so
+`Webfold/…`, `webfold-coding-agent`, `memoryfold` — is recorded where it still exists rather than rewritten here, so
 that a reader can tell what moved from what was renamed.
 
 ### Verification

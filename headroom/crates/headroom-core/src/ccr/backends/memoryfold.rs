@@ -1,6 +1,6 @@
 //! Memoryfold-backed CCR store — the substrate's own store, no second cache.
 //!
-//! **Ptyktos refactor:** there is no separate CCR cache. The substrate's
+//! **Webfold refactor:** there is no separate CCR cache. The substrate's
 //! store is `memoryfold::MemoryStore` (episodic memory + BM25 + entities +
 //! supersession, all on wirefold's `Table`) and `memoryfold::PyramidStore`
 //! (survey-then-expand zoom levels). This module is a thin adapter that
@@ -10,7 +10,7 @@
 //! Why this (and not in_memory/redis/sqlite/kleis/loro):
 //!
 //! - **memoryfold is the substrate's store** — the same primitives
-//!   ptyktos-coding-agent's `memory_remember` / `memory_recall` use. No
+//!   webfold-coding-agent's `memory_remember` / `memory_recall` use. No
 //!   second cache, no second storage layer, no separate key space.
 //! - **`MemoryStore::add` + `search`** give us exactly put + get-by-hash.
 //!   The record's `source_id` is the content hash; `search_over` on a
@@ -61,7 +61,7 @@ impl MemoryfoldCcrStore {
     }
 
     /// Open with a persisted backing directory. Not a seal/load cycle —
-    /// memoryfold's own persistence rides `.ptyktos/` sangdb or AOF, and
+    /// memoryfold's own persistence rides `.webfold/` iotadb or AOF, and
     /// CCR entries live in the same substrate as the rest of the memory.
     pub fn open(_dir: &Path, _ttl_seconds: u64) -> Result<Self, String> {
         Ok(Self::new())

@@ -1,0 +1,13 @@
+# name = regex (content)   |   path:name = regex (file path)
+home-path = (/home/(ctown|ctown-admin|lucas|clay|agent)\b|/Users/(ctown|clay|lucas|agent)\b)
+private-ip = \b10\.(?:0|1|2|3)\.\d{1,3}\.\d{1,3}\b
+internal-host = (?i)\b[a-z0-9.-]*(twn\.network|twn\.systems|tas\.twn)\b
+old-org-name = (?i)\bptyktos\b
+old-db-name = (?i)\bsangdb\b
+legal-hedge = (?i:not legal advice|\bcounsel\b)|\bUNVERIFIED\b
+path:process-file = (^|/)CLEANROOM[^/]*$
+path:harness-dir = (^|/)\.harness(\.merged)?/
+path:node-modules = (^|/)node_modules/
+path:build-output = (^|/)(\.next|dist-newstyle)/
+path:log-file = \.log$
+path:internal-state = (^|/)\.ptyktos/

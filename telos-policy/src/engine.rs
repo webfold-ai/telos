@@ -120,7 +120,7 @@ pub struct Decision {
     pub policy_versions: PolicyVersions,
     /// 32-byte BLAKE3 content hash of `(allowed, layer, reason, policy_versions)`,
     /// computed by `Decision::with_versions` so the receipt can be byte-verified
-    /// against the Lake proof obligation in `Ptyktos/telos-verify`. The hash
+    /// against the Lake proof obligation in `Webfold/telos-verify`. The hash
     /// is content-addressed: same inputs → same bytes → same hash, on every
     /// machine, every time.
     pub receipt_hash: [u8; 32],
@@ -900,7 +900,7 @@ mod tests {
         assert!(decision.allowed, "expected allow, got: {}", decision.reason);
     }
 
-    /// The coding-agent rules ported from Ptyktos/sondera-coding-agent-hooks (see
+    /// The coding-agent rules ported from Webfold/sondera-coding-agent-hooks (see
     /// `DEFAULT_PERMIT_CEDAR`'s own header) are real, evaluable Cedar — not just
     /// text that happens to parse. Exercised directly against `cedar_policy`
     /// rather than through `PolicyEngine::authorize`/`eval_cedar`, because
@@ -1111,10 +1111,10 @@ mod tests {
         // The benign counterparts — all should still be allowed.
         let allow_cmds = [
             "git status",
-            "cargo build -p ptyktos 2>&1 | tee /home/ctown/projects/.agent-work/scratch/ptyktos-events-tail/build.log",
-            "nohup cargo build -p ptyktos > /home/ctown/projects/.agent-work/scratch/x.log 2>&1 &",
-            "cp Cargo.toml /home/ctown/projects/.agent-work/scratch/c.bak",
-            "echo stuff > /home/ctown/projects/.agent-work/scratch/x.log",
+            "cargo build -p ptyktos 2>&1 | tee /home/user/projects/.agent-work/scratch/ptyktos-events-tail/build.log",
+            "nohup cargo build -p ptyktos > /home/user/projects/.agent-work/scratch/x.log 2>&1 &",
+            "cp Cargo.toml /home/user/projects/.agent-work/scratch/c.bak",
+            "echo stuff > /home/user/projects/.agent-work/scratch/x.log",
         ];
         for cmd in allow_cmds {
             let (req, ents) = build_shell_request(cmd);
@@ -1126,9 +1126,9 @@ mod tests {
             );
         }
         for path in [
-            "/home/ctown/projects/.agent-work/scratch/ptyktos-events-tail/build.log",
-            "/home/ctown/projects/.agent-work/scratch/ptyktos-events-tail/c.bak",
-            "/home/ctown/projects/telos/telos-policy/Cargo.toml",
+            "/home/user/projects/.agent-work/scratch/ptyktos-events-tail/build.log",
+            "/home/user/projects/.agent-work/scratch/ptyktos-events-tail/c.bak",
+            "/home/user/projects/telos/telos-policy/Cargo.toml",
         ] {
             let (req, ents) = build_file_request("file_write", path);
             let ans = Authorizer::new().is_authorized(&req, &policies, &ents);
@@ -1232,7 +1232,7 @@ mod tests {
     /// THE gap this closes: `authorize_tool_call` is the real, PUBLIC caller path -- not another
     /// bespoke `cedar_policy::Authorizer` call built by the test like the two tests above (those
     /// proved the ported CONTENT was correct; this proves the wiring a real caller like
-    /// ptyktos-coding-agent's gate.rs would actually use is correct too).
+    /// webfold-coding-agent's gate.rs would actually use is correct too).
     #[test]
     fn authorize_tool_call_denies_a_real_rm_rf_and_allows_a_benign_command() {
         let engine = PolicyEngine::from_sources(DEFAULT_PERMIT_CEDAR, UNLIMITED_JDM).unwrap();

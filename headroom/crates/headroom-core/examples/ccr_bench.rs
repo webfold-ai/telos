@@ -50,5 +50,5 @@ fn main() {
     println!("    read : {:>10.2?} ({} ops, {} hits)", read_elapsed, N_ENTRIES * WRITES_PER_ENTRY, hits);
     println!();
     println!("The memoryfold store IS the substrate's store — same primitives as");
-    println!("ptyktos-coding-agent's memory_remember / memory_recall, no second cache.");
+    println!("webfold-coding-agent's memory_remember / memory_recall, no second cache.");
 }

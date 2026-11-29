@@ -9,7 +9,7 @@
 //! - `gate.rs`: `SOLVENT system model` §Pricing algebra (line 91) + §Spend constraints (lines 199–220)
 //! - `agent.rs`: `SOLVENT system model` §State machine (collect-before-fulfilment, line 47),
 //!   §Cash and accounting (bootstrap as capital, line 147), §Failure semantics (line 261)
-//! - `receipt.rs`: `packages/schemas/decision-receipt.schema.json`; policy fields null per plan §2
+//! - `receipt.rs`: `telos-receipt/schemas/decision-receipt.schema.json`; policy fields null per plan §2
 //! - `cycle.rs`: plan §5 cycle alignment
 
 pub mod agent;

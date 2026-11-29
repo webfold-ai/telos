@@ -1,5 +1,5 @@
 //! The seven ledger invariants, written FIRST (they fail until src/ lands).
-//! Mirrors services/ledger/README.md and packages/schemas/economic-event.schema.json.
+//! Mirrors services/ledger/README.md and telos-receipt/schemas/economic-event.schema.json.
 
 use margin_ledger::{Dec, Event, EventType, Ledger, LedgerError, Realization};
 
