@@ -1,1 +1,0 @@
-../../../_shared/references/flow-patterns/void.md

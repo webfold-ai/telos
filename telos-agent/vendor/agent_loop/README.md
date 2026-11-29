@@ -1,7 +1,7 @@
 # agent-loop
 
 The reusable core of a Rust agent's decision-and-execution loop — extracted
-2026-09-21 from `github.com/Ptyktos/syndesi`'s real, production agent loop
+2026-09-21 from `syndesi`'s real, production agent loop
 (TIM-SPEC.md T9, see `github.com/Ptyktos/conduit`'s `TIM-SPEC.md`).
 
 This repo used to hold a different, unrelated experiment: a hand-written
@@ -31,7 +31,7 @@ experiment, not a foundation this crate builds on. See `legacy/SUPERSEDED.md`.
 
 ## Who uses this
 
-`github.com/Ptyktos/syndesi` depends on this crate for its turn-planning and
+`syndesi` depends on this crate for its turn-planning and
 tool-dispatch orchestration (its `Gate`/`Guardrail`/Telos stack implements
 `PolicyGate`; its TUI `State` implements `ToolLoopHost` via a small adapter).
 T10 (a `telos`/`conduit`-native host) is the next intended consumer of the

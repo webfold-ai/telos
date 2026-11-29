@@ -6,7 +6,6 @@ where they sat as loose `.md` files.
 
 | document | what it is |
 |---|---|
-| [WEBFOLD-ECOSYSTEM.md](WEBFOLD-ECOSYSTEM.md) | the substrate inventory: every repository, what it is, whether it is active (a snapshot from 2026-09-28, with the repository identities updated since) |
 | [META-IMPROVEMENT-CONDITIONS.md](META-IMPROVEMENT-CONDITIONS.md) | the meta-improvements, with the condition each one needs |
 | [RESEARCH-AGENT-TECHNIQUES.md](RESEARCH-AGENT-TECHNIQUES.md) | the twelve standard technique categories, mapped onto this stack |
 | [SYNTHESIS-SWOT.md](SYNTHESIS-SWOT.md) | syndesi vs oh-my-pi vs peregrine-agent |

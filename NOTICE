@@ -6,7 +6,7 @@ Licensed under the Apache License, Version 2.0 (see LICENSE).
 This is a preview build of research code. It is not published to crates.io.
 
 This repository vendors third-party source:
-- telos-policy/vendor/prism (juspay/hyperswitch-prism, Apache-2.0): kept for design reference; not linked.
+- juspay/hyperswitch-prism (Apache-2.0) was vendored for reference, was never linked, and has been removed from the tree.
 - 63 Cedar rules in telos-policy/policies/cedar/default-permit.cedar are adapted from
   sondera-ai/sondera-coding-agent-hooks (MIT, Copyright (c) 2026 Sondera, Inc.).
 - telos-agent/vendor/agent_loop is extracted from the owner's own earlier agent loop.

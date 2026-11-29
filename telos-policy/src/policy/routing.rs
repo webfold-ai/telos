@@ -1,13 +1,5 @@
 //! Native gateway-status routing after authorization, with PSP calls over
 //! the Webfold `transport::http_client` kernel.
-//!
-//! The `vendor/prism/` reference copy of hyperswitch-prism (Apache-2.0, ~85MB,
-//! 30+ workspace crates, pulls in reqwest+tonic+uniffi) is kept for design
-//! parity but not path-deped — its dependency tree would conflict with the
-//! Webfold transport path used here.
-//! `execute_psp` here uses the substrate `transport::http_client` instead,
-//! giving us the same PSP-call shape (request → authorize → response) without
-//! the substrate violation.
 use super::gsm::{lookup_from_error_info, GsmErrorInfo, GsmInfo, GsmLookup};
 use crate::{ActionProposal, AgentContext, Decision, PolicyEngine};
 use transport::http_client::Client as HttpClient;

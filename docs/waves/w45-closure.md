@@ -12,7 +12,7 @@ Evidence — not normative. Brief: `docs/waves/w45-context-plane.md`. Inventory:
 | `c2b174a` | rustfmt; `md-5` 0.10.6 locked for `intent-context` |
 | `33fc4c7` | advisory live `memoryfold-mcp` round-trip test (skips with a printed reason when the binary is absent) |
 
-PR: https://github.com/Ptyktos/intent/pull/2 (draft).
+PR: intent (private) (draft).
 
 ## Deliverable status against the owner order
 

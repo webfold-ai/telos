@@ -145,4 +145,4 @@ The proof sequence is: approved operating records → frozen baseline → bounde
 - `services/planner/src/lib.rs` — cost-overrun estimate, reserve and positive-return checks.
 - `crates/adapters/src/treasury.rs` — tenant-level bootstrap and earned budget fields.
 - `apps/control-plane/src/plane.rs` — execution, ledger and receipt path; Telos receipt persistence is best effort.
-- Webfold benchmark boundaries: [Webfold investor primer](https://github.com/Ptyktos/web-agents-marketing/blob/main/docs/INVESTOR-PRIMER-WEBFOLD.md).
+- Webfold benchmark boundaries: [Webfold investor primer](web-agents-marketing (private)).
