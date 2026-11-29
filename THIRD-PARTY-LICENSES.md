@@ -7,7 +7,6 @@ too little free disk to resolve them. Run `cargo metadata` and `cargo deny check
 
 Known from the manifests and `vendor/SOURCES.md`:
 
-- `telos-policy/vendor/prism`: Apache-2.0 (juspay/hyperswitch-prism); has its own `LICENSE`. Kept for design reference, not linked.
 - `telos-policy/vendor/decision-engine/crates/gsm`: manifest declares Apache-2.0; the upstream repository (juspay/decision-engine) is AGPL-3.0 and ships no separate LICENSE for the crate. **Counsel review needed.**
 - `telos-agent/vendor/agent_loop`: extracted from the owner's own agent loop (see `docs/LINEAGE.md`).
 - Direct crates.io dependencies are declared in the member `Cargo.toml` files and were not resolved.

@@ -1,6 +1,6 @@
 //! agent-loop — the reusable core of a Rust agent's decision-and-execution loop.
 //!
-//! Extracted 2026-09-21 from `github.com/Ptyktos/syndesi` (see
+//! Extracted 2026-09-21 from `syndesi` (see
 //! `github.com/Ptyktos/conduit`'s `TIM-SPEC.md`, Part 4.6 T9) — the real,
 //! production Rust agent loop this ecosystem runs day to day, not the
 //! bare-metal ELF experiment this repo used to be (see `legacy/`, kept for

@@ -193,7 +193,7 @@ receipts for every accepted change.
   inspected (`lucas/apeiron`, remote `gitlab.tas.twn.network:lucas/apeiron.git`) ships **MPL-2.0**
   in its own `LICENSE` and `Cargo.toml` — file-level copyleft, direct linking permitted. The stale
   GPL-3.0 note in this repo's root `Cargo.toml` is corrected. The `FSL-1.1-ALv2` claim for
-  `github.com/Ptyktos/apeiron` (carried by origin/main's `docs/LINEAGE.md`) is unverified against
+  `apeiron` (carried by origin/main's `docs/LINEAGE.md`) is unverified against
   any checkout here and MUST NOT be relied on until that remote is confirmed; `docs/LINEAGE.md`
   records both facts.
 - 2026-10-05 — **A durable objective controller governs the work (owner; escalated architecture
