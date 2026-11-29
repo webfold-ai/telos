@@ -35,12 +35,14 @@ A prediction must carry the trained index/name pair and a finite probability in 
 Enable the feature explicitly for its real consumer gates:
 
 ```sh
-cargo test -p headroom-core --features auto-decide --lib --test auto_importance_consumer --locked
-cargo test -p headroom-core --no-default-features --features auto-decide --lib --test auto_importance_consumer --locked
+cargo test -p headroom-core --no-default-features --features auto-decide --lib --locked signals::auto_unit_tier::tests
+cargo test -p headroom-core --no-default-features --features auto-decide --test auto_importance_consumer --locked
+cargo test -p headroom-core --features auto-decide --lib --locked signals::auto_unit_tier::tests
+cargo test -p headroom-core --features auto-decide --test auto_importance_consumer --locked
 cargo check -p headroom-py --features auto-decide,extension-module --locked
 ```
 
-The first gate retains the normal default features; the second isolates the minimal AUTO feature closure. The binding gate checks the actual downstream feature forwarding and extension linking, including its C shim. These commands require compiler admission and have not run in this source checkpoint. The existing Python keyword API is unchanged; forwarding the feature is not a claim that a Python AUTO model interface was added.
+The first pair isolates the minimal AUTO closure; the second retains the normal default ML features. The binding check covers downstream feature forwarding and the extension configuration, including its C build script; final wheel linking and Python import still need the existing packaging procedure. These commands require a repaired, delivered lock graph and compiler admission and have not run in this source checkpoint. The existing Python keyword API is unchanged; forwarding the feature is not a claim that a Python AUTO model interface was added.
 
 ## What does NOT live here
 
