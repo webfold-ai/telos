@@ -1,5 +1,5 @@
 //! Decision receipt types + canonical keccak256 hashing, per
-//! packages/schemas/decision-receipt.schema.json (snake_case).
+//! telos-receipt/schemas/decision-receipt.schema.json (snake_case).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

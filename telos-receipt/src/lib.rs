@@ -1,7 +1,7 @@
 //! telos-receipt — the canonical `DecisionReceipt` shape (moved from
 //! margin's `apps/control-plane/src/receipt.rs`, the one of margin's three
 //! non-identical receipt implementations that already matched
-//! `packages/schemas/decision-receipt.schema.json` field-for-field), plus
+//! `schemas/decision-receipt.schema.json (telos-receipt)` field-for-field), plus
 //! persistence through the crate's own `ReceiptStore` trait.
 
 pub mod persist;
@@ -25,7 +25,7 @@ mod schema_tests {
     use uuid::Uuid;
 
     /// Phase 1 DoD: "DecisionReceipt MUST validate against
-    /// packages/schemas/decision-receipt.schema.json ... verified by a test
+    /// schemas/decision-receipt.schema.json (telos-receipt) ... verified by a test
     /// validating a constructed receipt against the schema with a
     /// JSON-schema validator."
     #[test]

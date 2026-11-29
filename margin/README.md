@@ -63,7 +63,7 @@ Margin does not play with synthetic mock data or toy invoice scripts. **Margin a
 /services/capability-gateway # tool adapters behind capability contracts
 /services/arc-adapter      # Circle wallets, x402, contracts, USDC transfers
 /packages/contracts        # JSON Schema contracts for every boundary
-/packages/schemas          # canonical data model (event/action/receipt)
+(schemas live in telos-receipt/schemas and telos-policy/schemas)
 /packages/evals            # offline + online evals
 /packages/sdk
 /infra

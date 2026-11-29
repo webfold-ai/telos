@@ -29,5 +29,5 @@ services/ledger/
   tests/invariants.rs # the seven invariants above as property tests
 ```
 
-Schemas: `packages/schemas/economic-event.schema.json` (the event) and
-`decision-receipt.schema.json` (the action record both sides of the ledger).
+Schemas: `telos-receipt/schemas/economic-event.schema.json` (the event) and
+`telos-receipt/schemas/decision-receipt.schema.json` (the action record both sides of the ledger).

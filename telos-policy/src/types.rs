@@ -1,5 +1,5 @@
 //! Shared types: capabilities, principals, proposals, decisions.
-//! Mirrors packages/schemas/action-proposal.schema.json (margin's schema).
+//! Mirrors telos-policy/schemas/action-proposal.schema.json.
 
 use crate::dec::Dec;
 

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://ptyktos.github.io/margin/schemas/action-proposal.json",
+  "$id": "https://webfold.github.io/telos/schemas/action-proposal.json",
   "title": "ActionProposal",
   "type": "object",
   "additionalProperties": false,

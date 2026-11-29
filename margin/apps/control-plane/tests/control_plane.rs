@@ -8,7 +8,7 @@
 //!   * tool success ≠ verification — an execution is only Accepted after the
 //!     executor's external reference is independently confirmed;
 //!   * every executed action emits a decision receipt that conforms to
-//!     packages/schemas/decision-receipt.schema.json (keccak256 canonical hash);
+//!     telos-receipt/schemas/decision-receipt.schema.json (keccak256 canonical hash);
 //!   * rerunning the same action id is idempotent: no double execution,
 //!     no double ledger posting, same receipt.
 

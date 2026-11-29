@@ -1,5 +1,5 @@
 //! Decision receipt types + canonical keccak256 hashing, per
-//! packages/schemas/decision-receipt.schema.json (snake_case). Moved
+//! schemas/decision-receipt.schema.json (telos-receipt) (snake_case). Moved
 //! verbatim from margin's apps/control-plane/src/receipt.rs — this was
 //! already the one shape, of margin's three non-identical receipt
 //! implementations, that matched the schema field-for-field.
