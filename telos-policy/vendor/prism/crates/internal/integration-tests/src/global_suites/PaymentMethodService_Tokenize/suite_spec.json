@@ -1,8 +1,0 @@
-{
-  "suite": "PaymentMethodService/Tokenize",
-  "suite_type": "dependent",
-  "depends_on": [
-    "CustomerService/Create"
-  ],
-  "strict_dependencies": false
-}

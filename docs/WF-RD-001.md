@@ -1,6 +1,6 @@
 # TeloS and the WF-RD-001 completion gate
 
-**Status:** proposed. **Process:** [WF-RD-001](https://github.com/webfold-ai/monoid-train-benchmarks/blob/1a5e5f9/docs/PROCESS-WF-RD-001.md).
+**Status:** proposed. **Process:** [WF-RD-001](monoid-train-benchmarks (private)).
 
 TeloS decides whether an agent's claim becomes a marked-done event (`README.md`). WF-RD-001 defines
 what a gate decision is and what evidence it needs. This document says how the two meet. It does not

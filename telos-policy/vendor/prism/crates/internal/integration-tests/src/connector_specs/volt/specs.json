@@ -1,9 +1,0 @@
-{
-  "connector": "volt",
-  "supported_suites": [
-    "PaymentService/Authorize",
-    "PaymentService/Get",
-    "PaymentService/Refund",
-    "MerchantAuthenticationService/CreateServerAuthenticationToken"
-  ]
-}
