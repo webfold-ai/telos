@@ -39,7 +39,10 @@ members = [
     "margin/tools/feedgen",
 ]
 # telos-gate-core is standalone (own [workspace]) so it builds and tests without resolving this one.
-exclude = ["telos-policy/vendor/**", "telos-agent/vendor/**", "telos-gate-core"]
+# headroom/ is the memory/compression subsystem, moved in from peregrine-agent (MIGRATION.md step (c)). It keeps its
+# own [workspace] table and its own Cargo.lock, the same pattern telos-gate-core and the two vendored trees use, so
+# its maturin-built Python extension never enters this workspace's dependency graph.
+exclude = ["telos-policy/vendor/**", "telos-agent/vendor/**", "telos-gate-core", "headroom"]
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
