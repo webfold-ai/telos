@@ -1,6 +1,6 @@
 # Margin Capability Inventory
 
-> Autonomous P&L agent for MSP economics. Built at `/home/hermes/projects/margin`.
+> Autonomous P&L agent for MSP economics. Built at `/home/user/projects/margin`.
 > Read-only audit — no cargo, no code writes.
 > Repo: Rust workspace (2026-09-15).
 > Stack: Arc testnet (USDC) · Circle CLI · Cedar (default-deny) · GoRules ZEN JDM · rust_decimal
@@ -31,7 +31,7 @@ Capabilities are organized into **6 categories**:
 
 **File:** `services/arc-adapter/src/lib.rs` (and `circle_cli.rs`)
 
-**What it does:** Drives the Circle Agent Wallet via Circle CLI (`/home/hermes/.npm-global/bin/circle`), executes USDC transfers, verifies on-chain settlement, and converts Arc transaction results into ledger events. This is the **only service that signs or broadcasts transactions**.
+**What it does:** Drives the Circle Agent Wallet via Circle CLI (`/home/user/.npm-global/bin/circle`), executes USDC transfers, verifies on-chain settlement, and converts Arc transaction results into ledger events. This is the **only service that signs or broadcasts transactions**.
 
 **External calls:**
 - Circle CLI (`circle wallets`, `circle transfer`, `circle transaction`)

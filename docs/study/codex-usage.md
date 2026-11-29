@@ -3,7 +3,7 @@
 > Evidence — not normative (`docs/RFC-KEYWORDS.md` §4).
 
 Evidence, not normative (`docs/RFC-KEYWORDS.md` §4). Extracted 2026-09-25 from
-`/home/socol/Workspace/codex/codex-rs` with file:line. Feeds `docs/DIAGNOSTICS.md` §6.
+`/home/user/Workspace/codex/codex-rs` with file:line. Feeds `docs/DIAGNOSTICS.md` §6.
 
 ## 1. Token usage
 - `protocol/src/protocol.rs:2238` `struct TokenUsage { input_tokens, cached_input_tokens, cache_write_input_tokens, output_tokens, reasoning_output_tokens, total_tokens, codex_rollout_budget_units }`.

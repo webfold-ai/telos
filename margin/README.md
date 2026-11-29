@@ -14,7 +14,7 @@
 > Not migrated: `Ptyktos/margin-site` (the marketing site) stays its own repo. Three unmerged branches
 > of the old repo (`feat/phase1-events-wiring` 8ff07c9, `yokoszn/agent-observability-stack` 45e58c8,
 > `yokoszn/agent-scratch-gitignore` 6b34e48) were not part of `main` and are not imported.
-> Original paths inside this README and the docs (`/home/hermes/projects/margin`, "this repo") are
+> Original paths inside this README and the docs (`/home/user/projects/margin`, "this repo") are
 > left verbatim as historical record.
 
 # Margin — Autonomous P&L Business Operator on Circle Arc

@@ -58,7 +58,7 @@ function out of the extraction: only `crate::cores::*` is translated.)
 The pipeline was re-run at `main` (`ff5e48d`) against the W15b worktree:
 
 ```sh
-bash proof/tools/extract.sh /home/socol/.cache/intent-worktrees/wt-w15b
+bash proof/tools/extract.sh /home/user/.cache/intent-worktrees/wt-w15b
 # == charon: extract crate::cores from <worktree>
 # charon cargo --preset=aeneas --dest proof/tools --start-from 'crate::cores' -- -p intent-core
 # == aeneas: intent_core.llbc -> Lean

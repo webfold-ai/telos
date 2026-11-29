@@ -2,7 +2,7 @@
 
 Evidence — not normative. Brief: `docs/waves/w45-context-plane.md`. Inventory:
 `docs/waves/w45-context-plane-inventory.md`. Parent: Operately task
-`context-plane-reconcile-HG42rsyx9uztkEq92ShG7w`.
+`<task-id>`.
 
 ## Merged work on `yokoszn/context-plane`
 
@@ -31,7 +31,7 @@ PR: https://github.com/Ptyktos/intent/pull/2 (draft).
 Branch under test: `yokoszn/w45-main-based` (W45 rebased on `main`; the stacked base
 37e232d cannot compile `intent-cli`: `fleet_cmd.rs:103` imports
 `intent_runtime::fleet::{check, Verdict}`, which exists on `main` only via `fold`).
-Binary: `CARGO_TARGET_DIR=/home/ctown/.cache/cargo-target-context-plane`, `debug/intent`.
+Binary: `CARGO_TARGET_DIR=/home/user/.cache/cargo-target-context-plane`, `debug/intent`.
 
 ### Gate
 
@@ -56,7 +56,7 @@ Set: snap-research/locomo `data/locomo10.json`, sha256
 benchmark, NOT synthetic, and not used for any tuning: the arms differ only in `PackPolicy`.
 
 ```text
-$ intent context eval --locomo /home/ctown/.cache/locomo/locomo10.json --store-dir <fresh>
+$ intent context eval --locomo /home/user/.cache/locomo/locomo10.json --store-dir <fresh>
 baseline_fixed_top8   recall 0.4998  items  8.00  tokens 331.5  ms/pack  8.7
 headroom_sized        recall 0.5947  items 23.89  tokens 966.3  ms/pack 59.4
 unsized_pool_control  recall 0.5947  items 23.89  tokens 966.3  ms/pack  8.8
@@ -73,7 +73,7 @@ re-registration against a measured pool before the pruning claim can be made.
 ### Live runtimes
 
 Pi, print mode, project-local extension (the repo adapter copied verbatim, cwd
-`/home/ctown/.cache/w45-pi-proj`, `INTENT_HARNESS_BIN` = the built binary):
+`/home/user/.cache/w45-pi-proj`, `INTENT_HARNESS_BIN` = the built binary):
 
 ```text
 $ pi -ne -e ./.pi/extensions/w45-context/index.ts -p --tools "" "<ask about the pack>"
@@ -81,7 +81,7 @@ W45-PROBE before_agent_start injected_pack=true pack_bytes=4790
 [memory fleet] Orca CLI gotchas: `orca-ide` (never bare `orca`).   <- the model quoting the pack
 ```
 
-Claude Code, project `UserPromptSubmit` hook in `/home/ctown/.cache/w45-claude-proj/.claude/settings.json`
+Claude Code, project `UserPromptSubmit` hook in `/home/user/.cache/w45-claude-proj/.claude/settings.json`
 pointing at `intent context --hook claude-code`:
 
 ```text
@@ -95,7 +95,7 @@ above uses a project-scoped registration.
 ## Negative controls
 
 Five source mutations, each run through the scoped suite, source restored afterwards
-(`/home/ctown/.cache/w45-m{1..5}-*.log`):
+(`/home/user/.cache/w45-m{1..5}-*.log`):
 
 | # | Mutation | Red test |
 |---|---|---|
