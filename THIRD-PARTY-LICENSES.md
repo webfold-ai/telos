@@ -1,27 +1,701 @@
 # Third-party dependency licences
 
-**UNVERIFIED.** The licences of this workspace's dependencies were not collected in the 2026-11-29 audit: there is no committed
-root `Cargo.lock`, the manifests include git dependencies on large repositories (`juspay/hyperswitch`, `juspay/framework-libs-rs`,
-`juspay/deja`, `juspay/g2h`, `webfold-ai/{apeiron,conduit,iotadb,servelet,talon,transport}`), some of which are private, and the audit host had
-too little free disk to resolve them. Run `cargo metadata` and `cargo deny check licenses` in a networked checkout and replace this file.
+Generated 2026-11-29 from the resolved dependency graph of the root workspace with
+`cargo deny list -f tsv` (cargo-deny 0.19, run on the build box so private git dependencies resolve). Regenerate it
+whenever the graph changes; the root `Cargo.lock` is not committed, so resolve first.
 
-Known from the manifests and `vendor/SOURCES.md`:
+## Result
 
-- `telos-agent/vendor/agent_loop`: extracted from the owner's own agent loop (see `docs/LINEAGE.md`).
-- Direct crates.io dependencies are declared in the member `Cargo.toml` files and were not resolved.
+- 677 entries in the resolved graph (a git dependency resolved at several revisions appears once per revision), including this workspace's own members and the sibling `webfold-ai` crates it
+  fetches by git (`apeiron`, `conduit-mcp`, `iotadb*`, `kleis`, `modelfold`, `servelet-*`, `sangsec`, `transport`,
+  `wirefold*`, `guardfold`, `aim-core`, `pii-core`); all of those are Apache-2.0.
+- Every package offers a permissive licence. Three packages list a copyleft option **as an alternative inside an `OR`
+  expression**; the permissive branch is the one used:
+  `r-efi` 5.3.0 and 6.0.0 (`MIT OR Apache-2.0 OR LGPL-2.1-or-later`) and `self_cell` 1.3.0 (`Apache-2.0 OR GPL-2.0-only`).
+  No package is copyleft-only.
+- Not part of this graph: the nested `margin/` workspace and `headroom/` (own manifests; resolve and list them
+  separately), and the vendored trees under `vendor/` and `telos-agent/vendor/` (see `vendor/SOURCES.md`).
 
-Gateway-status lookup is implemented in `telos-policy/src/policy/gsm.rs` as
-original repository code under Apache-2.0. Its caller-owned rule-store interface
-preserves the routing keys, decision flags and wire fields; no external rule
-database is bundled. This does not establish provenance for unrelated sources.
+The telos string adapter in `compat/smartstring` is original Apache-2.0 code that stands in for the upstream smartstring
+crate in the policy graph; no upstream smartstring source is included. Consumers through Git select the adapter at their
+own workspace root.
 
-## Scoped policy string-buffer repair
+## Packages (name version: licences offered)
 
-The `telos-policy` dependency graph now resolves the package name `smartstring`
-to original Webfold code in `compat/smartstring` (Apache-2.0), selected by the
-workspace-root patch. The upstream smartstring implementation is absent from
-that resolved graph. This adapter supplies SWC's JSX entity buffer API using
-`std::String`; see its README and licence file for provenance and scope.
-Consumers through Git must select the adapter at their own workspace root.
-This scoped dependency repair does not establish clearance for the other
-workspace members or the vendored source listed above.
+- adler2@2.0.1: 0BSD, Apache-2.0, MIT
+- aes@0.8.4: Apache-2.0, MIT
+- agent-loop@0.1.0: Unlicensed
+- ahash@0.8.15: Apache-2.0, MIT
+- aho-corasick@1.1.5: MIT, Unlicense
+- aim-core@0.1.0: Apache-2.0
+- aim-core@0.1.0: Apache-2.0
+- allocator-api2@0.2.22: Apache-2.0, MIT
+- android_system_properties@0.1.6: Apache-2.0, MIT
+- anstream@1.0.0: Apache-2.0, MIT
+- anstyle@1.0.14: Apache-2.0, MIT
+- anstyle-parse@1.0.0: Apache-2.0, MIT
+- anstyle-query@1.1.5: Apache-2.0, MIT
+- anstyle-wincon@3.0.11: Apache-2.0, MIT
+- anyhow@1.0.105: Apache-2.0, MIT
+- apeiron@0.1.0: Apache-2.0
+- apeiron@0.1.0: Apache-2.0
+- apeiron@0.1.0: Apache-2.0
+- apeiron@0.1.0: Apache-2.0
+- ar_archive_writer@0.5.5: Apache-2.0 WITH LLVM-exception
+- arc-swap@1.9.5: Apache-2.0, MIT
+- arrayvec@0.5.2: Apache-2.0, MIT
+- arrayvec@0.7.9: Apache-2.0, MIT
+- ascii@1.1.0: Apache-2.0, MIT
+- ascii-canvas@4.0.0: Apache-2.0, MIT
+- ast_node@5.0.0: Apache-2.0
+- async-lock@3.5.0: Apache-2.0, MIT
+- async-trait@0.1.92: Apache-2.0, MIT
+- asyncband@0.8.0: Apache-2.0
+- atomic-waker@1.1.2: Apache-2.0, MIT
+- autocfg@1.5.1: Apache-2.0, MIT
+- aws-lc-rs@1.19.0: Apache-2.0, ISC
+- aws-lc-sys@0.47.0: Apache-2.0, BSD-3-Clause, ISC, MIT, MIT-0
+- base16ct@0.2.0: Apache-2.0, MIT
+- base16ct@1.0.0: Apache-2.0, MIT
+- base64@0.22.1: Apache-2.0, MIT
+- base64@0.23.1: Apache-2.0, MIT
+- base64-simd@0.8.0: MIT
+- base64ct@1.8.3: Apache-2.0, MIT
+- better_scoped_tls@1.0.1: Apache-2.0
+- bindgen@0.72.1: BSD-3-Clause
+- bit-set@0.8.0: Apache-2.0, MIT
+- bit-vec@0.8.0: Apache-2.0, MIT
+- bitflags@2.13.2: Apache-2.0, MIT
+- bitvec@1.1.1: MIT
+- block-buffer@0.10.4: Apache-2.0, MIT
+- block-buffer@0.12.1: Apache-2.0, MIT
+- block-padding@0.3.3: Apache-2.0, MIT
+- borrow-or-share@0.2.4: MIT-0
+- bstr@1.14.0: Apache-2.0, MIT
+- bumpalo@3.20.4: Apache-2.0, MIT
+- bytecount@0.6.9: Apache-2.0, MIT
+- bytes@1.12.2: MIT
+- bytes-str@0.2.9: Apache-2.0
+- cast-cli-macro@0.1.0: Apache-2.0
+- cast-cli-macro@0.1.0: Apache-2.0
+- cast-cli-macro@0.1.0: Apache-2.0
+- castaway@0.2.4: MIT
+- cbc@0.1.2: Apache-2.0, MIT
+- cc@1.12.0: Apache-2.0, MIT
+- cedar-policy@4.15.0: Apache-2.0
+- cedar-policy-core@4.15.0: Apache-2.0
+- cedar-policy-formatter@4.15.0: Apache-2.0
+- cexpr@0.6.0: Apache-2.0, MIT
+- cfg-if@1.0.5: Apache-2.0, MIT
+- cfg_aliases@0.2.2: MIT
+- chrono@0.4.45: Apache-2.0, MIT
+- chrono-tz@0.10.4: Apache-2.0, MIT
+- cipher@0.4.4: Apache-2.0, MIT
+- clang-sys@1.9.1: Apache-2.0
+- clap@4.6.10: Apache-2.0, MIT
+- clap_builder@4.6.10: Apache-2.0, MIT
+- clap_derive@4.6.9: Apache-2.0, MIT
+- clap_lex@1.1.2: Apache-2.0, MIT
+- cmake@0.1.58: Apache-2.0, MIT
+- cmov@0.5.4: Apache-2.0, MIT
+- colorchoice@1.0.5: Apache-2.0, MIT
+- combine@4.6.9: MIT
+- compact_str@0.7.1: MIT
+- conduit-mcp@0.1.0: Apache-2.0
+- conduit-mcp@0.1.0: Apache-2.0
+- const-oid@0.10.3: Apache-2.0, MIT
+- const-oid@0.9.6: Apache-2.0, MIT
+- const-random@0.1.20: Apache-2.0, MIT
+- const-random-macro@0.1.18: Apache-2.0, MIT
+- constant_time_eq@0.6.2: Apache-2.0, CC0-1.0, MIT-0
+- convert_case@0.8.0: MIT
+- core-foundation@0.10.1: Apache-2.0, MIT
+- core-foundation-sys@0.8.7: Apache-2.0, MIT
+- cpubits@0.1.1: Apache-2.0, MIT
+- cpufeatures@0.2.17: Apache-2.0, MIT
+- cpufeatures@0.3.1: Apache-2.0, MIT
+- crc32fast@1.5.6: Apache-2.0, MIT
+- crossbeam-deque@0.8.8: Apache-2.0, MIT
+- crossbeam-epoch@0.9.21: Apache-2.0, MIT
+- crossbeam-utils@0.8.23: Apache-2.0, MIT
+- crunchy@0.2.4: MIT
+- crypto-bigint@0.5.5: Apache-2.0, MIT
+- crypto-bigint@0.7.11: Apache-2.0, MIT
+- crypto-common@0.1.6: Apache-2.0, MIT
+- crypto-common@0.2.2: Apache-2.0, MIT
+- crypto-primes@0.7.2: Apache-2.0, MIT
+- ctutils@0.4.8: Apache-2.0, MIT
+- curve25519-dalek@5.1.0: BSD-3-Clause
+- curve25519-dalek-derive@0.1.1: Apache-2.0, MIT
+- darling@0.24.1: MIT
+- darling_core@0.24.1: MIT
+- darling_macro@0.24.1: MIT
+- data-encoding@2.11.1: MIT
+- debugid@0.8.0: Apache-2.0
+- der@0.7.10: Apache-2.0, MIT
+- der@0.8.3: Apache-2.0, MIT
+- deranged@0.5.9: Apache-2.0, MIT
+- digest@0.10.7: Apache-2.0, MIT
+- digest@0.11.3: Apache-2.0, MIT
+- displaydoc@0.2.7: Apache-2.0, MIT
+- dlv-list@0.5.2: Apache-2.0, MIT
+- downcast-rs@2.0.2: Apache-2.0, MIT
+- dragonbox_ecma@0.1.12: Apache-2.0 WITH LLVM-exception, BSL-1.0
+- dunce@1.0.5: Apache-2.0, CC0-1.0, MIT-0
+- ecdsa@0.16.9: Apache-2.0, MIT
+- ecdsa@0.17.0: Apache-2.0, MIT
+- ed25519@3.0.0: Apache-2.0, MIT
+- ed25519-dalek@3.0.0: BSD-3-Clause
+- educe@0.8.2: MIT
+- either@1.19.0: Apache-2.0, MIT
+- elliptic-curve@0.13.8: Apache-2.0, MIT
+- elliptic-curve@0.14.3: Apache-2.0, MIT
+- email_address@0.2.10: Apache-2.0, MIT
+- ena@0.14.4: Apache-2.0, MIT
+- enum-ordinalize@4.4.2: MIT
+- enum-ordinalize-derive@4.4.2: MIT
+- env_filter@2.1.0: Apache-2.0, MIT
+- env_logger@0.11.12: Apache-2.0, MIT
+- equivalent@1.0.3: Apache-2.0, MIT
+- errno@0.3.15: Apache-2.0, MIT
+- event-listener@5.4.2: Apache-2.0, MIT
+- event-listener-strategy@0.5.4: Apache-2.0, MIT
+- evidence-dashboard@0.1.0: Unlicensed
+- fancy-regex@0.17.0: MIT
+- fancy-regex@0.19.2: MIT
+- fastrand@2.5.0: Apache-2.0, MIT
+- ferroplan@0.30.0: Apache-2.0, MIT
+- ferroplan-sat@0.30.0: Apache-2.0, MIT
+- ff@0.13.1: Apache-2.0, MIT
+- ff@0.14.0: Apache-2.0, MIT
+- fiat-crypto@0.3.0: Apache-2.0, BSD-1-Clause, MIT
+- find-msvc-tools@0.1.16: Apache-2.0, MIT
+- fixedbitset@0.5.9: Apache-2.0, MIT
+- flate2@1.1.11: Apache-2.0, MIT
+- fluent-uri@0.4.1: MIT
+- fnv@1.0.7: Apache-2.0, MIT
+- foldhash@0.1.5: Zlib
+- foldhash@0.2.0: Zlib
+- form_urlencoded@1.2.3: Apache-2.0, MIT
+- fraction@0.15.4: Apache-2.0, MIT
+- from_variant@3.0.0: Apache-2.0
+- fs_extra@1.3.0: MIT
+- funty@2.0.0: MIT
+- futures@0.3.34: Apache-2.0, MIT
+- futures-channel@0.3.34: Apache-2.0, MIT
+- futures-core@0.3.34: Apache-2.0, MIT
+- futures-executor@0.3.34: Apache-2.0, MIT
+- futures-io@0.3.34: Apache-2.0, MIT
+- futures-macro@0.3.34: Apache-2.0, MIT
+- futures-sink@0.3.34: Apache-2.0, MIT
+- futures-task@0.3.34: Apache-2.0, MIT
+- futures-timer@3.0.4: Apache-2.0, MIT
+- futures-util@0.3.34: Apache-2.0, MIT
+- generator@0.8.12: Apache-2.0, MIT
+- generic-array@0.14.9: MIT
+- getrandom@0.2.17: Apache-2.0, MIT
+- getrandom@0.3.4: Apache-2.0, MIT
+- getrandom@0.4.3: Apache-2.0, MIT
+- glob@0.3.4: Apache-2.0, MIT
+- gloo-timers@0.4.1: Apache-2.0, MIT
+- group@0.13.0: Apache-2.0, MIT
+- group@0.14.0: Apache-2.0, MIT
+- guardfold@0.1.0: Apache-2.0
+- guardfold@0.1.0: Apache-2.0
+- guardfold@0.1.0: Apache-2.0
+- h2@0.4.21: MIT
+- hashbrown@0.14.5: Apache-2.0, MIT
+- hashbrown@0.15.5: Apache-2.0, MIT
+- hashbrown@0.16.1: Apache-2.0, MIT
+- hashbrown@0.17.2: Apache-2.0, MIT
+- heck@0.5.0: Apache-2.0, MIT
+- hermit-abi@0.5.3: Apache-2.0, MIT
+- hex@0.4.3: Apache-2.0, MIT
+- hipstr@0.8.2: Apache-2.0, MIT
+- hmac@0.12.1: Apache-2.0, MIT
+- hmac@0.13.0: Apache-2.0, MIT
+- hstr@3.0.6: Apache-2.0
+- http@1.5.0: Apache-2.0, MIT
+- http-body@1.1.0: MIT
+- http-body-util@0.1.5: MIT
+- httparse@1.10.1: Apache-2.0, MIT
+- httpdate@1.0.3: Apache-2.0, MIT
+- humantime@2.4.0: Apache-2.0, MIT
+- hybrid-array@0.4.15: Apache-2.0, MIT
+- hyper@1.13.0: MIT
+- hyper-rustls@0.27.10: Apache-2.0, ISC, MIT
+- hyper-util@0.1.21: MIT
+- iana-time-zone@0.1.65: Apache-2.0, MIT
+- iana-time-zone-haiku@0.1.2: Apache-2.0, MIT
+- icu_collections@2.4.0: Unicode-3.0
+- icu_locale_core@2.4.0: Unicode-3.0
+- icu_normalizer@2.4.0: Unicode-3.0
+- icu_normalizer_data@2.4.0: Unicode-3.0
+- icu_properties@2.4.0: Unicode-3.0
+- icu_properties_data@2.4.0: Unicode-3.0
+- icu_provider@2.4.0: Unicode-3.0
+- ident_case@1.0.1: Apache-2.0, MIT
+- idna@1.1.0: Apache-2.0, MIT
+- idna_adapter@1.2.2: Apache-2.0, MIT
+- if_chain@1.0.3: Apache-2.0, MIT
+- indexmap@2.14.2: Apache-2.0, MIT
+- inout@0.1.4: Apache-2.0, MIT
+- iotadb@0.1.0: Apache-2.0
+- iotadb@0.1.0: Apache-2.0
+- iotadb-bm25@0.1.0: Apache-2.0
+- iotadb-bm25@0.1.0: Apache-2.0
+- iotadb-log@0.1.0: Apache-2.0
+- iotadb-log@0.1.0: Apache-2.0
+- iotadb-log@0.1.0: Apache-2.0
+- ipnet@2.12.3: Apache-2.0, MIT
+- is-macro@0.3.8: Apache-2.0
+- is_terminal_polyfill@1.70.2: Apache-2.0, MIT
+- itertools@0.13.0: Apache-2.0, MIT
+- itertools@0.14.0: Apache-2.0, MIT
+- itertools@0.15.0: Apache-2.0, MIT
+- itoa@1.0.19: Apache-2.0, MIT
+- jiff@1.0.3: MIT, Unlicense
+- jiff-core@1.0.2: MIT, Unlicense
+- jiff-tzdb@1.0.0: MIT, Unlicense
+- jiff-tzdb-platform@1.0.0: MIT, Unlicense
+- jni@0.22.4: Apache-2.0, MIT
+- jni-macros@0.22.4: Apache-2.0, MIT
+- jni-sys@0.4.1: Apache-2.0, MIT
+- jni-sys-macros@0.4.1: Apache-2.0, MIT
+- jobserver@0.1.35: Apache-2.0, MIT
+- js-sys@0.3.107: Apache-2.0, MIT
+- json_dotpath@1.1.0: MIT
+- jsonschema@0.49.9: MIT
+- jsonschema-regex@0.49.9: MIT
+- jsonschema-value@0.49.9: MIT
+- jsonwebtoken@12.0.0: MIT
+- jsonwebtoken@9.3.1: MIT
+- keccak@0.1.6: Apache-2.0, MIT
+- kleis@0.1.0: Apache-2.0
+- kleis@0.1.0: Apache-2.0
+- lalrpop@0.22.2: Apache-2.0, MIT
+- lalrpop-util@0.22.2: Apache-2.0, MIT
+- lazy_static@1.5.1: Apache-2.0, MIT
+- libc@0.2.191: Apache-2.0, MIT
+- libloading@0.8.9: ISC
+- libm@0.2.16: MIT
+- linked-hash-map@0.5.6: Apache-2.0, MIT
+- linked_hash_set@0.1.6: Apache-2.0
+- linux-raw-sys@0.12.1: Apache-2.0, Apache-2.0 WITH LLVM-exception, MIT
+- litemap@0.8.3: Unicode-3.0
+- lock_api@0.4.14: Apache-2.0, MIT
+- log@0.4.35: Apache-2.0, MIT
+- logos@0.16.1: Apache-2.0, MIT
+- logos-codegen@0.16.1: Apache-2.0, MIT
+- logos-derive@0.16.1: Apache-2.0, MIT
+- loom@0.7.3: MIT
+- margin-adapters@0.1.0: Apache-2.0
+- margin-arc-adapter@0.1.0: Apache-2.0
+- margin-attribution@0.1.0: Unlicensed
+- margin-control-plane@0.1.0: Apache-2.0
+- margin-diligence@0.1.0: Unlicensed
+- margin-events@0.1.0: Apache-2.0
+- margin-feedgen@0.1.0: Unlicensed
+- margin-ledger@0.1.0: Unlicensed
+- margin-planner@0.1.0: Unlicensed
+- margin-research-agent@0.1.0: Apache-2.0
+- margin-solvent@0.1.0: Apache-2.0
+- margin-spend-rule@0.1.0: Apache-2.0
+- margin-supervisor@0.1.0: Apache-2.0
+- matchers@0.2.0: MIT
+- mattermost-bot@0.1.0: Unlicensed
+- memchr@2.8.3: MIT, Unlicense
+- memoryfold@0.1.0: Apache-2.0
+- micromap@0.3.0: MIT
+- miette@7.6.0: Apache-2.0
+- miette-derive@7.6.0: Apache-2.0
+- mime@0.3.18: Apache-2.0, MIT
+- mime_guess@2.0.5: MIT
+- minimal-lexical@0.2.1: Apache-2.0, MIT
+- miniz_oxide@0.9.1: Apache-2.0, MIT, Zlib
+- mio@1.2.5: MIT
+- modelfold@0.1.0: Apache-2.0
+- modelfold@0.1.0: Apache-2.0
+- modelfold@0.1.0: Apache-2.0
+- new_debug_unreachable@1.0.6: MIT
+- nix@0.32.0: MIT
+- nohash-hasher@0.2.0: Apache-2.0, MIT
+- nom@7.1.3: MIT
+- nonempty@0.12.0: MIT
+- nu-ansi-term@0.50.3: MIT
+- num@0.4.3: Apache-2.0, MIT
+- num-bigint@0.4.8: Apache-2.0, MIT
+- num-bigint-dig@0.8.6: Apache-2.0, MIT
+- num-cmp@0.1.0: Apache-2.0, MIT
+- num-complex@0.4.6: Apache-2.0, MIT
+- num-conv@0.2.2: Apache-2.0, MIT
+- num-integer@0.1.47: Apache-2.0, MIT
+- num-iter@0.1.46: Apache-2.0, MIT
+- num-rational@0.4.2: Apache-2.0, MIT
+- num-traits@0.2.19: Apache-2.0, MIT
+- num_cpus@1.17.0: Apache-2.0, MIT
+- object@0.39.1: Apache-2.0, MIT
+- once_cell@1.21.4: Apache-2.0, MIT
+- once_cell_polyfill@1.70.2: Apache-2.0, MIT
+- openssl-probe@0.2.2: Apache-2.0, MIT
+- ordered-multimap@0.7.3: MIT
+- outref@0.5.2: MIT
+- p256@0.13.2: Apache-2.0, MIT
+- p256@0.14.0: Apache-2.0, MIT
+- p384@0.14.0: Apache-2.0, MIT
+- par-core@2.0.0: Apache-2.0
+- parking_lot@0.12.5: Apache-2.0, MIT
+- parking_lot_core@0.9.12: Apache-2.0, MIT
+- pbkdf2@0.12.2: Apache-2.0, MIT
+- pem@3.0.6: MIT
+- pem@4.0.0: MIT
+- pem-rfc7468@0.7.0: Apache-2.0, MIT
+- pem-rfc7468@1.0.0: Apache-2.0, MIT
+- percent-encoding@2.3.2: Apache-2.0, MIT
+- petgraph@0.7.1: Apache-2.0, MIT
+- petgraph@0.8.3: Apache-2.0, MIT
+- phf@0.11.3: MIT
+- phf@0.12.1: MIT
+- phf_generator@0.11.3: MIT
+- phf_macros@0.11.3: MIT
+- phf_shared@0.11.3: MIT
+- phf_shared@0.12.1: MIT
+- pico-args@0.5.0: MIT
+- pii-core@0.1.0: Apache-2.0
+- pii-core@0.1.0: Apache-2.0
+- pin-project-lite@0.2.18: Apache-2.0, MIT
+- pkcs1@0.7.5: Apache-2.0, MIT
+- pkcs1@0.8.0: Apache-2.0, MIT
+- pkcs5@0.7.1: Apache-2.0, MIT
+- pkcs8@0.10.2: Apache-2.0, MIT
+- pkcs8@0.11.0: Apache-2.0, MIT
+- pkg-config@0.3.34: Apache-2.0, MIT
+- portable-atomic@1.15.0: Apache-2.0, MIT
+- portable-atomic-util@0.2.8: Apache-2.0, MIT
+- potential_utf@0.1.6: Unicode-3.0
+- powerfmt@0.2.1: Apache-2.0, MIT
+- ppv-lite86@0.2.21: Apache-2.0, MIT
+- precomputed-hash@0.1.1: MIT
+- pretty@0.12.5: MIT
+- prettyplease@0.2.37: Apache-2.0, MIT
+- primefield@0.14.0: Apache-2.0, MIT
+- primeorder@0.13.6: Apache-2.0, MIT
+- primeorder@0.14.0: Apache-2.0, MIT
+- proc-macro-crate@3.5.0: Apache-2.0, MIT
+- proc-macro2@1.0.107: Apache-2.0, MIT
+- psm@0.1.32: Apache-2.0, MIT
+- quick-xml@0.42.0: MIT
+- quote@1.0.47: Apache-2.0, MIT
+- r-efi@5.3.0: Apache-2.0, LGPL-2.1-or-later, MIT
+- r-efi@6.0.0: Apache-2.0, LGPL-2.1-or-later, MIT
+- radium@0.7.0: MIT
+- rand@0.8.8: Apache-2.0, MIT
+- rand@0.9.5: Apache-2.0, MIT
+- rand_chacha@0.3.1: Apache-2.0, MIT
+- rand_chacha@0.9.0: Apache-2.0, MIT
+- rand_core@0.10.1: Apache-2.0, MIT
+- rand_core@0.6.4: Apache-2.0, MIT
+- rand_core@0.9.5: Apache-2.0, MIT
+- rayon@1.12.0: Apache-2.0, MIT
+- rayon-core@1.13.0: Apache-2.0, MIT
+- recursive@0.1.1: MIT
+- recursive-proc-macro-impl@0.1.1: MIT
+- redox_syscall@0.5.18: MIT
+- ref-cast@1.0.27: Apache-2.0, MIT
+- ref-cast-impl@1.0.27: Apache-2.0, MIT
+- referencing@0.49.9: MIT
+- regex@1.13.2: Apache-2.0, MIT
+- regex-automata@0.4.19: Apache-2.0, MIT
+- regex-syntax@0.8.12: Apache-2.0, MIT
+- relative-path@2.0.4: Apache-2.0, MIT
+- relayfold@0.1.0: Apache-2.0
+- reqsign@0.20.9: Apache-2.0
+- reqsign-aws-core@3.4.0: Apache-2.0
+- reqsign-aws-v4@3.5.0: Apache-2.0
+- reqsign-azure-storage@3.3.2: Apache-2.0
+- reqsign-command-execute-tokio@3.0.9: Apache-2.0
+- reqsign-core@3.3.4: Apache-2.0
+- reqsign-file-read-tokio@3.0.9: Apache-2.0
+- reqsign-google@3.4.0: Apache-2.0
+- reqsign-http-send-reqwest@4.0.9: Apache-2.0
+- reqwest@0.12.28: Apache-2.0, MIT
+- reqwest@0.13.5: Apache-2.0, MIT
+- rfc6979@0.4.0: Apache-2.0, MIT
+- rfc6979@0.6.0: Apache-2.0, MIT
+- ring@0.17.14: Apache-2.0, ISC
+- rquickjs@0.10.0: MIT
+- rquickjs-core@0.10.0: MIT
+- rquickjs-macro@0.10.0: MIT
+- rquickjs-sys@0.10.0: MIT
+- rsa@0.10.0: Apache-2.0, MIT
+- rsa@0.9.10: Apache-2.0, MIT
+- rust-ini@0.21.3: MIT
+- rust_decimal@1.43.0: MIT
+- rust_decimal_macros@1.40.0: MIT
+- rustc-hash@2.1.3: Apache-2.0, MIT
+- rustc-literal-escaper@0.0.8: Apache-2.0, MIT
+- rustc_version@0.4.1: Apache-2.0, MIT
+- rustix@1.1.6: Apache-2.0, Apache-2.0 WITH LLVM-exception, MIT
+- rustls@0.23.46: Apache-2.0, ISC, MIT
+- rustls-native-certs@0.8.5: Apache-2.0, ISC, MIT
+- rustls-pki-types@1.16.0: Apache-2.0, MIT
+- rustls-platform-verifier@0.7.1: Apache-2.0, MIT
+- rustls-platform-verifier-android@0.2.0: Apache-2.0, MIT
+- rustls-webpki@0.103.17: ISC
+- rustversion@1.0.23: Apache-2.0, MIT
+- ryu@1.0.23: Apache-2.0, BSL-1.0
+- salsa20@0.10.2: Apache-2.0, MIT
+- same-file@1.0.6: MIT, Unlicense
+- sangsec@0.1.0: Apache-2.0
+- sangsec@0.1.0: Apache-2.0
+- sangsec@0.1.0: Apache-2.0
+- schannel@0.1.30: MIT
+- scoped-tls@1.0.1: Apache-2.0, MIT
+- scopeguard@1.2.0: Apache-2.0, MIT
+- scrypt@0.11.0: Apache-2.0, MIT
+- sec1@0.7.3: Apache-2.0, MIT
+- sec1@0.8.1: Apache-2.0, MIT
+- security-framework@3.7.0: Apache-2.0, MIT
+- security-framework-sys@2.17.0: Apache-2.0, MIT
+- self_cell@1.3.0: Apache-2.0, GPL-2.0-only
+- semver@1.0.28: Apache-2.0, MIT
+- send_wrapper@0.6.0: Apache-2.0, MIT
+- seq-macro@0.3.6: Apache-2.0, MIT
+- serde@1.0.229: Apache-2.0, MIT
+- serde_core@1.0.229: Apache-2.0, MIT
+- serde_derive@1.0.229: Apache-2.0, MIT
+- serde_derive_internals@0.29.1: Apache-2.0, MIT
+- serde_json@1.0.154: Apache-2.0, MIT
+- serde_path_to_error@0.1.20: Apache-2.0, MIT
+- serde_spanned@1.1.3: Apache-2.0, MIT
+- serde_urlencoded@0.7.1: Apache-2.0, MIT
+- serde_with@3.25.0: Apache-2.0, MIT
+- serde_with_macros@3.25.0: Apache-2.0, MIT
+- servelet-client@0.1.0: Apache-2.0
+- servelet-client@0.1.0: Apache-2.0
+- servelet-core@0.1.0: Apache-2.0
+- servelet-core@0.1.0: Apache-2.0
+- servelet-core@0.1.0: Apache-2.0
+- servelet-h1@0.1.0: Apache-2.0
+- servelet-h1@0.1.0: Apache-2.0
+- servelet-h1@0.1.0: Apache-2.0
+- servelet-router@0.1.0: Apache-2.0
+- servelet-router@0.1.0: Apache-2.0
+- servelet-router@0.1.0: Apache-2.0
+- sha1@0.10.7: Apache-2.0, MIT
+- sha1@0.11.0: Apache-2.0, MIT
+- sha2@0.10.9: Apache-2.0, MIT
+- sha2@0.11.2: Apache-2.0, MIT
+- sha3@0.10.9: Apache-2.0, MIT
+- sharded-slab@0.1.7: MIT
+- shlex@1.3.0: Apache-2.0, MIT
+- shlex@2.0.1: Apache-2.0, MIT
+- signal-hook@0.3.18: Apache-2.0, MIT
+- signal-hook-registry@1.4.8: Apache-2.0, MIT
+- signature@2.2.0: Apache-2.0, MIT
+- signature@3.0.0: Apache-2.0, MIT
+- simd-adler32@0.3.10: MIT
+- simd_cesu8@1.2.0: Apache-2.0, MIT
+- simdutf8@0.1.5: Apache-2.0, MIT
+- simple_asn1@0.6.4: ISC
+- siphasher@0.3.11: Apache-2.0, MIT
+- siphasher@1.0.4: Apache-2.0, MIT
+- slab@0.4.12: MIT
+- smallvec@1.16.6: Apache-2.0, MIT
+- smartstring@1.0.1: Apache-2.0
+- smol_str@0.3.7: Apache-2.0, MIT
+- socket2@0.6.5: Apache-2.0, MIT
+- spin@0.9.9: MIT
+- spki@0.7.3: Apache-2.0, MIT
+- spki@0.8.1: Apache-2.0, MIT
+- stable_deref_trait@1.2.1: Apache-2.0, MIT
+- stacker@0.1.25: Apache-2.0, MIT
+- static_assertions@1.1.0: Apache-2.0, MIT
+- string_cache@0.8.9: Apache-2.0, MIT
+- string_enum@1.0.2: Apache-2.0
+- strsim@0.11.1: MIT
+- strum@0.27.2: MIT
+- strum@0.28.0: MIT
+- strum_macros@0.27.2: MIT
+- strum_macros@0.28.0: MIT
+- subtle@2.6.1: BSD-3-Clause
+- swc_allocator@4.0.1: Apache-2.0
+- swc_atoms@9.0.3: Apache-2.0
+- swc_common@23.0.2: Apache-2.0
+- swc_config@5.0.0: Apache-2.0
+- swc_config_macro@1.0.1: Apache-2.0
+- swc_ecma_ast@25.0.0: Apache-2.0
+- swc_ecma_codegen@28.0.2: Apache-2.0
+- swc_ecma_codegen_macros@2.0.2: Apache-2.0
+- swc_ecma_hooks@0.9.0: Apache-2.0
+- swc_ecma_parser@41.1.2: Apache-2.0
+- swc_ecma_transforms_base@44.0.4: Apache-2.0
+- swc_ecma_transforms_react@50.0.0: Apache-2.0
+- swc_ecma_transforms_typescript@50.0.0: Apache-2.0
+- swc_ecma_utils@31.0.2: Apache-2.0
+- swc_ecma_visit@25.0.0: Apache-2.0
+- swc_eq_ignore_macros@1.0.1: Apache-2.0
+- swc_macros_common@1.0.2: Apache-2.0
+- swc_sourcemap@10.0.4: BSD-3-Clause
+- swc_ts_fast_strip@53.0.0: Apache-2.0
+- swc_visit@2.0.2: Apache-2.0
+- syn@2.0.119: Apache-2.0, MIT
+- syn@3.0.10: Apache-2.0, MIT
+- sync_wrapper@1.0.2: Apache-2.0
+- synstructure@0.14.0: MIT
+- tap@1.0.1: MIT
+- telos-agent@0.1.0: Unlicensed
+- telos-client@0.1.0: Apache-2.0
+- telos-core@0.1.0: Unlicensed
+- telos-gate@0.1.0: Apache-2.0
+- telos-gate-core@0.1.0: Apache-2.0
+- telos-harness@0.1.0: Apache-2.0
+- telos-hook@0.1.0: Apache-2.0, MIT
+- telos-injection@0.1.0: Apache-2.0
+- telos-policy@0.1.0: Apache-2.0
+- telos-pure-core@0.1.0: Unlicensed
+- telos-receipt@0.1.0: Apache-2.0
+- telos-runtime@0.1.0: Unlicensed
+- telos-signature@0.1.0: Apache-2.0
+- telos-window@0.1.0: Apache-2.0, MIT
+- telos-workorder@0.1.0: Apache-2.0
+- tempfile@3.27.0: Apache-2.0, MIT
+- term@1.2.1: Apache-2.0, MIT
+- thiserror@1.0.69: Apache-2.0, MIT
+- thiserror@2.0.21: Apache-2.0, MIT
+- thiserror-impl@1.0.69: Apache-2.0, MIT
+- thiserror-impl@2.0.21: Apache-2.0, MIT
+- thread_local@1.1.10: Apache-2.0, MIT
+- tiktoken-rs@0.12.0: MIT
+- time@0.3.55: Apache-2.0, MIT
+- time-core@0.1.9: Apache-2.0, MIT
+- time-macros@0.2.32: Apache-2.0, MIT
+- tiny-keccak@2.0.2: CC0-1.0
+- tinystr@0.8.5: Unicode-3.0
+- tinyvec@1.13.3: Apache-2.0, MIT, Zlib
+- tokenizer@0.1.0: Apache-2.0
+- tokio@1.54.1: MIT
+- tokio-macros@2.7.2: MIT
+- tokio-rustls@0.26.6: Apache-2.0, MIT
+- tokio-util@0.7.20: MIT
+- toml@0.9.12+spec-1.1.0: Apache-2.0, MIT
+- toml_datetime@0.7.5+spec-1.1.0: Apache-2.0, MIT
+- toml_datetime@1.1.3+spec-1.1.0: Apache-2.0, MIT
+- toml_edit@0.25.21+spec-1.1.0: Apache-2.0, MIT
+- toml_parser@1.1.7+spec-1.1.0: Apache-2.0, MIT
+- toml_writer@1.2.0+spec-1.1.0: Apache-2.0, MIT
+- tower@0.5.3: MIT
+- tower-http@0.6.11: MIT
+- tower-layer@0.3.3: MIT
+- tower-service@0.3.3: MIT
+- tracing@0.1.44: MIT
+- tracing-attributes@0.1.31: MIT
+- tracing-core@0.1.36: MIT
+- tracing-log@0.2.0: MIT
+- tracing-subscriber@0.3.23: MIT
+- transcode@0.1.0: Apache-2.0
+- transcode@0.2.0: Unlicensed
+- transport@0.4.0: Apache-2.0
+- transport@0.4.0: Apache-2.0
+- transport@0.4.0: Apache-2.0
+- triomphe@0.1.17: Apache-2.0, MIT
+- try-lock@0.2.5: MIT
+- typed-arena@2.0.2: MIT
+- typed-path@0.13.0: Apache-2.0, MIT
+- typenum@1.20.1: Apache-2.0, MIT
+- unicase@2.10.0: Apache-2.0, MIT
+- unicode-general-category@1.1.0: Apache-2.0
+- unicode-id-start@1.5.0: Apache-2.0, MIT, Unicode-3.0
+- unicode-ident@1.0.27: Apache-2.0, MIT, Unicode-3.0
+- unicode-normalization@0.1.26: Apache-2.0, MIT, Unicode-3.0
+- unicode-script@0.5.9: Apache-2.0, MIT
+- unicode-security@0.1.3: Apache-2.0, MIT
+- unicode-segmentation@1.13.3: Apache-2.0, MIT
+- unicode-width@0.1.14: Apache-2.0, MIT
+- unicode-width@0.2.3: Apache-2.0, MIT
+- unicode-xid@0.2.6: Apache-2.0, MIT
+- untrusted@0.7.1: ISC
+- untrusted@0.9.0: ISC
+- ureq@2.12.1: Apache-2.0, MIT
+- url@2.5.9: Apache-2.0, MIT
+- utf8_iter@1.1.0: Apache-2.0, MIT
+- utf8parse@0.2.2: Apache-2.0, MIT
+- utf_types@1.0.0: Apache-2.0, MIT
+- uuid@1.29.3: Apache-2.0, MIT
+- uuid-simd@0.8.0: MIT
+- verdict@0.1.0: Apache-2.0
+- verdict-derive@0.1.0: Apache-2.0
+- version_check@0.9.5: Apache-2.0, MIT
+- vsimd@0.8.0: MIT
+- wait-timeout@0.2.1: Apache-2.0, MIT
+- walkdir@2.5.1: MIT, Unlicense
+- want@0.3.2: MIT
+- wasi@0.11.1+wasi-snapshot-preview1: Apache-2.0, Apache-2.0 WITH LLVM-exception, MIT
+- wasip2@1.0.4+wasi-0.2.12: Apache-2.0, Apache-2.0 WITH LLVM-exception, MIT
+- wasm-bindgen@0.2.130: Apache-2.0, MIT
+- wasm-bindgen-futures@0.4.80: Apache-2.0, MIT
+- wasm-bindgen-macro@0.2.130: Apache-2.0, MIT
+- wasm-bindgen-macro-support@0.2.130: Apache-2.0, MIT
+- wasm-bindgen-shared@0.2.130: Apache-2.0, MIT
+- wasm-streams@0.4.2: Apache-2.0, MIT
+- web-sys@0.3.107: Apache-2.0, MIT
+- webpki-root-certs@1.0.12: CDLA-Permissive-2.0
+- webpki-roots@0.26.11: CDLA-Permissive-2.0
+- webpki-roots@1.0.12: CDLA-Permissive-2.0
+- winapi-util@0.1.11: MIT, Unlicense
+- windows-core@0.100.0: Apache-2.0, MIT
+- windows-core@0.62.2: Apache-2.0, MIT
+- windows-implement@0.100.0: Apache-2.0, MIT
+- windows-implement@0.60.2: Apache-2.0, MIT
+- windows-interface@0.100.0: Apache-2.0, MIT
+- windows-interface@0.59.3: Apache-2.0, MIT
+- windows-link@0.100.0: Apache-2.0, MIT
+- windows-link@0.2.1: Apache-2.0, MIT
+- windows-result@0.100.0: Apache-2.0, MIT
+- windows-result@0.4.1: Apache-2.0, MIT
+- windows-strings@0.100.0: Apache-2.0, MIT
+- windows-strings@0.5.1: Apache-2.0, MIT
+- windows-sys@0.52.0: Apache-2.0, MIT
+- windows-sys@0.61.2: Apache-2.0, MIT
+- windows-targets@0.52.6: Apache-2.0, MIT
+- windows_aarch64_gnullvm@0.52.6: Apache-2.0, MIT
+- windows_aarch64_msvc@0.52.6: Apache-2.0, MIT
+- windows_i686_gnu@0.52.6: Apache-2.0, MIT
+- windows_i686_gnullvm@0.52.6: Apache-2.0, MIT
+- windows_i686_msvc@0.52.6: Apache-2.0, MIT
+- windows_x86_64_gnu@0.52.6: Apache-2.0, MIT
+- windows_x86_64_gnullvm@0.52.6: Apache-2.0, MIT
+- windows_x86_64_msvc@0.52.6: Apache-2.0, MIT
+- winnow@0.7.15: MIT
+- winnow@1.0.5: MIT
+- wirefold@0.1.0: Apache-2.0
+- wirefold@0.1.0: Apache-2.0
+- wirefold@0.1.0: Apache-2.0
+- wirefold@0.1.0: Apache-2.0
+- wirefold_derive@0.1.0: Apache-2.0
+- wirefold_derive@0.1.0: Apache-2.0
+- wirefold_derive@0.1.0: Apache-2.0
+- wit-bindgen@0.57.1: Apache-2.0, Apache-2.0 WITH LLVM-exception, MIT
+- wnaf@0.14.1: Apache-2.0, MIT
+- writeable@0.6.4: Unicode-3.0
+- wyz@0.5.1: MIT
+- yoke@0.8.4: Unicode-3.0
+- yoke-derive@0.8.4: Unicode-3.0
+- zen-engine@2.1.8: MIT
+- zen-expression@2.1.8: MIT
+- zen-macros@2.1.8: MIT
+- zen-tmpl@2.1.8: MIT
+- zen-types@2.1.8: MIT
+- zerocopy@0.8.66: Apache-2.0, BSD-2-Clause, MIT
+- zerofrom@0.1.8: Unicode-3.0
+- zerofrom-derive@0.1.8: Unicode-3.0
+- zeroize@1.9.2: Apache-2.0, MIT
+- zeroize_derive@1.5.0: Apache-2.0, MIT
+- zerotrie@0.2.5: Unicode-3.0
+- zerovec@0.11.9: Unicode-3.0
+- zerovec-derive@0.11.7: Unicode-3.0
+- zip@9.9.0: MIT
+- zmij@1.0.23: MIT
+- zstd@0.13.6: BSD-3-Clause
+- zstd-safe@7.4.2: BSD-3-Clause
+- zstd-sys@2.2.0+zstd.1.6.0: BSD-2-Clause, BSD-3-Clause

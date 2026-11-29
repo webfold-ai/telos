@@ -1,5 +1,5 @@
 telos
-Copyright 2026 the telos authors (owner to confirm the legal entity).
+Copyright 2026 the telos authors.
 
 Licensed under the Apache License, Version 2.0 (see LICENSE).
 
@@ -11,7 +11,7 @@ This repository vendors third-party source:
   sondera-ai/sondera-coding-agent-hooks (MIT, Copyright (c) 2026 Sondera, Inc.).
 - telos-agent/vendor/agent_loop is extracted from the owner's own earlier agent loop.
 See ATTRIBUTION.md and docs/LINEAGE.md. Dependencies are fetched by Cargo under their own licences;
-see THIRD-PARTY-LICENSES.md (unverified).
+see THIRD-PARTY-LICENSES.md.
 
 The Webfold string adapter in compat/smartstring is original Apache-2.0 code
 backed by std::String. It supplies the resolved SWC JSX entity reader's buffer

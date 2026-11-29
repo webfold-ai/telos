@@ -38,7 +38,8 @@ fn scenario_operately(output_dir: PathBuf) -> Result<ScenarioResult, ResearchErr
         .or_else(|_| std::env::var("OPERATELY_TOKEN"))
         .unwrap_or_default();
 
-    let base = "https://projects.tas.twn.network/api/v1";
+    // No built-in endpoint: the tracker to audit is whichever one you point OPERATELY_API_BASE at.
+    let base = std::env::var("OPERATELY_API_BASE").unwrap_or_default();
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
         .build()
@@ -55,9 +56,9 @@ fn scenario_operately(output_dir: PathBuf) -> Result<ScenarioResult, ResearchErr
     let mut blocked = false;
     let mut summary = String::new();
 
-    if token.is_empty() {
+    if token.is_empty() || base.is_empty() {
         blocked = true;
-        summary = "OPERATELY_TOKEN not set — cannot reach live API".to_string();
+        summary = "OPERATELY_TOKEN or OPERATELY_API_BASE not set — cannot reach a live API".to_string();
         findings["error"] = serde_json::Value::String("KLEIS_MARGIN_OPERATELY_TOKEN not in environment".to_string());
     } else {
         // Test /projects
