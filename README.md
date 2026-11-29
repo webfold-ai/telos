@@ -5,7 +5,9 @@
 Governance for agent completion loops: a policy gate that decides whether a tool call or a "done" claim is
 allowed, a signed decision receipt for every decision, and a keyed per-task harness that records the constraints
 a task must satisfy. The workspace also contains an agent loop and runtime (`telos-agent`, `telos-runtime`) and
-`margin/`, a separate set of services that was merged in. This README makes no performance or accuracy claims; numbers in `docs/study/`, `docs/waves/` and `margin/` are internal working notes, not claims (no claim-register row, receipt, control or same-data baseline is linked).
+the operations and context components described below. Telos is the product; these components are internal
+parts of it. Their existing crate and Python import identities remain compatibility interfaces, not separate
+products. See [component ownership and contracts](docs/COMPONENTS.md).
 
 ## Crates
 
@@ -19,7 +21,8 @@ a task must satisfy. The workspace also contains an agent loop and runtime (`tel
 | `telos-hook` | Git and tool hooks for the agent loop |
 | `telos-signature`, `telos-injection` | YARA-style signature scanning and local prompt-injection detection of agent-bound text |
 | `telos-core`, `telos-pure-core`, `telos-agent`, `telos-runtime`, `telos-window`, `telos-workorder` | The core trial/attempt model, the agent loop and runtime, work orders |
-| `margin/` | Services merged in from another project (ledger, planner, supervisor and others) |
+| Operations components | Double-entry ledger, planner, control plane, settlement, evidence and supervisor; policy and decision receipts use the canonical Telos crates |
+| Context components | Relevance adapters, compression transforms and original-content retrieval, with attributed upstream code and the existing Python binding |
 
 Prior work this builds on is accounted for in [`docs/LINEAGE.md`](docs/LINEAGE.md) and [`ATTRIBUTION.md`](ATTRIBUTION.md).
 

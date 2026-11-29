@@ -10,6 +10,10 @@ This repository vendors third-party source:
 - 63 Cedar rules in telos-policy/policies/cedar/default-permit.cedar are adapted from
   sondera-ai/sondera-coding-agent-hooks (MIT, Copyright (c) 2026 Sondera, Inc.).
 - telos-agent/vendor/agent_loop is extracted from the owner's own earlier agent loop.
+- headroom/ contains the Rust port and adaptations of headroomlabs-ai/headroom,
+  Copyright 2025 Headroom Contributors, under Apache-2.0. The original grant and
+  notice are retained in headroom/LICENSE. These are internal Telos context
+  components; the upstream name identifies their source and compatibility APIs.
 See ATTRIBUTION.md and docs/LINEAGE.md. Dependencies are fetched by Cargo under their own licences;
 see THIRD-PARTY-LICENSES.md.
 

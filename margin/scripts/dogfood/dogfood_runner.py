@@ -39,7 +39,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 # ── paths ────────────────────────────────────────────────────────────────────
 
-REPO       = Path("/home/hermes/projects/margin")
+REPO       = Path(__file__).resolve().parents[2]
 INBOX_DIR  = REPO / "run" / "dogfood" / "inbox"
 OUT_DIR    = REPO / "run" / "dogfood"
 SCRATCH_DIR = OUT_DIR / "scratch"

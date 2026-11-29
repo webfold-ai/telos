@@ -413,27 +413,19 @@ impl<E: Executor> ControlPlane<E> {
         // persistence failure must not corrupt or block the in-process
         // idempotency index above it, which is why `self.receipts.push`
         // happens first and unconditionally.
-        match serde_json::to_value(&receipt)
-            .and_then(serde_json::from_value::<telos_receipt::DecisionReceipt>)
-        {
-            Ok(telos_receipt) => {
-                // `persist_receipt` is async; this loop is sync, so it takes the same one-shot runtime
-                // bridge as `gate` above.
-                let persisted = tokio::runtime::Builder::new_current_thread()
-                    .build()
-                    .expect("telos receipt persistence needs a one-shot runtime")
-                    .block_on(telos_receipt::persist_receipt(
-                        &mut RoomReceiptStore::new(&mut self.telos_room),
-                        TELOS_ROOM_ID,
-                        &action_id.to_string(),
-                        &telos_receipt,
-                        now_unix(),
-                    ));
-                if let Err(e) = persisted {
-                    eprintln!("telos: receipt {action_id} persist failed: {e:?}");
-                }
-            }
-            Err(e) => eprintln!("telos: receipt {action_id} shape conversion failed: {e}"),
+        // The loop and persistence share the canonical receipt type directly.
+        let persisted = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("telos receipt persistence needs a one-shot runtime")
+            .block_on(telos_receipt::persist_receipt(
+                &mut RoomReceiptStore::new(&mut self.telos_room),
+                TELOS_ROOM_ID,
+                &action_id.to_string(),
+                &receipt,
+                now_unix(),
+            ));
+        if let Err(e) = persisted {
+            eprintln!("telos: receipt {action_id} persist failed: {e:?}");
         }
 
         receipt

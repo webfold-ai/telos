@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://webfold.example/telos/domain-pack-pattern.schema.json",
+  "$id": "https://ptyktos.example/margin/domain-pack-pattern.schema.json",
   "title": "Domain pack play pattern",
   "type": "object",
   "required": ["pattern_id", "domain", "name", "purpose", "trigger", "play", "economics", "attribution", "controls"],
