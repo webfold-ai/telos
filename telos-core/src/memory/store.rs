@@ -6,7 +6,7 @@
 //! the file is replayable and diffable and a memory's history is the set of
 //! records that name it. There is **no hard delete**: a "delete" is a tombstone
 //! (a `status=retracted` record) and is revertible by appending rather than by
-//! rewriting. The files are authoritative and the SQLite index is derived
+//! rewriting. The files are authoritative and the derived index is rebuilt
 //! ([`crate::memory::index`]).
 //!
 //! `class`/`origin` come from the [`WritePath`]; the public write API cannot

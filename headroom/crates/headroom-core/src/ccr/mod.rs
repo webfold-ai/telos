@@ -17,9 +17,6 @@
 //!
 //! - [`backends::MemoryfoldCcrStore`] — process-local, sharded `DashMap`.
 //!   Test default; lost on restart, fragmented across workers.
-//! - [`backends::SqliteCcrStore`] — production default. Persistent
-//!   across worker restarts; shareable across workers via a shared DB
-//!   file. WAL-mode, prepared statements, lazy TTL purge on read.
 //! - [`backends::RedisCcrStore`] — multi-worker opt-in (cfg-gated
 //!   behind `feature = "redis"`). No sticky-session required at the
 //!   load balancer.
