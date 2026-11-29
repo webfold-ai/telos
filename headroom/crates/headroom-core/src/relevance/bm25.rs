@@ -1,6 +1,6 @@
 //! BM25 keyword relevance scorer.
 //!
-//! **Ptyktos refactor**: the canonical lexical BM25 implementation lives in
+//! **Webfold refactor**: the canonical lexical BM25 implementation lives in
 //! `memoryfold::MemoryStore::search_over` (closed-form ridge over a BM25
 //! lexical face + 3 other signals). This module is now a thin wrapper that
 //! keeps headroom's `RelevanceScorer` API surface (`score`/`score_batch`)

@@ -19,7 +19,7 @@ margin-ledger = { path = "../ledger" }
 # Circle CLI/API blocked the calling thread indefinitely. No async runtime
 # here, so this is the minimal sync primitive (wraps Child::wait_timeout),
 # not a new tokio dependency. Same fix applied in the sibling
-# ptyktos-settlement crate's own CircleCliClient.
+# webfold-settlement crate's own CircleCliClient.
 wait-timeout = "0.2"
 
 [dev-dependencies]

@@ -2,7 +2,7 @@
 //! the optional Redis backend. There is no SQLite backend: it linked a bundled
 //! `libsqlite3-sys` (RUSTSEC-2026-0459) and was off by default and unused.
 //!
-//! No in-memory DashMap, no kleis, no loro, no sangdb — memoryfold IS the
+//! No in-memory DashMap, no kleis, no loro, no iotadb — memoryfold IS the
 //! substrate store. The CCR cache IS the memory substrate.
 //!
 //! Selection is driven by [`CcrBackendConfig`]. The [`from_config`]

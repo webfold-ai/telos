@@ -734,7 +734,7 @@ mod tests {
         // the command need the harness it was about to create.
         for cmd in [
             "cd /repo && telos-hook harness generate \"a task\" --task-id t",
-            "cd /repo && /home/ctown/.local/bin/telos-hook harness generate \"a task\" --repo /repo",
+            "cd /repo && /home/user/.local/bin/telos-hook harness generate \"a task\" --repo /repo",
             "cd /repo && telos-hook harness state",
         ] {
             let v = authorize(&Freshness::Absent, &bash(cmd));

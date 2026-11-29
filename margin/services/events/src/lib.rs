@@ -5,7 +5,7 @@
 //! Every Margin operating-loop transition (`DISCOVER → … → REINVEST`) and
 //! every `WorkOrder` state change publishes one event. The event is durable,
 //! content-addressed, and addressable by a stable URI so any consumer —
-//! `ptyktos ops margin events tail`, the personal-assistant feed, an MCP
+//! `webfold ops margin events tail`, the personal-assistant feed, an MCP
 //! client subscribed via `subscriptions/listen`, or a Slack/email adapter —
 //! can find it without polling a bespoke endpoint.
 //!
@@ -24,7 +24,7 @@
 //!   indistinguishable from events conduit writes.
 //! - **No HTTP dependency.** `conduit`'s catalog server exposes no
 //!   `/api/v1/hcom/*` route; the `POST /api/v1/hcom/publish` endpoint named in
-//!   `ptyktos-coding-agent/extensions/conduit-helpers.ts` does not exist. The
+//!   `webfold-coding-agent/extensions/conduit-helpers.ts` does not exist. The
 //!   durable substrate is `kleis::kvlog`, so Margin writes there.
 //! - **Convergent.** When `conduit` builds again, `conduit::hcom` reads these
 //!   events with zero changes, because they are already in its lake.

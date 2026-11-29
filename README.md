@@ -30,8 +30,8 @@ cargo build --release          # workspace members only; vendored trees are excl
 ```
 
 There is no committed root `Cargo.lock`. Several crates depend on git repositories, including `webfold-ai/iotadb`,
-`webfold-ai/conduit` and `webfold-ai/servelet` among others; some of them are **not public** at the time of this
-audit, so an outside build fails until they are. Dependency licences are **UNVERIFIED**; see
+`webfold-ai/conduit` and `webfold-ai/servelet` among others; some of them (`iotadb`, `modelfold`) are not public yet, so an outside
+build fails until they are. Dependency licences: see
 [`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md).
 
 ## Licence, attribution, security

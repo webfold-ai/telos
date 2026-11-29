@@ -2,9 +2,9 @@
 //! text, as a completion-loop governance signal `telos-policy`'s gate can consult before
 //! permitting an agent action.
 //!
-//! **Provenance**: ported from `Ptyktos/sentryfold`, which bundled two genuinely separate
+//! **Provenance**: ported from `Webfold/sentryfold`, which bundled two genuinely separate
 //! concerns — prompt-injection detection (local, deterministic rules) and PII detection (a
-//! `pii-svc` HTTP consult). Split by destination: PII detection went to `Ptyktos/guardfold`'s
+//! `pii-svc` HTTP consult). Split by destination: PII detection went to `Webfold/guardfold`'s
 //! `pii-consult` feature (the same shape as that crate's own `verdict_consult`); this crate is
 //! the prompt-injection half, landing here because it's a signal about whether to PERMIT an
 //! agent's action — telos's own concern — not an admission/routing decision like guardfold's.

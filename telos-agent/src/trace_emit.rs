@@ -13,7 +13,7 @@
 //!
 //! - **No I/O.** No file writes, no network, no Lorelake handle.
 //! - **No schema migration.** The `EventKind` enum and the
-//!   `TraceKind` enum are the union of the existing Ptyktos primitives;
+//!   `TraceKind` enum are the union of the existing Webfold primitives;
 //!   the mapping is many-to-one, not many-to-many.
 //! - **No strix-scope dependency.** `branch_scope: Option<String>` is
 //!   carried as an opaque string; the strix-scope ScopeId (T01) is
@@ -21,10 +21,10 @@
 //!
 //! ## Source
 //!
-//! - Ptyktos subspace: `prime-agent-features-in`, scope-3.
+//! - Webfold subspace: `prime-agent-features-in`, scope-3.
 //! - Operately tasks: T18 (memoryfold side, Done) and T19 (this file).
-//! - Branch: `yokoszn/t19-trace-emit` on `Ptyktos/intent`.
-//! - Companion: `Ptyktos/memoryfold` `yokoszn/t19-trace-ontology`.
+//! - Branch: `yokoszn/t19-trace-emit` on `Webfold/intent`.
+//! - Companion: `Webfold/memoryfold` `yokoszn/t19-trace-ontology`.
 //! - Companion: `webfold-ai/iotadb` `yokoszn/t19-trace-sink` (T19 follow-on).
 
 #![allow(dead_code)] // wired in T19; not yet called by the seam.
@@ -36,7 +36,7 @@ use crate::types::{
 };
 
 /// Re-export the memoryfold substrate so the intent side does not duplicate the taxonomy.
-/// This is the only Ptyktos dependency this file introduces.
+/// This is the only Webfold dependency this file introduces.
 pub use memoryfold::trace_ontology::{
     Actor, Confidence, NodeStatus, TraceEventInput, TraceKind,
 };

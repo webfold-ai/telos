@@ -1,6 +1,6 @@
 # Publishes a static snapshot of the Margin evidence dashboard to GitHub Pages.
 # ACTIVATION DEPENDENCY: this workflow only matters once the public GitHub mirror
-# of gitlab twn/ptyktos/margin exists (escalation item for Clay — token repo-create).
+# of gitlab twn/webfold/margin exists (escalation item for Clay — token repo-create).
 # Until then it is inert but versioned, ready to fire on the first mirror push.
 #
 # Repo Settings → Pages → Source: gh-pages branch (set once after mirror creation).

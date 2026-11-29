@@ -1,7 +1,7 @@
 # Foreign proof index (NOT the intent register)
 
 Status: informational only. These entries document proofs that live in **other
-Ptyktos repositories**; they are not intent functions and are not part of the
+Webfold repositories**; they are not intent functions and are not part of the
 frozen `proof/IntentProofs/Extract.lean` artifact. They deliberately live here
 rather than in `proof/register.toml`, because that file is the *intent* algebra
 register and its gate (`scripts/proof-register.py`) binds every entry to a
@@ -15,10 +15,10 @@ reconciliation (it had been appended there on origin). Preserved below verbatim.
 ```toml
 # ── FOREIGN-PACKAGE PROOFS (FYI; not in this bundle — the static checker
 #    `scripts/proof-register.py` MUST NOT count these as "intentional cores".
-#    These are proofs that live in OTHER Ptyktos repos, all hand-written in
+#    These are proofs that live in OTHER Webfold repos, all hand-written in
 #    native Lean via the `song` substrate. They're documented here so the
 #    intent-proofs bundle has a single index of what is verified across the
-#    Ptyktos stack; the proofs themselves are NOT extracted into the
+#    Webfold stack; the proofs themselves are NOT extracted into the
 #    `IntentProofs/Extract.lean` artifact above, and they will NOT become
 #    "Aeneas (Wxx)" until the future Aeneas extraction slice lands for them.
 #    The toolchain constraint: these proofs build on Lean `v4.30.0-rc2` (via
@@ -268,9 +268,9 @@ artifact_sha256 = "owed"
 # The intent-proofs migration to v4.30.0-rc2 is now structurally unblocked:
 #
 # 1. AENEAS_MATHLIB_REV (aeneas 44601605) — mathlib4 rev override.
-# 2. AENEAS_BATTERIES_REV (Ptyktos aeneas fork 48970991) — batteries rev
+# 2. AENEAS_BATTERIES_REV (Webfold aeneas fork 48970991) — batteries rev
 #    override; default `main` (batteries@main has the List.product rename).
-# 3. The Ptyktos aeneas fork at `~/projects/ptyktos-aeneas/ptyktos-aeneas/`
+# 3. The Webfold aeneas fork at `~/projects/webfold-aeneas/webfold-aeneas/`
 #    adds the AENEAS_BATTERIES_REV knob upstream doesn't have.
 #
 # Result of building with both env vars + Lean v4.30.0-rc2:

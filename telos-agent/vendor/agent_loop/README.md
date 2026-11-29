@@ -2,7 +2,7 @@
 
 The reusable core of a Rust agent's decision-and-execution loop — extracted
 2026-09-21 from `syndesi`'s real, production agent loop
-(TIM-SPEC.md T9, see `github.com/Ptyktos/conduit`'s `TIM-SPEC.md`).
+(TIM-SPEC.md T9, see `github.com/Webfold/conduit`'s `TIM-SPEC.md`).
 
 This repo used to hold a different, unrelated experiment: a hand-written
 x86-64 ELF agent loop with no Rust and no `Cargo.toml`. That work is kept,
@@ -41,7 +41,7 @@ same two traits.
 
 Intent vendors this crate with a small, listed divergence — kept minimal and
 recorded here for upstreaming (original authorship: Clay Townsend
-<clay@twn.systems>; see `CONTRIBUTORS.md` and `docs/LINEAGE.md`):
+<owner>; see `CONTRIBUTORS.md` and `docs/LINEAGE.md`):
 
 1. **Trait futures carry `Send`** (`5f4cdae`, cherry-picked to `main` as
    `6c10f48`): `McpDispatch::call` and `PolicyGate::check_full` return

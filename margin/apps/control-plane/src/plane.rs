@@ -18,7 +18,7 @@ use uuid::Uuid;
 /// Every Telos decision/receipt for this control plane lands in one room.
 /// A durable, cross-process store (unlike `self.receipts`, which is this
 /// process's in-memory idempotency index) -- see docs/specs/
-/// agent-completion-governance-intent.md (Ptyktos/syndesi).
+/// agent-completion-governance-intent.md (Webfold/syndesi).
 const TELOS_ROOM_ID: &str = "margin-control-plane";
 
 fn ensure_telos_room(store: &mut RoomStore) {

@@ -28,7 +28,7 @@ ureq = { version = "2.12", features = ["json"] }
 # Pinned with `=` so the estimate label's version cannot drift silently.
 tiktoken-rs = { version = "=0.12.0", default-features = false }
 libc = "0.2"
-# T19: the trace-ontology substrate. The `Ptyktos/memoryfold` repository is
+# T19: the trace-ontology substrate. The `Webfold/memoryfold` repository is
 # GONE (that repo's manifest pinned `path = "../modelfold"`, `path = "../guardfold"`
 # and `path = "../aim-core"`, which cannot resolve from a git dependency — so
 # this edge did not resolve at all and the crate did not build). memoryfold now

@@ -356,7 +356,7 @@ end Authzed
 
 namespace Interaction
 
-/-- The real two-layer pipeline shape in `Ptyktos/telos`'s `telos-policy/src/engine.rs`
+/-- The real two-layer pipeline shape in `Webfold/telos`'s `telos-policy/src/engine.rs`
     `PolicyEngine::authorize`/`authorize_tool_call`: Cedar is evaluated FIRST; the second layer
     (ZEN/GoRules) is only ever consulted if Cedar's combined decision did not already deny -- read
     directly from that function's real body (`match self.eval_cedar(...) { Ok(false) => return
