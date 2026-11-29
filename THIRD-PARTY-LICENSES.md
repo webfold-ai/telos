@@ -7,9 +7,13 @@ too little free disk to resolve them. Run `cargo metadata` and `cargo deny check
 
 Known from the manifests and `vendor/SOURCES.md`:
 
-- `telos-policy/vendor/decision-engine/crates/gsm`: manifest declares Apache-2.0; the upstream repository (juspay/decision-engine) is AGPL-3.0 and ships no separate LICENSE for the crate. **Counsel review needed.**
 - `telos-agent/vendor/agent_loop`: extracted from the owner's own agent loop (see `docs/LINEAGE.md`).
 - Direct crates.io dependencies are declared in the member `Cargo.toml` files and were not resolved.
+
+Gateway-status lookup is implemented in `telos-policy/src/policy/gsm.rs` as
+original repository code under Apache-2.0. Its caller-owned rule-store interface
+preserves the routing keys, decision flags and wire fields; no external rule
+database is bundled. This does not establish provenance for unrelated sources.
 
 ## Scoped policy string-buffer repair
 

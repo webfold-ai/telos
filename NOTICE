@@ -6,9 +6,6 @@ Licensed under the Apache License, Version 2.0 (see LICENSE).
 This is a preview build of research code. It is not published to crates.io.
 
 This repository vendors third-party source:
-- telos-policy/vendor/decision-engine (juspay/decision-engine): only the crate crates/gsm is kept at HEAD,
-  whose manifest declares Apache-2.0; the upstream repository as a whole is AGPL-3.0 and the removed remainder is still
-  in git history until it is purged. gsm is third-party code (juspay/decision-engine), not owned by this project; its provenance is flagged for review.
 - juspay/hyperswitch-prism (Apache-2.0) was vendored for reference, was never linked, and has been removed from the tree.
 - 63 Cedar rules in telos-policy/policies/cedar/default-permit.cedar are adapted from
   sondera-ai/sondera-coding-agent-hooks (MIT, Copyright (c) 2026 Sondera, Inc.).
@@ -21,3 +18,7 @@ backed by std::String. It supplies the resolved SWC JSX entity reader's buffer
 API; no upstream smartstring implementation is included. It uses heap storage
 and makes no inline-allocation or performance-parity claim. See the adapter
 README for its supported API/features and consumer-root patch requirement.
+
+The gateway-status lookup in telos-policy/src/policy/gsm.rs is original code
+written for this repository under Apache-2.0. Callers supply routing rules;
+the module does not bundle a third-party implementation or rule database.

@@ -1,15 +1,7 @@
-//! Gateway status routing from decision-engine's Apache-2.0 GSM library,
-//! and PSP-call transport over the Ptyktos `transport::http_client` kernel.
-//!
-//! The `vendor/prism/` reference copy of hyperswitch-prism (Apache-2.0, ~85MB,
-//! 30+ workspace crates, pulls in reqwest+tonic+uniffi) is kept for design
-//! parity but not path-deped — its dependency tree would conflict with the
-//! Ptyktos substrate directive ("transport replaces reqwest/hyper/native-tls/openssl").
-//! `execute_psp` here uses the substrate `transport::http_client` instead,
-//! giving us the same PSP-call shape (request → authorize → response) without
-//! the substrate violation.
+//! Native gateway-status routing after authorization, with PSP calls over
+//! the Webfold `transport::http_client` kernel.
+use super::gsm::{lookup_from_error_info, GsmErrorInfo, GsmInfo, GsmLookup};
 use crate::{ActionProposal, AgentContext, Decision, PolicyEngine};
-use gsm::{lookup_from_error_info, GsmErrorInfo, GsmInfo, GsmLookup};
 use transport::http_client::Client as HttpClient;
 use transport::http_types::{Error as HttpError, HeaderName, HeaderValue, StatusCode};
 
@@ -29,9 +21,7 @@ pub async fn decide<S: GsmLookup>(
     Ok(lookup_from_error_info(store, error))
 }
 
-/// PSP transport: same shape as the prism SDK's `HttpClient::execute`, but
-/// routed through the Ptyktos substrate `transport::http_client` kernel so
-/// no reqwest/hyper dependency creeps into telos-policy. Auth is run first
+/// PSP transport through Webfold's `transport::http_client`. Auth runs first
 /// via `cedar::evaluate`; on deny we surface the `Decision` instead of an
 /// opaque error, so the receipt hashes the policy rejection, not a network
 /// failure.
