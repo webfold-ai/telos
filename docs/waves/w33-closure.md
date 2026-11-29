@@ -1,6 +1,6 @@
 # W33 closure — chat + agent browser
 
-Status: **record written 2026-10-04** from worktree `/home/socol/oc-tmp/intent-w33close` at
+Status: **record written 2026-10-04** from worktree `/home/user/oc-tmp/intent-w33close` at
 `4387c2f`. The two gates named for this record are green below. The brief's wider acceptance was
 **not run in this lane and is not claimed here** — it is the lead's `just ci` and the wave
 acceptance. Two adversarial reviews are **owed**: none exist for W33, and this record does not
@@ -181,7 +181,7 @@ a filed row:
 
 One of the two owed reviews is now delivered; the second family remains owed.
 
-### Disposition of R1-R6 (2026-10-05, worktree `/home/socol/oc-tmp/intent-w33close-r`, base `312b7c0`)
+### Disposition of R1-R6 (2026-10-05, worktree `/home/user/oc-tmp/intent-w33close-r`, base `312b7c0`)
 
 | Row | Disposition | Where |
 |---|---|---|
@@ -245,10 +245,10 @@ display-side hazard (no unattributable switch is claimed), but it does not make 
 distinct. **Decision requested from the lead:** which of the two readings is the contract, and
 which wave owns the `orchestrate/engine.rs` change.
 
-### Gates on this disposition (worktree `/home/socol/oc-tmp/intent-w33close-r`, base `312b7c0`)
+### Gates on this disposition (worktree `/home/user/oc-tmp/intent-w33close-r`, base `312b7c0`)
 
 Every cargo command ran under `build-slot --mem 6 --timeout … -- systemd-run --user --scope
--p MemoryMax=6G -p MemorySwapMax=0` with `CARGO_TARGET_DIR=/home/socol/oc-tmp/intent-w33close-target`.
+-p MemoryMax=6G -p MemorySwapMax=0` with `CARGO_TARGET_DIR=/home/user/oc-tmp/intent-w33close-target`.
 
 | Command | Exit |
 |---|---:|

@@ -123,12 +123,12 @@ here.
 | `INT-LC-T4` a resume admission budget at open | `85d4e19` | 2 | `cargo test --locked -p intent-runtime --test resume_budget` | 0 |
 | `INT-LC-T3` durable author row | **not landed** (see below) | — | — | — |
 
-Receipts, one per row: `/home/socol/oc-tmp/int-parity-g1t1c/receipt.md`,
-`/home/socol/oc-tmp/int-g1t2/receipt.md`, `/home/socol/oc-tmp/int-g1t4/receipt.md`,
-`/home/socol/oc-tmp/int-g1t5/receipt.md`, `/home/socol/oc-tmp/int-g2t2b/receipt.md`,
-`/home/socol/oc-tmp/int-g2t2b2/receipt.md`, `/home/socol/oc-tmp/int-g2t2b1/receipt.md`,
-`/home/socol/oc-tmp/int-lct1/receipt.md`, `/home/socol/oc-tmp/int-lct4/receipt.md`,
-`/home/socol/oc-tmp/int-lct3/receipt.md` — same order as the table above.
+Receipts, one per row: `/home/user/oc-tmp/int-parity-g1t1c/receipt.md`,
+`/home/user/oc-tmp/int-g1t2/receipt.md`, `/home/user/oc-tmp/int-g1t4/receipt.md`,
+`/home/user/oc-tmp/int-g1t5/receipt.md`, `/home/user/oc-tmp/int-g2t2b/receipt.md`,
+`/home/user/oc-tmp/int-g2t2b2/receipt.md`, `/home/user/oc-tmp/int-g2t2b1/receipt.md`,
+`/home/user/oc-tmp/int-lct1/receipt.md`, `/home/user/oc-tmp/int-lct4/receipt.md`,
+`/home/user/oc-tmp/int-lct3/receipt.md` — same order as the table above.
 
 ### The surface owns one driver (`c4690ef`)
 
@@ -297,7 +297,7 @@ five-claim fixture reddens all six, the named case first on the refusal count.
 the table above is bound to that revision.
 
 The recorded-author row was **not in the tree** when part 2 was written. Its receipt is
-`/home/socol/oc-tmp/int-lct3/receipt.md` and its rebase onto `main` was in flight; at `11e16b3`
+`/home/user/oc-tmp/int-lct3/receipt.md` and its rebase onto `main` was in flight; at `11e16b3`
 `git log --oneline --all | rg INT-LC-T3` returned nothing. Nothing above claimed its work: the
 durable author row, the `intent resume --authorize` surface and the delivery refusal for an input
 matching an unacked recovered claim were all absent, so the authorization `c8f00cd` provides was
@@ -384,14 +384,14 @@ Every row also ran `cargo clippy --workspace --all-features --all-targets --lock
 gates rather than `cargo` ones. The one row whose receipt does **not** report
 `cargo test --locked -p intent-cli` as green is `e33d50a`, named below.
 
-Receipts, one per row: `/home/socol/oc-tmp/int-inputsplit/receipt.md`,
-`/home/socol/oc-tmp/int-parity/receipt.md`, `/home/socol/oc-tmp/int-g5t2/receipt.md`,
-`/home/socol/oc-tmp/int-g2t4/receipt.md`, `/home/socol/oc-tmp/int-lct3/receipt.md`,
-`/home/socol/oc-tmp/int-hsnsplit/receipt.md`, `/home/socol/oc-tmp/int-evsq/receipt.md`,
-`/home/socol/oc-tmp/int-w27reg/receipt.md`, `/home/socol/oc-tmp/int-hostsplit/receipt.md`,
-`/home/socol/oc-tmp/int-msplit/receipt.md`, `/home/socol/oc-tmp/int-stor3/receipt.md`,
-`/home/socol/oc-tmp/int-supsplit/receipt.md`, `/home/socol/oc-tmp/int-g5t3/receipt.md`,
-`/home/socol/oc-tmp/int-ordinal/receipt.md`, `/home/socol/oc-tmp/int-g3t1merge/receipt.md` — same
+Receipts, one per row: `/home/user/oc-tmp/int-inputsplit/receipt.md`,
+`/home/user/oc-tmp/int-parity/receipt.md`, `/home/user/oc-tmp/int-g5t2/receipt.md`,
+`/home/user/oc-tmp/int-g2t4/receipt.md`, `/home/user/oc-tmp/int-lct3/receipt.md`,
+`/home/user/oc-tmp/int-hsnsplit/receipt.md`, `/home/user/oc-tmp/int-evsq/receipt.md`,
+`/home/user/oc-tmp/int-w27reg/receipt.md`, `/home/user/oc-tmp/int-hostsplit/receipt.md`,
+`/home/user/oc-tmp/int-msplit/receipt.md`, `/home/user/oc-tmp/int-stor3/receipt.md`,
+`/home/user/oc-tmp/int-supsplit/receipt.md`, `/home/user/oc-tmp/int-g5t3/receipt.md`,
+`/home/user/oc-tmp/int-ordinal/receipt.md`, `/home/user/oc-tmp/int-g3t1merge/receipt.md` — same
 order as the table above.
 
 ### Plan mode proposes (`10d4eb5`)
@@ -422,7 +422,7 @@ row is 8 files against a 3-file set; the receipt states the deviation and offers
 The fold that carries the proposal already existed in `crates/intent-tui/src/model.rs` and was
 previously unreachable; it is now reachable from a real run. Gate: `cargo test --locked -p
 intent-agent` exit 0 (35 suites), `cargo test --locked -p intent-tui` exit 0 (14 targets), clippy 0,
-fmt 0, `./target/debug/intent check` 0, in `/home/socol/oc-tmp/int-g2t4` at `11e16b3`. Control
+fmt 0, `./target/debug/intent check` 0, in `/home/user/oc-tmp/int-g2t4` at `11e16b3`. Control
 `ctrl_w27_plan_proposed` (`crates/intent-tui/tests/w27_visibility.rs`) restored the blanket deny and
 reddened **by name** on its assertion, exit 101; the same mutation reddened seven `intent-agent`
 cases. Restored from a byte snapshot, all eight digests `OK` under `sha256sum -c`.
@@ -453,7 +453,7 @@ under-reports consent for a claim currently over budget.
 
 Gate: `cargo test --locked -p intent-cli --test resume_auth` exit 0 (10 passing), `cargo test --locked
 -p intent-agent` exit 0 (35 suites), `cargo test --locked -p intent-cli --test resume` exit 0 (16),
-clippy 0, fmt 0, `./target/debug/intent check` 0, in `/home/socol/oc-tmp/int-lct3b` at `11e16b3`.
+clippy 0, fmt 0, `./target/debug/intent check` 0, in `/home/user/oc-tmp/int-lct3b` at `11e16b3`.
 `cargo test --locked -p intent-runtime` exit 0 (95) was run to show no sibling broke, not as the gate.
 Control: the recorded author deleted before the drain, exit 101, the required case red **by name** on
 its first author assertion (`None` against `Some("owner:intent resume --authorize")`) while the three
@@ -471,7 +471,7 @@ switch_line`, one `INK_DIM` row, and an unmeasured price reads the crate's `UNKN
 `first_line` rule `crates/intent-tui/src/log_overlay.rs` already applies to that field.
 `crates/intent-tui/src/chat/surface.rs` was outside the filed 3-file set: one `match entry` arm, forced
 by the widened `Entry`, disclosed by the receipt. Gate: `cargo test --locked -p intent-tui` exit 0
-(277) in `/home/socol/oc-tmp/int-g5t2` at `844a226`, plus clippy 0, fmt 0, `./target/debug/intent
+(277) in `/home/user/oc-tmp/int-g5t2` at `844a226`, plus clippy 0, fmt 0, `./target/debug/intent
 check` 0. Control: dropping the entry red four cases by name and removing the role gate red two, each
 leaving the model rewrite visible in the paste so the red is attributable to the half mutated;
 restored byte-identically.
@@ -493,7 +493,7 @@ single refused switch — a frozen policy model, an unknown role — refused **e
 session**, and on reopen the session was classified as interrupted. A refusal now appends
 `TurnFinish::Error` and the refusal is reported only after the turn closes. Gate: `cargo test --locked
 -p intent-agent` exit 0 (36 suites) and `cargo test --locked -p intent-tui` exit 0 in
-`/home/socol/oc-tmp/int-g5t3` at `a866fe6`, plus clippy 0, fmt 0, `./target/debug/intent check` 0.
+`/home/user/oc-tmp/int-g5t3` at `a866fe6`, plus clippy 0, fmt 0, `./target/debug/intent check` 0.
 Both row controls ran **as registered** under `./target/debug/intent controls` and each passed
 baseline-green / mutation-red / restore-green; two further hand mutations — `old` read from the
 caller, and the pre-task early-propagation shape — each reddened exactly one of the eight new cases
@@ -525,7 +525,7 @@ and the ordinal is not in the record at all, `InboxClaimed` carrying `(claim_id,
 one-way digest, so no fold can recover which slot a claim spent. Gate: `cargo test --locked -p
 intent-tui` exit 0 (286), `cargo test --locked -p intent-agent` exit 0, `cargo test --locked -p
 intent-runtime` exit 0, clippy 0, fmt 0, `./target/debug/intent check` 0, in
-`/home/socol/oc-tmp/int-ordinal` at `69897ae`; the `intent-tui` gate is the receipt's addition, the
+`/home/user/oc-tmp/int-ordinal` at `69897ae`; the `intent-tui` gate is the receipt's addition, the
 task's own gate never exercised the crate the defect was in. Control: the fixed line back to the
 per-process counter reddened the named case **by name** on its first assertion (`left: 1`,
 `right: 2`, printing the record's actual claim list) and, swept over the whole crate, reddened
@@ -550,7 +550,7 @@ catalogue row trips `FROZEN_RECIPE_COUNT` in `crates/intent-cli/tests/tooling_ro
 now reads 152. Gate: `python3 scripts/w27-controls.py` exit 0 with ten `ok control[…]` lines, plus
 `./target/debug/intent check` 0, `cargo test --locked -p intent-agent --lib
 orchestrate::engine::route_tests` exit 0 and `cargo test --locked -p intent-cli --test
-tooling_route_contract` exit 0, in `/home/socol/oc-tmp/int-w27reg` at `11e16b3`. Controls on the
+tooling_route_contract` exit 0, in `/home/user/oc-tmp/int-w27reg` at `11e16b3`. Controls on the
 registration itself: dropping the catalogue row reddened by name, and corrupting the accept arm made
 the script print `FAIL control[ctrl-w27-guard-allows]: acceptance passed on the seeded removal` and
 exit 1; all three authorised files restored byte-identically.
@@ -577,7 +577,7 @@ The entry is load-bearing for `rfc_language` too, since `NORMATIVE_DOCS` feeds b
 `docs/PLATFORM.md` now names itself where before it was invisible. Gate: `python3 scripts/gates.py`
 exit 0, `python3 scripts/w02-controls.py --batch host` exit 0, `./target/debug/intent check` exit 0 and
 `python3 scripts/gates.py --controls` exit 0 with 16 of 16 red as required, in
-`/home/socol/oc-tmp/int-parity` at `7f3de38`; `scripts/w02-controls.py` was not touched. Control:
+`/home/user/oc-tmp/int-parity` at `7f3de38`; `scripts/w02-controls.py` was not touched. Control:
 reverting the entry reddened `FAIL doc_roles` with `docs/PLATFORM.md: neither normative nor marked as
 evidence`, exit 1, and restoring it returned the batch to green with the digest `OK`.
 
@@ -642,7 +642,7 @@ refusal set in `telos-runtime/src/host/admit.rs` rather than a second vocabulary
 Gate: `python3 scripts/w39-scratch-controls.py` exit 0 with 11 controls green and 2 seeds red by name,
 `cargo test --locked --offline -p intent-runtime` exit 0, `cargo test --locked --offline -p
 intent-cli --test fleet` exit 0, clippy 0, fmt 0, `./target/debug/intent check` 0, in
-`/home/socol/oc-tmp/int-stor3` at `844a226`. Control `--control skip-gc` suppressed the collector in a
+`/home/user/oc-tmp/int-stor3` at `844a226`. Control `--control skip-gc` suppressed the collector in a
 throwaway copy and the shipped library refused in its own words, exit 101. The reservation half
 (`reserve_scratch`, `WORKSTREAM_QUOTA`) is implemented and tested but **has no production caller** —
 the launch path is a fourth file and outside that task's set. `telos-runtime/src/fleet.rs`
@@ -660,7 +660,7 @@ resolved by keeping the split's `crate::fold` import block and dropping the pre-
 re-emitted into `model.rs`.
 
 Gate: `cargo test --locked -p intent-tui` exit 0 and `cargo test --locked -p intent-agent` exit 0,
-clippy 0, fmt 0, `./target/debug/intent check` exit 0, in `/home/socol/oc-tmp/int-g3t1merge` at
+clippy 0, fmt 0, `./target/debug/intent check` exit 0, in `/home/user/oc-tmp/int-g3t1merge` at
 `26f4c3c`. Control `ctrl_w03_diff_entry` dropped the `Entry::Diff` push in `apply_event`'s
 `ToolResultAppended` arm and reddened **by name**, exit 101, with the tool window and `edited 1 span`
 still present in the paste so the red is attributable to the diff alone; restored, `sha256sum -c` `OK`
@@ -753,7 +753,7 @@ and the closure of `docs_paths`' two blind spots.
 Two of the receipts this part was handed — `int-g5t3` and `int-ordinal` — are the receipts part 3
 already cites for `223d7bb` and `9444b0f`, and are not repeated here, which leaves fifteen rows. A
 sixteenth landing, `babe18e`, is a descendant of `32935cb` and is not in that list at all; its
-receipt is `/home/socol/oc-tmp/int-fleetsplit/receipt.md` and it is recorded below.
+receipt is `/home/user/oc-tmp/int-fleetsplit/receipt.md` and it is recorded below.
 
 Every claim here is `tested`. No receipt in this part read, built or ran anything under `proof/`,
 so the "tests only" standing for the TUI at `docs/ROADMAP.md` is unchanged and nothing in this part
@@ -763,7 +763,7 @@ was re-run on `60efca7`**, and every count and figure below is that receipt's ow
 | landed as | subject | files | role | the gate its receipt ran | base | exit |
 |---|---|---|---|---|---|---|
 | `019beb8` | the control runner compares its own list against the catalogue before the first mutation, and the precise refusal runs before the count tripwire | 2 | `scripts/w27-controls.py`, `crates/intent-cli/tests/tooling_route_contract.rs` | `python3 scripts/w27-controls.py` | `223d7bb` | 0 |
-| `4133934` | the sandbox case derives its `--bind` expectation from the work directory, not the literal `/tmp` | 1 | `telos-agent/src/tools/sandbox.rs` | `TMPDIR=/home/socol/oc-tmp cargo test --locked -p intent-agent` | `223d7bb` | 0 |
+| `4133934` | the sandbox case derives its `--bind` expectation from the work directory, not the literal `/tmp` | 1 | `telos-agent/src/tools/sandbox.rs` | `TMPDIR=/home/user/oc-tmp cargo test --locked -p intent-agent` | `223d7bb` | 0 |
 | `85a35ab` | the two catalogue-count assertions derive from the frozen registration | 2 | `crates/intent-cli/tests/tooling_controls.rs`, `crates/intent-cli/tests/tooling_groups.rs` | `cargo test --locked -p intent-cli --test tooling_groups` | `223d7bb` | 0 |
 | `b2e6e45` | register `ctrl-w25-switch-visible` over the combined 153-row catalogue | 4 | `crates/intent-cli/src/tooling/control_catalog.json`, `crates/intent-cli/src/tooling/route/registration.rs`, `crates/intent-cli/tests/tooling_route_contract.rs`, `scripts/w25-controls.py` | `python3 scripts/w25-controls.py` | `e33d50a` | 0 |
 | `1b4f7a1` | `--log-level` and `--print-logs` on `intent agent` | 3 | `telos-agent/src/types.rs`, `crates/intent-cli/src/main.rs`, `crates/intent-cli/tests/agent_cli.rs` | `cargo test --locked -p intent-cli --test agent_cli` | `69897ae` | 0 |
@@ -790,15 +790,15 @@ baseline at both of their bases. `1b4f7a1` records `cargo test -p intent-cli` no
 and re-attributes that flake rather than re-running it. `b2e6e45` is a script and registration gate
 and records that it did not run `clippy`; `60efca7`'s gate is the static check plus one test binary.
 
-Receipts, one per row: `/home/socol/oc-tmp/int-w27xc/receipt.md`,
-`/home/socol/oc-tmp/int-tmpdir/receipt.md`, `/home/socol/oc-tmp/int-toolcount/receipt.md`,
-`/home/socol/oc-tmp/int-w25reg/receipt.md`, `/home/socol/oc-tmp/int-p1t4/receipt.md`,
-`/home/socol/oc-tmp/int-fleetsplit/receipt.md`, `/home/socol/oc-tmp/int-lct2a/receipt.md`,
-`/home/socol/oc-tmp/int-g2t3/receipt.md`, `/home/socol/oc-tmp/int-g3t3/receipt.md`,
-`/home/socol/oc-tmp/int-lct2c/receipt.md`, `/home/socol/oc-tmp/int-tickl/receipt.md`,
-`/home/socol/oc-tmp/int-anchor/receipt.md`, `/home/socol/oc-tmp/int-stalenames/receipt.md`,
-`/home/socol/oc-tmp/int-p1t7/receipt.md`, `/home/socol/oc-tmp/int-mcpflake/receipt.md`,
-`/home/socol/oc-tmp/int-docpaths/receipt.md` — same order as the table above.
+Receipts, one per row: `/home/user/oc-tmp/int-w27xc/receipt.md`,
+`/home/user/oc-tmp/int-tmpdir/receipt.md`, `/home/user/oc-tmp/int-toolcount/receipt.md`,
+`/home/user/oc-tmp/int-w25reg/receipt.md`, `/home/user/oc-tmp/int-p1t4/receipt.md`,
+`/home/user/oc-tmp/int-fleetsplit/receipt.md`, `/home/user/oc-tmp/int-lct2a/receipt.md`,
+`/home/user/oc-tmp/int-g2t3/receipt.md`, `/home/user/oc-tmp/int-g3t3/receipt.md`,
+`/home/user/oc-tmp/int-lct2c/receipt.md`, `/home/user/oc-tmp/int-tickl/receipt.md`,
+`/home/user/oc-tmp/int-anchor/receipt.md`, `/home/user/oc-tmp/int-stalenames/receipt.md`,
+`/home/user/oc-tmp/int-p1t7/receipt.md`, `/home/user/oc-tmp/int-mcpflake/receipt.md`,
+`/home/user/oc-tmp/int-docpaths/receipt.md` — same order as the table above.
 
 ### The control runner cross-checks the catalogue (`019beb8`)
 
@@ -821,7 +821,7 @@ character in its accept element names the field and both values; and the same dr
 reorder, against the count tripwire's message before it. The reorder is falsifiable by construction
 — the pre-reorder file came out of this copy's own object store, and the assertion order is the only
 difference between the two runs. Gate `python3 scripts/w27-controls.py` exit 0 with ten
-`ok control[…]` lines in `/home/socol/oc-tmp/int-w27xc` at `223d7bb`, plus
+`ok control[…]` lines in `/home/user/oc-tmp/int-w27xc` at `223d7bb`, plus
 `cargo test --locked -p intent-cli --test tooling_route_contract` 0 and
 `./target/debug/intent check` 0. The receipt records that 24 other groups' scripts still carry
 their own un-cross-checked copies.
@@ -845,12 +845,12 @@ test tools::sandbox::tests::evaluation_policy_uses_the_restricted_mount_view ...
 test result: FAILED. 261 passed; 1 failed; 3 ignored; 0 measured; 0 filtered out
 ```
 
-and the panic prints the transform's real argv, carrying `'--bind' '/home/socol/oc-tmp' '/work'`, so
+and the panic prints the transform's real argv, carrying `'--bind' '/home/user/oc-tmp' '/work'`, so
 the production transform was never wrong — only the literal expectation was. The repository already
 carries the helper this control needed, `advance_mtime_strictly_forward` in
 `crates/intent-cli/src/tooling/controls_io.rs`, and the hazard is a property of the recipe shape
-rather than of this test. Gate `TMPDIR=/home/socol/oc-tmp cargo test --locked -p intent-agent`
-exit 0 in `/home/socol/oc-tmp/int-tmpdir` at `223d7bb`. The receipt also corrects an earlier one:
+rather than of this test. Gate `TMPDIR=/home/user/oc-tmp cargo test --locked -p intent-agent`
+exit 0 in `/home/user/oc-tmp/int-tmpdir` at `223d7bb`. The receipt also corrects an earlier one:
 the neighbouring grading case was already path-derived and is not TMPDIR-red.
 
 ### The count assertions derive (`85a35ab`)
@@ -865,7 +865,7 @@ and both assertions red **by name** with the same message — the catalogue carr
 frozen registration 152, `left: 151, right: 152` — while the untouched
 `crates/intent-cli/tests/tooling_route_contract.rs` reds with its count tripwire and gains the more
 precise `route_missing_control`. Gate `cargo test --locked -p intent-cli --test tooling_groups`
-exit 0 in `/home/socol/oc-tmp/int-toolcount` at `223d7bb`; `tooling_controls` **exits 101** there
+exit 0 in `/home/user/oc-tmp/int-toolcount` at `223d7bb`; `tooling_controls` **exits 101** there
 and is named below as a block.
 
 ### A registration over the combined catalogue (`b2e6e45`)
@@ -886,7 +886,7 @@ named refusals beside it; arm B, corrupting the script's own accept arm, makes t
 `FAIL control[ctrl-w25-switch-visible]: acceptance passed on the seeded removal` and exit 1; arm C,
 corrupting the catalogue's accept arm, is caught by name as `route_changed_argv`. Gate
 `python3 scripts/w25-controls.py` exit 0 with ten `ok control[…]` lines in
-`/home/socol/oc-tmp/int-w25reg` at `e33d50a`. The receipt records that two registered controls now
+`/home/user/oc-tmp/int-w25reg` at `e33d50a`. The receipt records that two registered controls now
 mutate `crates/intent-tui/src/model.rs`, so `scripts/w25-controls.py` and `scripts/w27-controls.py`
 must be serialised in one tree.
 
@@ -903,7 +903,7 @@ Control: the level resolution made a silent default — the defect the row names
 `unrecognised_log_level_is_a_usage_error_not_a_silent_default` reddens **by name**
 (`--log-level "tracee" ran instead of refusing: left: 0, right: 2`) with two sibling cases beside it;
 a first mutation that did not compile was not counted as a red. Gate
-`cargo test --locked -p intent-cli --test agent_cli` exit 0 in `/home/socol/oc-tmp/int-p1t4` at
+`cargo test --locked -p intent-cli --test agent_cli` exit 0 in `/home/user/oc-tmp/int-p1t4` at
 `69897ae`, plus clippy, fmt and `./target/debug/intent check` at 0. The receipt records that
 `debug` and `trace` select the same rows on every record measured, and that the row's
 `[log]`-from-config half is not here.
@@ -926,7 +926,7 @@ stay green, so the red is attributable to the neutralised item. That case lives 
 **generates** into its scratch copy, so there is no committed `w39_scratch.rs` target in the tree and
 the receipt's quoted line number refers to that generated copy. Gate
 `python3 scripts/w39-scratch-controls.py` exit 0 with 13 controls green and both seeds red by name in
-`/home/socol/oc-tmp/int-fleetsplit` at `26f4c3c`.
+`/home/user/oc-tmp/int-fleetsplit` at `26f4c3c`.
 
 ### The mode default is declared, not enforced (`f63811e`)
 
@@ -945,7 +945,7 @@ recorded mode — reproduces the postmortem mechanism in one line and reds
 `C-T2a-default` — `#[default]` moved to `Sovereign` — reds `guarded_is_the_default_mode` while the
 `as u8 == 0` assertion in the same case stays green, so the leading variant and the `Default` impl
 are separately falsifiable. Gate `cargo test --locked -p intent-agent` exit 0 in
-`/home/socol/oc-tmp/int-lct2a` at `32935cb`, plus clippy, fmt and `./target/debug/intent check` at 0.
+`/home/user/oc-tmp/int-lct2a` at `32935cb`, plus clippy, fmt and `./target/debug/intent check` at 0.
 The receipt also carries forward the `TMPDIR` red named above and three-to-five pre-existing
 `intent-cli` cases, so `cargo test --locked --workspace` is not a usable green gate on this box.
 
@@ -967,7 +967,7 @@ case `ctrl_w27_grant_window_honoured` in `crates/intent-tui/tests/w30_overlays.r
 `persist_window` writing nothing, at the project-config assertion; with `standing_grant` ignoring
 the window, at "the persisted window covers the later session", where the denial the operator had
 queued for that call answers it. The case holds both halves, so it cannot pass by a window that was
-never honoured. Gate `cargo test --locked -p intent-agent` exit 0 in `/home/socol/oc-tmp/int-g2t3`
+never honoured. Gate `cargo test --locked -p intent-agent` exit 0 in `/home/user/oc-tmp/int-g2t3`
 at `223d7bb`, with `intent-tui`, `intent-runtime`, clippy, fmt and `./target/debug/intent check` at
 0. The control is **unregistered**, which is residual below.
 
@@ -987,7 +987,7 @@ exactly one case of the crate's, so the red is attributable to the arm rather th
 build. A second seam run separately, `wheel_step`'s polarity inverted, reddens
 `tests::a_wheel_notch_moves_the_offset_by_rows_and_nothing_else_moves_it`, so neither half of the
 row's surface is vacuous. Gate `cargo test --locked -p intent-tui` exit 0 in
-`/home/socol/oc-tmp/int-g3t3` at `32935cb`, plus `intent-agent`, clippy, fmt and
+`/home/user/oc-tmp/int-g3t3` at `32935cb`, plus `intent-agent`, clippy, fmt and
 `./target/debug/intent check` at 0. The receipt states the baseline drift it measured rather than
 reconciling it, and the control is unregistered.
 
@@ -1010,7 +1010,7 @@ table. What makes those greens trustworthy is that the same harness **can** see 
 three files — the same broken path *without* its `:line` suffix exits 1 `FAIL docs_paths`, and
 removing the `docs/PROOF.md` RFC-KEYWORDS reference exits 1 `FAIL rfc_language`. And the same break
 *with* the `:line` suffix exits 0, which is the `docs_paths` hole `60efca7` did not close. Gate
-`./target/debug/intent check` exit 0 in `/home/socol/oc-tmp/int-lct2c` at `f63811e`, three Markdown
+`./target/debug/intent check` exit 0 in `/home/user/oc-tmp/int-lct2c` at `f63811e`, three Markdown
 files and no `cargo test`; the receipt verified every `path:line` citation by reading the line,
 because the gate cannot.
 
@@ -1027,7 +1027,7 @@ reddens **by name** — the printed blockers against the recorded rows, `left: 0
 with the other cases in the target filtered out, so the case ran rather than the target failing to
 build. The empty malformed fold is the discriminating detail: with no ledger there is nothing to
 fold, so a check counting only malformed rows would have passed vacuously. Gate
-`cargo test --locked -p intent-runtime` exit 0 in `/home/socol/oc-tmp/int-tickl` at `babe18e`; the
+`cargo test --locked -p intent-runtime` exit 0 in `/home/user/oc-tmp/int-tickl` at `babe18e`; the
 CLI target carries the two pre-existing `supervisor_opencode` failures named above. The receipt also
 measures the shipped binary under host pressure, which is a `measured` block separate from the gate.
 
@@ -1050,7 +1050,7 @@ dependency, and does not bind anchor text. The anchor probe is down from three u
 exactly one — `ctrl-w03b-one-loop`, whose replacement expression is the owner's decision on
 `crates/intent-tui/src/main.rs` rather than a re-anchor. Gate the probe and
 `cargo test --locked -p intent-cli --test tooling_route_contract` exit 0 in
-`/home/socol/oc-tmp/int-anchor` at `b2e6e45`; `tooling_controls` **exits 101** and is named below.
+`/home/user/oc-tmp/int-anchor` at `b2e6e45`; `tooling_controls` **exits 101** and is named below.
 The duplicated-script repair is a **STOP**: `scripts/w30-overlay-controls.py` and
 `scripts/w20b-controls.py` each hold their own stale copy of a row this slice re-anchored, so the
 repair is two scripts and a fourth file. Both are pre-existing reds this slice does not worsen, and
@@ -1077,7 +1077,7 @@ two governing lines still name `Sovereign` is now false, but the file is a plan-
 the wave was landing every few minutes; the patch is prepared and byte-verified, and the receipt
 corrects the hand-down's "three lines" to one false sentence plus one true log-compatibility
 statement that must survive. Gate `./target/debug/intent check` exit 0 in
-`/home/socol/oc-tmp/int-stalenames` at `6587e66`; the diff is two Markdown files, and the Rust half
+`/home/user/oc-tmp/int-stalenames` at `6587e66`; the diff is two Markdown files, and the Rust half
 of the gate did not apply, so a `cargo build --locked -p intent-cli --bin intent` at 0 is the
 compile record.
 
@@ -1100,7 +1100,7 @@ the same case reds on `error` in the config printing the five `info` rows. With 
 controls red with it. The receipt states its own attribution limit: under that third arm the new CLI
 test stays green, because the per-file strict parse refuses the value before the resolver is
 reached, which is why the new settings tests build the merged tree as a layer. Gate
-`cargo test --locked -p intent-cli --test agent_cli` exit 0 in `/home/socol/oc-tmp/int-p1t7` at
+`cargo test --locked -p intent-cli --test agent_cli` exit 0 in `/home/user/oc-tmp/int-p1t7` at
 `5598ac1`, plus `cargo test --locked -p intent-core`, clippy, fmt, `./target/debug/intent check`,
 `cargo test --locked -p intent-agent` and the seven other binaries that spawn `intent agent`, all at
 0. The role half of the row is not delivered and needs a fourth file.
@@ -1119,7 +1119,7 @@ Control: the `await_stderr_drain()` call removed — the pre-fix behaviour, noth
 same instrument gives 63 reds in 10 000 attempts at the one assertion, all at the same site and in
 the same two reason shapes the amplifier measured, against **0** in 10 000 on the delivered bytes.
 The red is load-sensitive and the receipt reports attempt counts rather than a rate for that reason.
-Gate `cargo test --locked -p intent-agent` exit 0 in `/home/socol/oc-tmp/int-mcpflake` at `5598ac1`,
+Gate `cargo test --locked -p intent-agent` exit 0 in `/home/user/oc-tmp/int-mcpflake` at `5598ac1`,
 plus clippy, fmt and `./target/debug/intent check` at 0, with the named test green over 12 480
 post-fix attempts of which 2 000 under added load.
 
@@ -1144,7 +1144,7 @@ fixture only — the brace and doc-relative fixtures produced none, which is the
 `60efca7` exists to remove. Restore byte-identical under a manifest covering every tracked file of
 the control copy, taken before the mutation. Gate `./target/debug/intent check` exit 0 plus
 `cargo test --locked -p intent-cli --test tooling_checks` exit 0 in
-`/home/socol/oc-tmp/int-docpaths` at `5598ac1`, with `./target/debug/intent check --controls`
+`/home/user/oc-tmp/int-docpaths` at `5598ac1`, with `./target/debug/intent check --controls`
 affordable and three `docs_paths` control cases green.
 
 ### Open obligations named by these receipts
@@ -1266,7 +1266,7 @@ them: **`path:line` citations are still not read**, so none is used where a bare
 claim; and the receipt paths live outside the five prefixes, so `docs_paths` reads none of them —
 each was resolved with `ls` before it was written.
 
-**Control.** The tree was copied to `/home/socol/oc-tmp/int-docw03b3-ctl` and one line appending a
+**Control.** The tree was copied to `/home/user/oc-tmp/int-docw03b3-ctl` and one line appending a
 backticked non-existent path was added **there**, so the working copy and the live tree were never
 seeded; the gate was run as the delivered binary against the scratch root, with `--root` on the
 scratch. Baseline on the scratch first, `gates: green` exit 0, so the harness is live before the

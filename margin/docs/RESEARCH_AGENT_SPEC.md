@@ -15,7 +15,7 @@ Spec for a persistent research agent that investigates TWN's operating environme
 - Syndesi (`~/projects/syndesi-gh/`) — sang-coder agentic coding harness with threat/PII gate
 - Kleis (`~/projects/kleis/`) — kv/rel/fold/seal persistence primitives (stub present; real kleis is git-dependent)
 - Webfold (`~/projects/fold/`, `webfold` binary) — headless browser, CDP, stealth scraping, markdown extraction
-- Trace review — `tmp_trace*.py` scripts in `/home/hermes/`, `bench_webfold.py`
+- Trace review — `tmp_trace*.py` scripts in `/home/user/`, `bench_webfold.py`
 - Synthetic personas — `tmp_golden*.py`, `tmp_q*.py` probe/data scripts
 - Benchmarks — `bench_webfold.py` (Firecrawl 819-URL recall benchmark), `benchmark-campaigns` skill
 
@@ -62,7 +62,7 @@ Spec for a persistent research agent that investigates TWN's operating environme
 
 **Steps:**
 1. Locate `webfold` binary (`~/projects/fold/target/release/webfold` or `which webfold`)
-2. Run: `python3 /home/hermes/bench_webfold.py --webfold-bin <path> --fastcrw-bin <path> --compare`
+2. Run: `python3 /home/user/bench_webfold.py --webfold-bin <path> --fastcrw-bin <path> --compare`
 3. Collect: pass rate, 5-gram recall, latency distribution, error breakdown
 4. Compare against last recorded baseline if `results/` exists in fold repo
 
@@ -90,7 +90,7 @@ Spec for a persistent research agent that investigates TWN's operating environme
 **Goal:** Evaluate current Qwen model configurations on synthetic persona tasks.
 
 **Steps:**
-1. Read `config_Qwen_*.json` in `/home/hermes/` — model configs
+1. Read `config_Qwen_*.json` in `/home/user/` — model configs
 2. Run probe: `python3 qwen3_probe.py` (if binary/endpoint available)
 3. Score responses against expected persona behavior
 4. Compare across Qwen3-8B, Qwen3-30B-A3B, Qwen3-235B-A22B configs
@@ -104,7 +104,7 @@ Spec for a persistent research agent that investigates TWN's operating environme
 **Goal:** Validate recent fold stack traces against expected invariants.
 
 **Steps:**
-1. List `tmp_trace*.py` files in `/home/hermes/`
+1. List `tmp_trace*.py` files in `/home/user/`
 2. Run each trace script, capture output
 3. Check for invariant violations (zero-count, negative latency, missing fields)
 4. Cross-reference against `fold/STATE.md` or `fold/dod/` if present
@@ -119,13 +119,13 @@ The research agent is **not a persistent daemon** — it is invoked per scenario
 
 ```bash
 # Smoke test Operately
-hermes "Run research scenario 2.1 (Operately Surface Audit) and write research_operately_api.md to /home/hermes/"
+hermes "Run research scenario 2.1 (Operately Surface Audit) and write research_operately_api.md to /home/user/"
 
 # Run webfold benchmark
 hermes "Run research scenario 2.3 (Webfold Benchmark) against ~/projects/fold/target/release/webfold, write research_webfold_bench.md"
 
 # Full research sweep
-hermes "Run all research scenarios from RESEARCH_AGENT_SPEC.md section 2, write artifacts to /home/hermes/research/"
+hermes "Run all research scenarios from RESEARCH_AGENT_SPEC.md section 2, write artifacts to /home/user/research/"
 ```
 
 Each scenario is independent; run one or many.
@@ -135,7 +135,7 @@ Each scenario is independent; run one or many.
 ## 4. Output Naming Convention
 
 ```
-/home/hermes/research/
+/home/user/research/
   research_operately_api.md
   research_syndesi.md
   research_webfold_bench.md
@@ -164,5 +164,5 @@ Each scenario is independent; run one or many.
 | webfold binary | `~/projects/fold/target/release/webfold` | needs build |
 | syndesi binary | `~/projects/syndesi-gh/` (`cargo build --release`) | needs build |
 | Kleis real implementation | `~/projects/kleis/` (git-dependent) | stub only |
-| Qwen probe | `qwen3_probe.py` in `/home/hermes/` | present |
+| Qwen probe | `qwen3_probe.py` in `/home/user/` | present |
 | Firecrawl dataset | `bench_webfold.py` (auto-downloads) | present |

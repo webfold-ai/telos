@@ -3,8 +3,8 @@
 > Autonomous two-week operator run for the Tameion Ventures event window.
 > Covers A/B pipeline, supervisor daemon, dogfood protocol, thresholds, and escalation.
 
-**Repository:** `/home/hermes/projects/margin`
-**Output dir:** `/home/hermes/.hermes/cron/output/`
+**Repository:** `/home/user/projects/margin`
+**Output dir:** `/home/user/.hermes/cron/output/`
 **Event start:** 2026-09-27T00:00:00Z (`START_EPOCH = 1_790_467_200`)
 
 ---
@@ -65,7 +65,7 @@ if significant but arm_b auth <= arm_a auth                            →  "mar
 
 ### Binary
 ```
-/home/hermes/projects/margin/target/debug/margin-supervisord
+/home/user/projects/margin/target/debug/margin-supervisord
 ```
 
 ### Run Modes
@@ -110,14 +110,14 @@ Day is computed as `(now_unix - 1_790_467_200) / 86400.0` (signed float; pre-eve
 
 ### Heartbeat File
 ```
-/home/hermes/.hermes/cron/output/margin-heartbeat.json
+/home/user/.hermes/cron/output/margin-heartbeat.json
 ```
 
 Fields: `started_at`, `last_cycle_at`, `cycle_count`, `phase`, `phase_day`, `ledger_usdc`, `actions_executed`, `actions_denied`, `push_failures`, `pid`, `stopped`
 
 ### Counters File
 ```
-/home/hermes/.hermes/cron/output/margin-counters.json
+/home/user/.hermes/cron/output/margin-counters.json
 ```
 
 Fields: `actions_executed`, `actions_denied`, `push_failures` (cumulative across cycles).
@@ -200,7 +200,7 @@ budget_remaining ≤ 10.0  OR   stopped    → denied     (actions_denied++)
 margin-supervisord emergency-stop
 ```
 
-Effect: writes `/home/hermes/.hermes/cron/output/margin-EMERGENCY-STOP` with ISO timestamp. Daemon reads this at next cycle top and exits cleanly. All subsequent cycles are denied with reason `"emergency_stop_flag"`.
+Effect: writes `/home/user/.hermes/cron/output/margin-EMERGENCY-STOP` with ISO timestamp. Daemon reads this at next cycle top and exits cleanly. All subsequent cycles are denied with reason `"emergency_stop_flag"`.
 
 ### Reserve Breach (Budget Exhaustion)
 
@@ -213,7 +213,7 @@ Effect: writes `/home/hermes/.hermes/cron/output/margin-EMERGENCY-STOP` with ISO
 
 - `push_failures` counter in heartbeat increments each time `git push gitlab HEAD:main` returns non-zero.
 - No automatic stop on push failure — counter surfaces the problem in status output.
-- To diagnose: `cd /home/hermes/projects/margin && git status && git push gitlab HEAD:main` manually.
+- To diagnose: `cd /home/user/projects/margin && git status && git push gitlab HEAD:main` manually.
 
 ### Phase Transition Failures
 
@@ -249,7 +249,7 @@ margin-supervisord status
 
 ### Panic / Crash Recovery
 
-- PID file: `/home/hermes/.hermes/cron/output/margin-supervisord.pid`
+- PID file: `/home/user/.hermes/cron/output/margin-supervisord.pid`
 - If daemon dies uncleanly, PID file may still be present — remove it before restart.
 - Receipts are **append-only** (`run/receipts/cycle-XXXX.json`) — no data loss on crash, next cycle continues from last written receipt.
 - Heartbeat and counters files are overwritten each cycle — last state is preserved in the most recent heartbeat.
@@ -272,11 +272,11 @@ margin-supervisord emergency-stop
 ./scripts/ab/run_ab.sh compare
 
 # View heartbeat
-cat /home/hermes/.hermes/cron/output/margin-heartbeat.json
+cat /home/user/.hermes/cron/output/margin-heartbeat.json
 
 # View counters
-cat /home/hermes/.hermes/cron/output/margin-counters.json
+cat /home/user/.hermes/cron/output/margin-counters.json
 
 # View recent cycles
-tail -20 /home/hermes/.hermes/cron/output/margin-supervisord.log
+tail -20 /home/user/.hermes/cron/output/margin-supervisord.log
 ```

@@ -1,5 +1,7 @@
 # Intent — lineage and attribution
 
+> **Note (public-readiness audit, 2026-11-29):** the archived PDFs under `docs/study/papers/` were removed from the tree: the arXiv non-exclusive licence does not grant redistribution. Fetch them from arXiv using the ids above; the `PROVENANCE.md` hashes are in git history. The `apeiron` row below says MPL-2.0; the current `webfold-ai/apeiron` manifest declares Apache-2.0, so that row is stale and should be re-checked by the owner.
+
 Status: normative for credit (RFC 2119/8174 keywords, `docs/RFC-KEYWORDS.md`). Intent stands on
 other people's work; this file is the accounting. **A source whose work is used here MUST appear
 in this table with what was taken and under what licence; an unlisted source is a bug.**

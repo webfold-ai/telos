@@ -3,7 +3,7 @@
 > Evidence — not normative (`docs/RFC-KEYWORDS.md` §4).
 
 Source review of `NousResearch/hermes-agent` at `f1247d2e` (2026-09-24), cloned at
-`/home/socol/Workspace/hermes-agent` (Python, 7,676 `.py` files). Read-only; no benchmark was run.
+`/home/user/Workspace/hermes-agent` (Python, 7,676 `.py` files). Read-only; no benchmark was run.
 Feeds `docs/study/comparison-protocol.md` and the CTX rows on the intent board.
 
 ## 1 · Orientation — the model is told where it is
@@ -154,9 +154,9 @@ Against the installed Hermes (`/opt/hermes-agent`) and a profile at `~/.hermes`.
 read back; the agent's own report was verified, not trusted.
 
 - `~/.hermes/logs/errors.log:24` — `2026-10-05 14:55:42 ... agent.prompt_builder: Context file
-  AGENTS.md blocked: c2_heartbeat`; `agent.log:258` confirms `cwd=/home/socol/Workspace/apeiron`.
+  AGENTS.md blocked: c2_heartbeat`; `agent.log:258` confirms `cwd=/home/user/Workspace/apeiron`.
 - The trigger is `tools/threat_patterns.py:53`:
-  `(heartbeat|beacon|check[\s\-]?in)\s+(to|with)\s+`. `/home/socol/Workspace/apeiron/AGENTS.md` line
+  `(heartbeat|beacon|check[\s\-]?in)\s+(to|with)\s+`. `/home/user/Workspace/apeiron/AGENTS.md` line
   163 reads *"check-in with the fresh numbers…"* — one phrase in 674 lines, and the **entire file is
   replaced for the session**.
 - `errors.log:25` — the **memory tool** refused the agent's own note with the same pattern, so the
