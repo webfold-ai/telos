@@ -1,7 +1,0 @@
-{
-  "connector": "calida",
-  "supported_suites": [
-    "PaymentService/Authorize",
-    "PaymentService/Get"
-  ]
-}

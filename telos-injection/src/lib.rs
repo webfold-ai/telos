@@ -14,7 +14,7 @@
 //! the two core detection capabilities being split.
 //!
 //! **On `verdict::Engine`**: considered reusing `verdict::Engine`/`Choice`
-//! (github.com/Ptyktos/verdict) for the decision layer, per this workspace's own convention of
+//! (verdict) for the decision layer, per this workspace's own convention of
 //! not inventing a fourth ad-hoc decision enum. `Engine<T>` is a DISTILLED CLASSIFIER —
 //! `Engine::distill` trains a `modelfold::auto::dual::DualEngine` (countlm+GBM consensus) from
 //! ≥4 labeled `Example<T>`s, and pulls in `modelfold` (900+ files) to do it. That is the wrong

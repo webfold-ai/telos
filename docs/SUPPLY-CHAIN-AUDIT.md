@@ -160,7 +160,7 @@ configuration to every Peregrine substrate repo. Sequence:
 - ✅ supply-chain workflow (cargo-audit + cargo-deny + SBOM + evidence)
 - ✅ codspeed (spbench) workflow
 - ✅ deny.toml + .cargo/audit.toml
-- ✅ webfold-ai/peregrine-agent `docs/METHODOLOGY.md` + `docs/ATTRIBUTION.md`; WEBFOLD-ECOSYSTEM.md / SYNTHESIS-SWOT.md / PI-ECOSYSTEM-AUDIT.md (here); AGENT-PACKAGE-BREAKDOWN.md (peregrine-agent)
+- ✅ webfold-ai/peregrine-agent `docs/METHODOLOGY.md` + `docs/ATTRIBUTION.md`; the ecosystem inventory (removed) / SYNTHESIS-SWOT.md / PI-ECOSYSTEM-AUDIT.md (here); AGENT-PACKAGE-BREAKDOWN.md (peregrine-agent)
 
 ### Step 2: substrate crates (next 10 repos)
 
