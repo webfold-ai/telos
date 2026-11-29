@@ -37,6 +37,15 @@ equivalent to a threshold formula, a spectral embedding or a whole-message summa
 and simulator call these implementations. Their existing import interfaces are retained; no second context
 implementation is introduced or advertised. Upstream attribution is in `ATTRIBUTION.md` and `headroom/LICENSE`.
 
+The optional importance tier now consumes Autofold's named `Labeller`, compiled by its `Rubric` from actual
+labelled examples. A bare numeric `AutoUnit` artifact does not carry that taxonomy and is not accepted as a
+named importance model. Every training class must have an explicit importance category and finite priority;
+the trained name/index pair and finite in-range probability are checked before scoring. The model's probability
+is the confidence, rounded only to the existing consumer trait's f32 representation. Deopt or an unusable
+prediction has no opinion, allowing the existing keyword tier to answer. No second trainer, guard or classifier
+is implemented here. The Python consumer forwards the feature; the real search-compressor consumer has
+feature-enabled regression cases. Those Rust/build cases remain unrun under compiler HOLD.
+
 ## Schema identity and verification
 
 The proposal, receipt, event and domain-pattern schemas keep their historical `$id` bytes, even where the

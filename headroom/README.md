@@ -27,8 +27,10 @@ the unused path argument does not prove persistence across restart.
 The unique transform layer preserves live-zone boundaries, unchanged prefix bytes, structured content,
 protected tags, tokenization choices and retrieval of offloaded originals. Those contracts cannot be replaced
 by Telos's compaction threshold formula or a model embedding merely because all operate on context. The
-feature-gated decision tier still consumes its pinned model API; source resolution and canonical AUTO
-propagation remain separate prerequisites, not a claim of current compatibility.
+feature-gated decision tier consumes canonical Autofold's named labeller. It requires an explicit policy for
+every actual training label, passes through valid model confidence and defers to the existing rule tier on
+Deopt or unusable predictions. See [the named contract](crates/headroom-core/src/signals/README.md).
+The source is under verification; feature-enabled Rust and binding consumer tests remain required.
 
 ## Verification
 
