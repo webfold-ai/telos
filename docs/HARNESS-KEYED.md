@@ -142,6 +142,61 @@ sed -i '/^\.harness\/$/d' .git/info/exclude
 | `telos-hook harness-mcp` | the same API as an MCP server over `conduit-mcp` |
 | `conduit` | federates the MCP server as the upstream `telos`, so claude / pi / codex / opencode all reach it |
 
+## PR and experiment completion (Orca 70)
+
+Operately task: `reconcile-closed-pull-and-GVer9eLuEoa1dSSTz7DRmQ`.
+Tracker adapter: [conduit PR #51](https://github.com/webfold-ai/conduit/pull/51),
+`completion/README.md` contains its binding and measured-artifact contracts.
+
+The existing key is reused: `KEY.log` has an independent `KEY.completion.log`
+sidecar. `harness completion bind --binding binding.json` binds task/PR identity
+and owner-reviewed scope once. `completion amend --binding ...` is an explicit
+owner amendment for follow-up PRs/changed run criteria, not per-event approval.
+Both refuse a task/repo identity different from the harness key.
+
+Normal `phase` handling (CLI **and MCP**) and successful `verify` call the
+adapter for bound keys. `harness completion reconcile` (or `backfill`) is the
+runnable backfill through that identical path. An unbound key makes no remote
+call; an unavailable installed adapter for a bound key returns failure, never a
+false completion. The phase itself remains recorded and a later replay can retry.
+Phase JSON now includes completion readback (`phase review --json`).
+
+```
+TELOS_COMPLETION_BIN=/installed/conduit-completion telos-hook harness completion bind \
+  --binding binding.json --task-id TASK --repo /checkout
+TELOS_COMPLETION_BIN=/installed/conduit-completion telos-hook harness phase review \
+  --task-id TASK --repo /checkout --json
+# missed events / backfill; no manifest needed after initial binding
+TELOS_COMPLETION_BIN=/installed/conduit-completion telos-hook harness completion reconcile \
+  --task-id TASK --repo /checkout
+```
+
+Auth is the existing service injection (`CONDUIT_OUTBOX_PROVIDER_URL`,
+`CONDUIT_OUTBOX_TOKEN_ENV`, default token name `OPERATELY_API_KEY`), not a copied
+credential. GitHub events/phase claims are only wakeups: the adapter fetches
+current PR/default branch ancestry, active multiple-PR scope and required checks.
+It distinguishes delivered, follow-up, explicit supersession and closed-unmerged
+PRs; discarding a PR never cancels its task. Required deployed acceptance and
+finished experiment measurements are separate gates. Run-only tasks require no
+PR or changed paths. Fixed trusted artifact readers retain numeric results and
+require corrective continuation for a missed threshold; tracker text cannot
+execute a command with service credentials.
+
+Fsynced binding/intent/read-back receipts and remote marker lookup recover a
+crash between remote write and local receipt. Duplicate replay reads the task
+without another note/status write. Human task edits/reopens and an explicit
+`telos-completion:hold` comment suppress automation. Operately has no CAS status
+endpoint: read-before/read-after detect overrides but cannot eliminate the race
+inside an in-flight status request; the adapter documents that limitation.
+
+**Installation:** this change wires actual lifecycle entry points, not a claim
+that the machine's installed hook or a daemon has been replaced. Operator steps:
+install the reviewed conduit-completion binary and updated telos-hook; configure
+existing service credentials/GitHub auth; optionally enable the outbox driver's
+explicit `CONDUIT_COMPLETION_LOGS` allowlist. No bot webhook connector was present.
+Until those steps are performed, continuous production reconciliation remains
+outstanding. Backfill can be run directly with the built hook/client.
+
 Environment: `TELOS_TASK_ID` (or `OPERATELY_TASK_ID`) identifies the task;
 `TELOS_HARNESS_DIR` overrides the store; `TELOS_HARNESS_GATE=off` (or the older
 `SYNDESI_HARNESS_GATE=off`) disables the gate for a human, in the environment that
