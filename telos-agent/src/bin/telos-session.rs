@@ -496,10 +496,10 @@ fn codex_text(content: &Value) -> String {
 
 /// Codex writes `{timestamp, type, payload}` lines. `payload.type` `message` carries user/assistant text
 /// (`developer` is the injected instructions and is skipped); `function_call`/`custom_tool_call` and their
-/// `*_output` carry tools; `turn_context` names the model and cwd. Usage comes from `event_msg`/`token_count`
-/// events' `last_token_usage` (one per response; a repeat of the same running total is skipped; the running
-/// `total_token_usage` is never summed), and from a `token_usage_record` line with a `response_id` where a
-/// Codex version writes one (one record per distinct id). OpenAI counts cached tokens inside `input_tokens`;
+/// `*_output` carry tools; `turn_context` names the model and cwd. Usage comes from `token_usage_record` lines
+/// (one record per distinct `response_id`); a rollout with none falls back to its `event_msg`/`token_count` events'
+/// `last_token_usage` (one per response; a repeat of the same running total is skipped; the running
+/// `total_token_usage` is never summed), which would otherwise count every response twice. OpenAI counts cached tokens inside `input_tokens`;
 /// they are split out here (`input` = uncached, `cache_read` = cached) so the four counters mean what they
 /// mean for the other harnesses.
 fn import_codex(path: &Path, text: &str) -> Vec<Record> {
@@ -509,6 +509,10 @@ fn import_codex(path: &Path, text: &str) -> Vec<Record> {
     let mut seen = std::collections::BTreeSet::new();
     let mut last_total: Option<u64> = None;
     let mut counted = 0u64;
+    // A rollout that carries `token_usage_record` lines (112 of 249 on this machine) writes the same responses
+    // again as `token_count` events: those lines are the usage, and `token_count` is only the fallback for the
+    // rollouts without them (the other 137), so a response is never counted twice.
+    let has_usage_records = text.contains("\"token_usage_record\"");
     for line in text.lines() {
         let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { continue };
         let ts = v.get("timestamp").and_then(Value::as_str).unwrap_or("");
@@ -602,12 +606,12 @@ fn import_codex(path: &Path, text: &str) -> Vec<Record> {
                     push(Record::usage_record("codex", &session, path, rid, ts, &model, u));
                 }
             }
-            // What Codex really writes (measured on this machine's rollouts: 16k of these, no
-            // `token_usage_record`): `event_msg`/`token_count`, one per model response, carrying that
+            // The fallback for rollouts without `token_usage_record` lines (137 of 249 here, 16k events in all):
+            // `event_msg`/`token_count`, one per model response, carrying that
             // response's own `last_token_usage` beside the running `total_token_usage`. The same event is
             // often written twice with the total unmoved, so a repeat of the previous total is skipped.
             // `info` is null before the first response.
-            "event_msg" if pty == "token_count" => {
+            "event_msg" if pty == "token_count" && !has_usage_records => {
                 let Some(info) = p.get("info").filter(|i| i.is_object()) else { continue };
                 let Some(last) = info.get("last_token_usage") else { continue };
                 let total = info.get("total_token_usage").and_then(|t| t.get("total_tokens")).and_then(Value::as_u64);
@@ -1445,6 +1449,20 @@ mod real_format_tests {
             "null info is skipped, the repeated event is not counted twice, the total is not summed"
         );
         assert!(recs.iter().filter(|r| r.usage.is_some()).all(|r| r.model == "gpt-x" && r.session == "cx-2"));
+    }
+
+    #[test]
+    fn codex_rollout_with_usage_records_does_not_count_its_token_count_repeats() {
+        // SYNTHETIC: the same two responses written as both token_usage_record and token_count.
+        let both = format!(
+            "{}{}",
+            CODEX_REAL,
+            r#"{"timestamp":"2026-01-01T00:00:05.000Z","type":"token_usage_record","payload":{"response_id":"rA","usage":{"input_tokens":1000,"cached_input_tokens":400,"cache_write_input_tokens":0,"output_tokens":50,"reasoning_output_tokens":10}}}
+"#
+        );
+        let recs = import_codex(Path::new("rollout-cx-2.jsonl"), &both);
+        let u: Vec<&str> = recs.iter().filter(|r| r.usage.is_some()).map(|r| r.id.as_str()).collect();
+        assert_eq!(u, vec!["rA"], "token_usage_record is the usage; token_count is not added on top");
     }
 
     fn tree(name: &str) -> PathBuf {
