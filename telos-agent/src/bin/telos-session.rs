@@ -496,10 +496,10 @@ fn codex_text(content: &Value) -> String {
 
 /// Codex writes `{timestamp, type, payload}` lines. `payload.type` `message` carries user/assistant text
 /// (`developer` is the injected instructions and is skipped); `function_call`/`custom_tool_call` and their
-/// `*_output` carry tools; `turn_context` names the model and cwd. Usage comes from
-/// `token_usage_record` lines, one per model response with a `response_id`; the cumulative
-/// `token_count` events are NOT used (measured on a real session: summing their deltas double counts, since the
-/// running total is not monotonic). One usage record per distinct response id. OpenAI counts cached tokens inside `input_tokens`;
+/// `*_output` carry tools; `turn_context` names the model and cwd. Usage comes from `event_msg`/`token_count`
+/// events' `last_token_usage` (one per response; a repeat of the same running total is skipped; the running
+/// `total_token_usage` is never summed), and from a `token_usage_record` line with a `response_id` where a
+/// Codex version writes one (one record per distinct id). OpenAI counts cached tokens inside `input_tokens`;
 /// they are split out here (`input` = uncached, `cache_read` = cached) so the four counters mean what they
 /// mean for the other harnesses.
 fn import_codex(path: &Path, text: &str) -> Vec<Record> {
@@ -507,6 +507,8 @@ fn import_codex(path: &Path, text: &str) -> Vec<Record> {
     let mut session = path.file_stem().and_then(|s| s.to_str()).unwrap_or("codex-session").to_string();
     let (mut cwd, mut model) = (String::new(), String::new());
     let mut seen = std::collections::BTreeSet::new();
+    let mut last_total: Option<u64> = None;
+    let mut counted = 0u64;
     for line in text.lines() {
         let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { continue };
         let ts = v.get("timestamp").and_then(Value::as_str).unwrap_or("");
@@ -600,6 +602,33 @@ fn import_codex(path: &Path, text: &str) -> Vec<Record> {
                     push(Record::usage_record("codex", &session, path, rid, ts, &model, u));
                 }
             }
+            // What Codex really writes (measured on this machine's rollouts: 16k of these, no
+            // `token_usage_record`): `event_msg`/`token_count`, one per model response, carrying that
+            // response's own `last_token_usage` beside the running `total_token_usage`. The same event is
+            // often written twice with the total unmoved, so a repeat of the previous total is skipped.
+            // `info` is null before the first response.
+            "event_msg" if pty == "token_count" => {
+                let Some(info) = p.get("info").filter(|i| i.is_object()) else { continue };
+                let Some(last) = info.get("last_token_usage") else { continue };
+                let total = info.get("total_token_usage").and_then(|t| t.get("total_tokens")).and_then(Value::as_u64);
+                if total.is_some() && total == last_total {
+                    continue;
+                }
+                last_total = total.or(last_total);
+                let g = |k: &str| last.get(k).and_then(Value::as_u64).unwrap_or(0);
+                let u = Usage {
+                    input: g("input_tokens").saturating_sub(g("cached_input_tokens")),
+                    output: g("output_tokens"),
+                    cache_read: g("cached_input_tokens"),
+                    cache_write: g("cache_write_input_tokens"),
+                    reasoning: g("reasoning_output_tokens"),
+                };
+                if !u.is_zero() {
+                    counted += 1;
+                    let rid = format!("{session}#tc{counted}");
+                    push(Record::usage_record("codex", &session, path, &rid, ts, &model, u));
+                }
+            }
             _ => {}
         }
     }
@@ -610,7 +639,17 @@ fn import_codex(path: &Path, text: &str) -> Vec<Record> {
 // opencode — one JSON file per message, content in `storage/part/<msg>/`
 // ═══════════════════════════════════════════════
 
+///
+/// `dir` is the storage root (every session under it) or one `storage/message/<ses>` directory, which is what
+/// `discover` reports: then only that session is read, with the parts from the storage root two levels up.
 fn import_opencode(dir: &Path) -> Vec<Record> {
+    let (dir, only) = match (dir.join("message").is_dir(), dir.parent()) {
+        (false, Some(p)) if p.file_name().and_then(|n| n.to_str()) == Some("message") => (
+            p.parent().unwrap_or(p),
+            dir.file_name().and_then(|n| n.to_str()).map(String::from),
+        ),
+        _ => (dir, None),
+    };
     let mut out: Vec<Record> = Vec::new();
     // storage/message/<ses>/<msg>.json, plus storage/part/<msg>/<part>.json beside it.
     let msg_root = dir.join("message");
@@ -626,6 +665,9 @@ fn import_opencode(dir: &Path) -> Vec<Record> {
             .and_then(|s| s.to_str())
             .unwrap_or("")
             .to_string();
+        if only.as_deref().is_some_and(|o| o != session) {
+            continue;
+        }
         let mut msgs: Vec<PathBuf> = std::fs::read_dir(&ses_dir)
             .map(|r| r.filter_map(|e| e.ok().map(|e| e.path())).collect())
             .unwrap_or_default();
@@ -647,12 +689,16 @@ fn import_opencode(dir: &Path) -> Vec<Record> {
                 .and_then(|t| t.get("created"))
                 .and_then(Value::as_u64)
                 .unwrap_or(0);
+            // A user message names its model under `model.modelID`; an assistant message (the one that
+            // carries `tokens`, `cost` and `path`) has `modelID` at the top.
             let model = v
                 .get("model")
                 .and_then(|m| m.get("modelID"))
+                .or_else(|| v.get("modelID"))
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string();
+            let cwd = v.get("path").and_then(|p| p.get("cwd")).and_then(Value::as_str).unwrap_or("").to_string();
             let ts = iso_from_ms(ts_ms);
             let mut push = |r: Record| {
                 let mut r = r;
@@ -675,6 +721,7 @@ fn import_opencode(dir: &Path) -> Vec<Record> {
                 r.ts = ts.clone();
                 r.id = id.to_string();
                 r.model = model.clone();
+                r.cwd = cwd.clone();
                 match ty {
                     "text" => {
                         r.kind = "text".into();
@@ -711,6 +758,21 @@ fn import_opencode(dir: &Path) -> Vec<Record> {
                     _ => continue,
                 }
                 push(r);
+            }
+            // The assistant message carries what the response cost in tokens (`tokens.input/output/
+            // reasoning/cache.read/cache.write`; `cost` is money and is left to the service's price
+            // list). One usage record per assistant message, id = the message id.
+            if role == "assistant" {
+                if let Some(t) = v.get("tokens") {
+                    let g = |k: &str| t.get(k).and_then(Value::as_u64).unwrap_or(0);
+                    let c = |k: &str| t.get("cache").and_then(|c| c.get(k)).and_then(Value::as_u64).unwrap_or(0);
+                    let u = Usage { input: g("input"), output: g("output"), cache_read: c("read"), cache_write: c("write"), reasoning: g("reasoning") };
+                    if !u.is_zero() {
+                        let mut ur = Record::usage_record("opencode", &session, &m, id, &ts, &model, u);
+                        ur.cwd = cwd.clone();
+                        push(ur);
+                    }
+                }
             }
         }
     }
@@ -1350,5 +1412,81 @@ mod codex_tests {
             ]
         );
         assert!(recs.iter().filter(|r| r.usage.is_some()).all(|r| r.model == "gpt-x"));
+    }
+}
+
+#[cfg(test)]
+mod real_format_tests {
+    use super::*;
+
+    // SYNTHETIC fixtures, hand-written in the shape this machine's real files have (field names checked against
+    // real rollouts and real opencode message files; every value is invented). They pin the usage rules, not real numbers.
+
+    /// Codex as it is really written: usage rides on `event_msg`/`token_count` (`info` null before the first
+    /// response), the same event is written twice, and `total_token_usage` is cumulative.
+    const CODEX_REAL: &str = r#"{"timestamp":"2026-01-01T00:00:00.000Z","type":"session_meta","payload":{"id":"cx-2","cwd":"/w"}}
+{"timestamp":"2026-01-01T00:00:01.000Z","type":"turn_context","payload":{"model":"gpt-x","cwd":"/w"}}
+{"timestamp":"2026-01-01T00:00:02.000Z","type":"event_msg","payload":{"type":"token_count","info":null}}
+{"timestamp":"2026-01-01T00:00:03.000Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1000,"cached_input_tokens":400,"cache_write_input_tokens":0,"output_tokens":50,"reasoning_output_tokens":10,"total_tokens":1050},"total_token_usage":{"input_tokens":1000,"cached_input_tokens":400,"cache_write_input_tokens":0,"output_tokens":50,"reasoning_output_tokens":10,"total_tokens":1050},"model_context_window":1}}}
+{"timestamp":"2026-01-01T00:00:03.500Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1000,"cached_input_tokens":400,"cache_write_input_tokens":0,"output_tokens":50,"reasoning_output_tokens":10,"total_tokens":1050},"total_token_usage":{"input_tokens":1000,"cached_input_tokens":400,"cache_write_input_tokens":0,"output_tokens":50,"reasoning_output_tokens":10,"total_tokens":1050},"model_context_window":1}}}
+{"timestamp":"2026-01-01T00:00:04.000Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":2000,"cached_input_tokens":1500,"cache_write_input_tokens":0,"output_tokens":70,"reasoning_output_tokens":0,"total_tokens":2070},"total_token_usage":{"input_tokens":3000,"cached_input_tokens":1900,"cache_write_input_tokens":0,"output_tokens":120,"reasoning_output_tokens":10,"total_tokens":3120},"model_context_window":1}}}
+"#;
+
+    #[test]
+    fn codex_real_token_count_is_one_usage_per_response_and_never_the_cumulative_total() {
+        let recs = import_codex(Path::new("rollout-cx-2.jsonl"), CODEX_REAL);
+        let u: Vec<(&str, Usage)> = recs.iter().filter_map(|r| r.usage.map(|u| (r.id.as_str(), u))).collect();
+        assert_eq!(
+            u,
+            vec![
+                ("cx-2#tc1", Usage { input: 600, output: 50, cache_read: 400, cache_write: 0, reasoning: 10 }),
+                ("cx-2#tc2", Usage { input: 500, output: 70, cache_read: 1500, cache_write: 0, reasoning: 0 }),
+            ],
+            "null info is skipped, the repeated event is not counted twice, the total is not summed"
+        );
+        assert!(recs.iter().filter(|r| r.usage.is_some()).all(|r| r.model == "gpt-x" && r.session == "cx-2"));
+    }
+
+    fn tree(name: &str) -> PathBuf {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/oc-fixture-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for d in ["message/ses_a", "message/ses_b", "part/msg_u1", "part/msg_a1", "part/msg_b1"] {
+            std::fs::create_dir_all(root.join("storage").join(d)).unwrap();
+        }
+        let w = |rel: &str, body: &str| std::fs::write(root.join("storage").join(rel), body).unwrap();
+        // The assistant message is older in the filename order but newer by time.created: order is by time.
+        w("message/ses_a/msg_a1.json", r#"{"id":"msg_a1","sessionID":"ses_a","role":"assistant","time":{"created":1767225602000,"completed":1767225603000},"modelID":"m-oc","providerID":"p","path":{"cwd":"/w","root":"/w"},"cost":0,"tokens":{"input":13,"output":5,"reasoning":2,"cache":{"read":18,"write":1}},"finish":"stop"}"#);
+        w("message/ses_a/msg_u1.json", r#"{"id":"msg_u1","sessionID":"ses_a","role":"user","time":{"created":1767225601000},"model":{"providerID":"p","modelID":"m-oc"}}"#);
+        w("message/ses_b/msg_b1.json", r#"{"id":"msg_b1","sessionID":"ses_b","role":"user","time":{"created":1767225700000},"model":{"providerID":"p","modelID":"m-oc"}}"#);
+        w("part/msg_b1/prt_1.json", r#"{"id":"prt_1","type":"text","text":"synthetic other session"}"#);
+        w("part/msg_u1/prt_1.json", r#"{"id":"prt_1","type":"text","text":"synthetic prompt"}"#);
+        w("part/msg_a1/prt_1.json", r#"{"id":"prt_1","type":"text","text":"synthetic answer"}"#);
+        w("part/msg_a1/prt_2.json", r#"{"id":"prt_2","type":"tool","tool":"bash","callID":"c1","state":{"status":"completed","input":{"command":"ls"},"output":"a b"}}"#);
+        root.join("storage")
+    }
+
+    #[test]
+    fn opencode_reads_assistant_usage_model_cwd_and_orders_by_time() {
+        let storage = tree("root");
+        let recs = import_opencode(&storage);
+        let a: Vec<&Record> = recs.iter().filter(|r| r.session == "ses_a").collect();
+        let order: Vec<&str> = a.iter().map(|r| r.role.as_str()).collect();
+        assert_eq!(order[0], "user", "{order:?}");
+        let u: Vec<&&Record> = a.iter().filter(|r| r.usage.is_some()).collect();
+        assert_eq!(u.len(), 1);
+        assert_eq!(u[0].usage, Some(Usage { input: 13, output: 5, cache_read: 18, cache_write: 1, reasoning: 2 }));
+        assert_eq!((u[0].model.as_str(), u[0].cwd.as_str(), u[0].id.as_str()), ("m-oc", "/w", "msg_a1"));
+        assert!(a.iter().any(|r| r.kind == "tool_result" && r.text == "a b"));
+        assert!(recs.iter().any(|r| r.session == "ses_b"));
+    }
+
+    #[test]
+    fn opencode_discover_path_one_session_directory_imports_only_that_session() {
+        let storage = tree("one");
+        let recs = import_opencode(&storage.join("message/ses_b"));
+        assert!(!recs.is_empty());
+        assert!(recs.iter().all(|r| r.session == "ses_b"), "only ses_b");
+        let recs = import_opencode(&storage.join("message/ses_a"));
+        assert!(recs.iter().all(|r| r.session == "ses_a") && recs.iter().any(|r| r.usage.is_some()));
     }
 }
