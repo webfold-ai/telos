@@ -164,8 +164,16 @@ impl AutoUnitTier {
 }
 
 impl LineImportanceDetector for AutoUnitTier {
-    fn score(&self, line: &str, _context: ImportanceContext) -> ImportanceSignal {
-        self.signal_for(self.labeller.label(line))
+    fn score(&self, line: &str, context: ImportanceContext) -> ImportanceSignal {
+        let signal = self.signal_for(self.labeller.label(line));
+        // Markdown is a text-only category in the existing consumer contract.
+        if signal.category == Some(ImportanceCategory::Markdown)
+            && context != ImportanceContext::Text
+        {
+            ImportanceSignal::neutral()
+        } else {
+            signal
+        }
     }
 }
 
@@ -332,7 +340,12 @@ mod tests {
 
     #[test]
     fn the_confidence_floor_compares_against_the_actual_model_probability() {
-        let labeller = rubric().compile(&DistillConfig::default()).unwrap();
+        let config = DistillConfig {
+            n_rounds: 1,
+            learning_rate: 0.01,
+            ..DistillConfig::default()
+        };
+        let labeller = rubric().compile(&config).unwrap();
         let line = "credential exposure detected";
         let Labelled::Class { proba, .. } = labeller.label(line) else {
             panic!("a witnessed example must be admitted");
@@ -344,6 +357,38 @@ mod tests {
             tier.score(line, ImportanceContext::Text),
             ImportanceSignal::neutral()
         );
+    }
+
+    #[test]
+    fn trained_markdown_keeps_the_existing_text_only_context_boundary() {
+        let labeller = Rubric::new("constructed-markdown-context")
+            .class(
+                "routine",
+                &["routine cycle complete", "routine cycle finished"],
+            )
+            .class(
+                "heading",
+                &["summary section heading", "detailed section heading"],
+            )
+            .compile(&DistillConfig::default())
+            .unwrap();
+        let classes = vec![
+            ImportanceClass::new("heading", ImportanceCategory::Markdown, 0.45),
+            ImportanceClass::new("routine", ImportanceCategory::Importance, 0.1),
+        ];
+        let tier = AutoUnitTier::new(labeller, classes, 0.0).unwrap();
+        let line = "summary section heading";
+        assert_eq!(
+            tier.score(line, ImportanceContext::Text).category,
+            Some(ImportanceCategory::Markdown)
+        );
+        for context in [
+            ImportanceContext::Search,
+            ImportanceContext::Log,
+            ImportanceContext::Diff,
+        ] {
+            assert_eq!(tier.score(line, context), ImportanceSignal::neutral());
+        }
     }
 
     #[test]
