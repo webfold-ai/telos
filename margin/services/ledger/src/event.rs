@@ -1,4 +1,4 @@
-//! EconomicEvent — mirrors packages/schemas/economic-event.schema.json.
+//! EconomicEvent — mirrors telos-receipt/schemas/economic-event.schema.json.
 
 use crate::decimal::Dec;
 use uuid::Uuid;

@@ -118,7 +118,7 @@ pub struct FeedEvent {
 }
 
 /// Feed-local envelope kinds. Where an event maps onto
-/// `packages/schemas/economic-event.schema.json` (e.g. an overdue invoice is
+/// `telos-receipt/schemas/economic-event.schema.json` (e.g. an overdue invoice is
 /// an InvoiceIssued the agent may collect), the payload carries the
 /// schema-conformant fields; job briefs and x402 offers have no schema slot
 /// and stay feed-local — by design, documented here.

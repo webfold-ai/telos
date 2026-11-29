@@ -1,6 +1,6 @@
 //! Receipt emission for the Arm-A bare solvent agent.
 //!
-//! Produces decision receipts per `packages/schemas/decision-receipt.schema.json`.
+//! Produces decision receipts per `telos-receipt/schemas/decision-receipt.schema.json`.
 //! Policy-stack fields that arm A cannot produce (cedar_decision, rule_versions)
 //! are explicitly null per plan §2.  canonical_hash = SHA-256 of canonical JSON
 //! (sorted keys, consistent with the hashing approach in services/ledger and
@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 /// A decision receipt emitted by the arm-A solvent agent on every EXECUTE step.
-/// Conforms to `packages/schemas/decision-receipt.schema.json`.
+/// Conforms to `telos-receipt/schemas/decision-receipt.schema.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DecisionReceipt {

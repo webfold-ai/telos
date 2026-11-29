@@ -1,6 +1,5 @@
 # name:path-prefix  reason
 old-org-name:margin/services/events/ the event URI scheme is a wire format shared with its consumers and tests; renaming it needs a coordinated migration
-old-org-name:margin/packages/ JSON-schema $id values are identifiers other documents refer to; changing them breaks references
 old-org-name:margin/run/ recorded run receipts (historical data)
 old-org-name:margin/scripts/ script string literals that mirror the event scheme above
 old-org-name:margin/tools/ mutation controls that assert the event scheme above
@@ -10,4 +9,3 @@ old-org-name:proof/ Lean package paths and a path-proof example string
 old-org-name:headroom/ historical substrate names inside headroom's own manifests, comments and bench strings
 old-org-name:telos-agent/vendor/ vendored agent loop keeps its original manifest strings
 old-org-name:telos-policy/src/engine.rs test inputs: the cargo package name `ptyktos` appears inside shell-command strings the gate classifies
-old-org-name:telos-receipt/schemas/ schema $id identifier other documents refer to
