@@ -12,7 +12,7 @@ state the contracts those extracted definitions satisfy.
 SCOPE:      proof/evaluation/**; extract the five production functions and prove their registered integer/slice contracts; complete on fresh extraction, Lean build, source mutation red, and restoration green
 REGISTER:   local obligation: algebra/refinement; excludes wire-scanner trust, string-ID scanning, serialization, OS behavior and performance
 CORPUS:     docs/PROOF.md and docs/TRUST.md read; no matching registered theorem for these functions
-REFERENCE:  /home/socol/Workspace/intent/telos-agent/src/conversation.rs::choose_suffix_cut and /home/socol/Workspace/intent/crates/intent-cli/src/evaluation/decision.rs::{terminal_code,score_step,selection_ready,fixed_score_micros}; derived from those definitions
+REFERENCE:  /home/user/Workspace/intent/telos-agent/src/conversation.rs::choose_suffix_cut and /home/user/Workspace/intent/crates/intent-cli/src/evaluation/decision.rs::{terminal_code,score_step,selection_ready,fixed_score_micros}; derived from those definitions
 GATE:      `proof/evaluation/run.sh`; 540-second whole invocation under bounded systemd scope and lane lock; initial red: MISSING (gate-first)
 GRADE:     proved only after generated source builds and theorem links pass the closed Aeneas axiom cone; before: anchor
 ```
@@ -51,6 +51,6 @@ pass.
 Pinned tools: Charon `62585970fc75f61d83c7898ff8dfdd7edaa3c073`, Aeneas
 `557f7a15f3b75e18ddae224fc65db0807b70acdf`, Lean `v4.31.0`, Mathlib
 `fabf563a7c95a166b8d7b6efca11c8b4dc9d911f`. Source the local environment from
-`/home/socol/.local/share/intent-toolchain/env.sh`. The extraction command and
+`/home/user/.local/share/intent-toolchain/env.sh`. The extraction command and
 bounded gate will be recorded after first execution; tool pins alone are not
 evidence.

@@ -39,7 +39,7 @@ All test names below are **proposed acceptance tests**, except the existing pinn
 
 **Read:** `docs/AESTHETIC.md:74` requires the default transcript + composer + one status line and prohibits persistent navigation/inspector columns. The e-calm mock demonstrates semantic sections, compact tool disclosure, distinct guard content and a pinned composer. It is a design reference, not an executable specification of cell geometry or editing behavior. Its inline hint/input treatment was explicitly overruled by the owner. Preserve its calm composition, palette identity, one focused decision and detail on demand; discard that inline composer layout.
 
-**Read / prior conversation:** the latest Iota artifact is `/home/socol/.codex/visualizations/2026/10/03/01a1000f-2e3b-7e40-82e2-daa077fa0110/iota-visual-language.html`. Its final CSS separates activity/navigation, file tabs, editor, bottom panel, terminal sessions and conversation. `.chat-centre .chat-surface` caps width at 860px; `.intent-stream` gives prose padding and line-height; the composer has a separate surface; one DOM conversation moves across hosts while preserving the draft. The cited conversation confirms those were the intended latest changes.
+**Read / prior conversation:** the latest Iota artifact is `/home/user/.codex/visualizations/2026/10/03/01a1000f-2e3b-7e40-82e2-daa077fa0110/iota-visual-language.html`. Its final CSS separates activity/navigation, file tabs, editor, bottom panel, terminal sessions and conversation. `.chat-centre .chat-surface` caps width at 860px; `.intent-stream` gives prose padding and line-height; the composer has a separate surface; one DOM conversation moves across hosts while preserving the draft. The cited conversation confirms those were the intended latest changes.
 
 **Inference / design judgment:** Intent should carry Iota's semantic separation and stable identities into terminal cells. A desktop IDE shell is not required to make the default agent chat effective, and would conflict with the existing calm-surface owner decision. Documents, diff review and execution detail should be summoned full-area views with clear return paths; a future optional workbench can add dockable panes when explicitly authorized. Voice/device adapters should insert into the same draft and preserve it, not create separate conversations. A literal floating chat bubble belongs to the graphical shell; its terminal analogue is a summoned chat/editor view.
 
@@ -155,7 +155,7 @@ The following are cell layouts; content is illustrative. The inline proposal is 
 
 ```text
         AWAITING APPROVAL                  FOCUS approval
-        Run shell command in /home/socol/Workspace/intent
+        Run shell command in /home/user/Workspace/intent
         pwd; whoami; ls -a | head -50
         Scope: this invocation only
 

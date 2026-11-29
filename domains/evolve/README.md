@@ -75,7 +75,7 @@ task. It reads `solution.py` correctly on call 1, then cannot place itself:
 1 read  solution.py test_solution.py          <- correct
 5 shell git status                            <- reports the OUTER intent repo
                                               <- "modified: ../../../../../docs/ROADMAP.md"
-9 shell git rev-parse --show-toplevel         <- /home/socol/Workspace/intent
+9 shell git rev-parse --show-toplevel         <- /home/user/Workspace/intent
 ```
 
 The trial work dir was created *inside* the intent checkout

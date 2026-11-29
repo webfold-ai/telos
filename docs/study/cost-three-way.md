@@ -2,8 +2,8 @@
 
 > Evidence — not normative (`docs/RFC-KEYWORDS.md` §4).
 
-Source read at 2026-10-05. OpenCode at `/home/socol/Workspace/opencode` (+ `opencode-v2`); Codex at
-`/home/socol/Workspace/codex`; intent at HEAD. Every claim carries a path.
+Source read at 2026-10-05. OpenCode at `/home/user/Workspace/opencode` (+ `opencode-v2`); Codex at
+`/home/user/Workspace/codex`; intent at HEAD. Every claim carries a path.
 
 ## The levers, and where each harness stands
 

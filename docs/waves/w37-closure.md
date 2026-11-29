@@ -24,7 +24,7 @@ extraction of the three assessed cores.
 Both scripts run in their own scratch copy of `crates/`, each with a real `flock` on the shared
 target, each comparing the copy's digests with the live tree before the first run and again at
 exit. Every cargo invocation ran under
-`/home/socol/oc-tmp/bin/build-slot --timeout 900 -- systemd-run --user --scope -p MemoryMax=3G -p
+`/home/user/oc-tmp/bin/build-slot --timeout 900 -- systemd-run --user --scope -p MemoryMax=3G -p
 MemorySwapMax=0 --`.
 
 ### `python3 scripts/w37-controls.py` — `measured`, exit 0, 8.36 s
@@ -107,7 +107,7 @@ both are wired into the `controls` recipe at `justfile` lines 138–139.
 
 ## Gates
 
-Every command below ran in the worktree `/home/socol/oc-tmp/intent-w37close`, pinned at `4387c2f`,
+Every command below ran in the worktree `/home/user/oc-tmp/intent-w37close`, pinned at `4387c2f`,
 with `docs/waves/w37-closure.md`, `docs/waves/w37-budget-reservations.md` and `docs/TRUST.md` as the
 only edited files. The live tree's HEAD was `4387c2f` when the worktree was cut and had advanced to
 `11c9a54` by the end of this lane; `git diff --stat 4387c2f 11c9a54` over `crates/intent-runtime`,
@@ -239,11 +239,11 @@ The wave brief declares no token or cost ceiling, so there is no wave spend to r
 ## Reproduce
 
 ```sh
-git worktree add /home/socol/oc-tmp/intent-w37close 4387c2f
-cd /home/socol/oc-tmp/intent-w37close
-/home/socol/oc-tmp/bin/build-slot --timeout 900 -- systemd-run --user --scope \
+git worktree add /home/user/oc-tmp/intent-w37close 4387c2f
+cd /home/user/oc-tmp/intent-w37close
+/home/user/oc-tmp/bin/build-slot --timeout 900 -- systemd-run --user --scope \
     -p MemoryMax=3G -p MemorySwapMax=0 -- python3 scripts/w37-controls.py
-/home/socol/oc-tmp/bin/build-slot --timeout 900 -- systemd-run --user --scope \
+/home/user/oc-tmp/bin/build-slot --timeout 900 -- systemd-run --user --scope \
     -p MemoryMax=3G -p MemorySwapMax=0 -- python3 scripts/w37b-controls.py
 cargo build --locked -p intent-cli
 ./target/debug/intent check --root .
@@ -252,7 +252,7 @@ python3 scripts/gates.py
 
 The W37b scratch target must be warm for the run to fit its own 540 s budget: one
 `cargo test --locked -p intent-runtime --test budget_fleet --test budget_state -p intent-cli
---test fleet --no-run` with `CARGO_TARGET_DIR=/home/socol/oc-tmp/int-budget-control/target` in a
+--test fleet --no-run` with `CARGO_TARGET_DIR=/home/user/oc-tmp/int-budget-control/target` in a
 tree laid out as the script lays it out (`crates/` plus `Cargo.toml`, `Cargo.lock`, `justfile`)
 pays the cold build once — 21.65 s here. A stale tree at that path (extra crates, a nested
 `telos-agent/intent-agent`) makes `cargo --locked` demand a lock update and the script

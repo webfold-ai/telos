@@ -19,7 +19,7 @@
 
 **Verification:**
 ```bash
-cd /home/hermes/projects/margin && cargo test -p workorder --all-features
+cd /home/user/projects/margin && cargo test -p workorder --all-features
 # 8 tests green
 ```
 
@@ -27,7 +27,7 @@ cd /home/hermes/projects/margin && cargo test -p workorder --all-features
 
 ### INC-2026-09-15-02: `services/research-agent/` built at wrong path
 
-**Symptom:** `research-agent` binary at `/home/hermes/research-agent/` (orphan directory outside repo) instead of correct location inside `services/`.
+**Symptom:** `research-agent` binary at `/home/user/research-agent/` (orphan directory outside repo) instead of correct location inside `services/`.
 
 **Root cause:** Build script used absolute path to wrong location.
 
@@ -35,15 +35,15 @@ cd /home/hermes/projects/margin && cargo test -p workorder --all-features
 
 **Verification:**
 ```bash
-ls /home/hermes/projects/margin/services/research-agent/
+ls /home/user/projects/margin/services/research-agent/
 ./target/.../research-agent --version  # runs 6 scenarios
 ```
 
 ---
 
-### INC-2026-09-15-03: Orphan `/home/hermes/research-agent/` directory left on filesystem
+### INC-2026-09-15-03: Orphan `/home/user/research-agent/` directory left on filesystem
 
-**Symptom:** Leftover directory at `/home/hermes/research-agent/` outside the margin repo.
+**Symptom:** Leftover directory at `/home/user/research-agent/` outside the margin repo.
 
 **Root cause:** Historical build artifact from wrong-path build in INC-2026-09-15-02.
 
@@ -51,7 +51,7 @@ ls /home/hermes/projects/margin/services/research-agent/
 
 **Verification:**
 ```bash
-ls /home/hermes/research-agent/  # should return error
+ls /home/user/research-agent/  # should return error
 ```
 
 ---
@@ -70,7 +70,7 @@ ls /home/hermes/research-agent/  # should return error
 
 ### INC-2026-09-15-05: `port.rs` read blocked by compression system
 
-**Symptom:** `read_file` on `/home/hermes/projects/margin/apps/control-plane/src/port.rs` was BLOCKED 3 times — compression system incorrectly flagged repeated reads of the same region.
+**Symptom:** `read_file` on `/home/user/projects/margin/apps/control-plane/src/port.rs` was BLOCKED 3 times — compression system incorrectly flagged repeated reads of the same region.
 
 **Root cause:** Compression system issued a spurious block after 3 reads of the same path without the file changing. `port.rs` is 64 lines and completely benign.
 
@@ -78,7 +78,7 @@ ls /home/hermes/research-agent/  # should return error
 
 **Verification:**
 ```bash
-wc -l /home/hermes/projects/margin/apps/control-plane/src/port.rs
+wc -l /home/user/projects/margin/apps/control-plane/src/port.rs
 # 64
 # content: Executor port — ExecutionReport + ToolInvoked conversion
 ```

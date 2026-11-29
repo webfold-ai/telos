@@ -66,7 +66,7 @@ The arc-adapter (`services/arc-adapter/`) is wired to the Circle CLI which opera
    - Add `simulate_counterparty()` branch in `scripts/ab/counterparty.py`
    - Add driver logic in `scripts/ab/driver.py` `run_arm_a/b()`
 4. **To dogfood the arc-adapter** with a real Circle USDC payment:
-   - The Circle CLI (`circlecli`) is already installed at `/home/hermes/.npm-global/bin/circle`
+   - The Circle CLI (`circlecli`) is already installed at `/home/user/.npm-global/bin/circle`
    - Run `circlecli wallet unblock` to fund test wallet
    - Use `scripts/ab/arc_dogfood.sh` (create if missing) to exercise the full arc-adapter loop
 

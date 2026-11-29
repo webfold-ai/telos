@@ -2,7 +2,7 @@
 
 Status: filed with its first slice (T1). This brief is the wave contract and is not edited after
 dispatch (`docs/ROADMAP.md` §1, `AGENTS.md` §Brief); measured results go in the closure record.
-Parent: Operately task `context-plane-reconcile-HG42rsyx9uztkEq92ShG7w` (Space Ptyktos), owner
+Parent: Operately task `<task-id>` (Space Ptyktos), owner
 order 2026-10-05. RFC 2119/8174 (`docs/RFC-KEYWORDS.md`). The full inventory, with file:line and
 live/dead evidence for every mechanism, is the Operately document linked from that task.
 

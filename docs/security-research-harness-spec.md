@@ -1,6 +1,6 @@
 # Security and research harness integration — proposed contract
 
-Operately: `integrate-security-and-FIETcr1LrbJOZQxdfetdCc`.
+Operately: `<task-id>`.
 
 **Status: first code slice implemented; end-to-end gates and broader integration pending.**
 `telos-workorder` now checks optional research intake at context admission and

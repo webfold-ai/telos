@@ -5,7 +5,7 @@
 Evidence, not normative (`docs/RFC-KEYWORDS.md` §4). Extracted 2026-09-25 with file:line.
 Feeds `docs/DIAGNOSTICS.md` §6.
 
-## hermes-agent (`/home/socol/Workspace/hermes-agent`)
+## hermes-agent (`/home/user/Workspace/hermes-agent`)
 
 Usage/cost:
 - `agent/usage_pricing.py:65-92` `CanonicalUsage` (in/out/cache_read/cache_write/reasoning/
@@ -47,7 +47,7 @@ raw** (`__add__` drops `raw_usage`; anchor keeps totals only); USD-only; determi
 limited to PK heal/seed/import; prompt composition estimated, "not exact tokenizer counts"
 (`context_breakdown.py:1-6`); cost per accepted self-edit absent.
 
-## openclaw (`/home/socol/Workspace/openclaw`)
+## openclaw (`/home/user/Workspace/openclaw`)
 
 Usage/cost:
 - `packages/llm-core/src/types.ts:315-338` `Usage` (input/output/cacheRead/cacheWrite/

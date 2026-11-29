@@ -18,13 +18,13 @@ connect the TWN Operately tenant, run the solvent (solvency-reasoning) agent on 
 ### 2.1 Connect TWN Operately Tenant
 
 - Auth: `OPERATELY_API_TOKEN=opk_…` (already in `~/.hermes/.env`)
-- Company: `twn-0bev`, space `general-ClnIxp39evSqVValhyZAzJ`
+- Company: `twn-0bev`, space `<task-id>`
 - Smoke test: `GET /api/external/v1/people/get_me`
 - List projects, spaces, members — establish baseline state
 
 ### 2.2 Ingest Real Autotask Ops Events
 
-- Source: `/home/hermes/iris-autotask-pipeline/` — parsed Autotask tickets, billing records, SLA metrics
+- Source: `/home/user/iris-autotask-pipeline/` — parsed Autotask tickets, billing records, SLA metrics
 - Key objects: tickets (`parse_autotask.py`), billing (`iris_billing.py`), import (`iris_import.py`)
 - Events of interest: ticket status transitions, SLA breaches, billing line items, tech assignments
 - Format: structured JSON/CSV in `iris-autotask-pipeline/`
@@ -103,4 +103,4 @@ Phase 5 — Report
 - [ ] Solvent agent returns a verdict for each event
 - [ ] Ledger reconciliation computed for each event
 - [ ] Discrepancies documented with severity (Critical/High/Medium/Low)
-- [ ] Final DOGFOOD_REPORT.md written to `/home/hermes/`
+- [ ] Final DOGFOOD_REPORT.md written to `/home/user/`
