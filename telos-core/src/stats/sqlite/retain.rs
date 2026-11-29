@@ -49,8 +49,10 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
+use std::time::Duration;
 
-use super::{StatsError, StatsStore, StoreBytes};
+use super::{live_chunks, load_tables, StatsError, StatsStore, StoreBytes};
+use crate::derived_log::{rewrite_file, FileLock};
 
 /// The two ceilings, and the shipped numbers.
 ///
@@ -369,7 +371,7 @@ pub enum CeilingRefusal {
     NotIdle { path: String, detail: String },
     /// A `VACUUM` was asked for with nothing deleted, so it would reclaim
     /// nothing. The postmortem's M1: `freelist_count = 1` of 1,084,813 pages.
-    NothingToReclaim { path: String, free_pages: u64 },
+    NothingToReclaim { path: String, reclaimable_bytes: u64 },
 }
 
 impl CeilingRefusal {
@@ -399,9 +401,12 @@ impl fmt::Display for CeilingRefusal {
             CeilingRefusal::NotIdle { path, detail } => {
                 write!(f, "store_not_idle: {path}: {detail}")
             }
-            CeilingRefusal::NothingToReclaim { path, free_pages } => write!(
+            CeilingRefusal::NothingToReclaim {
+                path,
+                reclaimable_bytes,
+            } => write!(
                 f,
-                "nothing_to_reclaim: {path}: freelist_count = {free_pages}; a VACUUM \
+                "nothing_to_reclaim: {path}: dead bytes = {reclaimable_bytes}; a rewrite \
                  with nothing deleted reclaims nothing"
             ),
         }
@@ -414,14 +419,14 @@ impl From<StatsError> for CeilingRefusal {
     }
 }
 
-/// What one [`reclaim_idle`] returned, in pages and bytes.
+/// What one [`reclaim_idle`] returned, in bytes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Reclaim {
-    /// The page accounting before the `VACUUM`.
+    /// The byte accounting before the rewrite.
     pub before: StoreBytes,
-    /// The page accounting after it.
+    /// The byte accounting after it.
     pub after: StoreBytes,
-    /// `before - after`, in bytes, as a signed figure: a `VACUUM` that grew the
+    /// `before - after`, in bytes, as a signed figure: a rewrite that grew the
     /// file is reported, not clamped to zero.
     pub reclaimed_bytes: i64,
 }
@@ -432,120 +437,61 @@ pub struct Reclaim {
 /// reason, and the refusal names it rather than waiting out a live writer.
 pub const RECLAIM_BUSY_TIMEOUT_MS: u64 = 500;
 
-/// The one **manual** reclaim: the pages a delete freed, returned to the
+/// The one **manual** reclaim: the bytes a delete made dead, returned to the
 /// filesystem. Not the collector's — see the module header.
 ///
 /// The order is fixed and the order is the mechanism. The delete comes first
-/// (else the freelist is empty and nothing is returned), and the store must be
-/// **idle**: the lock is taken by measurement, and a store another connection is
-/// using is refused as [`CeilingRefusal::NotIdle`] rather than vacuumed under a
-/// live writer.
+/// (else no byte is dead and nothing is returned), and the store must be
+/// **idle**: the lock is taken by measurement — an exclusive advisory `flock` on
+/// the store file, retried for [`RECLAIM_BUSY_TIMEOUT_MS`] — and a store another
+/// handle has open (every [`StatsStore::open`] holds the lock shared) is refused
+/// as [`CeilingRefusal::NotIdle`] rather than rewritten under a live writer.
 ///
-/// What "idle" is measured to be, precisely — and this is two statements, not
-/// one, because the first is not a measurement:
+/// It still does **not** detect a process that has the file open and ignores
+/// `flock`: that stays an operator precondition and is named in the trust
+/// boundary. What is enforced here is the part the lock can answer.
 ///
-/// 1. `PRAGMA locking_mode = EXCLUSIVE` only *records* the mode. SQLite acquires
-///    the lock lazily, at the next read or write, so a store another connection
-///    is using answers `exclusive` here anyway. Reading the pragma as a proof of
-///    idleness is a check that cannot fail.
-/// 2. `BEGIN EXCLUSIVE` is the measurement: it is granted only when no other
-///    connection holds any lock on the database, and it fails with `SQLITE_BUSY`
-///    after [`RECLAIM_BUSY_TIMEOUT_MS`] otherwise. The `COMMIT` that follows does
-///    not give the file lock back, because exclusive mode holds it until the mode
-///    is reset to `normal` — so the lock stays held across the `VACUUM`.
-///
-/// It still does **not** detect a connection that has the file open and holds no
-/// lock: SQLite exposes no O(1) test for that, so "no other process has this
-/// store open" stays an operator precondition and is named in the trust boundary.
-/// What is enforced here is the part SQLite can answer.
-///
-/// Cost: `O(file bytes)` — `VACUUM` writes the whole database into a temporary
-/// file and copies it back, so the reclaimed bytes are paid for in writes, and
-/// the temporary file needs free space for the database's size.
+/// Cost: `O(live bytes)` — the live rows are written to a sibling file, fsynced
+/// and renamed over the store, so the reclaimed bytes are paid for in writes and
+/// the sibling needs free space for the live rows.
 pub fn reclaim_idle(path: &Path) -> Result<Reclaim, CeilingRefusal> {
-    let conn = rusqlite::Connection::open(path).map_err(|error| {
+    let store_err = |what: &str, error: &dyn fmt::Display| {
         CeilingRefusal::Store(StatsError::Store(format!(
-            "reclaim {}: {error}",
+            "{what} {}: {error}",
             path.display()
         )))
-    })?;
-    // Busy timeout first, so "another connection is using it" is measured as a
-    // refusal rather than as a race against a zero timeout.
-    conn.busy_timeout(std::time::Duration::from_millis(RECLAIM_BUSY_TIMEOUT_MS))
-        .map_err(|error| CeilingRefusal::Store(StatsError::Store(error.to_string())))?;
-    let release = |conn: &rusqlite::Connection| {
-        let _ = conn.query_row("PRAGMA locking_mode = NORMAL", [], |row| {
-            row.get::<_, String>(0)
-        });
     };
-    let mode: String = conn
-        .query_row("PRAGMA locking_mode = EXCLUSIVE", [], |row| row.get(0))
-        .map_err(|error| {
-            release(&conn);
-            CeilingRefusal::NotIdle {
-                path: path.display().to_string(),
-                detail: format!("locking_mode = EXCLUSIVE refused: {error}"),
-            }
+    if !path.is_file() {
+        return Err(store_err("reclaim", &"no such store file"));
+    }
+    // The measurement. A busy store is refused here, before its accounting is
+    // read, so a refusal never reports a figure taken under a live writer.
+    let lock = FileLock::exclusive(path, Duration::from_millis(RECLAIM_BUSY_TIMEOUT_MS))
+        .map_err(|error| CeilingRefusal::NotIdle {
+            path: path.display().to_string(),
+            detail: format!(
+                "exclusive lock refused after {RECLAIM_BUSY_TIMEOUT_MS} ms: {error}"
+            ),
         })?;
-    if mode != "exclusive" {
-        let detail = format!("locking_mode answered `{mode}`, not `exclusive`");
-        // Hand the store back before refusing, so a refusal leaves no lock held.
-        release(&conn);
-        return Err(CeilingRefusal::NotIdle {
-            path: path.display().to_string(),
-            detail,
-        });
-    }
-    // The measurement. A busy store is refused here, before its page accounting
-    // is read, so a refusal never reports a figure taken under someone else's
-    // transaction.
-    if let Err(error) = conn.execute_batch("BEGIN EXCLUSIVE") {
-        let detail = format!("BEGIN EXCLUSIVE refused after {RECLAIM_BUSY_TIMEOUT_MS} ms: {error}");
-        release(&conn);
-        return Err(CeilingRefusal::NotIdle {
-            path: path.display().to_string(),
-            detail,
-        });
-    }
-    // Exclusive mode keeps the file lock across the COMMIT, so the store stays
-    // held for the reading and the `VACUUM` below.
-    if let Err(error) = conn.execute_batch("COMMIT") {
-        release(&conn);
-        return Err(CeilingRefusal::Store(StatsError::Store(format!(
-            "reclaim {}: COMMIT after the exclusive lock: {error}",
-            path.display()
-        ))));
-    }
-    let before = match StoreBytes::of(&conn) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            release(&conn);
-            return Err(CeilingRefusal::Store(error));
-        }
+    let tables = load_tables(path).map_err(CeilingRefusal::Store)?;
+    let before = StoreBytes {
+        file: std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
+        dead: tables.dead_bytes,
     };
-    if before.free_pages == 0 {
-        release(&conn);
+    if before.dead == 0 {
+        drop(lock);
         return Err(CeilingRefusal::NothingToReclaim {
             path: path.display().to_string(),
-            free_pages: 0,
+            reclaimable_bytes: 0,
         });
     }
-    conn.execute_batch("VACUUM").map_err(|error| {
-        release(&conn);
-        CeilingRefusal::Store(StatsError::Store(format!(
-            "VACUUM {}: {error}",
-            path.display()
-        )))
-    })?;
-    let after = match StoreBytes::of(&conn) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            release(&conn);
-            return Err(CeilingRefusal::Store(error));
-        }
+    let chunks = live_chunks(&tables).map_err(CeilingRefusal::Store)?;
+    rewrite_file(path, chunks.into_iter()).map_err(|e| store_err("rewrite", &e))?;
+    let after = StoreBytes {
+        file: std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
+        dead: 0,
     };
-    release(&conn);
-    drop(conn);
+    drop(lock);
     Ok(Reclaim {
         before,
         after,

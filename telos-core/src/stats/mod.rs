@@ -18,7 +18,7 @@
 //! - [`breaks`]: priced (counterfactual) cache breaks.
 //! - [`capability`]: the one per-vendor cache capability table and the
 //!   internal `lineage_key` (never the vendor's `prompt_cache_key`).
-//! - [`sqlite`]: the typed `stats.db` and its deterministic rebuild.
+//! - [`sqlite`]: the typed stats store (iotadb-log, no SQLite) and its deterministic rebuild; [`table`] holds its typed tables.
 //!
 //! **PrefixShape merge point.** W05 owns the concrete
 //! `telos-core/src/cache/PrefixShape` (`docs/waves/w05-prefix-compaction.md`
@@ -37,6 +37,7 @@ pub mod raw;
 pub mod request_cost;
 pub mod shape;
 pub mod sqlite;
+pub mod table;
 
 use std::fmt;
 
@@ -78,7 +79,7 @@ pub enum StatsError {
     },
     /// A decimal string could not be encoded as micro-USD exactly.
     MoneyEncoding(String),
-    /// The SQLite store refused (open/write/rebuild).
+    /// The typed store refused (open/write/rebuild).
     Store(String),
 }
 
@@ -121,8 +122,3 @@ impl fmt::Display for StatsError {
 
 impl std::error::Error for StatsError {}
 
-impl From<rusqlite::Error> for StatsError {
-    fn from(e: rusqlite::Error) -> Self {
-        StatsError::Store(e.to_string())
-    }
-}

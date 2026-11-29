@@ -1,21 +1,29 @@
-//! W10 T1 — the **derived** SQLite index over the authoritative files.
+//! W10 T1 — the **derived** index over the authoritative files.
 //!
 //! The `.jsonl` files are authoritative; this index is rebuildable at any time
 //! from them and never the source of truth (`design/knowledge-design.md` §3).
-//! A rebuild from the same files produces a byte-identical canonical dump: every
-//! query orders by primary key and no wall clock or map order enters it.
+//! A rebuild from the same files produces a byte-identical canonical dump: rows
+//! are held in a `BTreeMap` keyed by `memory_id`, so every read is in primary-key
+//! order and no wall clock or map order enters it.
 //!
-//! Columns are typed SQL columns (no JSON in a hot query). The derived `live`
-//! column folds the supersedes/tombstone chain, so search returns the current
-//! set without the caller re-implementing the fold.
+//! **No SQLite.** The index used to be a SQLite file (a bundled `libsqlite3-sys`
+//! in every telos binary, RUSTSEC-2026-0459). It is now typed rows persisted as
+//! one `iotadb-log` file ([`crate::derived_log`]). Because it is derived, an old
+//! index file needs no migration: it is never read, and the next
+//! [`MemoryIndex::rebuild`] replaces it.
+//!
+//! The derived `live` column folds the supersedes/tombstone chain, so search
+//! returns the current set without the caller re-implementing the fold.
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Mutex;
 
-use rusqlite::{params, Connection};
+use serde::{Deserialize, Serialize};
 
 use super::record::{MemoryClass, MemoryStatus};
 use super::store::{effective, MemoryStore, MemoryStoreError};
+use crate::derived_log::{DerivedLog, CHUNK_BYTES};
 
 /// Errors from the derived index.
 #[derive(Debug)]
@@ -23,7 +31,7 @@ pub enum MemoryIndexError {
     Store(MemoryStoreError),
     Db(String),
     /// `search("")` is not a query. Answering it with every row is a
-    /// coincidence of the `%…%` pattern, not a contract, and it grows with the
+    /// coincidence of substring matching, not a contract, and it grows with the
     /// store; the whole-store reads are [`MemoryIndex::canonical_dump`] and
     /// [`MemoryStore::load`].
     EmptyNeedle,
@@ -51,8 +59,8 @@ impl From<MemoryStoreError> for MemoryIndexError {
     }
 }
 
-impl From<rusqlite::Error> for MemoryIndexError {
-    fn from(e: rusqlite::Error) -> Self {
+impl From<std::io::Error> for MemoryIndexError {
+    fn from(e: std::io::Error) -> Self {
         Self::Db(e.to_string())
     }
 }
@@ -67,7 +75,7 @@ pub struct IndexReport {
 }
 
 /// One indexed row (the typed projection of a record).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndexRow {
     pub memory_id: String,
     pub kind: String,
@@ -87,17 +95,48 @@ pub struct IndexRow {
     pub live: bool,
 }
 
-/// The derived index, bound to one SQLite file (or `:memory:`).
+struct State {
+    rows: BTreeMap<String, IndexRow>,
+    log: DerivedLog,
+}
+
+/// The derived index, bound to one `iotadb-log` file (or `:memory:`).
 pub struct MemoryIndex {
-    conn: Connection,
+    state: Mutex<State>,
 }
 
 impl MemoryIndex {
+    fn guard(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
     /// Open (or create) an index at `path`; the caller must call [`Self::rebuild`]
-    /// to populate it. `path` may be `":memory:"`.
+    /// to populate it. `path` may be `":memory:"`. A leftover SQLite file at the
+    /// path is replaced, not read.
     pub fn open(path: &Path) -> Result<Self, MemoryIndexError> {
-        let conn = Connection::open(path)?;
-        Ok(Self { conn })
+        if path.as_os_str() == ":memory:" {
+            return Ok(Self {
+                state: Mutex::new(State {
+                    rows: BTreeMap::new(),
+                    log: DerivedLog::memory(),
+                }),
+            });
+        }
+        if is_legacy_sqlite(path) {
+            std::fs::remove_file(path)?;
+        }
+        let (log, records) = DerivedLog::open(path, false)?;
+        let mut rows = BTreeMap::new();
+        for record in records {
+            let batch: Vec<IndexRow> = serde_json::from_slice(&record)
+                .map_err(|e| MemoryIndexError::Db(format!("index log record: {e}")))?;
+            for row in batch {
+                rows.insert(row.memory_id.clone(), row);
+            }
+        }
+        Ok(Self {
+            state: Mutex::new(State { rows, log }),
+        })
     }
 
     /// Drop and rebuild the index from the authoritative store. Idempotent and
@@ -109,35 +148,7 @@ impl MemoryIndex {
             records: records.len(),
             ..Default::default()
         };
-        self.conn.execute_batch(
-            "DROP TABLE IF EXISTS memories;
-             CREATE TABLE memories (
-                memory_id       TEXT PRIMARY KEY,
-                kind            TEXT NOT NULL,
-                scope           TEXT NOT NULL,
-                class           TEXT NOT NULL,
-                author          TEXT NOT NULL,
-                session         TEXT NOT NULL,
-                body            TEXT NOT NULL,
-                body_hash       TEXT NOT NULL,
-                status          TEXT NOT NULL,
-                created_wall_ms INTEGER NOT NULL,
-                supersedes      TEXT,
-                promoted_by     TEXT,
-                receipt_id      TEXT,
-                file_path       TEXT,
-                content_hash    TEXT,
-                live            INTEGER NOT NULL
-             );
-             CREATE INDEX idx_memories_live ON memories(live);
-             CREATE INDEX idx_memories_scope ON memories(scope);",
-        )?;
-        let mut insert = self.conn.prepare(
-            "INSERT INTO memories (memory_id, kind, scope, class, author, session, body,
-                                   body_hash, status, created_wall_ms, supersedes, promoted_by,
-                                   receipt_id, file_path, content_hash, live)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
-        )?;
+        let mut rows = BTreeMap::new();
         for entry in &folded {
             let record = &entry.record;
             let status = derived_status(entry);
@@ -146,97 +157,99 @@ impl MemoryIndex {
                 "retracted" => report.retracted += 1,
                 _ => report.live += 1,
             }
-            insert.execute(params![
-                record.memory_id,
-                record.kind.as_str(),
-                record.scope.as_wire(),
-                record.class.as_str(),
-                record.author,
-                record.origin.session,
-                record.body,
-                record.body_hash,
-                status,
-                record.created_wall.wall_unix_ms,
-                record.supersedes,
-                record.promoted_by,
-                record.receipt_id,
-                record.file_path,
-                record.content_hash,
-                i64::from(entry.is_live()),
-            ])?;
+            rows.insert(
+                record.memory_id.clone(),
+                IndexRow {
+                    memory_id: record.memory_id.clone(),
+                    kind: record.kind.as_str().to_string(),
+                    scope: record.scope.as_wire().to_string(),
+                    class: record.class.as_str().to_string(),
+                    author: record.author.clone(),
+                    session: record.origin.session.clone(),
+                    body: record.body.clone(),
+                    body_hash: record.body_hash.clone(),
+                    status,
+                    created_wall_ms: record.created_wall.wall_unix_ms,
+                    supersedes: record.supersedes.clone(),
+                    promoted_by: record.promoted_by.clone(),
+                    receipt_id: record.receipt_id.clone(),
+                    file_path: record.file_path.clone(),
+                    content_hash: record.content_hash.clone(),
+                    live: entry.is_live(),
+                },
+            );
         }
-        drop(insert);
+        let mut chunks: Vec<Vec<u8>> = Vec::new();
+        let mut batch: Vec<&IndexRow> = Vec::new();
+        let mut size = 0usize;
+        for row in rows.values() {
+            size += row.body.len() + 256;
+            batch.push(row);
+            if size >= CHUNK_BYTES {
+                chunks.push(serde_json::to_vec(&batch).map_err(|e| {
+                    MemoryIndexError::Db(format!("encode index rows: {e}"))
+                })?);
+                batch.clear();
+                size = 0;
+            }
+        }
+        if !batch.is_empty() {
+            chunks.push(
+                serde_json::to_vec(&batch)
+                    .map_err(|e| MemoryIndexError::Db(format!("encode index rows: {e}")))?,
+            );
+        }
+        let mut state = self.guard();
+        state.log.rewrite(chunks.into_iter())?;
+        state.rows = rows;
         Ok(report)
     }
 
     /// The current (live) row for one id, or `None`.
     pub fn get(&self, memory_id: &str) -> Result<Option<IndexRow>, MemoryIndexError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT memory_id, kind, scope, class, author, session, body, body_hash, status,
-                    created_wall_ms, supersedes, promoted_by, receipt_id, file_path,
-                    content_hash, live
-             FROM memories WHERE memory_id = ?1",
-        )?;
-        let mut rows = stmt.query_map(params![memory_id], row_from)?;
-        match rows.next() {
-            Some(row) => Ok(Some(row?)),
-            None => Ok(None),
-        }
+        Ok(self.guard().rows.get(memory_id).cloned())
     }
 
     /// Fuzzy search across body, tags, author, class, scope and session
     /// (`design/knowledge-design.md` §4: "search matches the provenance too").
-    /// Returns live rows, ordered by id.
+    /// Rows come back ordered by id.
     ///
-    /// The needle is a **literal**, never a pattern: `%`, `_` and the escape
-    /// character are matched as themselves, so `ses_a` does not match `sesXa`
-    /// and `%` does not match every row. The empty needle is refused by name
-    /// ([`MemoryIndexError::EmptyNeedle`]) rather than answered with every row;
-    /// an unbounded read is [`Self::canonical_dump`] or the store.
+    /// The needle is a **literal**: `%`, `_` and `\` are matched as themselves,
+    /// so `ses_a` does not match `sesXa` and `%` does not match every row. The
+    /// match is ASCII-case-insensitive substring, as SQLite's `lower()` was. The
+    /// empty needle is refused by name ([`MemoryIndexError::EmptyNeedle`]) rather
+    /// than answered with every row; an unbounded read is [`Self::canonical_dump`]
+    /// or the store.
     ///
-    /// Complexity: one statement, O(rows) row reads and O(matches) copies; the
-    /// `LIKE '%needle%'` predicate is a full scan of the `memories` table, so the
-    /// cost is O(rows · needle) comparisons in SQLite.
+    /// Complexity: a scan of every row, `O(rows · needle)` comparisons.
     pub fn search(&self, needle: &str) -> Result<Vec<IndexRow>, MemoryIndexError> {
         if needle.is_empty() {
             return Err(MemoryIndexError::EmptyNeedle);
         }
-        let like = format!("%{}%", like_literal(&needle.to_ascii_lowercase()));
-        let mut stmt = self.conn.prepare(
-            "SELECT memory_id, kind, scope, class, author, session, body, body_hash, status,
-                    created_wall_ms, supersedes, promoted_by, receipt_id, file_path,
-                    content_hash, live
-             FROM memories
-             WHERE lower(body) LIKE ?1 ESCAPE '\\'
-                OR lower(author) LIKE ?1 ESCAPE '\\'
-                OR lower(class) LIKE ?1 ESCAPE '\\'
-                OR lower(scope) LIKE ?1 ESCAPE '\\'
-                OR lower(session) LIKE ?1 ESCAPE '\\'
-                OR lower(kind) LIKE ?1 ESCAPE '\\'
-                OR lower(coalesce(file_path,'')) LIKE ?1 ESCAPE '\\'
-             ORDER BY memory_id",
-        )?;
-        let rows = stmt.query_map(params![like], row_from)?;
-        let mut out = Vec::new();
-        for row in rows {
-            out.push(row?);
-        }
-        Ok(out)
+        let needle = needle.to_ascii_lowercase();
+        let hit = |field: &str| field.to_ascii_lowercase().contains(&needle);
+        Ok(self
+            .guard()
+            .rows
+            .values()
+            .filter(|r| {
+                hit(&r.body)
+                    || hit(&r.author)
+                    || hit(&r.class)
+                    || hit(&r.scope)
+                    || hit(&r.session)
+                    || hit(&r.kind)
+                    || hit(r.file_path.as_deref().unwrap_or(""))
+            })
+            .cloned()
+            .collect())
     }
 
     /// The canonical dump: every row in primary-key order, one line per record.
     /// Two rebuilds from the same files produce the same bytes.
     pub fn canonical_dump(&self) -> Result<String, MemoryIndexError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT memory_id, kind, scope, class, author, session, body, body_hash, status,
-                    created_wall_ms, supersedes, promoted_by, receipt_id, file_path,
-                    content_hash, live
-             FROM memories ORDER BY memory_id",
-        )?;
-        let rows = stmt.query_map([], row_from)?;
         let mut out = String::new();
-        for row in rows {
-            let r = row?;
+        for r in self.guard().rows.values() {
             out.push_str(&format!(
                 "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
                 r.memory_id,
@@ -253,7 +266,7 @@ impl MemoryIndex {
                 r.receipt_id.as_deref().unwrap_or(""),
                 r.file_path.as_deref().unwrap_or(""),
                 r.content_hash.as_deref().unwrap_or(""),
-                r.live,
+                i64::from(r.live),
                 r.body,
             ));
         }
@@ -261,23 +274,15 @@ impl MemoryIndex {
     }
 }
 
-/// The `LIKE` escape character: a backslash, doubled in the SQL literal.
-const LIKE_ESCAPE: char = '\\';
-
-/// The needle as a literal `LIKE` pattern body: the two pattern characters and
-/// the escape character itself are escaped, so a needle of `%`, `_` or `\`
-/// matches only itself.
-///
-/// Complexity: O(n) in the needle's characters, one pass, one allocation.
-fn like_literal(needle: &str) -> String {
-    let mut out = String::with_capacity(needle.len());
-    for ch in needle.chars() {
-        if matches!(ch, '%' | '_' | LIKE_ESCAPE) {
-            out.push(LIKE_ESCAPE);
-        }
-        out.push(ch);
-    }
-    out
+/// A file starting with the SQLite magic: a leftover index from before this
+/// store stopped linking SQLite.
+fn is_legacy_sqlite(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut head = [0u8; 16];
+    f.read(&mut head).is_ok_and(|n| n > 0) && head.starts_with(b"SQLite format 3")
 }
 
 fn derived_status(entry: &super::store::EffectiveMemory) -> String {
@@ -288,27 +293,6 @@ fn derived_status(entry: &super::store::EffectiveMemory) -> String {
     } else {
         "active".to_string()
     }
-}
-
-fn row_from(row: &rusqlite::Row<'_>) -> rusqlite::Result<IndexRow> {
-    Ok(IndexRow {
-        memory_id: row.get(0)?,
-        kind: row.get(1)?,
-        scope: row.get(2)?,
-        class: row.get(3)?,
-        author: row.get(4)?,
-        session: row.get(5)?,
-        body: row.get(6)?,
-        body_hash: row.get(7)?,
-        status: row.get(8)?,
-        created_wall_ms: row.get(9)?,
-        supersedes: row.get(10)?,
-        promoted_by: row.get(11)?,
-        receipt_id: row.get(12)?,
-        file_path: row.get(13)?,
-        content_hash: row.get(14)?,
-        live: row.get::<_, i64>(15)? != 0,
-    })
 }
 
 /// The in-memory id → class map, for tests and for a caller that wants the
