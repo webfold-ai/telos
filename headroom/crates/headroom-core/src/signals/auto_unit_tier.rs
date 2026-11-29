@@ -1,144 +1,390 @@
-//! Tier-4 ML detector backed by `modelfold::auto::AutoUnit`.
+//! Named line-importance adapter for canonical Autofold.
 //!
-//! **Webfold refactor**: the canonical decision substrate is
-//! `modelfold::auto::AutoUnit::decide(&str) -> Decision`. This module
-//! wraps AutoUnit as another tier in the `Tiered<LineImportanceDetector>`
-//! stack, so the existing keyword/structural detection (cheap,
-//! deterministic) layers in front of an ML decision (more accurate on
-//! fuzzy categories) without changing the trait surface.
+//! A bare AutoUnit artifact carries numeric classes, not their importance
+//! meaning. This adapter accepts the Labeller produced from a named Rubric:
+//! the training taxonomy, class index and predicted name must agree. Every
+//! trained class needs an explicit category/priority policy. No class ordinal
+//! is interpreted as admit/reject, and no model or guard is reimplemented.
 //!
-//! # Why AutoUnit, not a fresh ML model
-//!
-//! - **Already closed-form, already integrated.** AutoUnit's `decide` is
-//!   the Webfold canonical decision path. Wiring it in here means the
-//!   rest of headroom (smart_crusher's planner, text_crusher, etc.)
-//!   reuses the same decision substrate that webfold-coding-agent uses
-//!   for `gate_evaluate`, `decide_noul`, etc. — one model, one place.
-//! - **Same byte for byte as Webfold.** Whatever decision AutoUnit makes
-//!   for "ERROR: connection refused" in webfold-coding-agent's gate, it
-//!   makes here too. No drift between the two stacks.
-//! - **Same benchmark / codspeed path.** AutoUnit already has CI in
-//!   Webfold-coding-agent's `codspeed.yml` and
-//!   `benchfold/cohesive-benchfold` (the `jev_as_judge` bench).
-//!
-//! # Calibration
-//!
-//! AutoUnit emits a `Decision` enum (`Admit | Reject | Escalate` etc.,
-//! depending on the version) with a score. This tier maps:
-//!
-//! - `Admit` → high-priority keep (`priority=0.9`, `confidence=score`)
-//! - `Escalate` → medium-priority, defer to next tier
-//!   (`priority=0.5`, `confidence=score * 0.7`)
-//! - `Reject` → drop (`priority=0.1`, `confidence=score`)
-//!
-//! The exact decision enum + score surface is in `modelfold::auto`;
-//! this module imports from there and degrades gracefully if a future
-//! modelfold version renames the variants (compilation errors surface
-//! here, not at runtime).
-//!
-//! # Feature flag
-//!
-//! Gated behind `feature = "auto-decide"` (off by default) so consumers
-//! that don't want the ML tier don't pay for the modelfold transitive
-//! dep. The Tiered combinator gracefully handles an empty tier stack
-//! (returns no signal) — callers that opt out simply don't push this
-//! tier.
+//! Deopt, unknown output, invalid probability and below-floor predictions carry
+//! no opinion, allowing the existing Tiered rule detector to answer instead.
 
-#[cfg(feature = "auto-decide")]
-use modelfold::auto::{AutoUnit, Decision};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+use autofold::label::Labelled;
+pub use autofold::label::{Labeller, Rubric};
+pub use autofold::{DistillConfig, DistillError};
 
 use super::line_importance::{
     ImportanceCategory, ImportanceContext, ImportanceSignal, LineImportanceDetector,
 };
 
-/// Default confidence floor — below this, AutoUnit's signal is treated
-/// as "no information" and falls through to the next tier.
-const AUTO_FLOOR_CONFIDENCE: f32 = 0.3;
-
-#[cfg(feature = "auto-decide")]
-pub struct AutoUnitTier {
-    unit: AutoUnit,
+/// Caller policy for one actual training label. Priority is not confidence.
+#[derive(Debug, Clone)]
+pub struct ImportanceClass {
+    pub name: String,
+    pub category: ImportanceCategory,
+    pub priority: f32,
 }
 
-#[cfg(feature = "auto-decide")]
-impl AutoUnitTier {
-    /// Construct a tier wrapping an existing AutoUnit (typically a
-    /// Webfold-built one shared with the rest of the agent runtime).
-    pub fn new(unit: AutoUnit) -> Self {
-        Self { unit }
-    }
-
-    /// Map an AutoUnit decision onto a line-importance signal.
-    fn map_decision(&self, decision: &Decision, score: f32) -> ImportanceSignal {
-        // The mapping is conservative: high-priority for admit, low for
-        // reject, medium for escalate. The signal's category defaults
-        // to `Importance` (the catch-all) — callers that want to
-        // distinguish categories can layer a post-hoc classifier on top.
-        match decision {
-            Decision::Admit => ImportanceSignal {
-                category: Some(ImportanceCategory::Importance),
-                priority: 0.9,
-                confidence: score,
-            },
-            Decision::Escalate => ImportanceSignal {
-                category: Some(ImportanceCategory::Importance),
-                priority: 0.5,
-                confidence: (score * 0.7).clamp(0.0, 1.0),
-            },
-            Decision::Reject => ImportanceSignal {
-                category: Some(ImportanceCategory::Importance),
-                priority: 0.1,
-                confidence: score,
-            },
-            // Future Decision variants: default to "no information" so
-            // the tier chain falls through.
-            _ => ImportanceSignal {
-                category: None,
-                priority: 0.0,
-                confidence: 0.0,
-            },
+impl ImportanceClass {
+    pub fn new(name: impl Into<String>, category: ImportanceCategory, priority: f32) -> Self {
+        Self {
+            name: name.into(),
+            category,
+            priority,
         }
     }
 }
 
-#[cfg(feature = "auto-decide")]
-impl LineImportanceDetector for AutoUnitTier {
-    fn detect(&self, line: &str, _ctx: ImportanceContext) -> ImportanceSignal {
-        // AutoUnit decides on a single text. Concatenate the line
-        // with a category hint so the AutoUnit model has signal — the
-        // operator already has category training from Webfold's gate
-        // surface, where category hints are part of the input shape.
-        let decision = self.unit.decide(line);
-        let signal = self.map_decision(&decision, AUTO_FLOOR_CONFIDENCE);
-        if signal.confidence < AUTO_FLOOR_CONFIDENCE {
-            // Below floor: defer to next tier by returning a zero signal.
-            ImportanceSignal {
-                category: None,
-                priority: 0.0,
-                confidence: 0.0,
+#[derive(Debug, PartialEq)]
+pub enum AutoImportanceError {
+    InvalidConfidenceFloor,
+    EmptyClassName,
+    DuplicateClassName(String),
+    DuplicateMapping(String),
+    MissingClass(String),
+    UnknownClass(String),
+    InvalidPriority(String),
+    Compile(DistillError),
+}
+
+impl fmt::Display for AutoImportanceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidConfidenceFloor => {
+                f.write_str("confidence floor must be finite and in [0, 1]")
             }
-        } else {
-            signal
+            Self::EmptyClassName => f.write_str("training class names must not be empty"),
+            Self::DuplicateClassName(name) => write!(f, "duplicate training class {name:?}"),
+            Self::DuplicateMapping(name) => write!(f, "duplicate importance mapping {name:?}"),
+            Self::MissingClass(name) => write!(f, "missing importance mapping for {name:?}"),
+            Self::UnknownClass(name) => {
+                write!(f, "importance mapping names an untrained class {name:?}")
+            }
+            Self::InvalidPriority(name) => {
+                write!(f, "priority for {name:?} must be finite and in [0, 1]")
+            }
+            Self::Compile(error) => write!(f, "canonical Autofold training refused: {error:?}"),
         }
     }
 }
 
-// Without `auto-decide`, provide a stub so the module compiles to
-// nothing — consumers that don't enable the feature get a hard error
-// only if they try to USE the tier.
-#[cfg(not(feature = "auto-decide"))]
-pub struct AutoUnitTier;
+impl std::error::Error for AutoImportanceError {}
 
-#[cfg(not(feature = "auto-decide"))]
+pub struct AutoUnitTier {
+    labeller: Labeller,
+    classes: BTreeMap<String, ImportanceClass>,
+    min_confidence: f64,
+}
+
 impl AutoUnitTier {
-    pub fn new() -> Self {
-        Self
+    /// Bind a complete named policy to the taxonomy retained by actual training.
+    /// Raw AutoUnit bytes cannot establish this contract and are not accepted.
+    pub fn new(
+        labeller: Labeller,
+        classes: Vec<ImportanceClass>,
+        min_confidence: f64,
+    ) -> Result<Self, AutoImportanceError> {
+        if !min_confidence.is_finite() || !(0.0..=1.0).contains(&min_confidence) {
+            return Err(AutoImportanceError::InvalidConfidenceFloor);
+        }
+        let mut names = BTreeSet::new();
+        for name in labeller.class_names() {
+            if name.trim().is_empty() {
+                return Err(AutoImportanceError::EmptyClassName);
+            }
+            if !names.insert(name.clone()) {
+                return Err(AutoImportanceError::DuplicateClassName(name.clone()));
+            }
+        }
+        let mut policy = BTreeMap::new();
+        for class in classes {
+            if !class.priority.is_finite() || !(0.0..=1.0).contains(&class.priority) {
+                return Err(AutoImportanceError::InvalidPriority(class.name));
+            }
+            if !names.contains(&class.name) {
+                return Err(AutoImportanceError::UnknownClass(class.name));
+            }
+            let name = class.name.clone();
+            if policy.insert(name.clone(), class).is_some() {
+                return Err(AutoImportanceError::DuplicateMapping(name));
+            }
+        }
+        for name in names {
+            if !policy.contains_key(&name) {
+                return Err(AutoImportanceError::MissingClass(name));
+            }
+        }
+        Ok(Self {
+            labeller,
+            classes: policy,
+            min_confidence,
+        })
+    }
+
+    /// Compile already-labelled examples with Autofold's named, interleaved
+    /// Rubric. The caller's training/holdout configuration is passed unchanged.
+    pub fn from_labelled(
+        rubric_name: impl Into<String>,
+        examples: &[(String, String)],
+        config: &DistillConfig,
+        classes: Vec<ImportanceClass>,
+        min_confidence: f64,
+    ) -> Result<Self, AutoImportanceError> {
+        let labeller = Rubric::from_labelled(rubric_name, examples)
+            .compile(config)
+            .map_err(AutoImportanceError::Compile)?;
+        Self::new(labeller, classes, min_confidence)
+    }
+
+    pub fn class_names(&self) -> &[String] {
+        self.labeller.class_names()
+    }
+
+    fn signal_for(&self, result: Labelled) -> ImportanceSignal {
+        let Labelled::Class { index, name, proba } = result else {
+            return ImportanceSignal::neutral();
+        };
+        if self.labeller.class_names().get(index) != Some(&name)
+            || !proba.is_finite()
+            || !(0.0..=1.0).contains(&proba)
+            || proba < self.min_confidence
+        {
+            return ImportanceSignal::neutral();
+        }
+        let Some(class) = self.classes.get(&name) else {
+            return ImportanceSignal::neutral();
+        };
+        // The consumer trait uses f32; only its representation is rounded.
+        // No clamping, placeholder confidence or class-dependent multiplier.
+        ImportanceSignal::matched(class.category, class.priority, proba as f32)
     }
 }
 
-#[cfg(not(feature = "auto-decide"))]
-impl Default for AutoUnitTier {
-    fn default() -> Self {
-        Self::new()
+impl LineImportanceDetector for AutoUnitTier {
+    fn score(&self, line: &str, _context: ImportanceContext) -> ImportanceSignal {
+        self.signal_for(self.labeller.label(line))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::signals::{KeywordDetector, Tiered};
+
+    fn rubric() -> Rubric {
+        Rubric::new("constructed-importance")
+            // Deliberately declare routine first: ordinal zero is not "keep".
+            .class(
+                "routine",
+                &["routine routine cycle complete", "routine cycle finished"],
+            )
+            .class(
+                "security",
+                &[
+                    "credential exposure detected",
+                    "credential exposure incident",
+                ],
+            )
+    }
+
+    fn policy() -> Vec<ImportanceClass> {
+        // Policy order is deliberately different from training order.
+        vec![
+            ImportanceClass::new("security", ImportanceCategory::Security, 0.95),
+            ImportanceClass::new("routine", ImportanceCategory::Importance, 0.1),
+        ]
+    }
+
+    fn tier() -> AutoUnitTier {
+        AutoUnitTier::new(
+            rubric().compile(&DistillConfig::default()).unwrap(),
+            policy(),
+            0.3,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn named_training_class_and_actual_probability_reach_the_consumer() {
+        let labeller = rubric().compile(&DistillConfig::default()).unwrap();
+        let Labelled::Class { name, proba, .. } = labeller.label("credential exposure detected")
+        else {
+            panic!("a witnessed security example must be admitted");
+        };
+        assert_eq!(name, "security");
+        assert!(proba.is_finite() && (0.0..=1.0).contains(&proba));
+        let tier = AutoUnitTier::new(labeller, policy(), 0.0).unwrap();
+        let signal = tier.score("credential exposure detected", ImportanceContext::Search);
+        assert_eq!(signal.category, Some(ImportanceCategory::Security));
+        assert_eq!(signal.priority, 0.95);
+        assert_eq!(signal.confidence, proba as f32);
+        let routine = tier.score("routine routine cycle complete", ImportanceContext::Text);
+        assert_eq!(
+            routine.priority, 0.1,
+            "training class zero follows its name, not an ordinal rule"
+        );
+    }
+
+    #[test]
+    fn missing_unknown_and_duplicate_mappings_are_configuration_errors() {
+        let missing = vec![policy().remove(0)];
+        assert!(matches!(
+            AutoUnitTier::new(
+                rubric().compile(&DistillConfig::default()).unwrap(),
+                missing,
+                0.3
+            ),
+            Err(AutoImportanceError::MissingClass(_))
+        ));
+        let mut unknown = policy();
+        unknown.push(ImportanceClass::new(
+            "untrained",
+            ImportanceCategory::Error,
+            0.9,
+        ));
+        assert!(matches!(
+            AutoUnitTier::new(
+                rubric().compile(&DistillConfig::default()).unwrap(),
+                unknown,
+                0.3
+            ),
+            Err(AutoImportanceError::UnknownClass(_))
+        ));
+        let mut duplicate = policy();
+        duplicate.push(policy().remove(0));
+        assert!(matches!(
+            AutoUnitTier::new(
+                rubric().compile(&DistillConfig::default()).unwrap(),
+                duplicate,
+                0.3
+            ),
+            Err(AutoImportanceError::DuplicateMapping(_))
+        ));
+    }
+
+    #[test]
+    fn invalid_policy_numbers_are_rejected_instead_of_clamped() {
+        for invalid in [f64::NAN, f64::INFINITY, -0.01, 1.01] {
+            assert!(matches!(
+                AutoUnitTier::new(
+                    rubric().compile(&DistillConfig::default()).unwrap(),
+                    policy(),
+                    invalid
+                ),
+                Err(AutoImportanceError::InvalidConfidenceFloor)
+            ));
+        }
+        for invalid in [f32::NAN, f32::NEG_INFINITY, -0.01, 1.01] {
+            let mut classes = policy();
+            classes[0].priority = invalid;
+            assert!(matches!(
+                AutoUnitTier::new(
+                    rubric().compile(&DistillConfig::default()).unwrap(),
+                    classes,
+                    0.3
+                ),
+                Err(AutoImportanceError::InvalidPriority(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn invalid_or_below_floor_model_confidence_has_no_opinion() {
+        let tier = tier();
+        for proba in [
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            -0.01,
+            1.01,
+            0.29,
+        ] {
+            assert_eq!(
+                tier.signal_for(Labelled::Class {
+                    index: 1,
+                    name: "security".into(),
+                    proba
+                }),
+                ImportanceSignal::neutral()
+            );
+        }
+        assert_eq!(
+            tier.signal_for(Labelled::Class {
+                index: 0,
+                name: "security".into(),
+                proba: 0.99
+            }),
+            ImportanceSignal::neutral(),
+            "a mismatched index/name is not a trained label"
+        );
+        assert_eq!(
+            tier.signal_for(Labelled::Class {
+                index: 99,
+                name: "security".into(),
+                proba: 0.99
+            }),
+            ImportanceSignal::neutral()
+        );
+    }
+
+    #[test]
+    fn the_confidence_floor_compares_against_the_actual_model_probability() {
+        let labeller = rubric().compile(&DistillConfig::default()).unwrap();
+        let line = "credential exposure detected";
+        let Labelled::Class { proba, .. } = labeller.label(line) else {
+            panic!("a witnessed example must be admitted");
+        };
+        assert!(proba.is_finite() && (0.0..1.0).contains(&proba));
+        let above_actual = (proba + 1.0) / 2.0;
+        let tier = AutoUnitTier::new(labeller, policy(), above_actual).unwrap();
+        assert_eq!(
+            tier.score(line, ImportanceContext::Text),
+            ImportanceSignal::neutral()
+        );
+    }
+
+    #[test]
+    fn empty_or_duplicate_training_names_do_not_create_an_ambiguous_mapping() {
+        let empty = Rubric::new("constructed-empty-label")
+            .class("", &["routine cycle complete"])
+            .class("security", &["credential exposure detected"])
+            .compile(&DistillConfig::default())
+            .unwrap();
+        assert!(matches!(
+            AutoUnitTier::new(empty, policy(), 0.3),
+            Err(AutoImportanceError::EmptyClassName)
+        ));
+        let duplicate = Rubric::new("constructed-duplicate-label")
+            .class("security", &["credential exposure detected"])
+            .class("security", &["routine cycle complete"])
+            .compile(&DistillConfig::default())
+            .unwrap();
+        assert!(matches!(
+            AutoUnitTier::new(duplicate, policy(), 0.3),
+            Err(AutoImportanceError::DuplicateClassName(_))
+        ));
+    }
+
+    #[test]
+    fn deopt_preserves_the_actual_keyword_rule_fallback() {
+        let tier = tier();
+        let line = "ERROR zephyr quartz zircon";
+        assert!(
+            matches!(tier.labeller.label(line), Labelled::Deopt),
+            "this constructed out-of-distribution probe must exercise Deopt"
+        );
+        assert_eq!(
+            tier.score(line, ImportanceContext::Log),
+            ImportanceSignal::neutral()
+        );
+        let expected = KeywordDetector::new().score(line, ImportanceContext::Log);
+        assert_eq!(expected.category, Some(ImportanceCategory::Error));
+        let chain = Tiered::<dyn LineImportanceDetector>::new()
+            .with_detector(tier)
+            .with_detector(KeywordDetector::new());
+        assert_eq!(chain.score(line, ImportanceContext::Log), expected);
     }
 }

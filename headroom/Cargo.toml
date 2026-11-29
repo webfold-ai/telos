@@ -15,34 +15,19 @@ default-members = [
     "crates/headroom-simulators",
 ]
 
-# Webfold substrate path-deps (Webfold-coding-agent/headroom lives inside
-# Webfold-coding-agent, alongside ../memoryfold, ../modelfold, ../kleis).
-# These power the headroom-core refactor:
-#   - memoryfold → crates/headroom-core/src/relevance (BM25 + hybrid scorers) — now `iotadb::memory`
-#   - kleis      → crates/headroom-core/src/ccr/backends (SQLite backend replaced)
-#   - modelfold  → crates/headroom-core/src/signals (decision substrate)
+# Telos context components reuse the canonical memory and AUTO substrates.
 
 [workspace.package]
 edition = "2021"
 rust-version = "1.80"
 license = "Apache-2.0"
-repository = "https://github.com/headroomlabs-ai/headroom"
+repository = "https://github.com/webfold-ai/telos"
 authors = ["Headroom Maintainers"]
 
 [workspace.dependencies]
-# Webfold substrate path-deps (webfold-coding-agent/headroom lives inside
-# webfold-coding-agent, alongside ../../memoryfold, ../../modelfold, ../../iotadb).
-# These power the headroom-core refactor:
-#   - memoryfold → crates/headroom-core/src/relevance (BM25 + hybrid scorers) — now `iotadb::memory`
-#   - iotadb     → crates/headroom-core/src/ccr/backends (THE substrate datastore,
-#                  replaces the SQLite backend; kleis is the CREDENTIAL plane,
-#                  not a KV cache)
-#   - modelfold  → crates/headroom-core/src/signals (decision substrate)
-# These two were path-deps to sibling checkouts that no longer exist (`../../memoryfold`,
-# `../../modelfold`), so this workspace could not resolve at all. They are now the published sources at
-# the revisions the crates already use: memoryfold lives inside the one store repo (iotadb), and
-# modelfold is its own repository.
-modelfold  = { git = "https://github.com/webfold-ai/modelfold", rev = "6f07ff837d6c" }
+# Named model training/inference belongs to Autofold. Memory scoring and CCR
+# storage use iotadb; this workspace contains only the context-specific adapters.
+autofold = { git = "https://github.com/webfold-ai/autofold", rev = "9fe9e7e9b88f9eb2bc5de08a7aa4b50fd2eb5bd2" }
 iotadb = { git = "https://github.com/webfold-ai/iotadb" }
 wirefold = { version = "0.1.0", git = "https://github.com/webfold-ai/wirefold", default-features = false, features = ["codec", "derive"] }
 serde = { version = "1", features = ["derive"] }
