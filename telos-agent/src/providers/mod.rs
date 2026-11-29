@@ -906,12 +906,12 @@ mod tests {
         let spec = provider_spec(
             "gateway",
             &EndpointCtx {
-                gateway_base_url: Some("http://10.0.63.10:3111/api/v1/".into()),
+                gateway_base_url: Some("http://192.0.2.10:3111/api/v1/".into()),
                 ..Default::default()
             },
         )
         .expect("configured");
-        assert_eq!(spec.url, "http://10.0.63.10:3111/api/v1/chat/completions");
+        assert_eq!(spec.url, "http://192.0.2.10:3111/api/v1/chat/completions");
         assert_eq!(spec.provider, "gateway");
         assert!(spec.env_keys.contains(&"AI_GATEWAY_TOKEN"), "{spec:?}");
         // `ai-gateway` is the same provider under the name the repo carries.
@@ -919,13 +919,13 @@ mod tests {
             provider_spec(
                 "ai-gateway",
                 &EndpointCtx {
-                    gateway_base_url: Some("http://10.0.63.10:3111/api/v1".into()),
+                    gateway_base_url: Some("http://192.0.2.10:3111/api/v1".into()),
                     ..Default::default()
                 }
             )
             .expect("configured")
             .url,
-            "http://10.0.63.10:3111/api/v1/chat/completions"
+            "http://192.0.2.10:3111/api/v1/chat/completions"
         );
     }
 
