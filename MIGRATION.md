@@ -495,3 +495,57 @@ See the numbers in the pull request; they are not repeated here so this file doe
   read) is still there; telos's spend bands live in `telos-policy/src/spend_bands.jdm.json`. Nothing was merged
   between them because nothing was found reading `commercial-rules.json` after the policy crate went.
 - The `telos-runtime` `intent` binary fix (#20) and its 18 environmental test failures are recorded under step (a).
+
+---
+
+## Step (c) — headroom moved into telos (2026-11-29)
+
+Source: `webfold-ai/peregrine-agent` master `95f5940c`, `headroom/` — the memory/compression subsystem:
+`headroom-core` (the compression transform traits, the relevance/BM25 face, the CCR stores), `headroom-simulators`
+(configurable local provider simulators) and `headroom-py` (the pyo3 extension module).
+
+| old path | new path |
+|---|---|
+| `peregrine-agent:headroom/crates/headroom-core` | `telos:headroom/crates/headroom-core` |
+| `peregrine-agent:headroom/crates/headroom-simulators` | `telos:headroom/crates/headroom-simulators` |
+| `peregrine-agent:headroom/crates/headroom-py` | `telos:headroom/crates/headroom-py` |
+| `peregrine-agent:headroom/{sql,tests,deny.toml,LICENSE,RUST_DEV.md,rust-toolchain.toml}` | `telos:headroom/…` (unchanged) |
+
+### What the move had to repair (the source did not build)
+
+The `headroom/` directory **did not resolve** at `master`, for three independent reasons. Every repair below is listed
+because a reader must be able to tell "the move broke it" from "it was already broken".
+
+| what | at `master` | now |
+|---|---|---|
+| four `[patch]` sections | `modelfold` (two URL keys), `guardfold` and `verdict` all pointed at sibling checkouts — `../../modelfold`, `../../guardfold`, `../../verdict/verdict` — that **do not exist on any machine**. Cargo refused the whole workspace: `patch location '…/verdict/verdict' does not contain packages matching 'verdict'` | deleted. Every one of those crates is fetched from its published source by the dependency that asks for it (modelfold pulls `webfold-ai/guardfold` at a pinned revision), so the patches were dead weight for URLs nothing requests |
+| `memoryfold` | a path-dep to `../../memoryfold`, and the crate itself depended on `memoryfold` as a **separate crate** — a repository that is gone | memoryfold now lives inside the one store repo, as `iotadb::memory`. The dependency is dropped and the ten call sites in three files become `use iotadb::memory::{…}` |
+| `modelfold` | a path-dep to `../../modelfold` | `git = "https://github.com/webfold-ai/modelfold", rev = "6f07ff837d6c"` — the revision `headroom-core` already used |
+| the hasher imports | `md-5` and `sha2` were declared as dependencies but **never imported**, so `Md5::new()` and `Sha256::new()` did not resolve in five files | the imports are there (`use md5::{Digest, Md5};`, `use sha2::{Digest, Sha256};`) |
+| `wirefold::crypto` | `sha256`/`md5` take `&[u8]` now; two call sites passed `content.as_bytes().as_bytes()` and one passed `canonical.as_bytes()` on a `Vec<u8>` | one call each, with the right type |
+| `InMemoryCcrStore` | referenced by two tests in `headroom-py` and by `RUST_DEV.md`, but **no such type exists** in `headroom-core` | the tests use `MemoryfoldCcrStore::new()` — the in-memory store that does exist — and the doc names it |
+
+So the source was not "moved and fixed": it was **broken in five ways**, and the move is what made the repairs visible
+enough to do.
+
+### Where it sits
+
+`headroom/` keeps its own `[workspace]` table and its own `Cargo.lock`, and the telos workspace **excludes** it — the
+same pattern `telos-gate-core` and the two vendored trees already use. `headroom-py` is a pyo3 extension module that
+must be built with maturin, and keeping it out of the telos workspace keeps that out of everyone else's dependency
+graph.
+
+Fusing headroom's crates into the telos workspace, the way step (b) fused margin's, is **available and not done here**:
+it would merge the two lock files and put `headroom-core` behind telos's build for everyone. That is a build-topology
+decision, not a move, and it is not implied by moving the directory.
+
+### Naming
+
+The crate names (`headroom-core`, `headroom-simulators`, `headroom-py`) are unchanged by this step: they are the
+component's own names and the files in `headroom/` refer to each other by them. The *repository* naming around them —
+`Ptyktos/…`, `ptyktos-coding-agent`, `memoryfold` — is recorded where it still exists rather than rewritten here, so
+that a reader can tell what moved from what was renamed.
+
+### Verification
+
+See the pull request for the measured numbers.
