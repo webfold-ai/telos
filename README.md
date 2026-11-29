@@ -5,7 +5,7 @@
 Governance for agent completion loops: a policy gate that decides whether a tool call or a "done" claim is
 allowed, a signed decision receipt for every decision, and a keyed per-task harness that records the constraints
 a task must satisfy. The workspace also contains an agent loop and runtime (`telos-agent`, `telos-runtime`) and
-`margin/`, a separate set of services that was merged in. This README makes no performance or accuracy claims.
+`margin/`, a separate set of services that was merged in. This README makes no performance or accuracy claims; numbers in `docs/study/`, `docs/waves/` and `margin/` are internal working notes, not claims (no claim-register row, receipt, control or same-data baseline is linked).
 
 ## Crates
 
