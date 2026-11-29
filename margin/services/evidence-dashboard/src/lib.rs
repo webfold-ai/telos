@@ -67,7 +67,7 @@ fn export_html(snapshot: &DashboardSnapshot) -> Result<String, String> {
     writeln!(out, "<html lang=\"en\">").map_err(|e| e.to_string())?;
     writeln!(out, "<head>").map_err(|e| e.to_string())?;
     writeln!(out, r#"<meta charset="utf-8">"#).map_err(|e| e.to_string())?;
-    writeln!(out, "<title>Margin Evidence Dashboard</title>").map_err(|e| e.to_string())?;
+    writeln!(out, "<title>Telos Evidence Dashboard</title>").map_err(|e| e.to_string())?;
     writeln!(out, "<style>").map_err(|e| e.to_string())?;
     writeln!(out, "body{{font-family:monospace;margin:2rem;background:#0d1117;color:#c9d1d9}}").map_err(|e| e.to_string())?;
     writeln!(out, "table{{border-collapse:collapse;width:100%;max-width:900px}}").map_err(|e| e.to_string())?;
@@ -78,7 +78,7 @@ fn export_html(snapshot: &DashboardSnapshot) -> Result<String, String> {
     writeln!(out, "h1,h2{{color:#f0f6fc}}</style>").map_err(|e| e.to_string())?;
     writeln!(out, "</head>").map_err(|e| e.to_string())?;
     writeln!(out, "<body>").map_err(|e| e.to_string())?;
-    writeln!(out, "<h1>Margin Evidence Dashboard</h1>").map_err(|e| e.to_string())?;
+    writeln!(out, "<h1>Telos Evidence Dashboard</h1>").map_err(|e| e.to_string())?;
     writeln!(out, r#"<p>Phase: <strong>{}</strong> | Total receipts: {} | Executed: {} | Denied: {}</p>"#,
         snapshot.phase, snapshot.total_receipts, snapshot.total_actions_executed, snapshot.total_actions_denied)
         .map_err(|e| e.to_string())?;

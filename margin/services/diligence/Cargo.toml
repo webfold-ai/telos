@@ -3,7 +3,7 @@ publish = false
 name = "margin-diligence"
 version = "0.1.0"
 edition = "2021"
-description = "Diligence/claims integrity layer for Margin — fidelity-to-source claims, tracked overrides, enforced-vs-stored feature honesty, fail-closed room access. Layer between policy and publish."
+description = "Telos integrity checks and data-room entitlement gates."
 
 [dependencies]
 margin-ledger = { path = "../ledger" }

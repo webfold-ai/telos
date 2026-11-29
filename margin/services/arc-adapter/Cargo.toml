@@ -3,7 +3,7 @@ publish = false
 name = "margin-arc-adapter"
 version = "0.1.0"
 edition = "2021"
-description = "Arc chain adapter for Margin: builds, signs (testnet keys only), and settles txs; converts Arc receipts into ledger events with external verification"
+description = "Telos settlement adapter: testnet signing, external verification and ledger events."
 license = "Apache-2.0"
 
 [dependencies]

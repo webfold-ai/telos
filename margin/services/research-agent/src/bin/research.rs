@@ -4,7 +4,7 @@ use clap::Parser;
 use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
-#[command(author, version, about = "Margin Research Agent — one-shot scenario runner")]
+#[command(author, version, about = "Telos research — one-shot scenario runner")]
 struct Args {
     /// Run all 6 scenarios (default: just the named one).
     #[arg(long)]
