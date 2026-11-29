@@ -147,6 +147,8 @@ sed -i '/^\.harness\/$/d' .git/info/exclude
 Operately task: `reconcile-closed-pull-and-GVer9eLuEoa1dSSTz7DRmQ`.
 Tracker adapter: [conduit PR #51](https://github.com/webfold-ai/conduit/pull/51),
 `completion/README.md` contains its binding and measured-artifact contracts.
+Measured test/live-replay results and outstanding installation are recorded in
+[HARNESS-COMPLETION-EVIDENCE.md](HARNESS-COMPLETION-EVIDENCE.md).
 
 The existing key is reused: `KEY.log` has an independent `KEY.completion.log`
 sidecar. `harness completion bind --binding binding.json` binds task/PR identity
