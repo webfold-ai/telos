@@ -141,7 +141,7 @@ carrying them cannot be produced by a green tree with either mechanism removed.
 
 ## Acceptance measured here
 
-Every command ran in the worktree `/home/socol/oc-tmp/intent-w32close` at `4b11df9`, under
+Every command ran in the worktree `/home/user/oc-tmp/intent-w32close` at `4b11df9`, under
 `systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0 -- timeout <declared>`.
 
 | Command | Declared | Observed | Exit |
@@ -284,8 +284,8 @@ Reported, not hidden, in the order the commits made them:
 ## Reproduction
 
 ```sh
-git worktree add /home/socol/oc-tmp/intent-w32close 4b11df9
-cd /home/socol/oc-tmp/intent-w32close
+git worktree add /home/user/oc-tmp/intent-w32close 4b11df9
+cd /home/user/oc-tmp/intent-w32close
 systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0 -- timeout 900 python3 scripts/w32-controls.py
 systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0 -- timeout 540 cargo build -p intent-cli
 systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0 -- timeout 300 ./target/debug/intent check --root .

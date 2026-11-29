@@ -8,11 +8,11 @@ Evidence identities, all re-run for this spike:
 
 | artifact | identity |
 |---|---|
-| live tree | `opencode v2.0.20` (`/usr/bin/opencode --version`), source read at `/home/socol/Workspace/opencode-v2` and `/home/socol/Workspace/opencode` |
-| session DB | `/home/socol/.local/share/opencode/opencode.db`, 4,441,722,880 B, `mtime` 2026-10-02 18:29 |
+| live tree | `opencode v2.0.20` (`/usr/bin/opencode --version`), source read at `/home/user/Workspace/opencode-v2` and `/home/user/Workspace/opencode` |
+| session DB | `/home/user/.local/share/opencode/opencode.db`, 4,441,722,880 B, `mtime` 2026-10-02 18:29 |
 | host | `/home` 1.9T btrfs, 685G avail; `/tmp` tmpfs 32G, 31G avail |
 | btrfs metadata | `Metadata, DUP: total=33.00GiB, used=12.30GiB` = 37% |
-| scratch root | `/home/socol/oc-tmp`, 942 top-level entries, 790,672 regular files |
+| scratch root | `/home/user/oc-tmp`, 942 top-level entries, 790,672 regular files |
 | read method | `sqlite3 'file:opencode.db?mode=ro'` aggregates only; no write, no `VACUUM`, no checkpoint. `find` avoided (broken shim, `RULES.md` R8b); `zsh` globbing and `ls` used for enumeration. |
 
 ## 1 · Mechanism table
@@ -29,8 +29,8 @@ Sizes are bytes. "payload" is `SUM(LENGTH(data))` from the table; the file is 4,
 | M5 | The one bounded growth path. Log is capped by in-place trim under an atomic `mkdir` lock. | `opencode-v2/packages/util/src/observability/logging.ts:9-11`, `:64-77`, `:86-124` | `LOG_MAX_BYTES = 50 MiB`, `LOG_KEEP_BYTES = 25 MiB`, hourly. Measured 56,856,299 B at 18:38 — above the ceiling because one hour of writing lands between trims. This is the pattern the other paths lack. |
 | M6 | Retention primitive exists and is used twice, both on flat file dirs — never on the database. `FileRetention.cleanup` is mtime-based, 8-way concurrent, `Effect.ignore` on failure. | `opencode-v2/packages/core/src/file-retention.ts:6-23`; users `packages/core/src/shell.ts:32,104,108` and `packages/core/src/tool-output.ts:15,41-45,137-140` | `shell/` = 24 session dirs, **9,607 `.out` files, 109 MB**, all inside the 7-day window. `snapshot/` = 15 project git dirs, **604 MB**. `form.ts:8` uses 10 min in memory. There is no fourth caller. |
 | M7 | Session deletion does not touch the filesystem. `Session.remove` cascades DB rows and republishes an event; it unlinks neither `shell/<id>` nor `snapshot/<project>/<hash>`. | `packages/opencode/src/session/session.ts:604-625` | 109 MB `shell/` and 604 MB `snapshot/` have no deletion path tied to a deleted session. `snapshot/` entries reach back to 2026-06-26 (`RULES.md` R4). |
-| M8 | Scratch has a written rule, a quota of zero, and a GC that is a request. `disk-rules.md` §c asks each slice to delete its copy at receipt; §d gates dispatch on `/tmp` percent and `/home` free bytes. Neither reads btrfs metadata; nothing counts files. | `/home/socol/oc-tmp/disk-rules.md` §a–§f | **790,672 files across 942 entries** in `/home/socol/oc-tmp`. §d's `headroom()` reads `df --output=pcent` and `df --output=avail` only. |
-| M9 | btrfs metadata is the resource that ran out, and `df` never sees it. At diagnosis: `Metadata, DUP: total=27.00GiB, used=23.01GiB` = **85%** while `df` reported **463G free**; `rename()` on the service state returned `ENOSPC` and SQLite reported "database or disk is full". | `/home/socol/oc-tmp/disk/RULES.md` R2; `/home/socol/oc-tmp/fleet-state.md` "Song post-reboot capacity" | R2's own measurement: purging 123 GB of large blobs moved metadata 9 points; purging a **26.4 GB Cargo `target/` of 42,842 files freed 11.4 GiB in one step**. The metric tracks file count, not bytes. |
+| M8 | Scratch has a written rule, a quota of zero, and a GC that is a request. `disk-rules.md` §c asks each slice to delete its copy at receipt; §d gates dispatch on `/tmp` percent and `/home` free bytes. Neither reads btrfs metadata; nothing counts files. | `/home/user/oc-tmp/disk-rules.md` §a–§f | **790,672 files across 942 entries** in `/home/user/oc-tmp`. §d's `headroom()` reads `df --output=pcent` and `df --output=avail` only. |
+| M9 | btrfs metadata is the resource that ran out, and `df` never sees it. At diagnosis: `Metadata, DUP: total=27.00GiB, used=23.01GiB` = **85%** while `df` reported **463G free**; `rename()` on the service state returned `ENOSPC` and SQLite reported "database or disk is full". | `/home/user/oc-tmp/disk/RULES.md` R2; `/home/user/oc-tmp/fleet-state.md` "Song post-reboot capacity" | R2's own measurement: purging 123 GB of large blobs moved metadata 9 points; purging a **26.4 GB Cargo `target/` of 42,842 files freed 11.4 GiB in one step**. The metric tracks file count, not bytes. |
 | M10 | Stale temp file left in the cache dir. | — | `~/.cache/opencode/models.json.74622.1789103729318.tmp`, 4,573,772 B, `mtime` 2026-09-11, never collected. `~/.cache/opencode` = 272M (`packages` 176M, `npm` 87M). |
 
 ### Aggregate
@@ -169,7 +169,7 @@ an automatic decision.
   and a short interval. A number from a document is a hypothesis until re-run.
 - The btrfs metadata pool has no `statvfs` field and no Rust binding was found in the tree; the
   read path for `metadata_pct_at_or_above` is unproven and is a named open, not a designed detail.
-- `du -sh /home/socol/oc-tmp` exceeded 120 s on a 500 G tree. Only the file count, a top-level
+- `du -sh /home/user/oc-tmp` exceeded 120 s on a 500 G tree. Only the file count, a top-level
   entry count and the sub-directory sizes actually measured are quoted. No total is asserted.
 - The 237 GB purge figure is from the incident record, not re-measured here; `RULES.md` R9 states
   `df` deltas during that purge netted zero, so `df` is not used as the purge's evidence.
@@ -245,7 +245,7 @@ build lane for `cargo` and for `lake` is one agent at a time.
 
 - The read path for `metadata_pct_at_or_above` (T2) — no binding exists; T2 ends in evidence or
   a blocker.
-- A total byte figure for `/home/socol/oc-tmp` — `du` exceeded 120 s on a 500 G tree. Not
+- A total byte figure for `/home/user/oc-tmp` — `du` exceeded 120 s on a 500 G tree. Not
   asserted anywhere above.
 - Any change to `~/.local/share/opencode/opencode.db`, `disk/RULES.md` or the R10 monitor. This
   spike read the DB read-only and proposes no change to the owner's rules.

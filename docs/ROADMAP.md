@@ -596,7 +596,7 @@ MUST NOT gain the ability to redefine what counts as acceptable improvement. Eve
 three files, one gate and one control (§2/§3); E0 gate integrity is a prerequisite. None of these
 may be waived by a mode or approval default.
 
-**Status (verified at `ebb43d7`, audit `/home/socol/oc-tmp/intent-e9audit/receipt.md`): every E9
+**Status (verified at `ebb43d7`, audit `/home/user/oc-tmp/intent-e9audit/receipt.md`): every E9
 enforcement point below is OWED, not built.** The tree today has: the single dispatch seam
 (`seam.rs:140`, mode + tool name only), a fail-closed `Guarded` default, and two small worked
 instances of the D16/D17 shape (`evaluation/frame_admission.rs:35`, `host/admit.rs:314-326`). It has
@@ -665,7 +665,7 @@ filesystem isolation, cancellation and controller wiring remain tested/trusted b
 ### E10 — Context pipeline (the reviews of 2026-10-05)
 
 Two source reviews landed on 2026-10-05: an owner-supplied review of ten ranked harnesses (checkouts
-under `/home/socol/Workspace/harness-review`, honoured on the board as document `BsXswHyYq9I7o68hhpmB7W`)
+under `/home/user/Workspace/harness-review`, honoured on the board as document `BsXswHyYq9I7o68hhpmB7W`)
 and the algebraic frame in `docs/study/harness-algebra.md`. The evidence for this epic lives in
 `docs/study/`: `hermes-agent.md`, `harness-algebra.md`, `lean-harnesses.md`, `cost-three-way.md`.
 
@@ -749,7 +749,7 @@ caps were smaller than the command's real need.
   an uncapped build is not admitted and its result is not evidence.
 - Caps MUST fit the command: 3 GiB for one-crate compiles/tests, 6 GiB for `intent-tui` test
   builds, 12 GiB for Lean (`run.sh` / `lake`). A cgroup OOM-kill is a cap bug, not a code bug.
-- Lanes MUST take slots through `build-slot` (`/home/socol/oc-tmp/bin/build-slot`, 3 GiB units
+- Lanes MUST take slots through `build-slot` (`/home/user/oc-tmp/bin/build-slot`, 3 GiB units
   in a pool of eight): the declared caps in flight MUST NOT sum past half of RAM. The lane
   template is `build-slot --mem 6 --timeout 540 -- systemd-run --user --scope -p MemoryMax=6G
   -p MemorySwapMax=0 -- <cmd>`.

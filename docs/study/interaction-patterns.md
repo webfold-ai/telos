@@ -6,7 +6,7 @@ interactive agent loops, steering, permissions, transcript layout, and UI testin
 is to supply direct empirical ground for Intent's interactive surface work (W03b,
 `docs/waves/w03b-live-session.md`) and UI test architecture.
 
-Citations to sibling checkouts in `/home/socol/Workspace/` are marked by repo prefix:
+Citations to sibling checkouts in `/home/user/Workspace/` are marked by repo prefix:
 `oh-my-pi`, `ptyktos-coding-agent`, `opencode-v2` (v2.0.14), `opencode` (v1), `codex` (openai/codex @
 2026-09-25), `claude-code` (unofficial mirror; architectural reference only), and `hermes-agent`.
 Existing Intent studies built upon: `docs/study/opencode.md`, `docs/study/oh-my-pi.md`,

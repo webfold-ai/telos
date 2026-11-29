@@ -63,7 +63,7 @@ mirror matches the linked libc rather than this box's header.
 
 ## Controls (quoted)
 
-`python3 scripts/w36-controls.py` at `4387c2f`, scratch `/home/socol/oc-tmp/w36-controls`, exit 0
+`python3 scripts/w36-controls.py` at `4387c2f`, scratch `/home/user/oc-tmp/w36-controls`, exit 0
 in 14.5 s wall against a warm target. Twenty-one `ok control[...]` lines, three `ok seeded[...]`
 lines, seven quoted legs.
 
@@ -76,7 +76,7 @@ controls: all W36 controls green
 The digests the run measured and re-checked at exit:
 
 ```
-scratch: /home/socol/oc-tmp/w36-controls/tree (target /home/socol/oc-tmp/w36-controls/target, cold build on the first run); telos-runtime/src/host.rs 37a94286f8ab, telos-runtime/src/host/admit.rs d50288cd4feb, telos-runtime/tests/host_snapshot.rs e5137da90556
+scratch: /home/user/oc-tmp/w36-controls/tree (target /home/user/oc-tmp/w36-controls/target, cold build on the first run); telos-runtime/src/host.rs 37a94286f8ab, telos-runtime/src/host/admit.rs d50288cd4feb, telos-runtime/tests/host_snapshot.rs e5137da90556
 ```
 
 Two named reds, each required to redden its own control, to restore byte-identically, and to be
@@ -114,7 +114,7 @@ legs: 7/7 contract legs quoted from telos-runtime/src/host.rs and checked agains
 
 ### The script falsifies itself
 
-With `admit` mutated in a throwaway copy of the tree (`/home/socol/oc-tmp/w36-falsify`; the
+With `admit` mutated in a throwaway copy of the tree (`/home/user/oc-tmp/w36-falsify`; the
 one-line seed `if !policy.enforce_capacity` → `if true` at `telos-runtime/src/host/admit.rs:369`,
 so it admits unconditionally after the staleness check) and a private scratch target, the run
 exits 1 with **11 named failures**:
@@ -144,14 +144,14 @@ right and the first term is one short. Recorded here; the brief is not rewritten
 | catalogue split | `./target/debug/intent controls --root .` | `controls: 164 executable, 4 unsupported of 168` |
 
 Every cargo ran under the build bound
-(`/home/socol/oc-tmp/bin/build-slot --timeout 900 -- systemd-run --user --scope -p MemoryMax=3G
+(`/home/user/oc-tmp/bin/build-slot --timeout 900 -- systemd-run --user --scope -p MemoryMax=3G
 -p MemorySwapMax=0`); declared budgets were 900 s per gate and the observed maxima were 25 s (the
 `intent-cli` build), 19 s (the falsification) and 15 s (the control run).
 
 ### Negative control on `docs_paths`
 
 This record is itself the seeded document: one bad citation was added to it — and only to it — in
-a scratch copy of the tree at `/home/socol/oc-tmp/w36-doccites`, never to the worktree, then
+a scratch copy of the tree at `/home/user/oc-tmp/w36-doccites`, never to the worktree, then
 removed by restoring the file from the worktree and re-running the gate.
 
 Seeded, exit 1:

@@ -5,7 +5,7 @@
 Evidence, not normative (`docs/RFC-KEYWORDS.md` §4). Extracted 2026-09-25 with file:line.
 Feeds `docs/DIAGNOSTICS.md` §6. `claude-code` is an unofficial leaked mirror (tests stripped).
 
-## oh-my-pi (`/home/socol/Workspace/oh-my-pi`)
+## oh-my-pi (`/home/user/Workspace/oh-my-pi`)
 
 Usage/cost:
 - `packages/catalog/src/types.ts:143-208` `Usage` {input, output, cacheRead, cacheWrite,
@@ -45,7 +45,7 @@ partial (`cacheSavings` no-cache vs cached, `db.ts:842`; no TTL/breakpoint what-
 from raw yes (JSONL→DB idempotent) · USD only · fingerprints are 32-bit non-crypto · per-section
 cost absent.
 
-## claude-code (leaked mirror, `/home/socol/Workspace/claude-code`)
+## claude-code (leaked mirror, `/home/user/Workspace/claude-code`)
 
 Usage/cost:
 - `src/services/api/claude.ts:2246` writes provider `BetaUsage` onto the message (per

@@ -29,7 +29,7 @@ a comment-level `#[pure_core]` annotation is the only allowed edit there (flag i
 `source ~/.local/share/intent-toolchain/env.sh` (Charon `62585970`, Aeneas `557f7a15`,
 Lean v4.31 + mathlib). The main workspace's `proof/.lake` is fully built; in a fresh worktree
 seed the cache before editing — e.g. hardlink it
-(`cp -al /home/socol/Workspace/intent/proof/.lake <worktree>/proof/.lake`) and confirm
+(`cp -al /home/user/Workspace/intent/proof/.lake <worktree>/proof/.lake`) and confirm
 `cd proof && lake build` completes in seconds, or run `lake exe cache get`. Keep targets and
 temps off `/tmp`.
 

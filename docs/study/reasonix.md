@@ -2,7 +2,7 @@
 
 > Evidence — not normative (`docs/RFC-KEYWORDS.md` §4).
 
-Extracted 2026-09-25 from `/home/socol/Workspace/DeepSeek-Reasonix` (Go, v1.39.0), all refs
+Extracted 2026-09-25 from `/home/user/Workspace/DeepSeek-Reasonix` (Go, v1.39.0), all refs
 `path:line` relative to that checkout; a ref whose first segment is also a directory in this
 repository carries the upstream name `reasonix/` in front, so it is not read as a path here.
 Feeds `docs/DIAGNOSTICS.md` §2.5 and `docs/ARCHITECTURE.md`. **License: MIT**

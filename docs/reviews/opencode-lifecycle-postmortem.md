@@ -47,7 +47,7 @@ across v2.0.14 → v2.0.16. Tags `v2.0.17`–`v2.0.22` exist only on the remote
 Grade on that remainder: `anchor`. Closing command:
 
 ```sh
-cd /home/socol/Workspace/opencode-v2 && git fetch --tags && git diff v2.0.16..v2.0.20 -- \
+cd /home/user/Workspace/opencode-v2 && git fetch --tags && git diff v2.0.16..v2.0.20 -- \
   packages/core/src/session/execution packages/core/src/session/store.ts \
   packages/core/src/session/runner/retry.ts packages/client/src/effect/service.ts \
   packages/tui/src/context/permission.tsx packages/tui/src/routes/session/index.tsx \
@@ -64,7 +64,7 @@ Live state, read-only, copied before reading:
 | `~/.local/share/opencode/log/opencode.log` | 52,085,058 B | 18:14 | grep in the copy |
 | `~/.local/state/opencode/` (11 files) | 100 KiB | 18:14 | read |
 
-Copy root `/home/socol/oc-tmp/oc1-db/`. A second copy `oc1-db-copy.sqlite` (4,439,584,768 B,
+Copy root `/home/user/oc-tmp/oc1-db/`. A second copy `oc1-db-copy.sqlite` (4,439,584,768 B,
 18:26) belongs to the prior instance; its counts are quoted only where labelled **[prior]**.
 
 ## 1 · Mechanism table

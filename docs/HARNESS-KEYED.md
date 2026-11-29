@@ -6,7 +6,7 @@ The per-task harness used to live at `<repo>/.harness/harness.json` plus
 what was ported exactly, and what a repository that still has a `.harness/` should
 do about it.
 
-Operately task: `retire-harness-harness-md-D8wBFlkQJrwChxevsilHEG`.
+Operately task: `<task-id>`.
 
 ## Why it had to go
 
@@ -40,7 +40,7 @@ task  = the task id (an Operately task id, a work order id), or the session id
 Defined at `telos-harness/src/key.rs`, and the key **is** the on-disk path:
 
 ```text
-telos-harness://webfold-ai/telos/retire-harness-harness-md-D8wBFlkQJrwChxevsilHEG
+telos-harness://webfold-ai/telos/<task-id>
   -> ~/.local/state/telos/harness/webfold-ai_telos-<hash8>/retire-harness-...-<id>.log
 ```
 

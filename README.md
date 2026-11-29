@@ -1,47 +1,41 @@
 # telos
 
-TeloS — **shared agent completion-loop governance**. The agent stack's
-gate that decides whether a claim becomes a marked-done event.
+> **Preview build.** Research code, not published to crates.io (`publish = false`), no stability, compatibility or support guarantee, results not peer reviewed.
 
-## What it is
+Governance for agent completion loops: a policy gate that decides whether a tool call or a "done" claim is
+allowed, a signed decision receipt for every decision, and a keyed per-task harness that records the constraints
+a task must satisfy. The workspace also contains an agent loop and runtime (`telos-agent`, `telos-runtime`) and
+`margin/`, a separate set of services that was merged in. This README makes no performance or accuracy claims.
 
-TeloS sits between any Ptyktos agent (ptyktos-coding-agent, ptyktos-api,
-any third-party agent talking to Ptyktos primitives) and the marker layer
-that records `done`. Before `done`, the claim must pass through TeloS:
+## Crates
 
-1. The agent calls `telos gate <tool> <payload>`.
-2. TeloS evaluates the claim against the embedded policy bundle
-   (Cedar-stub by default; cedar-eval or zeno-jdm behind feature flags).
-3. TeloS emits an `AuthorizerVerdict` to the audit log (§3.2).
-4. Only `allow` verdicts unlock the `done` event.
-
-TeloS is the missing piece between "agent says it's done" and "agent is
-allowed to mark it done". Without TeloS, every agent has the same trust
-level as the operator — fine for the operator's own sessions, ruinous for
-multi-tenant fleets.
-
-## What lives here
-
-| Surface | Path |
+| Crate | What it is |
 |---|---|
-| Library `telos` | `src/` |
-| `telos-client` | a small CLI wrapper for agent runs |
-| `telos-injection` | sandbox / mock for tests |
-| `telos-policy` | embedded policy bundles |
+| `telos-policy` | Policy stack: Cedar (identity) and GoRules ZEN decision-model rules, plus a P&L gate. Vendors parts of other projects (see `ATTRIBUTION.md`). |
+| `telos-receipt` | `DecisionReceipt` (canonical-JSON keccak256) and its persistence trait |
+| `telos-gate`, `telos-gate-core` | HTTP decision service for tool calls and its wire types / durable receipt log |
+| `telos-client` | Facade for callers: `gate(...)`, `persist_receipt(...)` |
+| `telos-harness` | Keyed per-task harness: constraint compiler, freshness, `authorize_action` |
+| `telos-hook` | Git and tool hooks for the agent loop |
+| `telos-signature`, `telos-injection` | YARA-style signature scanning and local prompt-injection detection of agent-bound text |
+| `telos-core`, `telos-pure-core`, `telos-agent`, `telos-runtime`, `telos-window`, `telos-workorder` | The core trial/attempt model, the agent loop and runtime, work orders |
+| `margin/` | Services merged in from another project (ledger, planner, supervisor and others) |
+
+Prior work this builds on is accounted for in [`docs/LINEAGE.md`](docs/LINEAGE.md) and [`ATTRIBUTION.md`](ATTRIBUTION.md).
 
 ## Build
 
 ```sh
-cargo build --release
+cargo build --release          # workspace members only; vendored trees are excluded
 ```
 
-## See also
+There is no committed root `Cargo.lock`. Several crates depend on git repositories, including `webfold-ai/iotadb`,
+`webfold-ai/conduit` and `webfold-ai/servelet` among others; some of them are **not public** at the time of this
+audit, so an outside build fails until they are. Dependency licences are **UNVERIFIED**; see
+[`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md).
 
-- [`Ptyktos/ptyktos-coding-agent`](https://github.com/Ptyktos/ptyktos-coding-agent) —
-  calls `telos gate` on every tool invocation
-- [`Ptyktos/sangsec`](https://github.com/Ptyktos/sangsec) — provides the
-  decision-receipt format `telos` validates against
+## Licence, attribution, security
 
-## License
-
-SPDX: `Apache-2.0`. Ptyktos substrate.
+Apache-2.0, see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). Third-party code vendored under `telos-policy/vendor/`
+and `telos-agent/vendor/` keeps its own licence; see [`ATTRIBUTION.md`](ATTRIBUTION.md) and `vendor/SOURCES.md`.
+Security reports: [`SECURITY.md`](SECURITY.md). Contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md).

@@ -2,7 +2,7 @@
 
 > Evidence — not normative (`docs/RFC-KEYWORDS.md` §4).
 
-Extracted 2026-09-25 from `/home/socol/Workspace/rrsi` (Apache-2.0), the executable reference for
+Extracted 2026-09-25 from `/home/user/Workspace/rrsi` (Apache-2.0), the executable reference for
 RRSI: *Regularized Recursive Self-Improvement of Agent Harnesses* (Xia et al., arXiv 2609.24972).
 Feeds `docs/ROADMAP.md` W06/W07/W17 and `docs/DIAGNOSTICS.md`. Refs are `rrsi/<path>:line`.
 

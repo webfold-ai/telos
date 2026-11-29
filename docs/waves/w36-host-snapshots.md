@@ -191,7 +191,7 @@ and what is not extractable is everything around it (`Reader`, the parsers, `sta
 
 **Open trust rows.** `docs/TRUST.md` is normative and the `/proc`/cgroup read boundary and the
 `statvfs(2)` mirror are both absent from it. Two rows are owed before this slice merges; the text is
-in the slice receipt at `/home/socol/oc-tmp/int-hostprobe/receipt.md` §Residuals 3 and 4. Not
+in the slice receipt at `/home/user/oc-tmp/int-hostprobe/receipt.md` §Residuals 3 and 4. Not
 established by anything here: that the bytes were written by the kernel rather than by something
 with write access to those paths; that `memory.max`, `memory.current` and the `MemAvailable` row are
 sampled atomically with each other (three separate reads — the snapshot is a stamped set of instants,

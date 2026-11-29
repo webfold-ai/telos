@@ -125,7 +125,7 @@ bytes, requirement 2 is violated whatever the compaction calls itself.
 ## 7 · The ten-harness review against the frame (2026-10-05)
 
 Sol's review of the ten ranked harnesses plus OpenCode (checkouts under
-`/home/socol/Workspace/harness-review`; honoured on the board as document `BsXswHyYq9I7o68hhpmB7W`,
+`/home/user/Workspace/harness-review`; honoured on the board as document `BsXswHyYq9I7o68hhpmB7W`,
 rows `CTX/1.6`, `CTX/2.7`, `CTX/2.8`, `CTX/4.6`, `CTX/4.7`, `CTX/5.4`) supplies the mechanism behind
 every requirement above except one.
 

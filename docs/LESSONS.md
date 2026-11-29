@@ -24,7 +24,7 @@ and the studied harnesses. Every item is a failure we can reproduce mechanically
 | 2 | **Visual regressions found only by playtest** | penglai `view-readability.md`: "only the surface of the water is rendered … no burning whatsoever" | no automated view acceptance until captures were added | missing acceptance |
 | 3 | **Model collapsed to the majority baseline** | fold `e117970f` revert: "the GBM collapsed to the majority baseline under word-unigrams" | quality regression invisible until a benchmark was read | quality floor |
 | 4 | **Core promise broken for many commits** | fold `4b9254d4`: "compact is still broken" | no failing gate on a headline capability | gate gap |
-| 5 | **Dead monorepo / floating deps** | fold stops 2026-08-26; syndesi `93411b3` repoints off "the dead fold monorepo"; apeiron dev-dep `file:///home/socol/Workspace/fold` | dependency identity drift | reproducibility |
+| 5 | **Dead monorepo / floating deps** | fold stops 2026-08-26; syndesi `93411b3` repoints off "the dead fold monorepo"; apeiron dev-dep `file:///home/user/Workspace/fold` | dependency identity drift | reproducibility |
 | 6 | **CI targets non-existent crates** | syndesi `ci.yml:31` builds `-p gateway-ast-index` while `Cargo.toml:12` members = `["."]`; main CI red in 5s | manifest and CI are two truths | manifest truth |
 | 7 | **No committed lockfile** | syndesi (also rrsi, agent-loop) | builds resolve differently over time | reproducibility |
 | 8 | **Docs rot** | syndesi `MODULES.md` "STALE — none of these crates exist"; `HANDOVER.md` (Jun 27) contradicts code; openclaw 526 stale markers | docs not gated | doc integrity |
