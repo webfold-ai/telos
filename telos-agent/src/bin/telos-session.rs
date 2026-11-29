@@ -1810,10 +1810,11 @@ mod no_linked_sqlite_tests {
     use std::path::Path;
 
     /// The gate for this source: nothing the sessions importer adds may link SQLite. It reads `opencode.db` with the
-    /// user's own `sqlite3` binary instead. Every workspace manifest is scanned for a SQLite binding; the one
-    /// pre-existing hit is `telos-core` (statistics and the memory index, `rusqlite` with `bundled`), named below so
-    /// it cannot grow: a new crate, or `telos-agent` itself, taking `rusqlite` / `libsqlite3-sys` fails here.
-    const ALLOWED_PRE_EXISTING: &[&str] = &["telos-core"];
+    /// user's own `sqlite3` binary instead. Every workspace manifest is scanned for a SQLite binding. There is no allowed
+    /// exception any more: `telos-core` (statistics and the memory index) moved to `iotadb-log`, so a crate taking
+    /// `rusqlite` / `libsqlite3-sys` fails here. The dependency-graph form of this gate is
+    /// `telos-core/tests/no_sqlite_in_the_graph.rs`.
+    const ALLOWED_PRE_EXISTING: &[&str] = &[];
     const BINDINGS: &[&str] = &["rusqlite", "libsqlite3-sys", "sqlx-sqlite", "sqlite3-src", "sqlite-wasm"];
 
     #[test]
