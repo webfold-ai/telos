@@ -8,7 +8,7 @@ This is a preview build of research code. It is not published to crates.io.
 This repository vendors third-party source:
 - telos-policy/vendor/decision-engine (juspay/decision-engine): only the crate crates/gsm is kept at HEAD,
   whose manifest declares Apache-2.0; the upstream repository as a whole is AGPL-3.0 and the removed remainder is still
-  in git history until it is purged (see PURGE-telos.md). Provenance of gsm is flagged for counsel review.
+  in git history until it is purged. Provenance of gsm is flagged for counsel review.
 - telos-policy/vendor/prism (juspay/hyperswitch-prism, Apache-2.0): kept for design reference; not linked.
 - 63 Cedar rules in telos-policy/policies/cedar/default-permit.cedar are adapted from
   sondera-ai/sondera-coding-agent-hooks (MIT, Copyright (c) 2026 Sondera, Inc.).
