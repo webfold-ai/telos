@@ -235,11 +235,11 @@ fn an_authorized_recovered_claim_is_driven_once() {
     let mut second = open(&log, &d.0, 1_000);
 
     second
-        .authorize_resume(&claim_id, "owner:intent resume --authorize")
+        .authorize_resume(&claim_id, "owner:telos-runtime resume --authorize")
         .expect("authorize");
     assert_eq!(
         second.pending_resumes()[0].author.as_deref(),
-        Some("owner:intent resume --authorize")
+        Some("owner:telos-runtime resume --authorize")
     );
 
     let mut provider = Tripwire::new("resumed");

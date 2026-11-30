@@ -722,7 +722,7 @@ impl OperatorApprover {
     /// format-preserving `apply_edit` the CLI and the overlay use — comments
     /// outside the key survive. The result is parsed strictly BEFORE the rename,
     /// so a window is never written into a file this build would refuse to read.
-    /// The write is atomic (temp file + rename), as `intent config set` writes.
+    /// The write is atomic (temp file + rename), as `telos-runtime config set` writes.
     ///
     /// A failure withholds the grant: the operator sees the ABSENCE on the
     /// record (the call runs, no window is put in force, so the transcript shows
@@ -794,12 +794,12 @@ impl OperatorApprover {
     }
 
     /// Append one `config_change` line to `.intent/config-events.jsonl`, the
-    /// receipt stream `intent config set` writes. A grant is a change to
+    /// receipt stream `telos-runtime config set` writes. A grant is a change to
     /// `permissions`, a boundary class, so it MUST be receipted.
     ///
     /// The stream lives in the PROJECT root — the cwd, deliberately, and not the
     /// attached-root list: a receipt that landed in some other attached root
-    /// would be invisible to `intent config show` for the project that earned
+    /// would be invisible to `telos-runtime config show` for the project that earned
     /// the grant.
     fn emit_receipt(work_dir: &Path, change: &ConfigChange) -> bool {
         use std::io::Write;

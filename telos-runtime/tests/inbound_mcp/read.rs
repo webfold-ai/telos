@@ -312,7 +312,7 @@ fn no_sessions_reports_the_arm_as_not_requested() {
 fn an_unreachable_opencode_route_is_reported_as_a_refusal() {
     let fixture = Fixture::new("sessions");
     let state = fixture.state.display().to_string();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_intent-mcp"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_telos-runtime-mcp"));
     let output = command
         .args(["--state", &state])
         .env("INTENT_OPENCODE_SERVER", CLOSED_SERVER)
@@ -347,7 +347,7 @@ fn an_unreachable_opencode_route_is_reported_as_a_refusal() {
                 child,
             )
         })
-        .expect("run intent-mcp");
+        .expect("run telos-runtime-mcp");
 
     let (reply, status) = output;
     assert!(
@@ -409,11 +409,11 @@ fn a_relative_state_or_events_path_is_a_usage_error() {
         ),
         ("dangling-value", vec!["--state"], "needs a value"),
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_intent-mcp"))
+        let output = Command::new(env!("CARGO_BIN_EXE_telos-runtime-mcp"))
             .args(&args)
             .stdin(Stdio::null())
             .output()
-            .expect("run intent-mcp");
+            .expect("run telos-runtime-mcp");
         assert_eq!(
             output.status.code(),
             Some(2),
@@ -429,7 +429,7 @@ fn a_relative_state_or_events_path_is_a_usage_error() {
             "{tag}: stderr must say `{expect}`, got: {stderr}"
         );
         assert!(
-            stderr.contains("usage: intent-mcp"),
+            stderr.contains("usage: telos-runtime-mcp"),
             "{tag}: usage is printed"
         );
     }

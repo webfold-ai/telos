@@ -312,5 +312,5 @@ which is the mutation that shows the check fired.
 3. **Fourteen of the thirty rows say `not extracted` inside their own status text while leading with
    `Aeneas`:** `admit_dispatch`, `schedule_ready`, `classify_notification`, `resolve_role`,
    `aggregate` and `decide_core`. A claim grade is the owner's, so those strings are unchanged here.
-   `intent proof` already reads them as owed and demands `artifact_sha256 = "owed"`, which every one
+   `telos-runtime proof` already reads them as owed and demands `artifact_sha256 = "owed"`, which every one
    of them carries.

@@ -11,7 +11,7 @@
 //! §"Follow-up").
 //!
 //! **Blocking, over `std::net`: no async runtime, and no new dependency edge.**
-//! The MCP server is a blocking NDJSON loop (`bin/intent-mcp.rs`), and no async
+//! The MCP server is a blocking NDJSON loop (`bin/telos-runtime-mcp/main.rs`), and no async
 //! runtime is in this workspace or may be added for a stdio loop. `ureq` is a
 //! workspace dependency, but `telos-agent` and `telos-core` are its only
 //! declarers; adding an edge here moves the committed `Cargo.lock`, and this

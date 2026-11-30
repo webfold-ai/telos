@@ -2,7 +2,7 @@
 //!
 //! The protocol is `conduit-mcp`'s (framing, `initialize` with version
 //! negotiation, `ping`, `tools/list`, `tools/call` validation, notifications,
-//! JSON-RPC error codes) — the same core `intent-mcp` uses since telos#32. This
+//! JSON-RPC error codes) — the same core `telos-runtime-mcp` uses since telos#32. This
 //! file supplies only the tools and their arguments, which is the whole point of
 //! that crate: one correct implementation of the protocol, no per-server copies.
 //!

@@ -700,14 +700,14 @@ fn intent_launch_flags_refuse_an_unbounded_or_ambiguous_envelope() {
             ],
         ),
     ] {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_intent-mcp"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_telos-runtime-mcp"));
         let output = command
             .args(&args)
             .env_remove("INTENT_OPENCODE_PASSWORD")
             .env_remove("INTENT_OPENCODE_SERVER")
             .env_remove("HOME")
             .output()
-            .expect("run intent-mcp");
+            .expect("run telos-runtime-mcp");
         assert_eq!(
             output.status.code(),
             Some(exit::USAGE),
@@ -716,7 +716,7 @@ fn intent_launch_flags_refuse_an_unbounded_or_ambiguous_envelope() {
         );
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
-            stderr.contains("intent-mcp:"),
+            stderr.contains("telos-runtime-mcp:"),
             "{label} names the tool in its diagnostic: {stderr}"
         );
     }

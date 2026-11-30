@@ -7,7 +7,7 @@
 //! number nobody measured is **absent**, never zero.
 //!
 //! Cost is emitted only when a rate version is configured. With one, the run
-//! prices its own recorded tokens with the same integer engine `intent stats`
+//! prices its own recorded tokens with the same integer engine `telos-runtime stats`
 //! recomputes against; a missing version refuses (no cost object at all).
 //!
 //! **T7 limit (recorded).** The tail swap-vs-append guard stays in

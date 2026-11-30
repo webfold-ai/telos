@@ -39,7 +39,7 @@ any duration), `mono_us`, `boot_us`, `run_id` (the clock triad of `ARCHITECTURE.
 | `stream_dispatch` / `stream_state` / `stream_result` / `stream_cancel` | W26 stream lifecycle (kind, parent, model, budget, session) |
 | `digest` / `steer` / `model_switch` | coalesced child summary; mid-turn steering; priced model change |
 | `compaction` | trigger, boundary id, tokens before/after, saved, `cache_break` |
-| `outcome` | generic `Started`/`Finished` pair for components without a specific row; paired by subject (`intent trace coverage`) |
+| `outcome` | generic `Started`/`Finished` pair for components without a specific row; paired by subject (`telos-runtime trace coverage`) |
 | `feedback` | source, subject, signal, attribution, split (`Evolve\|HeldOut\|Ood\|None`) |
 | `guard_trip` / `plan_proposed` | rule, target, `grant_window?` (W27 T5: `Queue` is no longer the only source) |
 | `edit` / `eval` | Evolver round, variant, S/C, delta, verdict, receipt id (cross-link to `RECEIPTS.md`) |
@@ -156,9 +156,9 @@ any duration), `mono_us`, `boot_us`, `run_id` (the clock triad of `ARCHITECTURE.
   rate_version, source, cost_disagrees)`, `tools`, `compactions`,
   `breaks(request, cause, shared_prefix_len, changed_suffix_tokens, cost_micro_usd,
   rate_version, provenance)`, `econ_rounds`, `receipts`.
-- `intent stats rebuild` MUST be deterministic: two rebuilds from the same raw events are
+- `telos-runtime stats rebuild` MUST be deterministic: two rebuilds from the same raw events are
   byte-identical; wall-clock and map iteration order MUST NOT enter aggregate keys.
-- Queries: `intent stats {cost|cache|prompt|evolver|duration|calibrate} [--by day,model,session]
+- Queries: `telos-runtime stats {cost|cache|prompt|evolver|duration|calibrate} [--by day,model,session]
   [--json]`.
 - TUI: `ECONOMICS` rail (cost/turn, cache %, TTFT); diagnostics overlay (stacked composition,
   break list with causes and prices); the glyph curve (W13) for the Evolver.
@@ -174,7 +174,7 @@ any duration), `mono_us`, `boot_us`, `run_id` (the clock triad of `ARCHITECTURE.
   exp(mean_abs_log_err)`; interval estimates report empirical coverage. Only monotonic/boot
   intervals are scored; `wall_uncertain` intervals MUST form a separate stratum and MUST NOT
   mix. A missing estimate MUST NOT contribute n or error (unknown ≠ zero).
-- Display: `intent stats duration [--by model,tool,task]`, `intent stats calibrate [--by
+- Display: `telos-runtime stats duration [--by model,tool,task]`, `telos-runtime stats calibrate [--by
   model,scope]`; the TUI shows durations in winbars and the turn fence (W24).
 
 ## 3. Storage and interfaces
@@ -182,7 +182,7 @@ any duration), `mono_us`, `boot_us`, `run_id` (the clock triad of `ARCHITECTURE.
 - Raw: `sessions/<id>/events.jsonl`, append-only, schema-versioned, never rewritten.
 - Derived: SQLite `stats.db` with typed columns (no JSON in hot queries), rebuilt from raw;
   rebuild MUST be deterministic (byte-identical aggregates).
-- CLI: `intent stats [--json] [session|day|model|cost|cache|prompt|evolver]`.
+- CLI: `telos-runtime stats [--json] [session|day|model|cost|cache|prompt|evolver]`.
 - TUI: an `ECONOMICS` rail (live cost, cache %, TTFT), a diagnostics overlay (stacked prompt
   composition, break list, cost breakdown), and the glyph improvement curve (W13).
 - Receipts cross-link: each round receipt references its eval job and session ids.
@@ -207,7 +207,7 @@ any duration), `mono_us`, `boot_us`, `run_id` (the clock triad of `ARCHITECTURE.
 | cache guard: mock provider measures byte-identical shared prefixes against the tail-average bound | tool order is shuffled or prefix bytes drift |
 | derived causes: `PrefixShape` compare over the projection difference | a mutation path forgets to declare a rewrite |
 | stream digest coalescing: 100 child events in 1 s ⇒ one digest | each child event injects a line |
-| loop pairing: drop one `Finished` | `intent trace coverage` shows the gap |
+| loop pairing: drop one `Finished` | `telos-runtime trace coverage` shows the gap |
 | cache-inclusive fixture (`ctrl-w06-c-g5-cache-inclusive`): 1000 inclusive, 900 read, 50 write | inclusive input is double-counted against cache tokens (double count reddens) |
 | unrecorded usage labelled unresolved: missing usage record | treated as zero cost instead of `cost_unknown` / unresolved (a zero label reddens) |
 | served-model drift (`ctrl-w06-c-g4-served-model-drift`): unpinned route or mismatched snapshot | score produced without gate refusal (score refused; removing the gate reddens) |

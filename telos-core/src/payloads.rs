@@ -163,7 +163,7 @@ pub struct TaskCloseEvent {
 
 /// The phase of a generic `outcome` pair (W27 T1). A component without a
 /// specific row emits `Started` when it begins and `Finished` when it ends;
-/// `intent trace coverage` pairs the two by `subject`.
+/// `telos-runtime trace coverage` pairs the two by `subject`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OutcomePhase {

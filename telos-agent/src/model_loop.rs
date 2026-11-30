@@ -366,7 +366,7 @@ fn run_core(
         TurnInput::ModelSwitch { model } => {
             // G5-T3: the record is the provenance, not this loop's config. The
             // seam reads this role's current model off the log and prices the
-            // break through the same rate tables `intent model switch` builds,
+            // break through the same rate tables `telos-runtime model switch` builds,
             // so `old` cannot contradict the chain the price is labelled
             // against and an unmeasured price is never written as a number.
             // `config.model` remains the fallback for a record that names no

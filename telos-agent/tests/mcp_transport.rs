@@ -8,8 +8,8 @@
 //! one.
 //!
 //! The server at the other end is
-//! `src/bin/intent-mcp-fixture-server.rs` — a real process, spawned by
-//! `CARGO_BIN_EXE_intent-mcp-fixture-server`, speaking JSON-RPC on its own
+//! `src/bin/telos-mcp-fixture-server.rs` — a real process, spawned by
+//! `CARGO_BIN_EXE_telos-mcp-fixture-server`, speaking JSON-RPC on its own
 //! stdout and logging on its own stderr. No mock, no live network, no external
 //! program. It appends the method of every message it receives to a trace file,
 //! which is how these tests see the request sequence across the process
@@ -96,11 +96,11 @@ fn dispatch(
 }
 
 /// A spec for the fixture server process. `mode` selects its behaviour; see
-/// `src/bin/intent-mcp-fixture-server.rs`.
+/// `src/bin/telos-mcp-fixture-server.rs`.
 fn fixture_spec(mode: &str, trace: &Path, timeout_ms: u64) -> StdioSpec {
     StdioSpec {
         name: "fixture".into(),
-        command: Some(env!("CARGO_BIN_EXE_intent-mcp-fixture-server").to_string()),
+        command: Some(env!("CARGO_BIN_EXE_telos-mcp-fixture-server").to_string()),
         args: Vec::new(),
         env: BTreeMap::from([
             (MODE_ENV.to_string(), mode.to_string()),
@@ -394,7 +394,7 @@ fn toml_string(value: &str) -> String {
 }
 
 fn fixture_command() -> String {
-    toml_string(env!("CARGO_BIN_EXE_intent-mcp-fixture-server"))
+    toml_string(env!("CARGO_BIN_EXE_telos-mcp-fixture-server"))
 }
 
 /// Write `<work_dir>/.intent/mcp.toml` declaring one fixture server in `mode`.

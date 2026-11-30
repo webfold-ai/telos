@@ -4,7 +4,7 @@
 //! The question is the seam's (`telos_agent::seam`): a `Guarded` mutating call
 //! asks, and [`telos_agent::host::OperatorApprover`] answers from the session's
 //! operator channel. Until now the only things that wrote into that channel were
-//! surfaces a person was sitting at — the TUI's guard cut-in, `intent session
+//! surfaces a person was sitting at — the TUI's guard cut-in, `telos-runtime session
 //! answer`, the MCP `session_answer` — so a decision needed a keyboard. This
 //! module is that same channel reached over a wire: an HTTP-shaped request, a
 //! JSON body, a JSON outcome, and **no second route to the seam**. Delivery is
@@ -33,7 +33,7 @@
 //!    safe in either direction.
 //! 3. **Bound to the question the record shows.** The fold is [`asked`] — the
 //!    newest `tool_call_requested` with no successful `tool_result_appended`,
-//!    the rule `intent session answer` and the MCP `session_answer` already
+//!    the rule `telos-runtime session answer` and the MCP `session_answer` already
 //!    state. A decision naming another call is refused naming both
 //!    ([`Refusal::CallMismatch`]); an allow that names a target other than the
 //!    cut-in's is refused naming both ([`Refusal::TargetMismatch`]). The channel
@@ -239,7 +239,7 @@ impl Refusal {
 /// The asked call a decision is still owed on, folded from the session record:
 /// the newest `tool_call_requested` with no successful `tool_result_appended`.
 ///
-/// This is `intent session answer`'s `pending_call` rule
+/// This is `telos-runtime session answer`'s `pending_call` rule
 /// (`crates/intent-cli/src/session_cmd_awaiting.rs:46`) restated over the same
 /// record, because neither that fold nor the MCP surface's is reachable from
 /// this crate; a third copy of one fold is a residual obligation, named in the
