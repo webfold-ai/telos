@@ -170,13 +170,97 @@ fn what_is_gated(action: &Action) -> String {
     }
 }
 
-/// The machine floor: a path containing any floor pattern. Checked on the whole
-/// path string, so a target inside `.git/` is caught however it is spelled.
+/// The machine floor. Only `.git` uses component/resolved-path matching;
+/// every other needle retains its original whole-string substring semantics.
+/// Relative edit paths are OS paths relative to this process's working directory
+/// (not shell expressions). Resolution errors refuse, including dangling links.
 pub fn floor_trip(path: &str) -> Option<(&'static str, &'static str)> {
     crate::compile::MACHINE_FLOOR
         .iter()
-        .find(|(needle, _)| path.contains(needle))
+        .find(|(needle, _)| {
+            if *needle == ".git" {
+                git_path_trip(path).unwrap_or(true)
+            } else {
+                path.contains(needle)
+            }
+        })
         .copied()
+}
+
+fn has_git_component(path: &std::path::Path) -> bool {
+    path.components()
+        .any(|c| c == std::path::Component::Normal(std::ffi::OsStr::new(".git")))
+}
+
+/// Resolve each existing prefix *before* processing `..`: normalizing first
+/// could erase a symlink into `.git`. A missing normal suffix is a prospective
+/// new target, but `..` across a missing prefix is unresolvable and fails closed.
+/// This is a preflight check, not an atomic filesystem write/path jail: callers
+/// still must prevent symlink replacement between authorization and the write.
+fn git_path_trip(path: &str) -> std::io::Result<bool> {
+    use std::io::{Error, ErrorKind};
+    use std::path::{Component, Path, PathBuf};
+
+    let invalid = || Error::new(ErrorKind::InvalidInput, "unresolvable edit path");
+    if path.is_empty() || path.contains('\0') {
+        return Err(invalid());
+    }
+    let target = Path::new(path);
+    if has_git_component(target) {
+        return Ok(true);
+    }
+    let absolute = if target.is_absolute() {
+        target.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(target)
+    };
+    if !absolute.is_absolute() {
+        return Err(invalid());
+    }
+    if has_git_component(&absolute) {
+        return Ok(true);
+    }
+    let mut resolved = PathBuf::new();
+    let mut missing = false;
+    let mut directory = true;
+    for component in absolute.components() {
+        match component {
+            Component::Prefix(_) | Component::RootDir => resolved.push(component.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if missing || !directory {
+                    return Err(invalid());
+                }
+                resolved.pop(); // At a filesystem root, `..` stays at that root.
+            }
+            Component::Normal(name) => {
+                if !directory {
+                    return Err(invalid());
+                }
+                resolved.push(name);
+                if missing {
+                    continue;
+                }
+                match std::fs::symlink_metadata(&resolved) {
+                    Ok(_) => {
+                        resolved = resolved.canonicalize()?;
+                        if has_git_component(&resolved) {
+                            return Ok(true);
+                        }
+                        directory = std::fs::metadata(&resolved)?.is_dir();
+                    }
+                    Err(e) if e.kind() == ErrorKind::NotFound => missing = true,
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+    }
+    // Components discard a final slash or `/.`, but the OS requires a directory.
+    if !missing && !directory && (path.ends_with(std::path::MAIN_SEPARATOR) || path.ends_with("/."))
+    {
+        return Err(invalid());
+    }
+    Ok(false)
 }
 
 /// The destructive-command floor. Matched against the **command position** of
