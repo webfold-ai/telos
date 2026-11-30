@@ -3,7 +3,7 @@ publish = false
 name = "margin-solvent"
 version = "0.1.0"
 edition = "2021"
-description = "Arm-A bare solvent agent for the Margin A/B test"
+description = "Telos baseline solvent-agent component with its distinct legacy receipt contract."
 license = "Apache-2.0"
 
 [dependencies]

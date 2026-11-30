@@ -217,7 +217,8 @@ fn canonical_hash_is_deterministic_and_covers_the_receipt() {
         .run_intent(intent(), "cycle-0013", &mut ledger)
         .unwrap();
     let receipt = margin_control_plane::receipt_of(&outcome);
-    let recomputed = margin_control_plane::canonical_hash_of(receipt);
+    // The outcome now carries the canonical type, without a JSON conversion.
+    let recomputed = telos_receipt::canonical_hash_of(receipt);
     assert_eq!(receipt.canonical_hash, recomputed);
     // And tampering with any field changes the hash.
     let mut tampered = receipt.clone();

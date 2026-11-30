@@ -3,7 +3,7 @@ publish = false
 name = "margin-planner"
 version = "0.1.0"
 edition = "2021"
-description = "Intent-to-proposal planner for Margin: turns goals into ActionProposals that are constructively submittable to the policy stack. Never authorizes anything itself."
+description = "Telos intent-to-proposal planner; admission remains owned by the policy stack."
 
 [dependencies]
 margin-ledger = { path = "../ledger" }

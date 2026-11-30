@@ -3,7 +3,7 @@ publish = false
 name = "margin-attribution"
 version = "0.1.0"
 edition = "2021"
-description = "Attribution engine for Margin: holdout/AB/matched-control/reconciliation"
+description = "Telos operations attribution: holdout, AB, matched-control and reconciliation."
 
 [dependencies]
 rust_decimal = { version = "1", features = ["serde-with-str"] }

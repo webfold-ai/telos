@@ -3,7 +3,7 @@ publish = false
 name = "margin-ledger"
 version = "0.1.0"
 edition = "2021"
-description = "Event-sourced double-entry ledger for Margin (Tameion Agents Hackathon)"
+description = "Telos event-sourced double-entry operations ledger."
 
 [dependencies]
 telos-policy = { path = "../../../telos-policy" }

@@ -1,5 +1,8 @@
 /target
 Cargo.lock
+# Reproduce the binary workspaces; dependency/vendor lockfiles stay ignored.
+!/Cargo.lock
+!/headroom/Cargo.lock
 vendor/prism/
 # Agent scratch - never commit.
 # `.harness/` is deliberately NOT ignored any more: the repo-root harness slot is retired

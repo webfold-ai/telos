@@ -3,7 +3,7 @@ publish = false
 name = "margin-adapters"
 version = "0.1.0"
 edition = "2021"
-description = "Fold adapters for Margin: x402 payment, evidence store, and TreasurySnapshot for AgentContext"
+description = "Telos settlement, evidence and treasury-snapshot ports."
 license = "Apache-2.0"
 
 [dependencies]
