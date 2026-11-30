@@ -3,7 +3,7 @@ publish = false
 name = "margin-research-agent"
 version = "0.1.0"
 edition = "2021"
-description = "Research agent for Margin — Operately API audit, Syndesi review, Webfold benchmark, Kleis audit, Qwen probes, trace review"
+description = "Telos research scenario component."
 license = "Apache-2.0"
 
 [dependencies]

@@ -50,12 +50,14 @@
 //! that fact in its `confidence` field rather than being silently
 //! coerced to a positive answer.
 
+#[cfg(feature = "auto-decide")]
 pub mod auto_unit_tier;
 pub mod keyword_detector;
 pub mod line_importance;
 pub mod tiered;
 
-pub use auto_unit_tier::AutoUnitTier;
+#[cfg(feature = "auto-decide")]
+pub use auto_unit_tier::{AutoImportanceError, AutoUnitTier, ImportanceClass};
 pub use keyword_detector::{KeywordDetector, KeywordRegistry};
 pub use line_importance::{
     ImportanceCategory, ImportanceContext, ImportanceSignal, LineImportanceDetector,

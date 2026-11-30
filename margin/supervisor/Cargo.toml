@@ -3,7 +3,7 @@ publish = false
 name = "margin-supervisor"
 version = "0.1.0"
 edition = "2021"
-description = "Two-week autonomous operator for Margin: phases, cycles, receipts, git telemetry"
+description = "Telos phased operations supervisor with cycle receipts and git telemetry."
 license = "Apache-2.0"
 
 [dependencies]

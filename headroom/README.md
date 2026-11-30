@@ -1,96 +1,41 @@
-# headroom/ — Webfold-vendored Rust port of Headroom CCR
+# Telos context components
 
-The Rust port of Headroom (originally [headroomlabs-ai/headroom][upstream], Apache-2.0)
-is vendored here as a subtree of `webfold-coding-agent`. The canonical Webfold
-location is `webfold-coding-agent/headroom/`; the standalone `Webfold/headroom`
-github repo was deleted and the source migrated in commit `a9810524ac`.
+This directory contains Telos's context compression, relevance and original-content retrieval components.
+It is not a separate product. The Rust port derives from
+[headroomlabs-ai/headroom](https://github.com/headroomlabs-ai/headroom), Copyright 2025 Headroom Contributors,
+under Apache-2.0. The upstream grant and notice remain in [LICENSE](LICENSE); source attribution and external
+Python import identities are retained. See [component contracts](../docs/COMPONENTS.md).
 
-[upstream]: https://github.com/headroomlabs-ai/headroom
+## Internal interfaces
 
-## What stayed, what went
+- `crates/headroom-core` contains the transform library and its relevance, tokenization and retrieval adapters.
+- `crates/headroom-py` exposes those implementations through the existing `headroom._core` Python interface.
+- `crates/headroom-simulators` provides constructed local provider fixtures for offline tests.
 
-Following the same pattern used when Webfold absorbed pi-coding-agent
-(upstream `oh-my-pi` lives at `webfold-coding-agent/upstream/` as
-git-subtree for attribution; Webfold replaces what's underneath):
+These crate names and the Python import path remain compatibility interfaces. They do not designate another
+product, and the bindings do not contain another copy of the transform algorithms. This directory retains an
+independent Cargo workspace for the Python extension's feature/linking requirements; it is excluded from the
+Telos root workspace.
 
-| Kept | Removed |
-|---|---|
-| `crates/headroom-core/` — Rust CCR + transforms | `headroom/` Python package (1500 .py) |
-| `crates/headroom-proxy/` — axum LLM proxy | `tests/` Python e2e suite (13 MB) |
-| `crates/headroom-simulators/` — test simulators | `sbom/` CycloneDX/SPDX (8.4 MB, regeneratable) |
-| `crates/headroom-parity/` — Rust↔Python parity harness | `plugins/`, `sdk/typescript/`, `examples/` |
-| `crates/headroom-py/` — pyo3 binding | `docker/`, `Dockerfile`, `docker-compose.yml`, `deploy/`, `server.json` |
-| `sql/` — proxy telemetry schema | `.github/` Python CI (replaced by Webfold supply-chain) |
-| `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `deny.toml` | `REALIGNMENT/` planning docs (9 files → this README) |
-| `LICENSE` Apache-2.0 | `CHANGELOG.md` (486 KB, git log is the changelog) |
-| `RUST_DEV.md` Rust port dev guide | `.claude/`, `.claude-plugin/`, `.codegraph/`, `.serena/`, `.harness/` IDE state |
-| `.cargo/` cargo config | `.gitguardian.yaml`, `.gitleaks.toml`, `.pre-commit-config.yaml` (replaced by Webfold deny.toml + supply-chain) |
+## Shared mechanisms and retained contracts
 
-Reduction: **46 MB → 5.2 MB (89%)**, **2399 → 222 files (91%)**.
+Lexical relevance already calls `iotadb::memory::{MemoryStore, FusionModel}`. The local adapter preserves
+matched terms, long-token normalization and input order. CCR retrieval also uses `iotadb::memory::MemoryStore`,
+with source-hash keys and idempotent insertion. Its current `open` constructor creates an in-process store;
+the unused path argument does not prove persistence across restart.
 
-## Redundancy with Webfold substrate
+The unique transform layer preserves live-zone boundaries, unchanged prefix bytes, structured content,
+protected tags, tokenization choices and retrieval of offloaded originals. Those contracts cannot be replaced
+by Telos's compaction threshold formula or a model embedding merely because all operate on context. The
+feature-gated decision tier consumes canonical Autofold's named labeller. It requires an explicit policy for
+every actual training label, passes through valid model confidence and defers to the existing rule tier on
+Deopt or unusable predictions. See [the named contract](crates/headroom-core/src/signals/README.md).
+The source is under verification; feature-enabled Rust and binding consumer tests remain required.
 
-| headroom piece | Webfold equivalent | Notes |
-|---|---|---|
-| `crates/headroom-core/src/relevance/{bm25,hybrid}.rs` | `memoryfold::FusionModel::with_bm25` | Webfold BM25 is the canonical scorer; headroom's relevance module can swap to a `memoryfold` path-dep. Tracked as a follow-up refactor. |
-| `crates/headroom-core/src/signals/` | `modelfold::auto::AutoUnit` decision signals | AutoUnit produces the "should-compress" decision; headroom's `signals/` is the upstream scoring layer. AutoUnit is the canonical decision substrate. |
-| `crates/headroom-core/src/transforms/{smart_crusher,text_crusher}/` | `modelfold::spectral::Coupling::embed` + `wirefold::Table` | Webfold substrate provides the fold primitives for the transformation pipeline. Direct port retained until refactor lands. |
-| `crates/headroom-proxy/` (axum proxy) | `webfold` daemon + napi | The Webfold daemon is the canonical subprocess host; headroom-proxy runs as a sidecar binary. |
+## Verification
 
-These overlaps are the **real work** of integrating headroom into
-Webfold: replace each headroom-X with a path-dep to the Webfold
-substrate module that already does it. After that, the only
-headroom-specific code left is the live-zone dispatch (which the
-upstream `REALIGNMENT/04-phase-B-live-zone.md` identifies as the
-only piece of the original architecture worth keeping).
-
-## Crates
-
-- **headroom-core** (1.9 MB, 84 src files) — `auth_mode`, `cache_control`,
-  `ccr`, `compression_policy`, `relevance`, `signals`, `tokenizer`, `transforms`.
-  Foundation crate consumed by `headroom-proxy` and `headroom-py`.
-- **headroom-proxy** (2.8 MB, 51 src files) — axum-based transparent
-  reverse proxy that applies CCR compression in front of Anthropic
-  Bedrock, Vertex AI, and OpenAI APIs. Modules: `bedrock`, `cache_stabilization`,
-  `compression`, `config`, `error`, `handlers`, `headers`, `health`,
-  `observability`, `proxy`, `responses_items`, `sse`, `vertex`, `websocket`.
-- **headroom-simulators** (76 KB, 6 src files) — local provider simulators
-  for offline validation pipelines.
-- **headroom-parity** (68 KB, 2 src files) — Rust-vs-Python parity harness
-  (`parity-run` binary). Once Python is fully removed, this crate is
-  the obsolete-test detector for the `headroom-py` pyo3 binding.
-- **headroom-py** (92 KB, 1 src file + build.rs glibc-compat shim) — pyo3
-  binding exposing `headroom-core` to Python as `headroom._core`. Built
-  via `maturin develop`, not plain cargo.
-
-## What this is NOT
-
-- **Not a Python project.** The Python implementation is gone; if a downstream
-  consumer wants `headroom._core` they build via `maturin` against `crates/headroom-py`.
-- **Not a deployment artifact.** No Dockerfile, no docker-compose, no deploy/
-  configs. The headroom-proxy binary is built by `cargo build --release -p headroom-proxy`.
-- **Not a published crate.** `[workspace] publish = false` on all members.
-  Distribution happens through this vendored subtree.
-
-## Build
-
-```bash
-cd webfold-coding-agent/headroom
-cargo build --release -p headroom-core        # library only
-cargo build --release -p headroom-proxy       # the axum proxy binary
-cargo build --release -p headroom-simulators  # offline provider simulators
-```
-
-`headroom-py` requires `maturin` (not in the standard Rust toolchain):
-
-```bash
-pip install maturin
-maturin develop --release -m crates/headroom-py/Cargo.toml
-```
-
-## Migration provenance
-
-- Upstream: <https://github.com/headroomlabs-ai/headroom>
-- Vendored into: `webfold-coding-agent/headroom/` at commit `a9810524ac`
-- Cleanup commit: `pending` — see `webfold-coding-agent` master history
-- Webfold/headroom github repo: deleted (was a private fork)
+Run package-scoped tests only after compiler admission, including the core's CCR roundtrips, live-zone and
+content-transform cases, followed by the actual Python binding consumer. Preserve the binding's extension
+linking requirements; a core-only test does not prove Python packaging. Existing fixtures and all required
+attribution are retained. Dependency resolution, advisory/licence gates and public fetchability remain
+separate from source deduplication.

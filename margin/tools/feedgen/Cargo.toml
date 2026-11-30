@@ -3,7 +3,7 @@ publish = false
 name = "margin-feedgen"
 version = "0.1.0"
 edition = "2021"
-description = "Deterministic feed generator for the Solvent-vs-Margin A/B test (docs/plan/solvent-vs-margin-ab-test.md §4)"
+description = "Constructed feed generator for Telos operations regression scenarios."
 
 [[bin]]
 name = "margin-feedgen"

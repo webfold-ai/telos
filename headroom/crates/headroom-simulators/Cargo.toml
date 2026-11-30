@@ -6,7 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Configurable local provider simulators for Headroom validation pipelines."
+description = "Constructed local provider simulators for Telos context validation."
 
 [[bin]]
 name = "headroom-simulators"

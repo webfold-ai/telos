@@ -6,7 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "PyO3 bindings exposing headroom-core to Python as headroom._core."
+description = "Python compatibility bindings for Telos context components (headroom._core)."
 # Issue #355: build.rs compiles a glibc-2.38-compat shim
 # (glibc_compat.c) on Linux/glibc only. Without `build = "build.rs"`
 # Cargo skips it. See the script's header comment for rationale.
@@ -31,6 +31,7 @@ bench = false
 [features]
 default = []
 extension-module = ["pyo3/extension-module"]
+auto-decide = ["headroom-core/auto-decide"]
 
 [dependencies]
 headroom-core = { path = "../headroom-core" }

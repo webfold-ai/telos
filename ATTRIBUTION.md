@@ -44,7 +44,8 @@ SOFTWARE.
 | A3 | `telos-agent/vendor/agent_loop/` | the project's own earlier agent loop | Apache-2.0 | extracted, README records provenance | own code |
 | A4 | gate rules ported from a shell hook (`docs/HARNESS.md`) | the project's own `harness-gate.sh` | Apache-2.0 | ported | own code |
 | A5 | `compat/smartstring` | written for this repository | Apache-2.0 | original `std::String` adapter; no upstream smartstring source | repository licence |
-| A6 | `margin/`, `headroom/` | the project's own earlier repositories, merged in | Apache-2.0 | merged with history | own code |
+| A6 | `margin/` | the project's own earlier operations code, absorbed into Telos | Apache-2.0 | merged with history | repository licence |
+| A8 | `headroom/` | Rust port and adaptations of [headroomlabs-ai/headroom](https://github.com/headroomlabs-ai/headroom) | Apache-2.0; Copyright 2025 Headroom Contributors | context components integrated into Telos, with Webfold adapters | upstream grant retained in `headroom/LICENSE`; source attribution retained |
 | A7 | projects studied for ideas, no code taken (opencode, codex, oh-my-pi, hermes, claude-code and others) | see `docs/LINEAGE.md` | MIT / Apache-2.0 | ideas only | n/a |
 
 Vendored directories: `telos-agent/vendor/agent_loop`. Forks: none. Dependency licences:
