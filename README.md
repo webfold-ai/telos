@@ -1,5 +1,7 @@
 # telos
 
+![telos](assets/social-card.png)
+
 > **Preview build.** Research code, not published to crates.io (`publish = false`), no stability, compatibility or support guarantee, results not peer reviewed.
 
 Governance for agent completion loops: a policy gate that decides whether a tool call or a "done" claim is
