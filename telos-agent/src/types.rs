@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 ///   so a v0 line is read as v1 with only the version stamp upgraded.
 pub const EVENT_SCHEMA_VERSION: u32 = 1;
 
-/// CLI exit codes (frozen contract, consumed by `intent agent`).
+/// CLI exit codes (frozen contract, consumed by `telos-runtime agent`).
 ///
 /// - `0` — the run completed (`SessionFinished::Complete`), stdout carries the
 ///   final assistant message.

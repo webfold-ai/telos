@@ -1,4 +1,4 @@
-//! W20 diagnostics v0 — the pure core behind `intent stats`.
+//! W20 diagnostics v0 — the pure core behind `telos-runtime stats`.
 //!
 //! Everything in this module is a pure function of bytes already in hand: the
 //! raw session event JSONL is the single boundary (`docs/DIAGNOSTICS.md` §0),

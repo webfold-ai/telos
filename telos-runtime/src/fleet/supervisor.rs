@@ -113,7 +113,7 @@ impl Supervision {
 /// through the same code.
 ///
 /// Every iteration is one [`tick_with_ledger`], so the durable ledger carries
-/// the same rows `intent fleet tick` would write. A tick that refuses is a
+/// the same rows `telos-runtime fleet tick` would write. A tick that refuses is a
 /// `Result`; a ledger that refuses an append is a refused tick, never a run
 /// that continues without the record.
 ///

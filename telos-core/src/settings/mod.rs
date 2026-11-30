@@ -328,7 +328,7 @@ pub fn load_layers(options: &LoadOptions) -> Result<Effective, ConfigError> {
 }
 
 /// As [`load_layers`], but one file layer's text is supplied in memory instead of
-/// read from disk. Used by `intent config set` to validate the *resulting*
+/// read from disk. Used by `telos-runtime config set` to validate the *resulting*
 /// effective config before writing anything.
 pub fn load_layers_with(
     options: &LoadOptions,

@@ -496,7 +496,7 @@ fn a_granted_window_is_persisted_for_the_project_and_honoured_by_a_later_session
         "the deadline is the offered ttl from the grant:\n{config}"
     );
     // A grant is a change to `permissions`, a boundary class, so it is
-    // receipted on the same stream `intent config set` writes.
+    // receipted on the same stream `telos-runtime config set` writes.
     let receipts = std::fs::read_to_string(dir.join(".intent/config-events.jsonl"))
         .expect("the boundary change is receipted");
     let change: serde_json::Value = serde_json::from_str(receipts.trim()).unwrap();

@@ -1,9 +1,9 @@
 //! INTENT-MCP-W1-T1 — the inbound MCP surface, against the real process.
 //!
-//! `intent-mcp` is reached here through `CARGO_BIN_EXE_intent-mcp`, so the
+//! `telos-runtime-mcp` is reached here through `CARGO_BIN_EXE_telos-runtime-mcp`, so the
 //! framing, the catalog, the flags and the exit statuses are exercised over a
 //! real pipe and a real child process — not a re-executed test harness and not a
-//! mock of the loop (`telos-agent/src/bin/intent-mcp-fixture-server.rs:3-8`
+//! mock of the loop (`telos-agent/src/bin/telos-mcp-fixture-server.rs:3-8`
 //! states the same reason for the client-side fixture).
 //!
 //! **The control that matters here is the one that can fail.** The positive
@@ -148,7 +148,7 @@ impl Drop for Fixture {
     }
 }
 
-/// A running `intent-mcp` child with its pipes taken.
+/// A running `telos-runtime-mcp` child with its pipes taken.
 struct Server {
     child: Child,
     stdin: ChildStdin,
@@ -167,7 +167,7 @@ impl Server {
     /// tests that must point `intent_launch` at a throwaway OpenCode rather than
     /// at whatever the host has running.
     fn spawn(args: &[&str], configure: impl FnOnce(&mut Command)) -> Self {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_intent-mcp"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_telos-runtime-mcp"));
         command
             .args(args)
             .env_remove("INTENT_OPENCODE_PASSWORD")
@@ -177,7 +177,7 @@ impl Server {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         configure(&mut command);
-        let mut child = command.spawn().expect("spawn intent-mcp");
+        let mut child = command.spawn().expect("spawn telos-runtime-mcp");
         let stdin = child.stdin.take().expect("stdin");
         let stdout = BufReader::new(child.stdout.take().expect("stdout"));
         Self {

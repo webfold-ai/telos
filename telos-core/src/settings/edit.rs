@@ -17,7 +17,7 @@ pub struct ConfigEdit {
     pub actor: Actor,
 }
 
-/// Parse an `intent --set key=value` / `key+=value` / `key=null` argument into a
+/// Parse an `telos-runtime --set key=value` / `key+=value` / `key=null` argument into a
 /// typed edit. The value fragment is TOML (strings must be quoted).
 pub fn parse_set_arg(arg: &str, layer: LayerId, actor: Actor) -> Result<ConfigEdit, ConfigError> {
     let eq = arg

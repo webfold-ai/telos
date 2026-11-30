@@ -225,13 +225,13 @@ contract, and a visible suite that catches only some of the planted defects.
 ## Frozen membership
 
 `suite.json` freezes each task by the sha256 of its directory (sorted relative
-path + bytes) and declares strata and splits. `intent suite` is the
+path + bytes) and declares strata and splits. `telos-runtime suite` is the
 mechanism; the `suite_freeze` gate refuses a drifted or malformed suite, and
 `--solvable` re-proves every reference at 1.000 and every seed below 1.0.
 
 ```bash
-intent suite --suite domains/evolve --check
-intent suite --suite domains/evolve --solvable
+telos-runtime suite --suite domains/evolve --check
+telos-runtime suite --suite domains/evolve --solvable
 ```
 
 Splits (`docs/waves/w06-evaluation-runner.md` T1): each task is in exactly one of
@@ -240,13 +240,13 @@ Splits (`docs/waves/w06-evaluation-runner.md` T1): each task is in exactly one o
 ## Running it
 
 ```bash
-intent run --suite domains/evolve --out runs/evolve-deepseek \
+telos-runtime run --suite domains/evolve --out runs/evolve-deepseek \
   --k 3 --model deepseek/deepseek-chat --allow-auth-json
 
-intent compare-suite --run runs/evolve-deepseek
+telos-runtime compare-suite --run runs/evolve-deepseek
 ```
 
-`intent compare-suite` recomputes per-task reward, wall time, tool calls and tokens
+`telos-runtime compare-suite` recomputes per-task reward, wall time, tool calls and tokens
 from the archive. It is a *reader*: it never re-measures.
 
 ### A scored run must outlive its credential
@@ -274,7 +274,7 @@ aggregate, terminal mix, censoring split, exposure, ratchet admission,
 served-model check, usage composition). `eval_cmd.rs` — the runner that would
 consume this suite's splits and strata, pair schedules, apply per-class floors,
 and emit the full `eval.json` receipt — is **not implemented**. Today
-`intent run` scores a suite: `k` trials per task, `reward=` read, `S`, `missing`,
+`telos-runtime run` scores a suite: `k` trials per task, `reward=` read, `S`, `missing`,
 `n_expected`, `per_task`.
 
 So this suite is honest about what it is: an instrument with headroom, frozen and

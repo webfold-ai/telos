@@ -68,7 +68,7 @@ the failure mode to refuse. Halve all five fields for an off-peak campaign.
 keys it as `(deepseek, deepseek-flash, ds-2026-10-04-peak)` and
 `(deepseek, deepseek-chat, ds-2026-10-04-peak)`, `stats::sqlite::rebuild` and
 `artifacts/m1-demo/report.py` `pick_table` read it back as `cost.rate_version` on a response row,
-and `intent stats cost --rates rates/` prices the same log from the same table. The suffix keeps
+and `telos-runtime stats cost --rates rates/` prices the same log from the same table. The suffix keeps
 `peak` in the identifier; a later table must carry a later date so the greatest-version pick
 (`report.py` `pick_table`, `sorted(...)[-1]`) still resolves to the newest quote.
 
@@ -107,9 +107,9 @@ the archived rows carry that `(provider, model)` pair
 ## What the loaders refuse, and what they do not
 
 A scratch copy of one of these tables with one field broken, read by both loaders
-(`report.py load_rates` and `intent stats cost --rates`):
+(`report.py load_rates` and `telos-runtime stats cost --rates`):
 
-| Corrupted copy | `report.py load_rates` | `intent stats cost --rates` |
+| Corrupted copy | `report.py load_rates` | `telos-runtime stats cost --rates` |
 |---|---|---|
 | `tiers[0]` without `cache_write` | refused, names the tier's five fields | exit 1, `missing field \`cache_write\`` |
 | top-level `cache_write` removed | refused, `missing=['cache_write']` | exit 1, `missing field \`cache_write\`` |

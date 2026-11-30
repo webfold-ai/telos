@@ -23,7 +23,7 @@ ureq = { version = "2.10", features = ["json"] }
 # mapping stays a named trust boundary.
 libc = "0.2.189"
 # W30 config: `toml` for strict typed deserialization (spans on errors) and
-# `toml_edit` for format-preserving edits (`intent config set` keeps comments).
+# `toml_edit` for format-preserving edits (`telos-runtime config set` keeps comments).
 toml = "0.9"
 toml_edit = "0.25"
 
