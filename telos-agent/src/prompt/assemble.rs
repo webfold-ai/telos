@@ -41,6 +41,12 @@ pub fn system_prompt(work: &Path) -> String {
          Prefer the smallest set of tool calls that finishes the task; when the work is done, reply with a short summary of what you did and stop calling tools.",
         dir = canonical_work_dir(work).display()
     );
+    // Advisory operating contract, embedded verbatim; never an authority grant.
+    // Its version/source binding lives beside the canonical document.
+    prompt.push_str("\n\n");
+    prompt.push_str(include_str!(
+        "../../../docs/communication/TELOS-COMM-001-v1.0.0.md"
+    ));
     if !layout.is_empty() {
         prompt.push_str(
             "\nThe layout below is the tree as it stood when this session opened. \
@@ -134,6 +140,23 @@ mod tests {
         let a = test_dir("distinct-a");
         let b = test_dir("distinct-b");
         assert_ne!(system_prompt(&a.0), system_prompt(&b.0));
+    }
+
+    // Instruction-delivery test only: this proves neither model compliance nor
+    // action-boundary authorization. Both existing and missing work dirs load it.
+    #[test]
+    fn embeds_the_exact_communication_protocol_once() {
+        let temp = test_dir("communication");
+        let protocol = include_str!("../../../docs/communication/TELOS-COMM-001-v1.0.0.md");
+        let missing = temp.0.join("missing");
+        for work in [&temp.0, &missing] {
+            let text = system_prompt(work);
+            assert_eq!(text.matches(protocol).count(), 1);
+            let contract_at = text.find(protocol).expect("protocol included");
+            if let Some(layout_at) = text.find("The layout below") {
+                assert!(contract_at < layout_at, "contract precedes workspace data");
+            }
+        }
     }
 
     #[test]
