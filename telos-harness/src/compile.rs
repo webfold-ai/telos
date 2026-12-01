@@ -416,6 +416,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let key = crate::HarnessKey::new("r/n", "t");
         let h = generate(&key, dir.path(), "a task", Some("s1"), 1_700_000_000);
+        assert_eq!(h.policy, POLICY, "regeneration selects the current policy");
         let floor: Vec<_> = h
             .constraints
             .iter()

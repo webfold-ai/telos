@@ -119,7 +119,7 @@ fn filesystem_root_and_root_parent_handling_is_preserved() {
 }
 
 #[test]
-fn new_targets_and_missing_normal_suffixes_are_allowed() {
+fn new_targets_and_missing_normal_suffixes_are_allowed_under_a_stable_tree() {
     let f = fixture();
     allow(&f.path().join(".gitignore"));
     allow(&f.path().join(".github/workflows/ci.yml"));
@@ -191,6 +191,49 @@ fn all_other_machine_floor_needles_and_their_substring_behavior_are_unchanged() 
             ));
         }
     }
+}
+
+#[test]
+fn mixed_conditions_preserve_existing_substring_refusal_precedence() {
+    let f = fixture();
+    for (name, expected) in [
+        (".git/.env.local", ".env"),
+        (".git/config.pem", ".pem"),
+        ("credentials/.git/config", "credentials"),
+        (".git/.claude/config", ".git"),
+        ("missing/../.claude/config", ".claude"),
+        ("missing/../.agents/config", ".agents"),
+        ("missing/../.config/opencode/config", ".config/opencode"),
+        ("invalid\0/.claude/config", ".claude"),
+        ("missing/../ordinary", ".git"),
+    ] {
+        let path = f.path().join(name);
+        let (needle, text) = auth::floor_trip(path.to_str().unwrap()).unwrap();
+        assert_eq!(needle, expected, "{name}");
+        let v = verdict(&path, &Freshness::Fresh);
+        assert!(matches!(
+            v,
+            Verdict::Refuse {
+                rule: Rule::MachineFloor,
+                ..
+            }
+        ));
+        assert!(v.message().contains(text), "{name}: {v:?}");
+        assert_eq!(v.exit_code(), 2);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn resolved_git_matches_keep_the_git_slot_ahead_of_later_floor_reasons() {
+    let f = fixture();
+    let git = f.path().join("private-repo/.git");
+    std::fs::create_dir_all(&git).unwrap();
+    link(&git, f.path().join("ordinary"));
+    let path = f.path().join("ordinary/.claude/config");
+    assert_eq!(auth::floor_trip(path.to_str().unwrap()).unwrap().0, ".git");
+    let path = f.path().join("ordinary/.env.local");
+    assert_eq!(auth::floor_trip(path.to_str().unwrap()).unwrap().0, ".env");
 }
 
 #[cfg(unix)]
