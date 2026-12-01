@@ -630,9 +630,10 @@ pub fn gate() -> ExitCode {
     let (action, root) = match tool.as_str() {
         "Edit" | "Write" | "NotebookEdit" => {
             let path = match checked_edit_target(
+                EditRuntime::Claude,
+                &tool,
                 v.get("tool_input"),
                 v.get("cwd"),
-                &["file_path", "notebook_path"],
             ) {
                 Ok(path) => path,
                 Err(reason) => {
@@ -729,22 +730,52 @@ pub fn version_line() -> String {
     format!("telos-hook {} (read-floor 1)", env!("CARGO_PKG_VERSION"))
 }
 
-/// Resolve an edit against the request's authoritative tool cwd, never this
-/// hook process's cwd. Absolute targets need no base; relative targets require
-/// an explicit absolute, existing directory. Missing/malformed input refuses.
+#[derive(Clone, Copy)]
+enum EditRuntime {
+    Claude,
+    Pi,
+}
+
+/// The production edit adapter, including tool-specific target selection.
+/// Claude Edit/Write require file_path; NotebookEdit requires notebook_path.
+/// Pi edit/write accept path OR file_path. Exactly one recognized target key
+/// may be present: wrong keys or competing aliases refuse, even if values agree.
+/// Resolve against the request's authoritative tool cwd, never process cwd.
+/// Absolute targets need no base; relative targets require an explicit absolute,
+/// existing directory. Joining deliberately applies ALL existing substring
+/// floors to the full target: a protected cwd can deny an ordinary relative leaf,
+/// unlike an absolute target outside that cwd. No other floor is loosened.
 /// The stable-tree precondition of `floor_trip` also applies to this preflight.
 fn checked_edit_target(
+    runtime: EditRuntime,
+    tool: &str,
     input: Option<&Value>,
     cwd: Option<&Value>,
-    fields: &[&str],
 ) -> Result<String, String> {
     let invalid = || {
-        "[harness] blocked (machine-floor): missing/malformed edit target or ambiguous tool cwd; refused fail-closed."
+        "[harness] blocked (machine-floor): missing/malformed/conflicting edit target or ambiguous tool cwd; refused fail-closed."
             .to_string()
     };
-    let raw = input
-        .and_then(|v| fields.iter().find_map(|field| v.get(*field)))
-        .and_then(Value::as_str)
+    let fields: &[&str] = match (runtime, tool) {
+        (EditRuntime::Claude, "Edit" | "Write") => &["file_path"],
+        (EditRuntime::Claude, "NotebookEdit") => &["notebook_path"],
+        (EditRuntime::Pi, t)
+            if t.eq_ignore_ascii_case("edit") || t.eq_ignore_ascii_case("write") =>
+        {
+            &["path", "file_path"]
+        }
+        _ => return Err(invalid()),
+    };
+    let input = input.ok_or_else(invalid)?;
+    let mut supplied = ["path", "file_path", "notebook_path"]
+        .into_iter()
+        .filter_map(|field| input.get(field).map(|value| (field, value)));
+    let (field, value) = supplied.next().ok_or_else(invalid)?;
+    if supplied.next().is_some() || !fields.contains(&field) {
+        return Err(invalid());
+    }
+    let raw = value
+        .as_str()
         .filter(|p| !p.is_empty() && !p.contains('\0'))
         .ok_or_else(invalid)?;
     let target = Path::new(raw);
@@ -792,7 +823,7 @@ fn check_for_pi(args: &[String]) -> ExitCode {
     let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()));
     if matches!(tool.to_ascii_lowercase().as_str(), "write" | "edit") {
         if let Err(reason) =
-            checked_edit_target(Some(&input), input.get("cwd"), &["path", "file_path"])
+            checked_edit_target(EditRuntime::Pi, &tool, Some(&input), input.get("cwd"))
         {
             return deny(reason);
         }
@@ -914,13 +945,14 @@ mod edit_target_tests {
         ])
     }
 
-    // Exercise the exact adapter/fields used by gate's edit branch without
+    // Exercise the production adapter's tool-specific selection without
     // replacing global stdin or reading/writing a real harness store.
-    fn claude(payload: Value) -> Result<String, String> {
+    fn claude(tool: &str, payload: Value) -> Result<String, String> {
         checked_edit_target(
+            EditRuntime::Claude,
+            tool,
             payload.get("tool_input"),
             payload.get("cwd"),
-            &["file_path", "notebook_path"],
         )
     }
 
@@ -930,10 +962,12 @@ mod edit_target_tests {
         let path = f.path().join(".github/workflows/ci.yml");
         assert_eq!(pi("edit", json!({"path": path})), ExitCode::SUCCESS);
         assert_eq!(pi("write", json!({"file_path": path})), ExitCode::SUCCESS);
-        assert_eq!(
-            claude(json!({"tool_input": {"file_path": path}})).unwrap(),
-            path.to_str().unwrap()
-        );
+        for tool in ["Edit", "Write"] {
+            assert_eq!(
+                claude(tool, json!({"tool_input": {"file_path": path}})).unwrap(),
+                path.to_str().unwrap()
+            );
+        }
     }
 
     #[test]
@@ -953,30 +987,42 @@ mod edit_target_tests {
                 pi("edit", json!({"path": "ordinary", "cwd": cwd})),
                 ExitCode::from(2)
             );
-            assert!(claude(json!({"tool_input": {"file_path": "ordinary"}, "cwd": cwd})).is_err());
+            assert!(claude(
+                "Edit",
+                json!({"tool_input": {"file_path": "ordinary"}, "cwd": cwd})
+            )
+            .is_err());
         }
         assert_eq!(pi("write", json!({"path": "ordinary"})), ExitCode::from(2));
-        assert!(claude(json!({"tool_input": {"file_path": "ordinary"}})).is_err());
+        assert!(claude("Write", json!({"tool_input": {"file_path": "ordinary"}})).is_err());
     }
 
     #[test]
     fn absent_empty_and_malformed_edit_targets_refuse_instead_of_abstaining() {
         let f = fixture();
-        for input in [
-            json!({}),
-            json!({"path": "", "file_path": ""}),
-            json!({"path": null, "file_path": null}),
-            json!({"path": 42, "file_path": 42}),
-            json!({"path": "invalid\0name", "file_path": "invalid\0name"}),
-        ] {
-            let mut pi_input = input.clone();
-            pi_input["cwd"] = json!(f.path());
-            for tool in ["edit", "write"] {
-                assert_eq!(pi(tool, pi_input.clone()), ExitCode::from(2));
+        for value in [json!(""), Value::Null, json!(42), json!("invalid\0name")] {
+            for field in ["path", "file_path"] {
+                let mut input = json!({"cwd": f.path()});
+                input[field] = value.clone();
+                for tool in ["edit", "write"] {
+                    assert_eq!(pi(tool, input.clone()), ExitCode::from(2));
+                }
             }
-            assert!(claude(json!({"tool_input": input, "cwd": f.path()})).is_err());
+            for (tool, field) in [
+                ("Edit", "file_path"),
+                ("Write", "file_path"),
+                ("NotebookEdit", "notebook_path"),
+            ] {
+                let mut input = json!({});
+                input[field] = value.clone();
+                assert!(claude(tool, json!({"tool_input": input, "cwd": f.path()})).is_err());
+            }
         }
-        assert!(claude(json!({"cwd": f.path()})).is_err());
+        for tool in ["Edit", "Write", "NotebookEdit"] {
+            assert!(claude(tool, json!({"cwd": f.path()})).is_err());
+            assert!(claude(tool, json!({"tool_input": {}, "cwd": f.path()})).is_err());
+        }
+        assert_eq!(pi("edit", json!({"cwd": f.path()})), ExitCode::from(2));
         assert_eq!(pi("edit", Value::Null), ExitCode::from(2));
     }
 
@@ -991,17 +1037,26 @@ mod edit_target_tests {
         );
         let expected = f.path().join(relative);
         assert_eq!(
-            claude(json!({"tool_input": {"file_path": relative}, "cwd": f.path()})).unwrap(),
+            claude(
+                "Edit",
+                json!({"tool_input": {"file_path": relative}, "cwd": f.path()})
+            )
+            .unwrap(),
             expected.to_str().unwrap()
         );
         assert_eq!(
-            claude(json!({"tool_input": {"notebook_path": "new.ipynb"}, "cwd": f.path()})).unwrap(),
+            claude(
+                "NotebookEdit",
+                json!({"tool_input": {"notebook_path": "new.ipynb"}, "cwd": f.path()})
+            )
+            .unwrap(),
             f.path().join("new.ipynb").to_str().unwrap()
         );
-        assert!(
-            claude(json!({"tool_input": {"notebook_path": ".git/config"}, "cwd": f.path()}))
-                .is_err()
-        );
+        assert!(claude(
+            "NotebookEdit",
+            json!({"tool_input": {"notebook_path": ".git/config"}, "cwd": f.path()})
+        )
+        .is_err());
     }
 
     #[cfg(unix)]
@@ -1021,7 +1076,11 @@ mod edit_target_tests {
                 pi("edit", json!({"path": path, "cwd": f.path()})),
                 ExitCode::from(2)
             );
-            assert!(claude(json!({"tool_input": {"file_path": path}, "cwd": f.path()})).is_err());
+            assert!(claude(
+                "Edit",
+                json!({"tool_input": {"file_path": path}, "cwd": f.path()})
+            )
+            .is_err());
         }
     }
 
@@ -1038,7 +1097,117 @@ mod edit_target_tests {
                 pi("write", json!({"path": path, "cwd": f.path()})),
                 ExitCode::from(2)
             );
-            assert!(claude(json!({"tool_input": {"file_path": path}, "cwd": f.path()})).is_err());
+            assert!(claude(
+                "Write",
+                json!({"tool_input": {"file_path": path}, "cwd": f.path()})
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn claude_tools_require_their_authoritative_field_and_reject_competing_keys() {
+        let f = fixture();
+        for (tool, authoritative) in [
+            ("Edit", "file_path"),
+            ("Write", "file_path"),
+            ("NotebookEdit", "notebook_path"),
+        ] {
+            let mut ordinary = json!({});
+            ordinary[authoritative] = json!("ordinary");
+            assert!(claude(tool, json!({"tool_input": ordinary, "cwd": f.path()})).is_ok());
+            for wrong in ["path", "file_path", "notebook_path"] {
+                if wrong == authoritative {
+                    continue;
+                }
+                let mut input = json!({});
+                input[wrong] = json!("ordinary");
+                let error =
+                    claude(tool, json!({"tool_input": input, "cwd": f.path()})).unwrap_err();
+                assert!(
+                    error.contains("conflicting edit target"),
+                    "{tool}/{wrong}: {error}"
+                );
+                for competing in ["ordinary", ".git/config"] {
+                    let mut input = json!({});
+                    input[authoritative] = json!("ordinary");
+                    input[wrong] = json!(competing);
+                    let error =
+                        claude(tool, json!({"tool_input": input, "cwd": f.path()})).unwrap_err();
+                    assert!(
+                        error.contains("conflicting edit target"),
+                        "{tool}/{wrong}: {error}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn pi_aliases_are_supported_exclusively_and_wrong_or_competing_keys_refuse() {
+        let f = fixture();
+        for tool in ["edit", "write", "EDIT", "Write"] {
+            for field in ["path", "file_path"] {
+                let mut input = json!({"cwd": f.path()});
+                input[field] = json!("ordinary");
+                assert_eq!(pi(tool, input.clone()), ExitCode::SUCCESS);
+                input["notebook_path"] = json!("ordinary");
+                assert_eq!(pi(tool, input), ExitCode::from(2));
+            }
+            assert_eq!(
+                pi(tool, json!({"notebook_path": "ordinary", "cwd": f.path()})),
+                ExitCode::from(2)
+            );
+            for other in [json!("ordinary"), json!(".git/config"), Value::Null] {
+                assert_eq!(
+                    pi(
+                        tool,
+                        json!({"path": "ordinary", "file_path": other, "cwd": f.path()})
+                    ),
+                    ExitCode::from(2)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn protected_cwd_substrings_apply_to_relative_leaves_but_not_outside_absolute_targets() {
+        let f = fixture();
+        for (name, needle) in [
+            (".env-owned", ".env"),
+            ("ordinary.key-owned", ".key"),
+            (".claude-owned", ".claude"),
+        ] {
+            let cwd = f.path().join(name);
+            std::fs::create_dir(&cwd).unwrap();
+            for leaf in ["ordinary", ".github/workflows/ci.yml"] {
+                assert_eq!(
+                    pi("edit", json!({"path": leaf, "cwd": cwd})),
+                    ExitCode::from(2)
+                );
+                for tool in ["Edit", "Write"] {
+                    let error =
+                        claude(tool, json!({"tool_input": {"file_path": leaf}, "cwd": cwd}))
+                            .unwrap_err();
+                    assert!(error.contains(&format!("pattern `{needle}`")), "{error}");
+                }
+                let error = claude(
+                    "NotebookEdit",
+                    json!({"tool_input": {"notebook_path": leaf}, "cwd": cwd}),
+                )
+                .unwrap_err();
+                assert!(error.contains(&format!("pattern `{needle}`")), "{error}");
+            }
+            let outside = f.path().join("ordinary");
+            assert_eq!(
+                pi("write", json!({"path": outside, "cwd": cwd})),
+                ExitCode::SUCCESS
+            );
+            assert!(claude(
+                "Edit",
+                json!({"tool_input": {"file_path": outside}, "cwd": cwd})
+            )
+            .is_ok());
         }
     }
 }
