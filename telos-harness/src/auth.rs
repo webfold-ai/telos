@@ -174,17 +174,25 @@ fn what_is_gated(action: &Action) -> String {
 /// every other needle retains its original whole-string substring semantics.
 /// Relative edit paths are OS paths relative to this process's working directory
 /// (not shell expressions). Resolution errors refuse, including dangling links.
+/// Security precondition: cwd, prefixes and symlinks must stay stable through
+/// the eventual write. Missing suffixes are prospective only; no filesystem
+/// identity is held and concurrent replacement/hard-link aliases are not covered.
 pub fn floor_trip(path: &str) -> Option<(&'static str, &'static str)> {
-    crate::compile::MACHINE_FLOOR
-        .iter()
-        .find(|(needle, _)| {
-            if *needle == ".git" {
-                git_path_trip(path).unwrap_or(true)
-            } else {
-                path.contains(needle)
+    let mut unresolved = None;
+    for &(needle, text) in crate::compile::MACHINE_FLOOR {
+        if needle == ".git" {
+            match git_path_trip(path) {
+                Ok(true) => return Some((needle, text)),
+                Ok(false) => {}
+                // An error is a refusal, but must not hide an existing later
+                // substring floor's reason (e.g. `.claude` in a malformed path).
+                Err(_) => unresolved = Some((needle, text)),
             }
-        })
-        .copied()
+        } else if path.contains(needle) {
+            return Some((needle, text));
+        }
+    }
+    unresolved
 }
 
 fn has_git_component(path: &std::path::Path) -> bool {
@@ -195,8 +203,11 @@ fn has_git_component(path: &std::path::Path) -> bool {
 /// Resolve each existing prefix *before* processing `..`: normalizing first
 /// could erase a symlink into `.git`. A missing normal suffix is a prospective
 /// new target, but `..` across a missing prefix is unresolvable and fails closed.
-/// This is a preflight check, not an atomic filesystem write/path jail: callers
-/// still must prevent symlink replacement between authorization and the write.
+/// SECURITY PRECONDITION: the caller must keep the path namespace (including
+/// cwd, existing prefixes and symlinks) stable from this check through the write.
+/// A missing suffix is only a prospective-create decision under that condition;
+/// it is not bound to any future inode. This preflight holds no filesystem
+/// identity, is not a race-safe write jail, and does not identify hard links.
 fn git_path_trip(path: &str) -> std::io::Result<bool> {
     use std::io::{Error, ErrorKind};
     use std::path::{Component, Path, PathBuf};

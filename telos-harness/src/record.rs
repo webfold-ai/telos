@@ -14,7 +14,10 @@ use sha2::{Digest, Sha256};
 pub const SCHEMA: u32 = 1;
 /// Bumped when the compiled policy changes (constraint set, ranking, steps), for
 /// the same reason. A harness compiled by an older policy is STALE, not wrong.
-pub const POLICY: u32 = 1;
+/// Policy 2 narrows `.git` to components/resolved prefixes. Policy-1 records
+/// require explicit regeneration after an approved engine update; neither loading
+/// a record nor this source change migrates or rewrites any live record.
+pub const POLICY: u32 = 2;
 
 /// One constraint in the numbered list. `rank` 0 is a refusal: the engine will
 /// not authorise an action that trips it, whatever the phase. Ranks above 0 are
@@ -200,5 +203,55 @@ impl Harness {
             };
         }
         Freshness::Fresh
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record(policy: u32) -> Harness {
+        Harness {
+            schema: SCHEMA,
+            policy,
+            task: "synthetic policy revision".into(),
+            task_id: "synthetic-task".into(),
+            session_id: None,
+            repo: "synthetic/repo".into(),
+            // Policy mismatch must refuse before consulting any filesystem path.
+            repo_root: "/not-consulted-by-policy-mismatch".into(),
+            created_by: "synthetic test".into(),
+            phase: "Harness".into(),
+            constraints: vec![],
+            steps: vec![],
+            created_unix: 0,
+            task_hash: Harness::recompute_hash("synthetic policy revision", &[]),
+            sources: vec![],
+        }
+    }
+
+    #[test]
+    fn policy_one_records_are_stale_even_with_a_current_task_hash() {
+        assert_eq!(POLICY, 2);
+        let old = record(1);
+        assert!(matches!(old.freshness(), Freshness::Stale { reason }
+            if reason == "compiled by policy 1 and this engine is policy 2"));
+        assert_eq!(old.policy, 1, "reading does not migrate the record");
+    }
+
+    #[test]
+    fn regeneration_uses_a_different_identity_without_changing_the_schema() {
+        let current = record(POLICY);
+        let mut old_hash = Sha256::new();
+        old_hash.update(SCHEMA.to_le_bytes());
+        old_hash.update(1u32.to_le_bytes());
+        old_hash.update(current.task.as_bytes());
+        old_hash.update([0]);
+        assert_eq!(SCHEMA, 1);
+        assert_ne!(current.task_hash, hex16(&old_hash.finalize()));
+        assert_eq!(
+            current.task_hash,
+            Harness::recompute_hash(&current.task, &[])
+        );
     }
 }
