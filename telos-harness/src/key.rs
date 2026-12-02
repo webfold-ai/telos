@@ -126,14 +126,14 @@ fn origin_slug(dir: &Path) -> Option<String> {
 /// holds a `.git` (a directory, or the file a linked worktree has).
 pub fn toplevel(dir: &Path) -> Option<PathBuf> {
     let start = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
-    let mut cur: Option<&Path> = Some(&start);
-    while let Some(d) = cur {
-        if d.join(".git").exists() {
-            return Some(d.to_path_buf());
-        }
-        cur = d.parent();
-    }
-    None
+    ancestor_with_git(&start, |d| d.join(".git").exists())
+}
+
+fn ancestor_with_git(start: &Path, has_marker: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    start
+        .ancestors()
+        .find(|d| has_marker(d))
+        .map(Path::to_path_buf)
 }
 
 /// The repository's common git directory: `.git` as a directory, or the
@@ -317,7 +317,25 @@ mod tests {
             root.path().canonicalize().unwrap()
         );
         let none = tempfile::tempdir().unwrap();
-        assert!(toplevel(none.path()).is_none());
+        // The configured temp directory may itself be inside a checkout (for
+        // example a home-directory dotfiles repo). No marker in this fixture
+        // means inherit its parent's answer, not necessarily no repository.
+        assert_eq!(
+            toplevel(none.path()),
+            toplevel(none.path().parent().unwrap())
+        );
+    }
+
+    #[test]
+    fn discovery_with_no_repository_in_the_entire_fixture_namespace_is_none() {
+        // Controlled marker namespace: independent of home dotfiles/TMPDIR.
+        let start = Path::new("/fixture/outer/inner");
+        assert_eq!(ancestor_with_git(start, |_| false), None);
+        assert_eq!(
+            ancestor_with_git(start, |d| d == Path::new("/fixture/outer")
+                || d == Path::new("/fixture")),
+            Some(PathBuf::from("/fixture/outer"))
+        );
     }
 
     #[test]
