@@ -19,6 +19,8 @@ pub struct TaskSpec {
     pub kind: Option<String>,
     #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(default)]
+    pub recovery: RecoveryPolicy,
 }
 
 #[derive(Debug, Deserialize)]
@@ -36,6 +38,8 @@ pub enum PlanCommand {
     },
     Complete {
         id: String,
+        #[serde(default)]
+        generation: Option<u64>,
     },
     Ready {
         #[serde(default)]
@@ -59,12 +63,18 @@ pub enum PlanCommand {
     },
     Start {
         id: String,
+        #[serde(default)]
+        generation: Option<u64>,
     },
     Heartbeat {
         id: String,
+        #[serde(default)]
+        generation: Option<u64>,
     },
     Progress {
         id: String,
+        #[serde(default)]
+        generation: Option<u64>,
         percent: u8,
         #[serde(default)]
         note: Option<String>,
@@ -72,22 +82,32 @@ pub enum PlanCommand {
     Pause {
         id: String,
         #[serde(default)]
+        generation: Option<u64>,
+        #[serde(default)]
         percent: Option<u8>,
         #[serde(default)]
         note: Option<String>,
     },
     Fail {
         id: String,
+        #[serde(default)]
+        generation: Option<u64>,
         reason: String,
     },
     Retry {
         id: String,
+        #[serde(default)]
+        generation: Option<u64>,
     },
     Cancel {
         id: String,
+        #[serde(default)]
+        generation: Option<u64>,
     },
     CompleteNext {
         id: String,
+        #[serde(default)]
+        generation: Option<u64>,
         #[serde(default)]
         filter: ReadyFilter,
     },
@@ -170,7 +190,9 @@ struct Change {
 }
 
 mod lifecycle;
+mod maintenance;
 pub use lifecycle::{ReadyFilter, WorkState};
+pub use maintenance::{Backoff, RecoveryPolicy};
 
 type Tasks = Table<String, Task>;
 
@@ -242,6 +264,7 @@ fn add_tasks(
                 "tasks require distinct nonempty ids and nonempty titles",
             ));
         }
+        spec.recovery.validate()?;
         spec.tags.sort();
         spec.tags.dedup();
         spec.depends_on.sort();
@@ -314,23 +337,23 @@ impl Coordinator {
     /// Apply an authorized local caller's operation and return the affected tasks.
     pub fn plan_tasks(&self, actor: &Actor, op: PlanCommand) -> Result<Vec<TaskView>> {
         validate_actor(actor)?;
+        self.run_plan(Some((actor, op)))
+    }
+
+    fn run_plan(&self, request: Option<(&Actor, PlanCommand)>) -> Result<Vec<TaskView>> {
         let (_lock, mut log) = self.open_scoped_log("plan-graph-v1.log")?;
         let mut tasks = Tasks::new();
-        let mut selection = Selection::requested(actor, &op)?;
+        let mut selection = request
+            .as_ref()
+            .map(|(actor, op)| Selection::requested(actor, op))
+            .transpose()?
+            .flatten();
         let mut replay = None;
         for row in log.read_from(0) {
             let row = row.map_err(|e| err(format!("corrupt plan graph log: {e:?}")))?;
             let change: Change = wirefold::serde_bridge::from_msgpack(&row.payload).map_err(err)?;
-            if !matches!(change.schema, 1 | 2) || change.scope != self.scope {
+            if !(1..=3).contains(&change.schema) || change.scope != self.scope {
                 return Err(err("plan scope or schema mismatch"));
-            }
-            if let (Some(wanted), Some(saved)) = (&selection, change.selection) {
-                if wanted.actor == saved.actor && wanted.request_id == saved.request_id {
-                    if wanted.filter != saved.filter || wanted.start != saved.start {
-                        return Err(err("request ID already has another selection"));
-                    }
-                    replay = Some(saved.ids);
-                }
             }
             for mut t in change.tasks {
                 if change.schema == 1 {
@@ -338,23 +361,69 @@ impl Coordinator {
                         .get(&t.spec.id)
                         .map_or(tasks.len() as u64, |old| old.work.order);
                 }
+                if change.schema < 3 {
+                    let prior = tasks.get(&t.spec.id);
+                    let generation = prior.map_or(0, |p| p.work.generation);
+                    let new_owner = t.owner.is_some()
+                        && prior.and_then(|p| p.owner.as_ref()) != t.owner.as_ref();
+                    t.work.generation = generation
+                        .checked_add(u64::from(new_owner))
+                        .ok_or_else(|| err("claim generation exhausted"))?;
+                }
                 tasks.insert(t.spec.id.clone(), t);
             }
+            if let (Some(wanted), Some(saved)) = (&selection, change.selection) {
+                if wanted.actor == saved.actor && wanted.request_id == saved.request_id {
+                    if wanted.filter != saved.filter || wanted.start != saved.start {
+                        return Err(err("request ID already has another selection"));
+                    }
+                    // Reconstruct the original receipt at its journal offset, including its fence.
+                    replay = Some(
+                        saved
+                            .ids
+                            .iter()
+                            .map(|id| view(&tasks, id))
+                            .collect::<Result<Vec<_>>>()?,
+                    );
+                }
+            }
         }
-        if let Some(ids) = replay {
-            return ids.iter().map(|id| view(&tasks, id)).collect();
+        let now = lifecycle::now_ms()?;
+        let due = maintenance::sweep(&mut tasks, now)?;
+        if !due.is_empty() {
+            self.append_plan(&mut log, due, None)?;
         }
-        let (ids, changes) = match op {
+        if let Some(original) = replay {
+            return original
+                .into_iter()
+                .map(|prior| {
+                    let id = &prior.task.spec.id;
+                    let current = find(&tasks, id)?;
+                    if current.work.generation == prior.task.work.generation
+                        && current.owner == prior.task.owner
+                    {
+                        view(&tasks, id)
+                    } else {
+                        Ok(prior)
+                    }
+                })
+                .collect();
+        }
+        let Some((actor, op)) = request else {
+            return Ok(Vec::new());
+        };
+        let (ids, mut changes) = match op {
             PlanCommand::Get { id } => return Ok(vec![view(&tasks, &id)?]),
             PlanCommand::Create { task } => add_tasks(&mut tasks, None, vec![task], actor)?,
             PlanCommand::Decompose { parent, children } => {
                 add_tasks(&mut tasks, Some(parent), children, actor)?
             }
-            command => lifecycle::apply(&mut tasks, actor, command)?,
+            command => lifecycle::apply(&mut tasks, actor, command, now)?,
         };
         for task in &changes {
             tasks.insert(task.spec.id.clone(), task.clone());
         }
+        changes.extend(maintenance::roll_up(&mut tasks, now)?);
         let result = ids
             .iter()
             .map(|id| view(&tasks, id))
@@ -363,17 +432,26 @@ impl Coordinator {
             if let Some(selected) = &mut selection {
                 selected.ids = ids;
             }
-            let record = Change {
-                schema: 2,
-                scope: self.scope.clone(),
-                tasks: changes,
-                selection,
-            };
-            let bytes = wirefold::serde_bridge::to_msgpack(&record).map_err(err)?;
-            log.append(&bytes).map_err(err)?;
-            log.sync().map_err(err)?;
+            self.append_plan(&mut log, changes, selection)?;
         }
         Ok(result)
+    }
+    fn append_plan(
+        &self,
+        log: &mut iotadb_log::Log<iotadb_log::FileWriter>,
+        changes: Vec<Task>,
+        selection: Option<Selection>,
+    ) -> Result<()> {
+        let record = Change {
+            schema: 3,
+            scope: self.scope.clone(),
+            tasks: changes,
+            selection,
+        };
+        let bytes = wirefold::serde_bridge::to_msgpack(&record).map_err(err)?;
+        log.append(&bytes).map_err(err)?;
+        log.sync().map_err(err)?;
+        Ok(())
     }
 }
 
