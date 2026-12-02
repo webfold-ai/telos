@@ -286,7 +286,7 @@ reserved novelty slots increase `m_t` and explicitly widen the hurdle.
 
 **Gate.** Control `ctrl-w06-c-g1-family-delta`, a `w06` recipe in
 `crates/intent-cli/src/tooling/control_catalog.json` run by
-`intent controls --control ctrl-w06-c-g1-family-delta`: inject `m` null
+`telos-runtime controls --control ctrl-w06-c-g1-family-delta`: inject `m` null
 candidates from a known-noise fixture at calibrated σ; the round must accept at the pre-registered
 family rate; dropping the `a(m)` factor pushes the false-accept rate above the bound (red).
 Falsifier: a candidate accepted on single-candidate `delta_1` when `m_t >= 2`.
@@ -308,7 +308,7 @@ candidates are marked and pruned before admissibility ranking; receipts record `
 
 **Gate.** Control `ctrl-w06-c-g2-unexercised-edit`, a `w06` recipe in
 `crates/intent-cli/src/tooling/control_catalog.json` run by
-`intent controls --control ctrl-w06-c-g2-unexercised-edit`: a candidate
+`telos-runtime controls --control ctrl-w06-c-g2-unexercised-edit`: a candidate
 setting a knob that never binds (such as a cap above every observed output) must be reported
 `unexercised` and excluded from selection; removing the exclusion admits it (red). Falsifier: an
 unexercised candidate accepted into the ratchet.
@@ -341,7 +341,7 @@ patch must record `correctness = pass` and `completion = ceiling`; scoring zero 
 and `ctrl-w06-c-g3b-truncated-round-no-ratchet` (a round overrunning `B_eval` that still updates the
 ratchet reddens) as `w06` recipes in
 `crates/intent-cli/src/tooling/control_catalog.json`, run one per
-`intent controls --control ID` line. Falsifiers: time-censored trial scored as zero
+`telos-runtime controls --control ID` line. Falsifiers: time-censored trial scored as zero
 correctness; or `eval_budget_exceeded` updates ratchet `M_t`.
 
 ## D13 — Served-model drift gate (2026-09-30, harness-effect study G4)
@@ -362,7 +362,7 @@ profile; mismatches abort evaluation prior to trial dispatch; receipts record `s
 
 **Gate.** Control `ctrl-w06-c-g4-served-model-drift`, a `w06` recipe in
 `crates/intent-cli/src/tooling/control_catalog.json` run by
-`intent controls --control ctrl-w06-c-g4-served-model-drift`: point an
+`telos-runtime controls --control ctrl-w06-c-g4-served-model-drift`: point an
 evaluation cell at an unpinned route or mismatched snapshot; the pre-flight gate must refuse;
 removing the gate scores a substituted model (red). Falsifier: scored eval proceeds against an
 unverified or drifted model route.
@@ -386,7 +386,7 @@ ratios without ledger-to-bill reconciliation carry the unresolved label.
 
 **Gate.** Control `ctrl-w06-c-g5-cache-inclusive`, a `w06` recipe in
 `crates/intent-cli/src/tooling/control_catalog.json` run by
-`intent controls --control ctrl-w06-c-g5-cache-inclusive`: seed inclusive
+`telos-runtime controls --control ctrl-w06-c-g5-cache-inclusive`: seed inclusive
 telemetry into an exclusive-key parser; the composition-sum assertion must fail; unrecorded usage
 labelled zero cost reddens. Falsifier: cache tokens double-counted in cost calculation, or missing
 usage treated as zero cost.

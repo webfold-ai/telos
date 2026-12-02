@@ -7,7 +7,7 @@ rust-version = "1.88"
 description = "Modes (workspace | companion), the companion daemon and the cron/heartbeat scheduler."
 
 [dependencies]
-# The one MCP server protocol core; the intent-mcp binary supplies only its tools.
+# The one MCP server protocol core; the telos-runtime-mcp binary supplies only its tools.
 conduit-mcp = { git = "https://github.com/webfold-ai/conduit", rev = "8b1381d2e926f81bd20a8d97b6d30902a966a298", package = "conduit-mcp" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
@@ -15,7 +15,7 @@ serde_json = "1"
 telos-core = { path = "../telos-core" }
 telos-agent = { path = "../telos-agent" }
 telos-pure-core = { path = "../telos-pure-core" }
-# Dependencies of the `intent` operator binary (ported from intent-cli).
+# Dependencies of the `telos-runtime` operator binary (ported from intent-cli).
 regex = "1"
 toml = "0.9"
 syn = { version = "2", features = ["full", "visit"] }
@@ -23,5 +23,5 @@ libc = "0.2"
 signal-hook = "0.3"
 
 [[bin]]
-name = "intent"
-path = "src/bin/intent/main.rs"
+name = "telos-runtime"
+path = "src/bin/telos-runtime/main.rs"

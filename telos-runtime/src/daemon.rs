@@ -126,7 +126,7 @@ pub struct PendingResume {
     pub reason: String,
 }
 
-/// A snapshot for `intent daemon status`.
+/// A snapshot for `telos-runtime daemon status`.
 #[derive(Clone, Debug)]
 pub struct DaemonStatus {
     pub session: String,
@@ -603,7 +603,7 @@ impl Daemon {
     /// author, reason) BEFORE it changes anything in memory: the in-memory
     /// `author` is a cache of that row, never the authority. A fresh open reads
     /// the row back through [`recorded_author`], so the operator is asked once
-    /// rather than once per restart, and `intent resume --authorize` writes the
+    /// rather than once per restart, and `telos-runtime resume --authorize` writes the
     /// same row through [`record_resume_authorization`] when no daemon is open.
     ///
     /// Refused, with a reason and no row: a blank author, a claim this open
@@ -1093,7 +1093,7 @@ fn authorization_row(
 
 /// Record the author of one recovered claim in the record at `log_path`,
 /// WITHOUT opening a daemon and without touching a provider: the CLI route
-/// behind `intent resume --authorize <claim-id> --author <who>`.
+/// behind `telos-runtime resume --authorize <claim-id> --author <who>`.
 ///
 /// [`EventLog::open`] replays the record and requires a verified digest chain
 /// and a verifying claim set first, so a lost, diverged or double-claimed
@@ -1119,7 +1119,7 @@ pub fn record_resume_authorization(
     Ok(row)
 }
 
-/// Read-only status over a session log, WITHOUT opening it for append: `intent
+/// Read-only status over a session log, WITHOUT opening it for append: `telos-runtime
 /// daemon status|jobs` MUST NOT mutate the record (and so MUST NOT trigger
 /// restart recovery). Replays the log and folds the job table.
 pub fn read_status(log_path: &Path) -> anyhow::Result<DaemonStatus> {
@@ -1154,7 +1154,7 @@ pub fn read_status(log_path: &Path) -> anyhow::Result<DaemonStatus> {
     })
 }
 
-/// The folded job table from a log, read-only (for `intent daemon jobs`).
+/// The folded job table from a log, read-only (for `telos-runtime daemon jobs`).
 pub fn read_jobs(log_path: &Path) -> anyhow::Result<Vec<JobRecord>> {
     Ok(read_status(log_path)?.jobs)
 }

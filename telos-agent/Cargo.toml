@@ -18,7 +18,7 @@ telos-pure-core = { path = "../telos-pure-core" }
 telos-window = { path = "../telos-window" }
 toml = "0.9"
 # The one MCP client (stdio and Streamable HTTP transports), moved here from this crate. conduit-mcp serves the same
-# protocol core `intent-mcp` uses.
+# protocol core `telos-runtime-mcp` uses.
 conduit-mcp = { git = "https://github.com/webfold-ai/conduit", rev = "8637b755f0a12ecfbee2b5d6f2de1d271bf8f6db", package = "conduit-mcp", features = ["client"] }
 sha2 = "0.10"
 regex = "1"

@@ -61,7 +61,7 @@ impl FleetState {
 /// **A return is observed in two steps and this is the second.** The receipt
 /// path is written into the task's record by whoever observed the return —
 /// `intent_return`, which appends the durable `fleet_receipt` row
-/// (`bin/intent-mcp/return_tool.rs:136`) — and this function is what *checks*
+/// (`bin/telos-runtime-mcp/return_tool.rs:136`) — and this function is what *checks*
 /// it and makes the transition. A path that is empty, relative, absent from
 /// disk or unreadable is not a witness, and a task whose return carries no
 /// witness is left exactly as it was: no field written, no file touched.
@@ -77,7 +77,7 @@ impl FleetState {
 /// The empty case is reachable from a caller rather than from the file:
 /// `parse` refuses `receipt = ""` (`fleet.rs:862`) and `fold_ledger` accepts
 /// `Some("")` on a receipt row without complaint
-/// (`bin/intent-mcp/return_tool.rs:196-198`), so a return handed over the
+/// (`bin/telos-runtime-mcp/return_tool.rs:196-198`), so a return handed over the
 /// ledger's own representation can carry nothing. A turn that ends `complete`
 /// holding nothing is not a completion, and neither is a return holding no
 /// receipt.

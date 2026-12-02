@@ -1,7 +1,7 @@
 //! INTENT-THINK-W1-T2 — the inbound `intent_decide` surface, against the real
 //! process and a real socket.
 //!
-//! `intent-mcp` is reached here through `CARGO_BIN_EXE_intent-mcp`, exactly as
+//! `telos-runtime-mcp` is reached here through `CARGO_BIN_EXE_telos-runtime-mcp`, exactly as
 //! `tests/inbound_mcp.rs` reaches it, so the framing, the catalog, the flags and
 //! the exit statuses are exercised over a real pipe and a real child process.
 //! The service is reached over a real `TcpListener` on `127.0.0.1:0`, so the wire
@@ -44,7 +44,7 @@ use serde_json::{json, Value};
 
 /// The decision client under test, included from its own path rather than through
 /// the crate's `lib.rs`: the binary `#[path]`-includes it too
-/// (`telos-runtime/src/bin/intent-mcp.rs`), so this is the same inclusion
+/// (`telos-runtime/src/bin/telos-runtime-mcp/main.rs`), so this is the same inclusion
 /// `telos-runtime/src/budget.rs:71` takes of `toml_io.rs`.
 #[path = "../src/decide.rs"]
 mod decide;

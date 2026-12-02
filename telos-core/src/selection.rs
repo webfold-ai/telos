@@ -62,7 +62,7 @@
 //!
 //! A method-level row is keyed `AxisRecord::verdict` / `AxisEvidence::verdict`, not the bare
 //! name `verdict`, so the two same-named methods are two rows. The register rule and both of its
-//! implementations (`intent proof`, `crates/intent-cli/src/tooling/proof_register.rs`, and
+//! implementations (`telos-runtime proof`, `crates/intent-cli/src/tooling/proof_register.rs`, and
 //! `scripts/proof-register.py`) key an inherent-impl method that way and refuse a marker in any
 //! other position rather than leave it unregistered.
 //!

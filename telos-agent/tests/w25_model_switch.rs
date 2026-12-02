@@ -9,7 +9,7 @@
 //! - `ctrl_w25_admission_refuses_an_unknown_role` (T1 at the seam)
 //!
 //! T3's freeze is exercised through the real loop in `w25_eval_freeze.rs` and
-//! end-to-end through `intent run --suite` in
+//! end-to-end through `telos-runtime run --suite` in
 //! `crates/intent-cli/tests/w25_suite_freeze.rs` (the eval job is
 //! process-global, so those are separate, single-test binaries). This file
 //! never opens an eval job, so its policy-role switches run against clear

@@ -280,11 +280,11 @@ fn a_refused_claim_cannot_be_authorized() {
 
     for (claim_id, _) in &claims[..FIXTURE_ADMITTED] {
         second
-            .authorize_resume(claim_id, "owner:intent resume")
+            .authorize_resume(claim_id, "owner:telos-runtime resume")
             .expect("an admitted claim is authorizable");
     }
     let err = second
-        .authorize_resume(&claims[FIXTURE_ADMITTED].0, "owner:intent resume")
+        .authorize_resume(&claims[FIXTURE_ADMITTED].0, "owner:telos-runtime resume")
         .expect_err("a refused claim is not authorizable in this open");
     let text = format!("{err:#}");
     assert!(
@@ -313,7 +313,7 @@ fn the_excess_waits_for_a_later_open() {
     let mut second = open(&log, &d.0, 1_000);
     for (claim_id, _) in &claims[..FIXTURE_ADMITTED] {
         second
-            .authorize_resume(claim_id, "owner:intent resume")
+            .authorize_resume(claim_id, "owner:telos-runtime resume")
             .expect("authorize");
     }
 
@@ -350,7 +350,7 @@ fn the_excess_waits_for_a_later_open() {
     );
     for claim_id in proposal_ids(third.pending_resumes()) {
         third
-            .authorize_resume(&claim_id, "owner:intent resume")
+            .authorize_resume(&claim_id, "owner:telos-runtime resume")
             .expect("admitted in the later open");
     }
     let mut provider = Tripwire::with_texts(&["d", "e"]);

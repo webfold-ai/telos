@@ -2,7 +2,7 @@
 //!
 //! Each named `ctrl_w10_*` test is the acceptance target of one seeded removal
 //! in the `w10` group of `crates/intent-cli/src/tooling/control_catalog.json`,
-//! executed by `./target/debug/intent controls --root . --group w10`: the
+//! executed by `./target/debug/telos-runtime controls --root . --group w10`: the
 //! removal must redden the named test, and the restored tree must pass it. The
 //! fixtures are self-contained; the runner applies and restores each removal in
 //! a disposable shard copy and re-reads it byte-for-byte.

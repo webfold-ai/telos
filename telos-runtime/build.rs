@@ -61,7 +61,7 @@ fn main() -> std::io::Result<()> {
     let mut instrument = Vec::new();
     collect(
         &root,
-        &Path::new(&manifest).join("src/bin/intent/evaluation"),
+        &Path::new(&manifest).join("src/bin/telos-runtime/evaluation"),
         &mut instrument,
     )?;
     println!(

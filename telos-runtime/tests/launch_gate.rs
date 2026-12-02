@@ -6,7 +6,7 @@
 //! [`LaunchGate`] and the real [`launch_policy`]. The only substitution is the
 //! *reading* — a [`HostSampler`] over a fixture root, so the case states the
 //! capacity it means instead of inheriting the machine's. `crates/intent-cli`
-//! is a binary-only crate, so its `intent fleet tick` cannot be reached from a
+//! is a binary-only crate, so its `telos-runtime fleet tick` cannot be reached from a
 //! test at all; this is the layer below its argument parsing, and the gate code
 //! executed here is the gate code it runs.
 //!
