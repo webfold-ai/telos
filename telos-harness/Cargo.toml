@@ -8,6 +8,7 @@ description = "Keyed per-task harness: schema, constraint compiler, freshness, a
 
 [features]
 default = []
+worktrunk-backend = ["dep:worktrunk", "dep:tempfile"]
 native-workspace = ["dep:tree-sitter", "dep:tree-sitter-rust"]
 agentvfs-history = ["native-workspace", "dep:agentvfs", "dep:tokio"]
 
@@ -27,6 +28,8 @@ path = "tests/native_receipt.rs"
 required-features = ["agentvfs-history"]
 
 [dependencies]
+worktrunk = { git = "https://github.com/webfold-ai/worktrunk", rev = "fc86fa87b38ede79dd3f17ee986736432f503c09", default-features = false, optional = true }
+tempfile = { version = "3", optional = true }
 # Optional concrete receipt adapter; AgentVFS owns snapshot bytes and native
 # Lorelake/codeface history. This pin is the owner's tested item-139 delivery.
 agentvfs = { git = "https://github.com/webfold-ai/agentvfs", rev = "9c52ece202a89a0ec3f2072cd78dae8b58f2dc7c", default-features = false, features = ["native-history"], optional = true }
