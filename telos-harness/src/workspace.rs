@@ -15,10 +15,10 @@ use std::fs::{File, OpenOptions};
 use std::path::{Component, Path, PathBuf};
 
 pub mod index;
-#[cfg(feature = "plan-graph")]
-pub mod plan_graph;
 #[cfg(feature = "agentvfs-history")]
 pub mod native_receipt;
+#[cfg(feature = "plan-graph")]
+pub mod plan_graph;
 
 pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug)]
@@ -159,9 +159,13 @@ impl Coordinator {
             scope,
         })
     }
-    fn open_scoped_log(&self, name: &str) -> Result<(File, Log<FileWriter>)> {
+    fn scope_directory(&self) -> Result<PathBuf> {
         let identity = serde_json::to_vec(&self.scope).map_err(err)?;
-        let dir = self.dir.join(format!("{:x}", Sha256::digest(identity)));
+        Ok(self.dir.join(format!("{:x}", Sha256::digest(identity))))
+    }
+
+    fn open_scoped_log(&self, name: &str) -> Result<(File, Log<FileWriter>)> {
+        let dir = self.scope_directory()?;
         std::fs::create_dir_all(&dir).map_err(err)?;
         // Never remove/replace this lock inode, including during GC.
         let lock = OpenOptions::new()

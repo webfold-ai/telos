@@ -44,6 +44,7 @@ pub struct WorkState {
     pub failed_ms: Option<u64>,
     pub permanent_child_failure: bool,
     pub successor_generation: Option<u64>,
+    pub superseded: bool,
     pub approval: Option<super::edits::Approval>,
     pub order: u64,
     pub heartbeat_ms: Option<u64>,

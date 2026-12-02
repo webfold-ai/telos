@@ -105,6 +105,26 @@ pub(super) fn validate_dependencies(tasks: &Tasks) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn ensure_editable(tasks: &Tasks, id: &String) -> Result<()> {
+    let task = find(tasks, id)?;
+    if task.completed || task.owner.is_some() {
+        return Err(err("cannot edit an assigned or completed task"));
+    }
+    for (_, task) in tasks.iter() {
+        if task.owner.is_none() || task.completed {
+            continue;
+        }
+        let mut parent = task.parent.as_ref();
+        while let Some(ancestor) = parent {
+            if ancestor == id {
+                return Err(err("cannot edit an ancestor of an assigned task"));
+            }
+            parent = find(tasks, ancestor)?.parent.as_ref();
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn edit(
     tasks: &mut Tasks,
     id: String,
@@ -114,25 +134,8 @@ pub(super) fn edit(
     if authority != PlanAuthority::Editor {
         return Err(err("plan edit authority required"));
     }
+    ensure_editable(tasks, &id)?;
     let mut updated = find(tasks, &id)?.clone();
-    if updated.completed || updated.owner.is_some() {
-        return Err(err("cannot edit an assigned or completed task"));
-    }
-    for (_, task) in tasks.iter() {
-        if task.owner.is_none()
-            || task.completed
-            || !matches!(task.work.phase, Phase::Open | Phase::Running)
-        {
-            continue;
-        }
-        let mut parent = task.parent.as_ref();
-        while let Some(ancestor) = parent {
-            if ancestor == &id {
-                return Err(err("cannot edit an ancestor of an assigned task"));
-            }
-            parent = find(tasks, ancestor)?.parent.as_ref();
-        }
-    }
     if let Some(title) = patch.title {
         if title.trim().is_empty() {
             return Err(err("task title is required"));

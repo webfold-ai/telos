@@ -1,0 +1,290 @@
+use super::adaptations;
+use super::lifecycle::Phase;
+use super::{err, find, view, Actor, Change, Coordinator, Result, TaskSpec, Tasks};
+use serde::{Deserialize, Serialize};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
+use std::io::ErrorKind;
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum GraphQuery {
+    CriticalPath,
+    Bottlenecks {
+        limit: usize,
+    },
+    WhatUnlocks {
+        id: String,
+    },
+    Ahead {
+        limit: usize,
+    },
+    PreviewCancel {
+        id: String,
+    },
+    PreviewInsert {
+        after: String,
+        before: Option<String>,
+        title: String,
+    },
+}
+
+#[derive(Debug, Serialize)]
+pub struct Bottleneck {
+    id: String,
+    downstream: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct StateDiff {
+    id: String,
+    before: Option<&'static str>,
+    after: &'static str,
+    blocked_by: BTreeSet<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum GraphView {
+    CriticalPath { path: Vec<String> },
+    Bottlenecks { tasks: Vec<Bottleneck> },
+    WhatUnlocks { tasks: Vec<String> },
+    Ahead { tasks: Vec<String> },
+    Preview { changes: Vec<StateDiff> },
+}
+
+fn checked_limit(limit: usize) -> Result<usize> {
+    if (1..=100).contains(&limit) {
+        Ok(limit)
+    } else {
+        Err(err("graph limit must be between 1 and 100"))
+    }
+}
+
+fn outstanding(tasks: &Tasks, id: &String) -> Result<BTreeSet<String>> {
+    Ok(view(tasks, id)?.blocked_by)
+}
+
+fn open_nodes(tasks: &Tasks) -> BTreeSet<String> {
+    tasks
+        .iter()
+        .filter(|(_, task)| !task.completed && task.work.phase != Phase::Cancelled)
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
+fn critical_path(tasks: &Tasks, nodes: &BTreeSet<String>) -> Result<Vec<String>> {
+    let mut counts = BTreeMap::new();
+    let mut forward = BTreeMap::<String, Vec<String>>::new();
+    let mut ready = BTreeSet::new();
+    for id in nodes {
+        let deps = outstanding(tasks, id)?;
+        let incoming = deps.intersection(nodes).count();
+        counts.insert(id.clone(), incoming);
+        if incoming == 0 {
+            ready.insert(id.clone());
+        }
+        for dep in deps.intersection(nodes) {
+            forward.entry(dep.clone()).or_default().push(id.clone());
+        }
+    }
+    let mut best = None;
+    let mut lengths = BTreeMap::<String, (usize, Option<String>)>::new();
+    while let Some(id) = ready.pop_first() {
+        let len = lengths.entry(id.clone()).or_insert((1, None)).0;
+        if best.as_ref().is_none_or(|(_, prior)| len > *prior) {
+            best = Some((id.clone(), len));
+        }
+        for child in forward.get(&id).into_iter().flatten() {
+            let candidate = lengths.entry(child.clone()).or_insert((0, None));
+            if len + 1 > candidate.0 {
+                *candidate = (len + 1, Some(id.clone()));
+            }
+            let count = counts.get_mut(child).expect("indexed task");
+            *count -= 1;
+            if *count == 0 {
+                ready.insert(child.clone());
+            }
+        }
+    }
+    let mut path = Vec::new();
+    let mut current = best.map(|(id, _)| id);
+    while let Some(id) = current {
+        current = lengths[&id].1.clone();
+        path.push(id);
+    }
+    path.reverse();
+    Ok(path)
+}
+
+fn ahead(tasks: &Tasks, nodes: &BTreeSet<String>, limit: usize) -> Result<Vec<String>> {
+    let mut ranked = Vec::new();
+    let mut remaining = BTreeMap::new();
+    for id in nodes {
+        let task = find(tasks, id)?;
+        if task.owner.is_none() && task.work.phase == Phase::Open {
+            remaining.insert(id.clone(), outstanding(tasks, id)?);
+            ranked.push((Reverse(task.spec.priority), task.work.order, id));
+        }
+    }
+    ranked.sort();
+    let mut output = Vec::new();
+    while output.len() < limit {
+        let Some((_, _, id)) = ranked
+            .iter()
+            .find(|(_, _, id)| remaining.get(*id).is_some_and(BTreeSet::is_empty))
+        else {
+            break;
+        };
+        remaining.remove(*id);
+        for deps in remaining.values_mut() {
+            deps.remove(*id);
+        }
+        output.push((*id).clone());
+    }
+    Ok(output)
+}
+
+fn states(tasks: &Tasks) -> Result<BTreeMap<String, (&'static str, BTreeSet<String>)>> {
+    tasks
+        .iter()
+        .map(|(id, _)| {
+            let view = view(tasks, id)?;
+            Ok((id.clone(), (view.state, view.blocked_by)))
+        })
+        .collect()
+}
+
+fn preview(mut tasks: Tasks, actor: &Actor, query: GraphQuery) -> Result<GraphView> {
+    let before = states(&tasks)?;
+    match query {
+        GraphQuery::PreviewCancel { id } => {
+            let mut task = find(&tasks, &id)?.clone();
+            if task.completed {
+                return Err(err("task is complete"));
+            }
+            task.work.phase = Phase::Cancelled;
+            tasks.insert(id, task);
+        }
+        GraphQuery::PreviewInsert {
+            after,
+            before,
+            title,
+        } => {
+            let mut index = 0;
+            let id = loop {
+                let candidate = format!("@preview:{index}");
+                if tasks.get(&candidate).is_none() {
+                    break candidate;
+                }
+                index += 1;
+            };
+            let task = TaskSpec {
+                id,
+                title,
+                depends_on: vec![],
+                priority: 0,
+                kind: None,
+                tags: vec![],
+                recovery: Default::default(),
+                dependencies: vec![],
+                requires_approval: false,
+            };
+            adaptations::insert(&mut tasks, actor, after, before, task)?;
+        }
+        _ => unreachable!("only preview queries reach this path"),
+    }
+    let mut changes = Vec::new();
+    for (id, (after, blocked_by)) in states(&tasks)? {
+        let previous = before.get(&id);
+        if !previous.is_some_and(|(state, blockers)| *state == after && blockers == &blocked_by) {
+            changes.push(StateDiff {
+                id,
+                before: previous.map(|(state, _)| *state),
+                after,
+                blocked_by,
+            });
+        }
+    }
+    Ok(GraphView::Preview { changes })
+}
+
+impl Coordinator {
+    /// Load a consistent graph using read-only file handles. Missing scopes are
+    /// empty. This path does not run maintenance, recovery or log initialization.
+    fn plan_snapshot(&self) -> Result<Tasks> {
+        let dir = self.scope_directory()?;
+        let mut tasks = Tasks::new();
+        let lock = match File::open(dir.join("writer.lock")) {
+            Ok(lock) => lock,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(tasks),
+            Err(e) => return Err(err(e)),
+        };
+        lock.lock_shared().map_err(err)?;
+        let mut reader =
+            match iotadb_log::reader::open_chunked_reader(&dir.join("plan-graph-v1.log")) {
+                Ok(reader) => reader,
+                Err(e) if e.kind() == ErrorKind::NotFound => return Ok(tasks),
+                Err(e) => return Err(err(e)),
+            };
+        while let Some(row) = reader
+            .next_frame()
+            .map_err(|e| err(format!("corrupt plan graph log: {e:?}")))?
+        {
+            let mut change: Change =
+                wirefold::serde_bridge::from_msgpack(&row.payload).map_err(err)?;
+            self.apply_plan_frame(&mut tasks, &mut change)?;
+        }
+        Ok(tasks)
+    }
+
+    pub fn query_plan(&self, actor: &Actor, query: GraphQuery) -> Result<GraphView> {
+        super::validate_actor(actor)?;
+        let tasks = self.plan_snapshot()?;
+        let nodes = open_nodes(&tasks);
+        match query {
+            GraphQuery::CriticalPath => Ok(GraphView::CriticalPath {
+                path: critical_path(&tasks, &nodes)?,
+            }),
+            GraphQuery::Bottlenecks { limit } => {
+                let limit = checked_limit(limit)?;
+                let mut downstream = BTreeMap::<String, usize>::new();
+                for id in &nodes {
+                    for dep in outstanding(&tasks, id)?.intersection(&nodes) {
+                        *downstream.entry(dep.clone()).or_default() += 1;
+                    }
+                }
+                let mut tasks: Vec<_> = downstream
+                    .into_iter()
+                    .map(|(id, downstream)| Bottleneck { id, downstream })
+                    .collect();
+                tasks.sort_by(|a, b| {
+                    b.downstream
+                        .cmp(&a.downstream)
+                        .then_with(|| a.id.cmp(&b.id))
+                });
+                tasks.truncate(limit);
+                Ok(GraphView::Bottlenecks { tasks })
+            }
+            GraphQuery::WhatUnlocks { id } => {
+                find(&tasks, &id)?;
+                let mut unlocked = Vec::new();
+                for node in &nodes {
+                    let current = view(&tasks, node)?;
+                    if current.state == "blocked"
+                        && current.blocked_by.len() == 1
+                        && current.blocked_by.contains(&id)
+                    {
+                        unlocked.push(node.clone());
+                    }
+                }
+                Ok(GraphView::WhatUnlocks { tasks: unlocked })
+            }
+            GraphQuery::Ahead { limit } => Ok(GraphView::Ahead {
+                tasks: ahead(&tasks, &nodes, checked_limit(limit)?)?,
+            }),
+            query => preview(tasks, actor, query),
+        }
+    }
+}

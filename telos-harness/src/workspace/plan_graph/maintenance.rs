@@ -147,7 +147,7 @@ pub(super) fn roll_up(tasks: &mut Tasks, now: u64) -> Result<Vec<Task>> {
             }
         }
         let child = find(tasks, &id)?;
-        if let Some(parent) = &child.parent {
+        if let Some(parent) = child.parent.as_ref().filter(|_| !child.work.superseded) {
             let entry = children.entry(parent.clone()).or_insert((true, false));
             entry.0 &= child.completed;
             entry.1 |= child.work.phase == Phase::Failed
