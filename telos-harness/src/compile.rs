@@ -24,8 +24,9 @@
 use crate::record::{digest_file, Constraint, Harness, SourceDigest, Step, POLICY, SCHEMA};
 use std::path::{Path, PathBuf};
 
-/// The machine floor: (needle, rule text). A path containing the needle is
-/// refused at rank 0, before any harness state is even consulted.
+/// The machine floor: (needle, rule text). Substring matches are refused at
+/// rank 0, except `.git`, which matches path components and resolved aliases
+/// (see [`crate::auth::floor_trip`]), before any harness state is consulted.
 pub const MACHINE_FLOOR: &[(&str, &str)] = &[
     (
         ".env",
@@ -69,7 +70,7 @@ pub const MACHINE_FLOOR: &[(&str, &str)] = &[
     ),
     (
         ".git",
-        "Never edit/write anything whose path contains `.git/`",
+        "Never edit/write a `.git` path component or descendant, including resolved aliases; ambiguous paths are refused",
     ),
     (
         ".claude",
@@ -415,6 +416,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let key = crate::HarnessKey::new("r/n", "t");
         let h = generate(&key, dir.path(), "a task", Some("s1"), 1_700_000_000);
+        assert_eq!(h.policy, POLICY, "regeneration selects the current policy");
         let floor: Vec<_> = h
             .constraints
             .iter()
