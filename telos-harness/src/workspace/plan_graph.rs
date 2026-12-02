@@ -37,6 +37,9 @@ pub enum PlanCommand {
         parent: String,
         children: Vec<TaskSpec>,
     },
+    Adapt {
+        adaptation: Adaptation,
+    },
     Edit {
         id: String,
         patch: TaskPatch,
@@ -201,6 +204,10 @@ struct Change {
     selection: Option<Selection>,
 }
 
+mod adaptations;
+pub use adaptations::Adaptation;
+mod projection;
+pub use projection::{GraphQuery, GraphView};
 mod edits;
 pub use edits::{Approval, Dependency, DependencyKind, PlanAuthority, TaskPatch};
 mod lifecycle;
@@ -350,26 +357,8 @@ impl Coordinator {
         for row in log.read_from(0) {
             let row = row.map_err(|e| err(format!("corrupt plan graph log: {e:?}")))?;
             let change: Change = wirefold::serde_bridge::from_msgpack(&row.payload).map_err(err)?;
-            if !(1..=4).contains(&change.schema) || change.scope != self.scope {
-                return Err(err("plan scope or schema mismatch"));
-            }
-            for mut t in change.tasks {
-                if change.schema == 1 {
-                    t.work.order = tasks
-                        .get(&t.spec.id)
-                        .map_or(tasks.len() as u64, |old| old.work.order);
-                }
-                if change.schema < 3 {
-                    let prior = tasks.get(&t.spec.id);
-                    let generation = prior.map_or(0, |p| p.work.generation);
-                    let new_owner = t.owner.is_some()
-                        && prior.and_then(|p| p.owner.as_ref()) != t.owner.as_ref();
-                    t.work.generation = generation
-                        .checked_add(u64::from(new_owner))
-                        .ok_or_else(|| err("claim generation exhausted"))?;
-                }
-                tasks.insert(t.spec.id.clone(), t);
-            }
+            let mut change = change;
+            self.apply_plan_frame(&mut tasks, &mut change)?;
             if let (Some(wanted), Some(saved)) = (&selection, change.selection) {
                 if wanted.actor == saved.actor && wanted.request_id == saved.request_id {
                     if wanted.filter != saved.filter || wanted.start != saved.start {
@@ -416,6 +405,9 @@ impl Coordinator {
             PlanCommand::Decompose { parent, children } => {
                 add_tasks(&mut tasks, Some(parent), children, actor)?
             }
+            PlanCommand::Adapt { adaptation } => {
+                adaptations::apply(&mut tasks, actor, adaptation, authority)?
+            }
             PlanCommand::Edit { id, patch } => edits::edit(&mut tasks, id, patch, authority)?,
             PlanCommand::Approve { id, generation } => {
                 edits::approve(&tasks, actor, id, generation, authority)?
@@ -438,6 +430,30 @@ impl Coordinator {
         }
         Ok(result)
     }
+    fn apply_plan_frame(&self, tasks: &mut Tasks, change: &mut Change) -> Result<()> {
+        if !(1..=5).contains(&change.schema) || change.scope != self.scope {
+            return Err(err("plan scope or schema mismatch"));
+        }
+        for mut t in change.tasks.drain(..) {
+            if change.schema == 1 {
+                t.work.order = tasks
+                    .get(&t.spec.id)
+                    .map_or(tasks.len() as u64, |old| old.work.order);
+            }
+            if change.schema < 3 {
+                let prior = tasks.get(&t.spec.id);
+                let generation = prior.map_or(0, |p| p.work.generation);
+                let new_owner =
+                    t.owner.is_some() && prior.and_then(|p| p.owner.as_ref()) != t.owner.as_ref();
+                t.work.generation = generation
+                    .checked_add(u64::from(new_owner))
+                    .ok_or_else(|| err("claim generation exhausted"))?;
+            }
+            tasks.insert(t.spec.id.clone(), t);
+        }
+        Ok(())
+    }
+
     fn append_plan(
         &self,
         log: &mut iotadb_log::Log<iotadb_log::FileWriter>,
@@ -445,7 +461,7 @@ impl Coordinator {
         selection: Option<Selection>,
     ) -> Result<()> {
         let record = Change {
-            schema: 4,
+            schema: 5,
             scope: self.scope.clone(),
             tasks: changes,
             selection,
