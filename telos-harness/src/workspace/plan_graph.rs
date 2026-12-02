@@ -4,7 +4,7 @@
 use super::{err, validate_actor, Actor, Coordinator, Result, Scope};
 use apeiron::map::hashtrinity::Table;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -21,6 +21,10 @@ pub struct TaskSpec {
     pub tags: Vec<String>,
     #[serde(default)]
     pub recovery: RecoveryPolicy,
+    #[serde(default)]
+    pub dependencies: Vec<Dependency>,
+    #[serde(default)]
+    pub requires_approval: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -32,6 +36,14 @@ pub enum PlanCommand {
     Decompose {
         parent: String,
         children: Vec<TaskSpec>,
+    },
+    Edit {
+        id: String,
+        patch: TaskPatch,
+    },
+    Approve {
+        id: String,
+        generation: u64,
     },
     Claim {
         id: String,
@@ -189,6 +201,8 @@ struct Change {
     selection: Option<Selection>,
 }
 
+mod edits;
+pub use edits::{Approval, Dependency, DependencyKind, PlanAuthority, TaskPatch};
 mod lifecycle;
 mod maintenance;
 pub use lifecycle::{ReadyFilter, WorkState};
@@ -211,7 +225,7 @@ fn view(tasks: &Tasks, id: &String) -> Result<TaskView> {
         if !seen.insert(&node.spec.id) {
             return Err(err("cycle in plan ancestry"));
         }
-        for dependency in &node.spec.depends_on {
+        for dependency in node.spec.blocking_dependencies() {
             if !find(tasks, dependency)?.completed {
                 blocked_by.insert(dependency.clone());
             }
@@ -265,6 +279,8 @@ fn add_tasks(
             ));
         }
         spec.recovery.validate()?;
+        spec.dependencies.sort();
+        spec.dependencies.dedup();
         spec.tags.sort();
         spec.tags.dedup();
         spec.depends_on.sort();
@@ -295,40 +311,8 @@ fn add_tasks(
         tasks.insert(task.spec.id.clone(), task.clone());
         changes.push(task);
     }
-    // Existing dependencies and parents are immutable. A newly introduced
-    // cycle must therefore involve the proposed batch. Kahn's algorithm also
-    // allows forward references between siblings without relying on input order.
-    let new_ids: BTreeSet<_> = changes.iter().map(|t| &t.spec.id).collect();
-    let mut unsatisfied = BTreeMap::new();
-    let mut dependent = BTreeMap::<&String, Vec<&String>>::new();
-    let mut ready = Vec::new();
-    for t in &changes {
-        let mut count = 0;
-        for dep in &t.spec.depends_on {
-            find(tasks, dep)?;
-            if new_ids.contains(dep) {
-                count += 1;
-                dependent.entry(dep).or_default().push(&t.spec.id);
-            }
-        }
-        unsatisfied.insert(&t.spec.id, count);
-        if count == 0 {
-            ready.push(&t.spec.id);
-        }
-    }
-    let mut visited = 0;
-    while let Some(id) = ready.pop() {
-        visited += 1;
-        for next in dependent.get(id).into_iter().flatten() {
-            let count = unsatisfied.get_mut(next).expect("batch dependency");
-            *count -= 1;
-            if *count == 0 {
-                ready.push(next);
-            }
-        }
-    }
-    if visited != changes.len() {
-        return Err(err("cycle in task dependencies"));
+    if !changes.is_empty() {
+        edits::validate_dependencies(tasks)?;
     }
     Ok((ids, changes))
 }
@@ -336,11 +320,25 @@ fn add_tasks(
 impl Coordinator {
     /// Apply an authorized local caller's operation and return the affected tasks.
     pub fn plan_tasks(&self, actor: &Actor, op: PlanCommand) -> Result<Vec<TaskView>> {
-        validate_actor(actor)?;
-        self.run_plan(Some((actor, op)))
+        self.plan_tasks_with_authority(actor, op, PlanAuthority::Agent)
     }
 
-    fn run_plan(&self, request: Option<(&Actor, PlanCommand)>) -> Result<Vec<TaskView>> {
+    /// The service must derive authority from the authenticated caller.
+    pub fn plan_tasks_with_authority(
+        &self,
+        actor: &Actor,
+        op: PlanCommand,
+        authority: PlanAuthority,
+    ) -> Result<Vec<TaskView>> {
+        validate_actor(actor)?;
+        self.run_plan(Some((actor, op)), authority)
+    }
+
+    fn run_plan(
+        &self,
+        request: Option<(&Actor, PlanCommand)>,
+        authority: PlanAuthority,
+    ) -> Result<Vec<TaskView>> {
         let (_lock, mut log) = self.open_scoped_log("plan-graph-v1.log")?;
         let mut tasks = Tasks::new();
         let mut selection = request
@@ -352,7 +350,7 @@ impl Coordinator {
         for row in log.read_from(0) {
             let row = row.map_err(|e| err(format!("corrupt plan graph log: {e:?}")))?;
             let change: Change = wirefold::serde_bridge::from_msgpack(&row.payload).map_err(err)?;
-            if !(1..=3).contains(&change.schema) || change.scope != self.scope {
+            if !(1..=4).contains(&change.schema) || change.scope != self.scope {
                 return Err(err("plan scope or schema mismatch"));
             }
             for mut t in change.tasks {
@@ -418,6 +416,10 @@ impl Coordinator {
             PlanCommand::Decompose { parent, children } => {
                 add_tasks(&mut tasks, Some(parent), children, actor)?
             }
+            PlanCommand::Edit { id, patch } => edits::edit(&mut tasks, id, patch, authority)?,
+            PlanCommand::Approve { id, generation } => {
+                edits::approve(&tasks, actor, id, generation, authority)?
+            }
             command => lifecycle::apply(&mut tasks, actor, command, now)?,
         };
         for task in &changes {
@@ -443,7 +445,7 @@ impl Coordinator {
         selection: Option<Selection>,
     ) -> Result<()> {
         let record = Change {
-            schema: 3,
+            schema: 4,
             scope: self.scope.clone(),
             tasks: changes,
             selection,
@@ -459,6 +461,47 @@ impl Coordinator {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn older_failed_task_without_retry_policy_reopens_for_explicit_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let scope = Scope {
+            tenant: "team".into(),
+            repo: "repo".into(),
+        };
+        let actor = Actor {
+            task: "work".into(),
+            agent: "alice".into(),
+        };
+        let coordinator = Coordinator::new(dir.path(), scope.clone()).unwrap();
+        {
+            let (_lock, mut log) = coordinator.open_scoped_log("plan-graph-v1.log").unwrap();
+            let old = json!({"schema":2,"scope":scope,"tasks":[{
+                "spec":{"id":"old","title":"old","depends_on":[]},
+                "parent":null,"owner":actor,"completed":false,
+                "work":{"phase":"failed","failure":"old fixture","retries":0,"order":0}
+            }]});
+            log.append(&wirefold::serde_bridge::to_msgpack(&old).unwrap())
+                .unwrap();
+            log.sync().unwrap();
+        }
+        Coordinator::maintain_plan_graphs(dir.path()).unwrap();
+        let query = PlanCommand::Get { id: "old".into() };
+        let prior = coordinator.plan_tasks(&actor, query).unwrap();
+        assert_eq!(prior[0].state, "failed");
+        assert_eq!(prior[0].task.spec.recovery.max_retries, None);
+        let resumed = coordinator
+            .plan_tasks(
+                &actor,
+                PlanCommand::Retry {
+                    id: "old".into(),
+                    generation: Some(1),
+                },
+            )
+            .unwrap();
+        assert_eq!(resumed[0].state, "ready");
+        assert_eq!(resumed[0].task.work.retries, 1);
+    }
 
     #[test]
     fn opens_original_wirefold_schema_and_preserves_creation_order() {

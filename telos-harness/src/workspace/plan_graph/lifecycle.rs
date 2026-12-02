@@ -44,6 +44,7 @@ pub struct WorkState {
     pub failed_ms: Option<u64>,
     pub permanent_child_failure: bool,
     pub successor_generation: Option<u64>,
+    pub approval: Option<super::edits::Approval>,
     pub order: u64,
     pub heartbeat_ms: Option<u64>,
     pub progress: Option<u8>,
@@ -84,6 +85,7 @@ pub(super) fn now_ms() -> Result<u64> {
     u64::try_from(time.as_millis()).map_err(err)
 }
 fn assign(task: &mut Task, actor: &Actor, start: bool, now: u64) -> Result<()> {
+    task.work.approval = None;
     task.work.generation = task
         .work
         .generation
@@ -179,6 +181,9 @@ fn complete(
         return Ok((ids, vec![]));
     }
     active(&task)?;
+    if !super::edits::can_complete(&task) {
+        return Err(err("approval required for this claim"));
+    }
     task.completed = true;
     task.work.phase = Phase::Open;
     tasks.insert(id, task.clone());

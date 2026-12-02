@@ -130,7 +130,7 @@ pub(super) fn roll_up(tasks: &mut Tasks, now: u64) -> Result<Vec<Task>> {
         if let Some((all_done, permanent)) = children.remove(&id) {
             if !current.completed
                 && matches!(current.work.phase, Phase::Open | Phase::Running)
-                && (all_done || permanent)
+                && ((all_done && super::edits::can_complete(current)) || permanent)
             {
                 let mut updated = current.clone();
                 if permanent {
@@ -211,7 +211,7 @@ impl Coordinator {
             return Err(err("plan scope or schema mismatch"));
         }
         drop(lock);
-        Self::new(root, first.scope)?.run_plan(None)?;
+        Self::new(root, first.scope)?.run_plan(None, super::PlanAuthority::Agent)?;
         Ok(())
     }
 }
@@ -236,6 +236,8 @@ mod tests {
                     priority: 0,
                     kind: None,
                     tags: vec![],
+                    dependencies: vec![],
+                    requires_approval: false,
                     recovery: RecoveryPolicy {
                         max_retries: Some(2),
                         retry_delay_ms: 10,
