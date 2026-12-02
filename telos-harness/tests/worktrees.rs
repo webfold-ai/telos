@@ -1,0 +1,106 @@
+#![cfg(feature = "worktrunk-backend")]
+use std::path::Path;
+use std::process::Command;
+use telos_harness::{
+    compile, repo_identity, worktrees::Worktrunk, HarnessKey, HarnessStore, KeyedLogStore,
+};
+
+fn git(repo: &Path, args: &[&str]) {
+    assert!(Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(args)
+        .status()
+        .unwrap()
+        .success());
+}
+
+#[test]
+fn worktree_request() {
+    let Some(root) = std::env::var_os("TELOS_WORKTREE_TEST_ROOT") else {
+        return;
+    };
+    let root = Path::new(&root);
+    let wt = Worktrunk::from_env();
+    let repo = root.to_str().unwrap();
+    match std::env::var("TELOS_WORKTREE_TEST_CASE").unwrap().as_str() {
+        "denied" => assert!(wt.create(repo, "topic").unwrap_err().contains("no-harness")),
+        "allowed" => {
+            let restricted = Worktrunk {
+                roots: vec![root.to_path_buf()],
+                ..Worktrunk::from_env()
+            };
+            assert!(restricted
+                .create(repo, "outside")
+                .unwrap_err()
+                .contains("outside configured roots"));
+            let created = wt.create(repo, "topic").unwrap();
+            assert!(restricted
+                .remove(repo, "topic")
+                .unwrap_err()
+                .contains("outside configured roots"));
+            let rows = created["items"].as_array().unwrap();
+            let entry = rows.iter().find(|row| row["branch"] == "topic").unwrap();
+            let path = entry["worktree"]["path"].as_str().unwrap();
+            std::fs::write(Path::new(path).join("governed"), b"approved edit").unwrap();
+            git(Path::new(path), &["add", "governed"]);
+            git(Path::new(path), &["commit", "-qm", "approved edit"]);
+            wt.merge(path, "main").unwrap();
+            assert_eq!(
+                std::fs::read(root.join("governed")).unwrap(),
+                b"approved edit"
+            );
+            wt.create(repo, "discard").unwrap();
+            wt.remove(repo, "discard").unwrap();
+            let after = wt.list(repo).unwrap();
+            assert!(!after["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["branch"] == "discard"));
+        }
+        _ => panic!("unknown case"),
+    }
+}
+
+#[test]
+fn host_task_gates_worktree_mutation() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().join("repo");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "-q", "-b", "main"]);
+    git(&root, &["config", "user.name", "Workspace test"]);
+    git(&root, &["config", "user.email", "test@example.invalid"]);
+    git(&root, &["config", "commit.gpgsign", "false"]);
+    git(&root, &["commit", "--allow-empty", "-qm", "initial"]);
+    let store = fixture.path().join("state");
+    let invoke = |case: &str, bin: &std::ffi::OsStr| {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "worktree_request", "--nocapture"])
+            .env("TELOS_WORKTREE_TEST_CASE", case)
+            .env("TELOS_WORKTREE_TEST_ROOT", &root)
+            .env("HOME", fixture.path())
+            .env("TELOS_HARNESS_DIR", &store)
+            .env("TELOS_TASK_ID", "task-139")
+            .env("CONDUIT_WORKTREE_ROOTS", fixture.path())
+            .env("WT_BIN", bin)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    // This control must refuse before spawning even when Worktrunk is absent.
+    invoke("denied", fixture.path().join("absent-binary").as_os_str());
+    if let Some(bin) = std::env::var_os("WT_BIN") {
+        let key = HarnessKey::new(repo_identity(&root), "task-139");
+        let harness = compile::generate(&key, &root, "worktree lifecycle", None, 1);
+        KeyedLogStore::new(store.clone())
+            .put_harness(&key, &harness)
+            .unwrap();
+        invoke("allowed", &bin);
+    }
+}
