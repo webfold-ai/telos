@@ -6,14 +6,25 @@ pub mod brush_compat;
 #[cfg(feature = "bash")]
 pub mod shell;
 
-use anyhow::Result;
-use async_trait::async_trait;
-use bytes::Bytes;
+use std::{future::Future, io};
 
-#[async_trait]
+/// Resource and identity decisions stay with the host. The engine only moves its
+/// buffers between stages. No command has an implicit host-process fallback.
 pub trait PipelineHost: Sync {
-    async fn command(&self, name: &str, args: &[String], stdin: Bytes) -> Result<Bytes>;
-    async fn redirect(&self, path: &str, bytes: Bytes) -> Result<()>;
+    type Buffer: Default + Send;
+    type Error: From<io::Error> + From<ShellDenied>;
+
+    fn command(
+        &self,
+        name: &str,
+        args: &[String],
+        stdin: Self::Buffer,
+    ) -> impl Future<Output = Result<Self::Buffer, Self::Error>> + Send;
+    fn redirect(
+        &self,
+        path: &str,
+        bytes: Self::Buffer,
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send;
 }
 
 struct Stage {
@@ -23,11 +34,11 @@ struct Stage {
 
 /// With an explicit grant list, redirects are denied and every command needs a grant.
 /// Without a list, only the host's registered commands and filesystem are reachable.
-pub async fn run_pipeline(
-    host: &impl PipelineHost,
+pub async fn run_pipeline<H: PipelineHost>(
+    host: &H,
     command: &str,
     grants: Option<&[String]>,
-) -> Result<(Bytes, Option<String>)> {
+) -> Result<(H::Buffer, Option<String>), H::Error> {
     let (stages, redirect) = parse(command)?;
     if let Some(allowed) = grants {
         if redirect.is_some() {
@@ -39,13 +50,13 @@ pub async fn run_pipeline(
             }
         }
     }
-    let mut stdout = Bytes::new();
+    let mut stdout = H::Buffer::default();
     for stage in stages {
         stdout = host.command(&stage.name, &stage.args, stdout).await?;
     }
     if let Some(path) = redirect.as_deref() {
         host.redirect(path, stdout).await?;
-        stdout = Bytes::new();
+        stdout = H::Buffer::default();
     }
     Ok((stdout, redirect))
 }
@@ -68,7 +79,7 @@ enum Token {
     Redirect,
 }
 
-fn parse(cmdline: &str) -> Result<(Vec<Stage>, Option<String>)> {
+fn parse(cmdline: &str) -> io::Result<(Vec<Stage>, Option<String>)> {
     let mut tokens = tokenize(cmdline)?;
     let redirect = match tokens.as_slice() {
         [.., Token::Redirect, Token::Word(p)] if !p.is_empty() => Some(p.clone()),
@@ -81,22 +92,22 @@ fn parse(cmdline: &str) -> Result<(Vec<Stage>, Option<String>)> {
     for piece in tokens.split(|t| *t == Token::Pipe) {
         let (name, args) = piece
             .split_first()
-            .ok_or_else(|| anyhow::anyhow!("agentvfs: empty pipeline stage"))?;
+            .ok_or_else(|| syntax_error("agentvfs: empty pipeline stage"))?;
         let word = |t: &Token| match t {
             Token::Word(s) => Ok(s.clone()),
-            _ => {
-                anyhow::bail!("agentvfs: expected a word; only one trailing redirect is supported")
-            }
+            _ => Err(syntax_error(
+                "agentvfs: expected a word; only one trailing redirect is supported",
+            )),
         };
         stages.push(Stage {
             name: word(name)?,
-            args: args.iter().map(word).collect::<Result<_>>()?,
+            args: args.iter().map(word).collect::<io::Result<_>>()?,
         });
     }
     Ok((stages, redirect))
 }
 
-fn tokenize(s: &str) -> Result<Vec<Token>> {
+fn tokenize(s: &str) -> io::Result<Vec<Token>> {
     let mut tokens = Vec::new();
     let mut cur = String::new();
     let mut quote: Option<char> = None;
@@ -126,9 +137,18 @@ fn tokenize(s: &str) -> Result<Vec<Token>> {
             }
         }
     }
-    anyhow::ensure!(quote.is_none(), "agentvfs: unterminated quote");
+    if quote.is_some() {
+        return Err(syntax_error("agentvfs: unterminated quote"));
+    }
     if started {
         tokens.push(Token::Word(cur));
     }
     Ok(tokens)
 }
+
+fn syntax_error(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+
+#[cfg(test)]
+mod tests;

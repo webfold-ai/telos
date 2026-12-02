@@ -13,6 +13,8 @@ description = "Restricted host-dispatched pipelines and opt-in stateful Bash ses
 [features]
 default = []
 bash = [
+    "dep:anyhow",
+    "dep:bytes",
     "dep:pi-shell",
     "dep:pi-builtins",
     "dep:pi-vfs",
@@ -29,7 +31,6 @@ bash = [
 ]
 
 [dependencies]
-async-trait = "0.1"
 # The brush-free half. Everything the substrate actually consumes — process
 # control, output decoding, cancellation, the rtk-derived minimizer — lives
 # here and compiles without brush.
@@ -51,8 +52,8 @@ pi-vfs = { optional = true, git = "https://github.com/webfold-ai/peregrine-harne
 brush-core = { optional = true, version = "0.2.16" }
 brush-parser = { optional = true, version = "0.2.20" }
 
-anyhow = "1"
-bytes = "1"
+anyhow = { optional = true, version = "1" }
+bytes = { optional = true, version = "1" }
 flume = { optional = true, version = "0.11" }
 serde = { optional = true, version = "1", features = ["derive"] }
 serde_json = { optional = true, version = "1" }
