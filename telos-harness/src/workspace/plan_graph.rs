@@ -209,6 +209,7 @@ struct Change {
 
 mod adaptations;
 pub mod context;
+pub mod events;
 pub use adaptations::Adaptation;
 mod projection;
 pub mod projects;
