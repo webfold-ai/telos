@@ -1,6 +1,11 @@
 //! Restricted pipelines for hosts that supply their own command registry and filesystem.
 //! All stage names and redirects are checked before the first host callback.
-//! The optional full Bash session backend lives in the sibling brush package.
+//! Enable the `bash` feature for the separate stateful Brush execution profile.
+#[cfg(feature = "bash")]
+pub mod brush_compat;
+#[cfg(feature = "bash")]
+pub mod shell;
+
 use anyhow::Result;
 use async_trait::async_trait;
 use bytes::Bytes;
