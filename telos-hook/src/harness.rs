@@ -303,31 +303,7 @@ fn positionals(args: &[String], _value_flags: &[&str]) -> Vec<String> {
     out
 }
 
-fn env_first(names: &[&str]) -> Option<String> {
-    for n in names {
-        if let Ok(v) = std::env::var(n) {
-            let v = v.trim().to_string();
-            if !v.is_empty() {
-                return Some(v);
-            }
-        }
-    }
-    None
-}
-
-/// The session id the runtime exports, if any.
-pub(crate) fn session_from_env() -> Option<String> {
-    env_first(&[
-        "TELOS_SESSION_ID",
-        "PI_SESSION_ID",
-        "CLAUDE_SESSION_ID",
-        "CODEX_SESSION_ID",
-    ])
-}
-
-pub(crate) fn task_from_env() -> Option<String> {
-    env_first(&["TELOS_TASK_ID", "OPERATELY_TASK_ID", "TELOS_WORKORDER_ID"])
-}
+pub(crate) use telos_harness::key::{session_from_env, task_from_env};
 
 /// A resolved key, the repository root it was resolved in, and the store.
 pub(crate) struct Ctx {
