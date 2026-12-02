@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "target": "wizard111-source-preparation",
+  "inputs": [
+    {
+      "name": "caretaker",
+      "repository": "webfold-ai/caretaker",
+      "revision": "00f424e4dc959a073f1e1781b65106bddcfd0f60",
+      "commit_tree": "caee0c76b2ee1152a98bd2c98d79592c91f4f16d",
+      "tree_entries": 644,
+      "blob_bytes": 4531136,
+      "archive_bytes": 1259071,
+      "archive_sha256": "3ecb3ffa67a55eabc8aca729e87edaf4f3073b6c70a079982ad5c8ee2e668531"
+    },
+    {
+      "name": "wizard-source",
+      "repository": "webfold-ai/webfold-wizard",
+      "revision": "e2791904bf8e6618dfb05b6555ee892d7bf8883e",
+      "commit_tree": "5e1a97d5e04f4c9ca53796e7d59c3732ed5ac6d1",
+      "tree_entries": 21,
+      "blob_bytes": 185186,
+      "archive_bytes": 46750,
+      "archive_sha256": "40bfe54e4324df6cf30cf0bff479580265a1a58a9f727c2081692e80278b378d"
+    },
+    {
+      "name": "apeiron-85",
+      "repository": "webfold-ai/apeiron",
+      "revision": "85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc",
+      "commit_tree": "06ab0ebe4c7be65f0d8fd331d87d6af557ed6bd1",
+      "tree_entries": 1618,
+      "blob_bytes": 52293373,
+      "archive_bytes": 8778796,
+      "archive_sha256": "3afffaba394e87ba2e840be3aea445ae699224ef8ce47368034d3fe913ecc4da"
+    },
+    {
+      "name": "wirefold-19",
+      "repository": "webfold-ai/wirefold",
+      "revision": "19f59c44bfe81fa80b6a976813dd0bf54c280bbb",
+      "commit_tree": "272356155c9e00952ab411423c882bec2a6bd90a",
+      "tree_entries": 163,
+      "blob_bytes": 2133369,
+      "archive_bytes": 505439,
+      "archive_sha256": "fe59fa787fad222903bdd39925f5ea606ffdff30287db7ecd22a4adf1eb6553c"
+    }
+  ],
+  "source_transfer_bytes": 11191815,
+  "expanded_reservation_bytes": 59143064,
+  "failure": null
+}

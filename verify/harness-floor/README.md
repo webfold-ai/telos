@@ -95,7 +95,55 @@ on missing/untrusted input, cap, changed lock, failed test/capture or nonempty
 cgroup; no automatic unchanged retry/cap increase. A failed test with changed
 source needs a concrete new hash/error/fit and routine next admission.
 
-## Current evidence (source implementation checkpoint, not done)
+## Encountered input failure — STOP, not qualification
+
+The coordinator stopped before answering the source-client routing question;
+Orca instructed this worker to decide. The chosen route was the already-granted
+canonical authenticated `gh` source-only primitive, matching125's actual source
+acquisition pattern. No credentials were extracted/provided, no new provider or
+generic executor was introduced, and no workstation compile/test/Nix evaluation
+was performed.
+
+Actual acquisition receipts (raw manifests, not fabricated runtime evidence):
+
+- `receipts/wizard-source-acquisition.json`: 4 pins acquired, 11,191,815 upstream
+  bytes, 59,143,064 **declared tracked-blob bytes** (not measured memory/disk
+  occupancy); receipt SHA256
+  `86cee2ed6fc8f6ebf7c274df42990217806d72b548f33fd5754d336acd728041`.
+  Its unchanged14-member remote-source packet is 11,223,040 bytes, SHA256
+  `6842c8a37c21bf7872c14a961ce3ed2d894e885f561599aa2a5f09e3175e32e2`.
+- `receipts/telos-source-acquisition-failure.json`: named original-workspace
+  acquisition executed ONCE and exited **1** at the **67,108,864-byte packet
+  cap**. 22 of40 pins completed (38 flat original-lock Git sources plus the
+  accepted Telos source and Caretaker); 56,516,806 new upstream bytes and
+  10,592,058 bytes reused from this SAME worker's unchanged canonical source
+  acquisition. Exact active endpoint:
+  `repos/webfold-ai/iotadb/tarball/036fc9b2a6adb6eb9eb4adc042e2fa0e9bcfc888`.
+  Failure: `RuntimeError: 64MiB named source-packet byte cap reached; abort,
+  no unchanged retry or cap increase`. Raw receipt10,627 bytes, SHA256
+  `b4d1a258091734049703608b70ae46442f845f501fa79cac2fdb6097890c804e`.
+  Acquisition-driver commit `e9c0065fdb452cbdc7b058dc11b1ea63743c3ab9`.
+
+This is a source-packet preparation budget failure, NOT an enforced remote
+cgroup/memory/CPU failure or proof that every possible separately approved input
+plan is impossible. No automatic retry, source-packet splitting workaround, cap
+increase, dependency projection or root-lock regeneration followed the failure.
+All partial source artifacts remain in this worker's owned cache; no shared
+cleanup occurred. The **pending111 A request was withdrawn** from operator0e
+(message `msg_0c9fbd53ffef`); no111 remote unit started. Operator0e independently
+owns the held-slice final-populated observer fix and125's priority handoff; no
+111 reservation/trust/admission was transferred. The unchanged wizard packet
+must not later auto-start without a new owner decision.
+
+No source Git-tree/archive/NAR verification unit, Nix evaluation/derivation,
+compiler/BUILD closure verification, B/C job or release artifact resulted.
+`flake.lock` is intentionally NOT invented. Final cgroup events/peak/occupancy
+and Cargo/test counts are unavailable because those jobs did not execute, not
+because missing metrics are being treated as pass. New qualification requires
+an owner-admitted input plan and fresh125/operator handoff, not an unchanged
+retry of this stopped operation.
+
+## Test evidence (not executable acceptance)
 
 Wizard implementation commit above contains 15 NEW focused tests written;
 original guard source contains 28 previously written focused tests. None has
