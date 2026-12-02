@@ -35,7 +35,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.10"
 # Native Grit-derived Rust symbol index; no grit/wt process, SQLite or cloud SDK.
-tree-sitter = { version = "0.25", optional = true }
+tree-sitter = { version = "0.26", optional = true }
 tree-sitter-rust = { version = "0.24", optional = true }
 # Durable, versioned, CRC-framed record storage: the append-only log member of the iotadb workspace
 # (std only, no second dependency). Pinned to the same rev conduit pins, so exactly one iotadb-log
