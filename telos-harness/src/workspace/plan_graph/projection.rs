@@ -10,6 +10,12 @@ use std::io::ErrorKind;
 #[derive(Debug, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum GraphQuery {
+    ListTasks {
+        limit: usize,
+        after: Option<String>,
+        state: Option<String>,
+    },
+    Overview,
     CriticalPath,
     Bottlenecks {
         limit: usize,
@@ -47,11 +53,27 @@ pub struct StateDiff {
 #[derive(Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum GraphView {
-    CriticalPath { path: Vec<String> },
-    Bottlenecks { tasks: Vec<Bottleneck> },
-    WhatUnlocks { tasks: Vec<String> },
-    Ahead { tasks: Vec<String> },
-    Preview { changes: Vec<StateDiff> },
+    ListTasks {
+        tasks: Vec<super::TaskView>,
+    },
+    Overview {
+        counts: BTreeMap<&'static str, usize>,
+    },
+    CriticalPath {
+        path: Vec<String>,
+    },
+    Bottlenecks {
+        tasks: Vec<Bottleneck>,
+    },
+    WhatUnlocks {
+        tasks: Vec<String>,
+    },
+    Ahead {
+        tasks: Vec<String>,
+    },
+    Preview {
+        changes: Vec<StateDiff>,
+    },
 }
 
 fn checked_limit(limit: usize) -> Result<usize> {
@@ -213,7 +235,7 @@ fn preview(mut tasks: Tasks, actor: &Actor, query: GraphQuery) -> Result<GraphVi
 impl Coordinator {
     /// Load a consistent graph using read-only file handles. Missing scopes are
     /// empty. This path does not run maintenance, recovery or log initialization.
-    fn plan_snapshot(&self) -> Result<Tasks> {
+    pub(super) fn plan_snapshot(&self) -> Result<Tasks> {
         let dir = self.scope_directory()?;
         let mut tasks = Tasks::new();
         let lock = match File::open(dir.join("writer.lock")) {
@@ -244,6 +266,37 @@ impl Coordinator {
         let tasks = self.plan_snapshot()?;
         let nodes = open_nodes(&tasks);
         match query {
+            GraphQuery::ListTasks {
+                limit,
+                after,
+                state,
+            } => {
+                let limit = checked_limit(limit)?;
+                let mut ids: Vec<_> = tasks.iter().map(|(id, _)| id).collect();
+                ids.sort();
+                let mut output = Vec::new();
+                for id in ids
+                    .into_iter()
+                    .filter(|id| after.as_ref().is_none_or(|start| *id > start))
+                {
+                    let row = view(&tasks, id)?;
+                    if state.as_deref().is_some_and(|state| state != row.state) {
+                        continue;
+                    }
+                    output.push(row);
+                    if output.len() == limit {
+                        break;
+                    }
+                }
+                Ok(GraphView::ListTasks { tasks: output })
+            }
+            GraphQuery::Overview => {
+                let mut counts = BTreeMap::new();
+                for (id, _) in tasks.iter() {
+                    *counts.entry(view(&tasks, id)?.state).or_default() += 1;
+                }
+                Ok(GraphView::Overview { counts })
+            }
             GraphQuery::CriticalPath => Ok(GraphView::CriticalPath {
                 path: critical_path(&tasks, &nodes)?,
             }),
