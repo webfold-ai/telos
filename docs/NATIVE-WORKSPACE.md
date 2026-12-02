@@ -244,3 +244,17 @@ end-to-end session lifecycle and host-checkout recovery. A caller losing a claim
 response must recover its existing actor ticket through status rather than
 blindly issuing a new claim; claim-request idempotency keys are not yet exposed. This slice does not touch
 sandbox defaults (29), shell execution ownership (136), or live deployment.
+
+## Nested plan tasks
+
+Build `telos-workspace` with the `telos-harness/plan-graph` feature. Its
+`task_graph` command accepts `create`, `decompose`, `get`, `claim`, and
+`complete`. For example, one request on standard input creates a root task.
+
+```json
+{"state_dir":"./plan-state","scope":{"tenant":"local","repo":"example"},"actor":{"task":"planning","agent":"operator"},"command":"task_graph","op":{"action":"create","task":{"id":"release","title":"Release the library"}}}
+```
+
+To add nested tasks, send `{"action":"decompose","parent":"release","children":[{"id":"build","title":"Build"},{"id":"publish","title":"Publish","depends_on":["build"]}]}` as the next `op`. All children are committed together. To assign a task, send `{"action":"claim","id":"build"}`. The returned task includes its owner, effective state and unfinished blocking task IDs. The claimant can then send `{"action":"complete","id":"build"}`. A child checks both its own dependencies and those of every parent before assignment. Multiple local clients targeting the same store share one writer lock through replay, decision and durable append. Repeating the winning claim returns the existing assignment.
+
+The graph uses Apeiron’s keyed table, Wirefold MessagePack records and an iotaDB log under the tenant/repository key. The API accepts host-supplied actors. The standalone CLI assumes its caller owns the directory. Authenticated iotaDB plan specs, input-bound approvals and plan-run receipts remain in the iotaDB planner. This command records task assignment and completion.

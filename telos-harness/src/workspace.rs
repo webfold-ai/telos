@@ -15,6 +15,8 @@ use std::fs::{File, OpenOptions};
 use std::path::{Component, Path, PathBuf};
 
 pub mod index;
+#[cfg(feature = "plan-graph")]
+pub mod plan_graph;
 #[cfg(feature = "agentvfs-history")]
 pub mod native_receipt;
 
@@ -157,7 +159,7 @@ impl Coordinator {
             scope,
         })
     }
-    fn transaction(&self, now: i64) -> Result<Transaction> {
+    fn open_scoped_log(&self, name: &str) -> Result<(File, Log<FileWriter>)> {
         let identity = serde_json::to_vec(&self.scope).map_err(err)?;
         let dir = self.dir.join(format!("{:x}", Sha256::digest(identity)));
         std::fs::create_dir_all(&dir).map_err(err)?;
@@ -170,7 +172,7 @@ impl Coordinator {
             .open(dir.join("writer.lock"))
             .map_err(err)?;
         lock.lock().map_err(err)?;
-        let path = dir.join("coordination.log");
+        let path = dir.join(name);
         let writer = FileWriter::open_append(&path).map_err(err)?;
         let (log, recovery) = Log::open(writer, path, FsyncPolicy::EveryRecord).map_err(err)?;
         if recovery.bytes_dropped > 0 {
@@ -185,8 +187,18 @@ impl Coordinator {
             .and_then(|f| f.sync_all())
             .map_err(err)?;
         if let Some(parent) = self.dir.parent() {
+            let parent = if parent.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                parent
+            };
             File::open(parent).and_then(|f| f.sync_all()).map_err(err)?;
         }
+        Ok((lock, log))
+    }
+
+    fn transaction(&self, now: i64) -> Result<Transaction> {
+        let (lock, log) = self.open_scoped_log("coordination.log")?;
         let mut state = Snapshot {
             schema: 1,
             scope: self.scope.clone(),

@@ -9,13 +9,17 @@ struct Request {
     state_dir: PathBuf,
     scope: Scope,
     actor: Actor,
-    root: PathBuf,
+    root: Option<PathBuf>,
     #[serde(flatten)]
     command: Command,
 }
 #[derive(Deserialize)]
 #[serde(tag = "command", rename_all = "snake_case")]
 enum Command {
+    #[cfg(feature = "plan-graph")]
+    TaskGraph {
+        op: plan_graph::PlanCommand,
+    },
     Index {
         path: String,
     },
@@ -61,10 +65,17 @@ fn run() -> std::result::Result<serde_json::Value, Box<dyn std::error::Error>> {
         return Err("request exceeds 4MiB".into());
     }
     let r: Request = serde_json::from_str(&input)?;
+    let root = || {
+        r.root
+            .as_deref()
+            .ok_or("workspace root required for filesystem operations")
+    };
     let c = Coordinator::new(r.state_dir, r.scope)?;
     let now = telos_harness::store::now_unix();
     let value = match r.command {
-        Command::Index { path } => serde_json::to_value(c.index_rust(&r.root, &path, now)?)?,
+        #[cfg(feature = "plan-graph")]
+        Command::TaskGraph { op } => serde_json::to_value(c.plan_tasks(&r.actor, op)?)?,
+        Command::Index { path } => serde_json::to_value(c.index_rust(root()?, &path, now)?)?,
         Command::Plan { writes, reads } => serde_json::to_value(c.plan(&writes, &reads, now)?)?,
         Command::Claim { writes, reads, ttl } => {
             serde_json::to_value(c.claim(r.actor, &writes, &reads, ttl, now)?)?
@@ -78,12 +89,12 @@ fn run() -> std::result::Result<serde_json::Value, Box<dyn std::error::Error>> {
         }
         Command::Status | Command::Gc => serde_json::to_value(c.gc(now)?)?,
         Command::RecoverEdit => {
-            c.recover_edit(&r.root, now)?;
+            c.recover_edit(root()?, now)?;
             serde_json::json!({"recovered":true})
         }
         Command::Watch { after } => serde_json::to_value(c.watch(after, now)?)?,
         Command::Read { ticket, symbol } => {
-            serde_json::to_value(c.read(&r.actor, ticket, &r.root, &symbol, now)?)?
+            serde_json::to_value(c.read(&r.actor, ticket, root()?, &symbol, now)?)?
         }
         Command::Edit {
             ticket,
@@ -91,7 +102,7 @@ fn run() -> std::result::Result<serde_json::Value, Box<dyn std::error::Error>> {
             old,
             new,
         } => {
-            serde_json::json!({"digest":c.edit(&r.actor, ticket, &r.root, &path, &old, &new, now)?})
+            serde_json::json!({"digest":c.edit(&r.actor, ticket, root()?, &path, &old, &new, now)?})
         }
     };
     Ok(value)
