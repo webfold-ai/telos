@@ -53,6 +53,8 @@ pub mod key;
 pub mod read_floor;
 pub mod record;
 pub mod store;
+#[cfg(feature = "native-workspace")]
+pub mod workspace;
 
 pub use auth::{Action, Rule, Verdict};
 pub use key::{repo_identity, HarnessKey};

@@ -22,7 +22,7 @@ Agent communication guidance is defined once in
 | `telos-receipt` | `DecisionReceipt` (canonical-JSON keccak256) and its persistence trait |
 | `telos-gate`, `telos-gate-core` | HTTP decision service for tool calls and its wire types / durable receipt log |
 | `telos-client` | Facade for callers: `gate(...)`, `persist_receipt(...)` |
-| `telos-harness` | Keyed per-task harness: constraint compiler, freshness, `authorize_action` |
+| `telos-harness` | Keyed per-task harness: constraint compiler, freshness, `authorize_action`; [native workspace coordination](docs/NATIVE-WORKSPACE.md) API and `telos-workspace` JSON adapter |
 | `telos-hook` | Git and tool hooks for the agent loop |
 | `telos-signature`, `telos-injection` | YARA-style signature scanning and local prompt-injection detection of agent-bound text |
 | `telos-core`, `telos-pure-core`, `telos-agent`, `telos-runtime`, `telos-window`, `telos-workorder` | The core trial/attempt model, the agent loop and runtime, work orders |

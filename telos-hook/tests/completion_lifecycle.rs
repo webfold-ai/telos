@@ -23,6 +23,10 @@ fn normal_phase_and_successful_verify_reconcile_the_bound_key() {
     let t = tempfile::tempdir().unwrap();
     let root = t.path().join("repo");
     std::fs::create_dir(&root).unwrap();
+    // Make repository identity fixture-local even when TMPDIR lives under a
+    // home-directory Git checkout. No network/git subprocess is needed here.
+    std::fs::create_dir(root.join(".git")).unwrap();
+    std::fs::write(root.join(".git/config"), "[core]\n bare = false\n[remote \"origin\"]\n url = https://example.invalid/synthetic/completion.git\n").unwrap();
     let store = t.path().join("store");
     let bin = t.path().join("adapter");
     let invocations = t.path().join("invocations");
