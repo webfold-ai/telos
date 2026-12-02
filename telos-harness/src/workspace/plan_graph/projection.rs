@@ -10,6 +10,7 @@ use std::io::ErrorKind;
 #[derive(Debug, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum GraphQuery {
+    ExportTemplate,
     ListTasks {
         limit: usize,
         after: Option<String>,
@@ -53,6 +54,9 @@ pub struct StateDiff {
 #[derive(Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum GraphView {
+    ExportTemplate {
+        template: super::PlanTemplate,
+    },
     ListTasks {
         tasks: Vec<super::TaskView>,
     },
@@ -266,6 +270,9 @@ impl Coordinator {
         let tasks = self.plan_snapshot()?;
         let nodes = open_nodes(&tasks);
         match query {
+            GraphQuery::ExportTemplate => Ok(GraphView::ExportTemplate {
+                template: super::templates::export(&tasks)?,
+            }),
             GraphQuery::ListTasks {
                 limit,
                 after,
