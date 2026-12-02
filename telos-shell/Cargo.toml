@@ -1,11 +1,71 @@
+[workspace]
+
 [package]
 name = "telos-shell"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 license = "Apache-2.0"
-description = "Shell execution over a caller-supplied command and filesystem authority"
+authors = ["Peregrine"]
+homepage = "https://peregrine.com"
+repository = "https://github.com/webfold-ai/telos"
+description = "Restricted host-dispatched pipelines and opt-in stateful Bash sessions"
+
+[features]
+default = []
+bash = [
+    "dep:pi-shell",
+    "dep:pi-builtins",
+    "dep:pi-vfs",
+    "dep:brush-core",
+    "dep:brush-parser",
+    "dep:flume",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:tokio",
+    "dep:tokio-util",
+    "dep:os_pipe",
+    "dep:windows-sys",
+    "dep:libc",
+]
 
 [dependencies]
-anyhow = "1"
 async-trait = "0.1"
+# The brush-free half. Everything the substrate actually consumes — process
+# control, output decoding, cancellation, the rtk-derived minimizer — lives
+# here and compiles without brush.
+pi-shell = { optional = true, git = "https://github.com/webfold-ai/peregrine-harness", rev = "466e73e41a68aee03780835bca23dabc4eade4cf" }
+pi-builtins = { optional = true, git = "https://github.com/webfold-ai/peregrine-harness", rev = "466e73e41a68aee03780835bca23dabc4eade4cf" }
+pi-vfs = { optional = true, git = "https://github.com/webfold-ai/peregrine-harness", rev = "466e73e41a68aee03780835bca23dabc4eade4cf" }
+
+# brush-core 0.2.16 — the version src/brush_compat.rs documents this code as
+# written against ("brush-core 0.2.16 (the version whose base API was written
+# against) … so it compiles without a full API-drift rewrite to 0.5.0"). The
+# Peregrine merge bumped this to 0.5.0, which removed SpawnObserver and
+# ShellBuilder::filesystem.
+#
+# DOES NOT BUILD YET. crates.io's 0.2.16 has 4 non-exhaustive-match errors and
+# 3 missing-method errors on a modern rustc; vendor/brush-core is a pruned stub
+# missing every root re-export this needs; and the intermediate 0.2.x versions
+# carrying SpawnObserver/JobSelector/DescriptorPath were never published. See
+# commit c49c6695c8. Both remaining paths are a genuine port, not wiring.
+brush-core = { optional = true, version = "0.2.16" }
+brush-parser = { optional = true, version = "0.2.20" }
+
+anyhow = "1"
 bytes = "1"
+flume = { optional = true, version = "0.11" }
+serde = { optional = true, version = "1", features = ["derive"] }
+serde_json = { optional = true, version = "1" }
+tokio = { optional = true, version = "1", features = ["macros", "rt-multi-thread", "signal", "time", "io-util", "process", "sync", "fs"] }
+
+tokio-util = { optional = true, version = "0.7" }
+os_pipe = { optional = true, version = "1" }
+
+[target.'cfg(unix)'.dependencies]
+libc = { optional = true, version = "0.2" }
+
+[dev-dependencies]
+tempfile = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { optional = true, version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Globalization"] }
