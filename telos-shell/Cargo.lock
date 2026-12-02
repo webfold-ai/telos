@@ -2662,7 +2662,6 @@ name = "telos-shell"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "async-trait",
  "brush-core 0.2.16",
  "brush-parser 0.2.20",
  "bytes",
