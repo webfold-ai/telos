@@ -7,6 +7,7 @@ resolver = "2"
 # `intent-core` do not survive as two cores: there is one core, and it holds
 # both halves.
 members = [
+    "telos-shell",
     "telos-policy",
     "telos-receipt",
     "telos-client",
