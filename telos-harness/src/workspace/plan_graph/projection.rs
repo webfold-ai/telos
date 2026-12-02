@@ -216,6 +216,8 @@ fn preview(mut tasks: Tasks, actor: &Actor, query: GraphQuery) -> Result<GraphVi
                 recovery: Default::default(),
                 dependencies: vec![],
                 requires_approval: false,
+                pre_condition: None,
+                post_condition: None,
             };
             adaptations::insert(&mut tasks, actor, after, before, task)?;
         }
@@ -240,18 +242,36 @@ impl Coordinator {
     /// Load a consistent graph using read-only file handles. Missing scopes are
     /// empty. This path does not run maintenance, recovery or log initialization.
     pub(super) fn plan_snapshot(&self) -> Result<Tasks> {
+        Ok(self.read_plan_snapshot(false)?.0)
+    }
+
+    pub(super) fn plan_snapshot_with_context(
+        &self,
+    ) -> Result<(Tasks, BTreeMap<String, super::context::ContextEntry>)> {
+        self.read_plan_snapshot(true)
+    }
+
+    fn read_plan_snapshot(
+        &self,
+        context: bool,
+    ) -> Result<(Tasks, BTreeMap<String, super::context::ContextEntry>)> {
         let dir = self.scope_directory()?;
         let mut tasks = Tasks::new();
         let lock = match File::open(dir.join("writer.lock")) {
             Ok(lock) => lock,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(tasks),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok((tasks, BTreeMap::new())),
             Err(e) => return Err(err(e)),
         };
         lock.lock_shared().map_err(err)?;
+        let mut entries = if context {
+            self.legacy_context()?
+        } else {
+            BTreeMap::new()
+        };
         let mut reader =
             match iotadb_log::reader::open_chunked_reader(&dir.join("plan-graph-v1.log")) {
                 Ok(reader) => reader,
-                Err(e) if e.kind() == ErrorKind::NotFound => return Ok(tasks),
+                Err(e) if e.kind() == ErrorKind::NotFound => return Ok((tasks, entries)),
                 Err(e) => return Err(err(e)),
             };
         while let Some(row) = reader
@@ -261,18 +281,25 @@ impl Coordinator {
             let mut change: Change =
                 wirefold::serde_bridge::from_msgpack(&row.payload).map_err(err)?;
             self.apply_plan_frame(&mut tasks, &mut change)?;
+            if context {
+                change.context.apply(&mut entries);
+            }
         }
-        Ok(tasks)
+        Ok((tasks, entries))
     }
 
     pub fn query_plan(&self, actor: &Actor, query: GraphQuery) -> Result<GraphView> {
         super::validate_actor(actor)?;
+        if matches!(query, GraphQuery::ExportTemplate) {
+            let (tasks, entries) = self.plan_snapshot_with_context()?;
+            return Ok(GraphView::ExportTemplate {
+                template: super::templates::export(&tasks, entries)?,
+            });
+        }
         let tasks = self.plan_snapshot()?;
         let nodes = open_nodes(&tasks);
         match query {
-            GraphQuery::ExportTemplate => Ok(GraphView::ExportTemplate {
-                template: super::templates::export(&tasks)?,
-            }),
+            GraphQuery::ExportTemplate => unreachable!("template export has a context snapshot"),
             GraphQuery::ListTasks {
                 limit,
                 after,

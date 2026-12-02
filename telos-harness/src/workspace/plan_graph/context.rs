@@ -23,6 +23,8 @@ pub enum ContextCommand {
         task: Option<String>,
         kind: ContextKind,
         content: String,
+        #[serde(default)]
+        tags: Vec<String>,
     },
     List {
         task: Option<String>,
@@ -59,6 +61,25 @@ pub struct ContextEntry {
     pub kind: ContextKind,
     pub content: String,
     pub author: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+pub(super) struct ContextDelta {
+    pub put: Vec<ContextEntry>,
+    pub removed: BTreeSet<String>,
+}
+
+impl ContextDelta {
+    pub fn apply(self, entries: &mut BTreeMap<String, ContextEntry>) {
+        for id in self.removed {
+            entries.remove(&id);
+        }
+        for entry in self.put {
+            entries.insert(entry.id.clone(), entry);
+        }
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -87,15 +108,11 @@ fn read_frame(
 }
 
 impl Coordinator {
-    fn context_snapshot(&self) -> Result<BTreeMap<String, ContextEntry>> {
+    // The caller already holds the graph reader or writer lock. Earlier releases
+    // stored notes in a separate journal. New context frames follow it in replay.
+    pub(super) fn legacy_context(&self) -> Result<BTreeMap<String, ContextEntry>> {
         let dir = self.scope_directory()?;
         let mut entries = BTreeMap::new();
-        let lock = match File::open(dir.join("writer.lock")) {
-            Ok(lock) => lock,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(entries),
-            Err(e) => return Err(err(e)),
-        };
-        lock.lock_shared().map_err(err)?;
         let mut reader = match iotadb_log::reader::open_chunked_reader(&dir.join(LOG)) {
             Ok(reader) => reader,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(entries),
@@ -124,11 +141,16 @@ impl Coordinator {
             // Task IDs are retained permanently, including cancelled tasks.
             find(&self.plan_snapshot()?, id)?;
         }
-        let (_lock, mut log) = self.open_scoped_log(LOG)?;
-        let mut entries = BTreeMap::new();
+        let (_lock, mut log) = self.open_scoped_log("plan-graph-v1.log")?;
+        let mut entries = self.legacy_context()?;
         for row in log.read_from(0) {
             let row = row.map_err(|e| err(format!("invalid plan context journal: {e:?}")))?;
-            read_frame(&self.scope, &row.payload, &mut entries)?;
+            let frame: super::Change =
+                wirefold::serde_bridge::from_msgpack(&row.payload).map_err(err)?;
+            if frame.scope != self.scope || !(1..=6).contains(&frame.schema) {
+                return Err(err("plan scope or schema mismatch"));
+            }
+            frame.context.apply(&mut entries);
         }
         let (put, removed) = match command {
             ContextCommand::Add {
@@ -136,6 +158,7 @@ impl Coordinator {
                 task,
                 kind,
                 content,
+                mut tags,
             } => {
                 let reference = matches!(kind, ContextKind::Artifact | ContextKind::Result);
                 if id.trim().is_empty()
@@ -151,12 +174,18 @@ impl Coordinator {
                 {
                     return Err(err("invalid plan context entry"));
                 }
+                if !valid_tags(&tags) {
+                    return Err(err("invalid plan context entry"));
+                }
+                tags.sort();
+                tags.dedup();
                 let row = ContextEntry {
                     id,
                     task,
                     kind,
                     content,
                     author: actor.agent.clone(),
+                    tags,
                 };
                 if let Some(existing) = entries.get(&row.id) {
                     if existing == &row {
@@ -182,14 +211,11 @@ impl Coordinator {
             }
             _ => unreachable!("reads return before opening a writer"),
         };
-        let frame = Frame {
-            scope: self.scope.clone(),
-            put: put.clone(),
+        let context = ContextDelta {
+            put: put.clone().into_iter().collect(),
             removed,
         };
-        log.append(&wirefold::serde_bridge::to_msgpack(&frame).map_err(err)?)
-            .map_err(err)?;
-        log.sync().map_err(err)?;
+        self.append_plan(&mut log, vec![], None, context)?;
         Ok(put.into_iter().collect())
     }
 
@@ -226,9 +252,9 @@ impl Coordinator {
         if !(1..=100).contains(&limit) {
             return Err(err("graph limit must be between 1 and 100"));
         }
+        let (tasks, entries) = self.plan_snapshot_with_context()?;
         let mut included = BTreeSet::new();
         if let Some(task) = task {
-            let tasks = self.plan_snapshot()?;
             find(&tasks, &task)?;
             if artifacts.is_some_and(|(upstream, _)| upstream) {
                 let mut pending = vec![task];
@@ -253,8 +279,7 @@ impl Coordinator {
             }
         }
         let has_task_filter = !included.is_empty() || artifacts.is_some();
-        Ok(self
-            .context_snapshot()?
+        Ok(entries
             .into_values()
             .filter(|row| {
                 (!has_task_filter || row.task.as_ref().is_some_and(|id| included.contains(id)))
@@ -262,7 +287,11 @@ impl Coordinator {
                     && after.as_ref().is_none_or(|after| &row.id > after)
                     && query.as_ref().is_none_or(|needle| {
                         matches!(row.kind, ContextKind::Note | ContextKind::Shared)
-                            && row.content.to_lowercase().contains(needle)
+                            && (row.content.to_lowercase().contains(needle)
+                                || row
+                                    .tags
+                                    .iter()
+                                    .any(|tag| tag.to_lowercase().contains(needle)))
                     })
                     && artifacts.is_none_or(|(_, results_only)| {
                         row.kind == ContextKind::Result
@@ -272,4 +301,11 @@ impl Coordinator {
             .take(limit)
             .collect())
     }
+}
+
+pub(super) fn valid_tags(tags: &[String]) -> bool {
+    tags.len() <= 50
+        && tags
+            .iter()
+            .all(|tag| !tag.trim().is_empty() && tag.len() <= 128)
 }

@@ -238,6 +238,8 @@ mod tests {
                     tags: vec![],
                     dependencies: vec![],
                     requires_approval: false,
+                    pre_condition: None,
+                    post_condition: None,
                     recovery: RecoveryPolicy {
                         max_retries: Some(2),
                         retry_delay_ms: 10,

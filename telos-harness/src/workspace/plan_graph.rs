@@ -25,6 +25,10 @@ pub struct TaskSpec {
     pub dependencies: Vec<Dependency>,
     #[serde(default)]
     pub requires_approval: bool,
+    #[serde(default)]
+    pub pre_condition: Option<String>,
+    #[serde(default)]
+    pub post_condition: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -209,6 +213,8 @@ struct Change {
     tasks: Vec<Task>,
     #[serde(default)]
     selection: Option<Selection>,
+    #[serde(default)]
+    context: context::ContextDelta,
 }
 
 mod adaptations;
@@ -366,11 +372,22 @@ impl Coordinator {
             .transpose()?
             .flatten();
         let mut replay = None;
+        let importing = request
+            .as_ref()
+            .is_some_and(|(_, op)| matches!(op, PlanCommand::ImportTemplate { .. }));
+        let mut entries = if importing {
+            self.legacy_context()?
+        } else {
+            Default::default()
+        };
         for row in log.read_from(0) {
             let row = row.map_err(|e| err(format!("corrupt plan graph log: {e:?}")))?;
             let change: Change = wirefold::serde_bridge::from_msgpack(&row.payload).map_err(err)?;
             let mut change = change;
             self.apply_plan_frame(&mut tasks, &mut change)?;
+            if importing {
+                change.context.apply(&mut entries);
+            }
             if let (Some(wanted), Some(saved)) = (&selection, change.selection) {
                 if wanted.actor == saved.actor && wanted.request_id == saved.request_id {
                     if wanted.filter != saved.filter || wanted.start != saved.start {
@@ -390,7 +407,7 @@ impl Coordinator {
         let now = lifecycle::now_ms()?;
         let due = maintenance::sweep(&mut tasks, now)?;
         if !due.is_empty() {
-            self.append_plan(&mut log, due, None)?;
+            self.append_plan(&mut log, due, None, Default::default())?;
         }
         if let Some(original) = replay {
             return original
@@ -411,10 +428,14 @@ impl Coordinator {
         let Some((actor, op)) = request else {
             return Ok(Vec::new());
         };
+        let mut context = context::ContextDelta::default();
         let (ids, mut changes) = match op {
             PlanCommand::Get { id } => return Ok(vec![view(&tasks, &id)?]),
             PlanCommand::ImportTemplate { prefix, template } => {
-                templates::import(&mut tasks, prefix, template, authority)?
+                let (ids, tasks, imported) =
+                    templates::import(&mut tasks, &entries, actor, prefix, template, authority)?;
+                context.put = imported;
+                (ids, tasks)
             }
             PlanCommand::BatchCreate { tasks: specs } => {
                 if specs.is_empty() || specs.len() > 100 {
@@ -447,12 +468,12 @@ impl Coordinator {
             if let Some(selected) = &mut selection {
                 selected.ids = ids;
             }
-            self.append_plan(&mut log, changes, selection)?;
+            self.append_plan(&mut log, changes, selection, context)?;
         }
         Ok(result)
     }
     fn apply_plan_frame(&self, tasks: &mut Tasks, change: &mut Change) -> Result<()> {
-        if !(1..=5).contains(&change.schema) || change.scope != self.scope {
+        if !(1..=6).contains(&change.schema) || change.scope != self.scope {
             return Err(err("plan scope or schema mismatch"));
         }
         for mut t in change.tasks.drain(..) {
@@ -480,12 +501,14 @@ impl Coordinator {
         log: &mut iotadb_log::Log<iotadb_log::FileWriter>,
         changes: Vec<Task>,
         selection: Option<Selection>,
+        context: context::ContextDelta,
     ) -> Result<()> {
         let record = Change {
-            schema: 5,
+            schema: 6,
             scope: self.scope.clone(),
             tasks: changes,
             selection,
+            context,
         };
         let bytes = wirefold::serde_bridge::to_msgpack(&record).map_err(err)?;
         log.append(&bytes).map_err(err)?;
