@@ -100,6 +100,32 @@ fn slug(s: &str) -> String {
     out.trim_matches('_').to_string()
 }
 
+fn env_first(names: &[&str]) -> Option<String> {
+    for n in names {
+        if let Ok(v) = std::env::var(n) {
+            let v = v.trim().to_string();
+            if !v.is_empty() {
+                return Some(v);
+            }
+        }
+    }
+    None
+}
+
+/// The session id the runtime exports, if any.
+pub fn session_from_env() -> Option<String> {
+    env_first(&[
+        "TELOS_SESSION_ID",
+        "PI_SESSION_ID",
+        "CLAUDE_SESSION_ID",
+        "CODEX_SESSION_ID",
+    ])
+}
+
+pub fn task_from_env() -> Option<String> {
+    env_first(&["TELOS_TASK_ID", "OPERATELY_TASK_ID", "TELOS_WORKORDER_ID"])
+}
+
 /// The repository identity for a directory: `owner/name` from the origin URL
 /// when git knows one, else the absolute toplevel path.
 ///
