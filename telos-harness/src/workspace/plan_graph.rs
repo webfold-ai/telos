@@ -13,6 +13,12 @@ pub struct TaskSpec {
     pub title: String,
     #[serde(default)]
     pub depends_on: Vec<String>,
+    #[serde(default)]
+    pub priority: i32,
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -31,6 +37,60 @@ pub enum PlanCommand {
     Complete {
         id: String,
     },
+    Ready {
+        #[serde(default)]
+        filter: ReadyFilter,
+    },
+    Next {
+        #[serde(default)]
+        filter: ReadyFilter,
+        #[serde(default)]
+        claim: bool,
+        #[serde(default)]
+        start: bool,
+        #[serde(default)]
+        request_id: Option<String>,
+    },
+    Go {
+        #[serde(default)]
+        request_id: Option<String>,
+        #[serde(default)]
+        filter: ReadyFilter,
+    },
+    Start {
+        id: String,
+    },
+    Heartbeat {
+        id: String,
+    },
+    Progress {
+        id: String,
+        percent: u8,
+        #[serde(default)]
+        note: Option<String>,
+    },
+    Pause {
+        id: String,
+        #[serde(default)]
+        percent: Option<u8>,
+        #[serde(default)]
+        note: Option<String>,
+    },
+    Fail {
+        id: String,
+        reason: String,
+    },
+    Retry {
+        id: String,
+    },
+    Cancel {
+        id: String,
+    },
+    CompleteNext {
+        id: String,
+        #[serde(default)]
+        filter: ReadyFilter,
+    },
     Get {
         id: String,
     },
@@ -42,6 +102,8 @@ pub struct Task {
     pub parent: Option<String>,
     pub owner: Option<Actor>,
     pub completed: bool,
+    #[serde(default)]
+    pub work: WorkState,
 }
 
 #[derive(Debug, Serialize)]
@@ -54,11 +116,61 @@ pub struct TaskView {
 // One iotaDB CRC frame contains the whole accepted operation, including all
 // children in one decomposition. Never rewrite the graph on a rejected claim.
 #[derive(Serialize, Deserialize)]
+struct Selection {
+    actor: Actor,
+    request_id: String,
+    filter: ReadyFilter,
+    start: bool,
+    ids: Vec<String>,
+}
+
+impl Selection {
+    fn requested(actor: &Actor, command: &PlanCommand) -> Result<Option<Self>> {
+        let (id, filter, start) = match command {
+            PlanCommand::Next {
+                request_id: Some(id),
+                filter,
+                claim,
+                start,
+            } => {
+                if !claim && !start {
+                    return Err(err("request ID requires a mutating selection"));
+                }
+                (id, filter, *start)
+            }
+            PlanCommand::Go {
+                request_id: Some(id),
+                filter,
+            } => (id, filter, true),
+            _ => return Ok(None),
+        };
+        if id.trim().is_empty() || id.len() > 128 {
+            return Err(err("request ID must contain 1 to 128 bytes"));
+        }
+        let mut filter = filter.clone();
+        filter.tags.sort();
+        filter.tags.dedup();
+        Ok(Some(Self {
+            actor: actor.clone(),
+            request_id: id.clone(),
+            filter,
+            start,
+            ids: vec![],
+        }))
+    }
+}
+
+#[derive(Serialize, Deserialize)]
 struct Change {
     schema: u32,
     scope: Scope,
     tasks: Vec<Task>,
+    #[serde(default)]
+    selection: Option<Selection>,
 }
+
+mod lifecycle;
+pub use lifecycle::{ReadyFilter, WorkState};
 
 type Tasks = Table<String, Task>;
 
@@ -90,6 +202,8 @@ fn view(tasks: &Tasks, id: &String) -> Result<TaskView> {
     }
     let state = if task.completed {
         "completed"
+    } else if let Some(state) = task.work.phase.name() {
+        state
     } else if task.owner.is_some() {
         "claimed"
     } else if blocked_by.is_empty() {
@@ -128,6 +242,8 @@ fn add_tasks(
                 "tasks require distinct nonempty ids and nonempty titles",
             ));
         }
+        spec.tags.sort();
+        spec.tags.dedup();
         spec.depends_on.sort();
         spec.depends_on.dedup();
         ids.push(spec.id.clone());
@@ -148,6 +264,10 @@ fn add_tasks(
             parent: parent.clone(),
             owner: None,
             completed: false,
+            work: WorkState {
+                order: tasks.len() as u64,
+                ..Default::default()
+            },
         };
         tasks.insert(task.spec.id.clone(), task.clone());
         changes.push(task);
@@ -196,15 +316,33 @@ impl Coordinator {
         validate_actor(actor)?;
         let (_lock, mut log) = self.open_scoped_log("plan-graph-v1.log")?;
         let mut tasks = Tasks::new();
+        let mut selection = Selection::requested(actor, &op)?;
+        let mut replay = None;
         for row in log.read_from(0) {
             let row = row.map_err(|e| err(format!("corrupt plan graph log: {e:?}")))?;
             let change: Change = wirefold::serde_bridge::from_msgpack(&row.payload).map_err(err)?;
-            if change.schema != 1 || change.scope != self.scope {
+            if !matches!(change.schema, 1 | 2) || change.scope != self.scope {
                 return Err(err("plan scope or schema mismatch"));
             }
-            for t in change.tasks {
+            if let (Some(wanted), Some(saved)) = (&selection, change.selection) {
+                if wanted.actor == saved.actor && wanted.request_id == saved.request_id {
+                    if wanted.filter != saved.filter || wanted.start != saved.start {
+                        return Err(err("request ID already has another selection"));
+                    }
+                    replay = Some(saved.ids);
+                }
+            }
+            for mut t in change.tasks {
+                if change.schema == 1 {
+                    t.work.order = tasks
+                        .get(&t.spec.id)
+                        .map_or(tasks.len() as u64, |old| old.work.order);
+                }
                 tasks.insert(t.spec.id.clone(), t);
             }
+        }
+        if let Some(ids) = replay {
+            return ids.iter().map(|id| view(&tasks, id)).collect();
         }
         let (ids, changes) = match op {
             PlanCommand::Get { id } => return Ok(vec![view(&tasks, &id)?]),
@@ -212,55 +350,72 @@ impl Coordinator {
             PlanCommand::Decompose { parent, children } => {
                 add_tasks(&mut tasks, Some(parent), children, actor)?
             }
-            PlanCommand::Claim { id } => {
-                let current = view(&tasks, &id)?;
-                if current.task.completed {
-                    return Err(err("task is complete"));
-                }
-                if current.task.owner.as_ref() == Some(actor) {
-                    return Ok(vec![current]);
-                }
-                if current.task.owner.is_some() {
-                    return Err(err("task is already claimed"));
-                }
-                if !current.blocked_by.is_empty() {
-                    return Err(err(format!(
-                        "unfinished dependencies: {:?}",
-                        current.blocked_by
-                    )));
-                }
-                let mut updated = current.task;
-                updated.owner = Some(actor.clone());
-                tasks.insert(id.clone(), updated.clone());
-                (vec![id], vec![updated])
-            }
-            PlanCommand::Complete { id } => {
-                let mut updated = find(&tasks, &id)?.clone();
-                if updated.owner.as_ref() != Some(actor) {
-                    return Err(err("only the claimant may complete this task"));
-                }
-                if updated.completed {
-                    return Ok(vec![view(&tasks, &id)?]);
-                }
-                updated.completed = true;
-                tasks.insert(id.clone(), updated.clone());
-                (vec![id], vec![updated])
-            }
+            command => lifecycle::apply(&mut tasks, actor, command)?,
         };
+        for task in &changes {
+            tasks.insert(task.spec.id.clone(), task.clone());
+        }
         let result = ids
             .iter()
             .map(|id| view(&tasks, id))
             .collect::<Result<Vec<_>>>()?;
-        if !changes.is_empty() {
+        if !changes.is_empty() || selection.is_some() {
+            if let Some(selected) = &mut selection {
+                selected.ids = ids;
+            }
             let record = Change {
-                schema: 1,
+                schema: 2,
                 scope: self.scope.clone(),
                 tasks: changes,
+                selection,
             };
             let bytes = wirefold::serde_bridge::to_msgpack(&record).map_err(err)?;
             log.append(&bytes).map_err(err)?;
             log.sync().map_err(err)?;
         }
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn opens_original_wirefold_schema_and_preserves_creation_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let scope = Scope {
+            tenant: "team".into(),
+            repo: "repo".into(),
+        };
+        let actor = Actor {
+            task: "work".into(),
+            agent: "alice".into(),
+        };
+        let coordinator = Coordinator::new(dir.path(), scope.clone()).unwrap();
+        {
+            let (_lock, mut log) = coordinator.open_scoped_log("plan-graph-v1.log").unwrap();
+            for id in ["z", "a"] {
+                let original = json!({"schema":1,"scope":scope,"tasks":[{
+                    "spec":{"id":id,"title":"legacy","depends_on":[]},
+                    "parent":null,"owner":null,"completed":false
+                }]});
+                log.append(&wirefold::serde_bridge::to_msgpack(&original).unwrap())
+                    .unwrap();
+            }
+            log.sync().unwrap();
+        }
+        let go = || PlanCommand::Go {
+            request_id: None,
+            filter: ReadyFilter::default(),
+        };
+        let assigned = coordinator.plan_tasks(&actor, go()).unwrap();
+        assert_eq!(assigned[0].task.spec.id, "z");
+        let reopened = Coordinator::new(dir.path(), scope).unwrap();
+        assert_eq!(
+            reopened.plan_tasks(&actor, go()).unwrap()[0].task.spec.id,
+            "a"
+        );
     }
 }
