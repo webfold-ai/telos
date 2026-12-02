@@ -53,6 +53,8 @@ pub mod key;
 pub mod read_floor;
 pub mod record;
 pub mod store;
+#[cfg(feature = "worktrunk-backend")]
+pub mod worktrees;
 #[cfg(feature = "native-workspace")]
 pub mod workspace;
 
