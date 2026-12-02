@@ -19,6 +19,10 @@ pub enum GraphQuery {
         limit: usize,
         after: Option<String>,
         state: Option<String>,
+        parent: Option<String>,
+        kind: Option<String>,
+        owner: Option<String>,
+        tag: Option<String>,
     },
     Overview,
     CriticalPath,
@@ -320,6 +324,10 @@ impl Coordinator {
                 limit,
                 after,
                 state,
+                parent,
+                kind,
+                owner,
+                tag,
             } => {
                 let limit = checked_limit(limit)?;
                 let mut ids: Vec<_> = tasks.iter().map(|(id, _)| id).collect();
@@ -331,6 +339,21 @@ impl Coordinator {
                 {
                     let row = view(&tasks, id)?;
                     if state.as_deref().is_some_and(|state| state != row.state) {
+                        continue;
+                    }
+                    if parent
+                        .as_ref()
+                        .is_some_and(|parent| row.task.parent.as_ref() != Some(parent))
+                        || kind
+                            .as_ref()
+                            .is_some_and(|kind| row.task.spec.kind.as_ref() != Some(kind))
+                        || owner.as_ref().is_some_and(|owner| {
+                            row.task.owner.as_ref().map(|actor| &actor.agent) != Some(owner)
+                        })
+                        || tag
+                            .as_ref()
+                            .is_some_and(|tag| !row.task.spec.tags.contains(tag))
+                    {
                         continue;
                     }
                     output.push(row);
