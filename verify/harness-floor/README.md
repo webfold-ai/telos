@@ -12,7 +12,7 @@ files, root workspace, lock, deployed binary, configuration or policy records.
 - Its original Cargo.lock: 198681 bytes,
   `bb518c0f25a0392895c99f952a3fa3f3ebb464aac3ef62eaeb58593ad1041715`.
 - Separate wizard updater source:
-  `3f020bdf650caf5b05c4e90d3a9830df40d176d7` (parent
+  `e2791904bf8e6618dfb05b6555ee892d7bf8883e` (base
   `2fd138f26a4484128812c96eb3cbe1f3aaa97e0c`).
 - Wizard original Cargo.lock: 13065 bytes,
   `240aaee7a11d49c1041b9111d57794ea3791d3d8a8147d77fe01e9c401bd6d3f`.

@@ -8,7 +8,7 @@
       flake = false;
     };
     wizard-source = {
-      url = "git+https://github.com/webfold-ai/webfold-wizard?rev=3f020bdf650caf5b05c4e90d3a9830df40d176d7";
+      url = "git+https://github.com/webfold-ai/webfold-wizard?rev=e2791904bf8e6618dfb05b6555ee892d7bf8883e";
       flake = false;
     };
     # Flat declarations of ORIGINAL Cargo.lock git sources, not a dependency
