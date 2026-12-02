@@ -20,6 +20,19 @@ The telos string adapter in `compat/smartstring` is original Apache-2.0 code tha
 crate in the policy graph; no upstream smartstring source is included. Consumers through Git select the adapter at their
 own workspace root.
 
+## Native workspace index additions (item 139)
+
+The checked-in lockfile adds exactly four packages for the Grit-derived Rust index.
+Licences checked against each resolved crate's Cargo.toml (no SQLite/cloud SDK additions):
+
+- streaming-iterator@0.1.9: MIT OR Apache-2.0
+- tree-sitter@0.25.10: MIT
+- tree-sitter-language@0.1.9: MIT
+- tree-sitter-rust@0.24.2: MIT
+
+The historical inventory below is not a fresh whole-workspace licence audit. Source
+adaptation attribution is separately retained in `ATTRIBUTION.md` and `NOTICE`.
+
 ## Packages (name version: licences offered)
 
 - adler2@2.0.1: 0BSD, Apache-2.0, MIT

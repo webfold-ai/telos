@@ -604,6 +604,14 @@ pub fn gate() -> ExitCode {
             return ExitCode::from(2);
         }
     }
+    if let Some(v) = parsed.as_ref() {
+        let tool = v.get("tool_name").and_then(Value::as_str).unwrap_or("");
+        let input = v.get("tool_input").unwrap_or(&Value::Null);
+        if let Err(reason) = workspace_preflight(tool, input) {
+            eprintln!("{reason}");
+            return ExitCode::from(2);
+        }
+    }
     match std::env::var("TELOS_HARNESS_GATE").or_else(|_| std::env::var("SYNDESI_HARNESS_GATE")) {
         Ok(v) if v.eq_ignore_ascii_case("off") => return ExitCode::SUCCESS,
         _ => {}
@@ -814,6 +822,9 @@ fn check_for_pi(args: &[String]) -> ExitCode {
             "[secrets-floor] the tool input could not be parsed; refused fail-closed.".into(),
         );
     };
+    if let Err(reason) = workspace_preflight(&tool, &input) {
+        return deny(reason);
+    }
     let cwd = input
         .get("cwd")
         .and_then(Value::as_str)
@@ -835,6 +846,45 @@ fn check_for_pi(args: &[String]) -> ExitCode {
         }
         Err(r) => deny(r.message()),
     }
+}
+
+/// Managed coordination is deliberately fail-closed for direct writes: a hook
+/// cannot keep a lease locked while another process performs the write. Clients
+/// must route mutations through Coordinator::edit (or its JSON adapter), not
+/// treat a successful PreToolUse check as a durable mutation capability.
+/// This guard runs even with TELOS_HARNESS_GATE=off. The service, not an agent,
+/// owns the environment and state directory in a managed workflow.
+fn workspace_preflight(tool: &str, input: &Value) -> Result<(), String> {
+    if std::env::var_os("TELOS_WORKSPACE_DIR").is_none() { return Ok(()); }
+    workspace_tool_policy(tool, input)
+}
+#[cfg(test)]
+mod workspace_tests {
+    use super::*;
+    #[test]
+    fn managed_tools_cannot_bypass_atomic_edit_authority() {
+        for tool in ["edit", "write", "Edit", "Write", "NotebookEdit", "apply_patch"] {
+            assert!(workspace_tool_policy(tool, &json!({"path":"lib.rs"})).is_err(), "{tool}");
+        }
+        assert!(workspace_tool_policy("bash", &json!({"command":"printf x > lib.rs"})).is_err());
+        assert!(workspace_tool_policy("bash", &json!({"command":"ls -la"})).is_ok());
+        assert!(workspace_tool_policy("read", &json!({"path":"lib.rs"})).is_ok());
+    }
+}
+fn workspace_tool_policy(tool: &str, input: &Value) -> Result<(), String> {
+    let name = tool.to_ascii_lowercase();
+    if matches!(name.as_str(), "edit" | "write" | "notebookedit" | "apply_patch") {
+        return Err("[workspace] direct mutation refused: route through telos_harness::workspace::Coordinator::edit with the task/agent ticket; a preflight is not a lease guard".into());
+    }
+    if matches!(name.as_str(), "bash" | "shell" | "exec") {
+        let command = input.get("command").and_then(Value::as_str).unwrap_or("");
+        // No shell mutation can bypass the native authority seam. Existing
+        // read-only classification remains shared with the harness, not copied.
+        if command.is_empty() || !telos_harness::auth::is_read_only(command) {
+            return Err("[workspace] unguarded shell mutation refused; use the governed workspace API".into());
+        }
+    }
+    Ok(())
 }
 
 /// The repository a bash command will run in: its `cwd`, adjusted by a leading
@@ -885,9 +935,10 @@ mod tests {
         let got = bash_root("ls", Some(a.path())).unwrap();
         assert_eq!(got, a.path().canonicalize().unwrap());
         let outside = tempfile::tempdir().unwrap();
-        assert!(
-            bash_root("ls", Some(outside.path())).is_none(),
-            "not a repo: nothing to protect"
+        // TMPDIR may have a repository ancestor (e.g. a home dotfiles repo).
+        assert_eq!(
+            bash_root("ls", Some(outside.path())),
+            telos_harness::key::toplevel(outside.path().parent().unwrap())
         );
     }
 

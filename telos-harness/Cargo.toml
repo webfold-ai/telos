@@ -6,10 +6,27 @@ edition.workspace = true
 license.workspace = true
 description = "Keyed per-task harness: schema, constraint compiler, freshness, authorize_action and the read/write API over iotadb-log. Replaces the repo-root .harness/ slot that one task overwrote for the next."
 
+[features]
+default = []
+native-workspace = ["dep:tree-sitter", "dep:tree-sitter-rust"]
+
+[[bin]]
+name = "telos-workspace"
+path = "src/bin/telos-workspace.rs"
+required-features = ["native-workspace"]
+
+[[test]]
+name = "workspace"
+path = "tests/workspace.rs"
+required-features = ["native-workspace"]
+
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.10"
+# Native Grit-derived Rust symbol index; no grit/wt process, SQLite or cloud SDK.
+tree-sitter = { version = "0.25", optional = true }
+tree-sitter-rust = { version = "0.24", optional = true }
 # Durable, versioned, CRC-framed record storage: the append-only log member of the iotadb workspace
 # (std only, no second dependency). Pinned to the same rev conduit pins, so exactly one iotadb-log
 # resolves across the graph. The `iotadb` engine itself is NOT a dependency: this crate runs on every
