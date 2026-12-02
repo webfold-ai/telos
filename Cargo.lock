@@ -28,6 +28,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "agentvfs"
+version = "0.1.0"
+source = "git+https://github.com/webfold-ai/agentvfs?rev=9c52ece202a89a0ec3f2072cd78dae8b58f2dc7c#9c52ece202a89a0ec3f2072cd78dae8b58f2dc7c"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "blake3",
+ "bytes",
+ "fs2",
+ "futures",
+ "glob",
+ "iotadb 0.1.0 (git+https://github.com/webfold-ai/iotadb?rev=4a96b3a03a55f9c8117b87e99c109ba7beaccd43)",
+ "serde",
+ "serde_json",
+ "tar",
+ "telos-shell",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "ahash"
 version = "0.8.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1617,6 +1638,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24"
 
 [[package]]
+name = "filetime"
+version = "0.2.30"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
+dependencies = [
+ "cfg-if",
+ "libc",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1705,6 +1736,16 @@ checksum = "e5ff35a391aef949120a0340d690269b3d9f63460a6106e99bd07b961f345ea9"
 dependencies = [
  "swc_macros_common",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "fs2"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9564fc758e15025b46aa6643b1b77d047d1a56a1aea6e01002ac0c7026876213"
+dependencies = [
+ "libc",
+ "winapi",
 ]
 
 [[package]]
@@ -2404,6 +2445,47 @@ dependencies = [
 [[package]]
 name = "iotadb"
 version = "0.1.0"
+source = "git+https://github.com/webfold-ai/iotadb?rev=4a96b3a03a55f9c8117b87e99c109ba7beaccd43#4a96b3a03a55f9c8117b87e99c109ba7beaccd43"
+dependencies = [
+ "aim-core 0.1.0 (git+https://github.com/webfold-ai/aim?rev=db1826fc0986f0f6f7dac582674ce631dcc3934b)",
+ "apeiron 0.1.0 (git+https://github.com/webfold-ai/apeiron?rev=85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc)",
+ "async-trait",
+ "bytes",
+ "chrono",
+ "ferroplan",
+ "flate2",
+ "guardfold 0.1.0 (git+https://github.com/webfold-ai/guardfold?rev=1c40b98fd1cceae7b94696feb56eda70c29ee365)",
+ "iotadb-bm25 0.1.0 (git+https://github.com/webfold-ai/iotadb?rev=4a96b3a03a55f9c8117b87e99c109ba7beaccd43)",
+ "iotadb-log 0.1.0 (git+https://github.com/webfold-ai/iotadb?rev=4a96b3a03a55f9c8117b87e99c109ba7beaccd43)",
+ "kleis 0.1.0 (git+https://github.com/webfold-ai/iotadb?rev=4a96b3a03a55f9c8117b87e99c109ba7beaccd43)",
+ "modelfold 0.1.0 (git+https://github.com/webfold-ai/modelfold?rev=1c19cc8c98b48834e72b325c8a172543190d6ad6)",
+ "pii-core 0.1.0 (git+https://github.com/webfold-ai/terredactal?rev=b9ec6403f0b2a8a18a170f82af8bee12bfb35b55)",
+ "regex",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-pemfile",
+ "sangsec 0.1.0 (git+https://github.com/webfold-ai/sangsec?rev=05fec3b239f228ff450f2a6ab43afd66511dbe5c)",
+ "serde",
+ "serde_json",
+ "servelet-client 0.1.0 (git+https://github.com/webfold-ai/servelet?rev=098a59421f3351866c1057a7e469cdd36076be8c)",
+ "servelet-core 0.1.0 (git+https://github.com/webfold-ai/servelet?rev=098a59421f3351866c1057a7e469cdd36076be8c)",
+ "servelet-h1 0.1.0 (git+https://github.com/webfold-ai/servelet?rev=098a59421f3351866c1057a7e469cdd36076be8c)",
+ "servelet-router 0.1.0 (git+https://github.com/webfold-ai/servelet?rev=098a59421f3351866c1057a7e469cdd36076be8c)",
+ "servelet-tls",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "transport 0.4.0 (git+https://github.com/webfold-ai/transport?rev=52d413a66305ca17d81061c67e8acb85e87df059)",
+ "wirefold 0.1.0 (git+https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0)",
+ "zstd",
+]
+
+[[package]]
+name = "iotadb"
+version = "0.1.0"
 source = "git+https://github.com/webfold-ai/iotadb?rev=d91097192c2f07a8a90bdfd3c9e0faf85fcb0f07#d91097192c2f07a8a90bdfd3c9e0faf85fcb0f07"
 dependencies = [
  "async-trait",
@@ -2468,12 +2550,22 @@ dependencies = [
 [[package]]
 name = "iotadb-bm25"
 version = "0.1.0"
+source = "git+https://github.com/webfold-ai/iotadb?rev=4a96b3a03a55f9c8117b87e99c109ba7beaccd43#4a96b3a03a55f9c8117b87e99c109ba7beaccd43"
+
+[[package]]
+name = "iotadb-bm25"
+version = "0.1.0"
 source = "git+https://github.com/webfold-ai/iotadb?rev=d91097192c2f07a8a90bdfd3c9e0faf85fcb0f07#d91097192c2f07a8a90bdfd3c9e0faf85fcb0f07"
 
 [[package]]
 name = "iotadb-bm25"
 version = "0.1.0"
 source = "git+https://github.com/webfold-ai/iotadb#036fc9b2a6adb6eb9eb4adc042e2fa0e9bcfc888"
+
+[[package]]
+name = "iotadb-log"
+version = "0.1.0"
+source = "git+https://github.com/webfold-ai/iotadb?rev=4a96b3a03a55f9c8117b87e99c109ba7beaccd43#4a96b3a03a55f9c8117b87e99c109ba7beaccd43"
 
 [[package]]
 name = "iotadb-log"
@@ -2888,6 +2980,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cb26cec98cce3a3d96cbb7bced3c4b16e3d13f27ec56dbd62cbc8f39cfb9d653"
 dependencies = [
  "cpufeatures 0.2.17",
+]
+
+[[package]]
+name = "kleis"
+version = "0.1.0"
+source = "git+https://github.com/webfold-ai/iotadb?rev=4a96b3a03a55f9c8117b87e99c109ba7beaccd43#4a96b3a03a55f9c8117b87e99c109ba7beaccd43"
+dependencies = [
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -6247,6 +6347,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "55937e1799185b12863d447f42597ed69d9928686b8d88a1df17376a097d8369"
 
 [[package]]
+name = "tar"
+version = "0.4.46"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f6221d9a6003c78398e3b239969f352578258df48c8eb051caadae0015bc840"
+dependencies = [
+ "filetime",
+ "libc",
+ "xattr",
+]
+
+[[package]]
 name = "telos-agent"
 version = "0.1.0"
 dependencies = [
@@ -6317,11 +6428,13 @@ dependencies = [
 name = "telos-harness"
 version = "0.1.0"
 dependencies = [
+ "agentvfs",
  "iotadb-log 0.1.0 (git+https://github.com/webfold-ai/iotadb?rev=d3b8214895e55d2e802be27a9a1aabf293271fb7)",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "tokio",
  "tree-sitter",
  "tree-sitter-rust",
 ]
@@ -6394,6 +6507,11 @@ dependencies = [
  "telos-pure-core",
  "toml",
 ]
+
+[[package]]
+name = "telos-shell"
+version = "0.1.0"
+source = "git+https://github.com/webfold-ai/telos?rev=cbde341e7345ab420b35a7ca040bf1a5e290f06f#cbde341e7345ab420b35a7ca040bf1a5e290f06f"
 
 [[package]]
 name = "telos-signature"
@@ -7316,6 +7434,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "winapi"
+version = "0.3.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c839a674fcd7a98952e593242ea400abe93992746761e38641405d28b00f419"
+dependencies = [
+ "winapi-i686-pc-windows-gnu",
+ "winapi-x86_64-pc-windows-gnu",
+]
+
+[[package]]
+name = "winapi-i686-pc-windows-gnu"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6"
+
+[[package]]
 name = "winapi-util"
 version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7323,6 +7457,12 @@ checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "winapi-x86_64-pc-windows-gnu"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
 
 [[package]]
 name = "windows-core"
@@ -7709,6 +7849,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "05f360fc0b24296329c78fda852a1e9ae82de9cf7b27dae4b7f62f118f77b9ed"
 dependencies = [
  "tap",
+]
+
+[[package]]
+name = "xattr"
+version = "1.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "963d6fab92d5504b971dc8bd90ca743c2575e590bc8071ea5bc571598667ae08"
+dependencies = [
+ "libc",
+ "rustix",
 ]
 
 [[package]]

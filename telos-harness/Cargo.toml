@@ -9,6 +9,7 @@ description = "Keyed per-task harness: schema, constraint compiler, freshness, a
 [features]
 default = []
 native-workspace = ["dep:tree-sitter", "dep:tree-sitter-rust"]
+agentvfs-history = ["native-workspace", "dep:agentvfs", "dep:tokio"]
 
 [[bin]]
 name = "telos-workspace"
@@ -20,7 +21,16 @@ name = "workspace"
 path = "tests/workspace.rs"
 required-features = ["native-workspace"]
 
+[[test]]
+name = "native_receipt"
+path = "tests/native_receipt.rs"
+required-features = ["agentvfs-history"]
+
 [dependencies]
+# Optional concrete receipt adapter; AgentVFS owns snapshot bytes and native
+# Lorelake/codeface history. This pin is the owner's tested item-139 delivery.
+agentvfs = { git = "https://github.com/webfold-ai/agentvfs", rev = "9c52ece202a89a0ec3f2072cd78dae8b58f2dc7c", default-features = false, features = ["native-history"], optional = true }
+tokio = { version = "1", features = ["macros", "rt"], optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.10"
