@@ -154,3 +154,143 @@ fn failed_decompositions_install_no_children() {
     assert_eq!(accepted["result"][0]["state"], "blocked");
     assert_eq!(accepted["result"][1]["state"], "ready");
 }
+
+#[test]
+fn filtered_work_races_transitions_and_completion_replay() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |who: &str, op: Value| call(dir.path(), "tenant", who, op);
+    let ok = |res: Value| {
+        assert_eq!(res["ok"], true, "{res}");
+        res["result"].clone()
+    };
+    let rejected = |res: Value| assert_eq!(res["ok"], false, "{res}");
+    for task in [
+        json!({"id":"gate","title":"gate","kind":"admin"}),
+        json!({"id":"root","title":"root","depends_on":["gate"]}),
+        json!({"id":"late","title":"late","priority":1,"kind":"test","tags":["blue"]}),
+    ] {
+        ok(run("alice", json!({"action":"create","task":task})));
+    }
+    ok(run(
+        "alice",
+        json!({"action":"decompose","parent":"root","children":[{"id":"inner","title":"inner"}]}),
+    ));
+    ok(run(
+        "alice",
+        json!({"action":"decompose","parent":"inner","children":[
+            {"id":"first","title":"first","priority":9,"kind":"test","tags":["blue"]},
+            {"id":"second","title":"second","priority":9,"kind":"test","tags":["blue","green"],"depends_on":["first"]}
+        ]}),
+    ));
+    let filter = json!({"parent":"inner","kind":"test","tags":["blue"]});
+    assert_eq!(
+        ok(run("alice", json!({"action":"go","filter":filter}))),
+        json!([])
+    );
+    ok(run("alice", json!({"action":"claim","id":"gate"})));
+    ok(run("alice", json!({"action":"complete","id":"gate"})));
+    let ready = ok(run(
+        "alice",
+        json!({"action":"ready","filter":{"kind":"test","tags":["blue"]}}),
+    ));
+    assert_eq!(ready[0]["task"]["spec"]["id"], "first");
+    assert_eq!(ready[1]["task"]["spec"]["id"], "late");
+    assert_eq!(
+        ok(run("alice", json!({"action":"next","filter":filter})))[0]["state"],
+        "ready"
+    );
+    let barrier = Barrier::new(2);
+    let (a, b) = std::thread::scope(|threads| {
+        let h = threads.spawn(|| {
+            barrier.wait();
+            ok(run(
+                "alice",
+                json!({"action":"next","claim":true,"filter":filter}),
+            ))
+        });
+        barrier.wait();
+        let other = ok(run("bob", json!({"action":"go","filter":filter})));
+        (h.join().unwrap(), other)
+    });
+    let (winner, other) = match (a.as_array().unwrap().len(), b.as_array().unwrap().len()) {
+        (1, 0) => ("alice", "bob"),
+        (0, 1) => ("bob", "alice"),
+        bad => panic!("double assignment or lost assignment: {bad:?}"),
+    };
+    let op = |who, action| run(who, json!({"action":action,"id":"first"}));
+    rejected(op(other, "heartbeat"));
+    ok(op(winner, "start"));
+    assert!(ok(op(winner, "heartbeat"))[0]["task"]["work"]["heartbeat_ms"].is_u64());
+    rejected(run(
+        winner,
+        json!({"action":"progress","id":"first","percent":101}),
+    ));
+    ok(run(
+        winner,
+        json!({"action":"progress","id":"first","percent":37,"note":"verified"}),
+    ));
+    let paused = ok(op(winner, "pause"));
+    assert_eq!(paused[0]["state"], "ready");
+    assert_eq!(paused[0]["task"]["work"]["progress"], 37);
+    assert_eq!(paused[0]["task"]["work"]["previous_owner"]["agent"], winner);
+    ok(run(other, json!({"action":"go","filter":filter})));
+    rejected(op(winner, "cancel"));
+    let failed = ok(run(
+        other,
+        json!({"action":"fail","id":"first","reason":"fixture failure"}),
+    ));
+    assert_eq!(failed[0]["state"], "failed");
+    assert_eq!(
+        ok(run(winner, json!({"action":"go","filter":filter}))),
+        json!([])
+    );
+    rejected(op(winner, "retry"));
+    assert_eq!(ok(op(other, "retry"))[0]["task"]["work"]["retries"], 1);
+    ok(run(winner, json!({"action":"go","filter":filter})));
+    let finish =
+        json!({"action":"complete_next","id":"first","filter":{"kind":"test","tags":["blue"]}});
+    let handoff = ok(run(winner, finish.clone()));
+    assert_eq!(handoff[0]["state"], "completed");
+    assert_eq!(handoff[1]["task"]["spec"]["id"], "second");
+    assert_eq!(handoff[1]["state"], "running");
+    assert_eq!(ok(run(winner, finish.clone())), handoff);
+    rejected(run(other, finish));
+    assert_eq!(
+        ok(run(winner, json!({"action":"get","id":"late"})))[0]["state"],
+        "ready"
+    );
+    assert_eq!(
+        ok(run(winner, json!({"action":"cancel","id":"second"})))[0]["state"],
+        "cancelled"
+    );
+    rejected(run(winner, json!({"action":"complete","id":"second"})));
+    println!("independent process winner {winner}, pause/retry restored readiness, completion safely replayed with the same successor");
+}
+
+#[test]
+fn lost_selection_response_replays_after_restart_without_assigning_more_work() {
+    let d = tempfile::tempdir().unwrap();
+    let run = |actor, cmd| call(d.path(), "tenant", actor, cmd);
+    for id in ["one", "two", "three"] {
+        assert_eq!(
+            run("admin", json!({"action":"create","task":spec(id,&[])}))["ok"],
+            true
+        );
+    }
+    let go = json!({"action":"go","request_id":"r-1"});
+    let selected = run("alice", go.clone());
+    assert_eq!(selected["result"][0]["task"]["spec"]["id"], "one");
+    assert_eq!(run("alice", go.clone()), selected);
+    assert_eq!(
+        run(
+            "alice",
+            json!({"action":"go","filter":{"kind":"other"},"request_id":"r-1"})
+        )["ok"],
+        false
+    );
+    assert_eq!(run("bob", go)["result"][0]["task"]["spec"]["id"], "two");
+    assert_eq!(
+        run("alice", json!({"action":"ready"}))["result"][0]["task"]["spec"]["id"],
+        "three"
+    );
+}
