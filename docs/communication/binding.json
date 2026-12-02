@@ -1,0 +1,34 @@
+{
+  "protocol_id": "TELOS-COMM-001",
+  "version": "1.0.0",
+  "path": "docs/communication/TELOS-COMM-001-v1.0.0.md",
+  "sha256": "d1b8b18dfd78fb509192f2f523bed0c85fec6e2647f564ccd1897da85e095537",
+  "source": {
+    "document_id": "BTLvGO3rZpTnKbag4qWhST",
+    "document_version": 2,
+    "compact_version": "0.1",
+    "human_agreement_status": "proposed_not_adopted",
+    "url": "https://projects.tas.twn.network/twn-0bev/documents/BTLvGO3rZpTnKbag4qWhST"
+  },
+  "authorization_task": "apply-the-communication-FWgJQpqmVyaZwKcx5NOfCP",
+  "interface": "verbatim_utf8_advisory_instructions",
+  "telos_source_base": "d9fe41315791e7ab036cec07adb05a51f8931783",
+  "telos_instruction_entrypoint": "telos-agent/src/prompt/assemble.rs::system_prompt",
+  "consumer_discovery": [
+    {
+      "registry_id": "147418ff-2683-4b32-9272-611b09d638cb",
+      "repository": "webfold-ai/webfold-research",
+      "default_branch": "main",
+      "revision": "32cf7423f198bbc33a19aff30c1b0d8807984bbf",
+      "status": "read_only_handoff_not_integrated"
+    },
+    {
+      "registry_id": "abad94f0-e3b7-4aba-b8b1-1c09c39cf9d6",
+      "repository": "webfold-ai/peregrine-harness",
+      "default_branch": "master",
+      "revision": "9f86fb86f3a18b456ff6c676254a2665b4259e3b",
+      "status": "read_only_handoff_not_integrated"
+    }
+  ],
+  "installation_status": "source_only_not_deployed"
+}

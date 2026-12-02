@@ -10,6 +10,9 @@ a task must satisfy. The workspace also contains an agent loop and runtime (`tel
 the operations and context components described below. Telos is the product; these components are internal
 parts of it. Their existing crate and Python import identities remain compatibility interfaces, not separate
 products. See [component ownership and contracts](docs/COMPONENTS.md).
+Agent communication guidance is defined once in
+[TELOS-COMM-001](docs/communication/TELOS-COMM-001-v1.0.0.md);
+[consumer bindings and source-only validation](docs/communication/README.md) distinguish instructions from enforced authority.
 
 ## Crates
 
