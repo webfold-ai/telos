@@ -240,6 +240,7 @@ mod tests {
                     requires_approval: false,
                     pre_condition: None,
                     post_condition: None,
+                    description: None,
                     recovery: RecoveryPolicy {
                         max_retries: Some(2),
                         retry_delay_ms: 10,

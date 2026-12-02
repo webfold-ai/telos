@@ -11,6 +11,10 @@ use std::io::ErrorKind;
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum GraphQuery {
     ExportTemplate,
+    Dag,
+    CompletionResult {
+        id: String,
+    },
     ListTasks {
         limit: usize,
         after: Option<String>,
@@ -54,6 +58,13 @@ pub struct StateDiff {
 #[derive(Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum GraphView {
+    Dag {
+        nodes: Vec<super::TaskView>,
+        edges: Vec<super::operators::DagEdge>,
+    },
+    CompletionResult {
+        completion: Option<super::Completion>,
+    },
     ExportTemplate {
         template: super::PlanTemplate,
     },
@@ -218,6 +229,7 @@ fn preview(mut tasks: Tasks, actor: &Actor, query: GraphQuery) -> Result<GraphVi
                 requires_approval: false,
                 pre_condition: None,
                 post_condition: None,
+                description: None,
             };
             adaptations::insert(&mut tasks, actor, after, before, task)?;
         }
@@ -299,6 +311,10 @@ impl Coordinator {
         let tasks = self.plan_snapshot()?;
         let nodes = open_nodes(&tasks);
         match query {
+            GraphQuery::Dag => super::operators::dag(&tasks),
+            GraphQuery::CompletionResult { id } => Ok(GraphView::CompletionResult {
+                completion: find(&tasks, &id)?.work.completion.clone(),
+            }),
             GraphQuery::ExportTemplate => unreachable!("template export has a context snapshot"),
             GraphQuery::ListTasks {
                 limit,

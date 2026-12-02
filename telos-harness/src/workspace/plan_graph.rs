@@ -29,6 +29,8 @@ pub struct TaskSpec {
     pub pre_condition: Option<String>,
     #[serde(default)]
     pub post_condition: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -51,6 +53,21 @@ pub enum PlanCommand {
     Adapt {
         adaptation: Adaptation,
     },
+    AddDependency {
+        id: String,
+        edge: Dependency,
+    },
+    RemoveDependency {
+        id: String,
+        edge: Dependency,
+    },
+    Amend {
+        id: String,
+        prepend: String,
+    },
+    CancelCascade {
+        id: String,
+    },
     Edit {
         id: String,
         patch: TaskPatch,
@@ -66,6 +83,8 @@ pub enum PlanCommand {
         id: String,
         #[serde(default)]
         generation: Option<u64>,
+        #[serde(default)]
+        output: Option<Completion>,
     },
     Ready {
         #[serde(default)]
@@ -134,6 +153,8 @@ pub enum PlanCommand {
         id: String,
         #[serde(default)]
         generation: Option<u64>,
+        #[serde(default)]
+        output: Option<Completion>,
         #[serde(default)]
         filter: ReadyFilter,
     },
@@ -230,8 +251,10 @@ mod edits;
 pub use edits::{Approval, Dependency, DependencyKind, PlanAuthority, TaskPatch};
 mod lifecycle;
 mod maintenance;
+mod operators;
 pub use lifecycle::{ReadyFilter, WorkState};
 pub use maintenance::{Backoff, RecoveryPolicy};
+pub use operators::{ArtifactFile, Completion};
 
 type Tasks = Table<String, Task>;
 
@@ -450,6 +473,14 @@ impl Coordinator {
             PlanCommand::Adapt { adaptation } => {
                 adaptations::apply(&mut tasks, actor, adaptation, authority)?
             }
+            PlanCommand::AddDependency { id, edge } => {
+                operators::dependency(&mut tasks, id, edge, true, authority)?
+            }
+            PlanCommand::RemoveDependency { id, edge } => {
+                operators::dependency(&mut tasks, id, edge, false, authority)?
+            }
+            PlanCommand::Amend { id, prepend } => operators::amend(&tasks, id, prepend, authority)?,
+            PlanCommand::CancelCascade { id } => operators::cascade(&tasks, id, authority)?,
             PlanCommand::Edit { id, patch } => edits::edit(&mut tasks, id, patch, authority)?,
             PlanCommand::Approve { id, generation } => {
                 edits::approve(&tasks, actor, id, generation, authority)?
@@ -473,7 +504,7 @@ impl Coordinator {
         Ok(result)
     }
     fn apply_plan_frame(&self, tasks: &mut Tasks, change: &mut Change) -> Result<()> {
-        if !(1..=6).contains(&change.schema) || change.scope != self.scope {
+        if !(1..=7).contains(&change.schema) || change.scope != self.scope {
             return Err(err("plan scope or schema mismatch"));
         }
         for mut t in change.tasks.drain(..) {
@@ -504,7 +535,7 @@ impl Coordinator {
         context: context::ContextDelta,
     ) -> Result<()> {
         let record = Change {
-            schema: 6,
+            schema: 7,
             scope: self.scope.clone(),
             tasks: changes,
             selection,

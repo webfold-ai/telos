@@ -45,6 +45,7 @@ pub struct WorkState {
     pub permanent_child_failure: bool,
     pub successor_generation: Option<u64>,
     pub superseded: bool,
+    pub completion: Option<super::Completion>,
     pub approval: Option<super::edits::Approval>,
     pub order: u64,
     pub heartbeat_ms: Option<u64>,
@@ -159,6 +160,7 @@ fn complete(
     id: String,
     filter: Option<ReadyFilter>,
     generation: Option<u64>,
+    output: Option<super::Completion>,
     now: u64,
 ) -> Result<Changes> {
     let mut task = find(tasks, &id)?.clone();
@@ -168,6 +170,9 @@ fn complete(
     check_generation(&task, generation)?;
     let mut ids = vec![id.clone()];
     if task.completed {
+        if output.is_some() && output != task.work.completion {
+            return Err(err("completion output already recorded"));
+        }
         if filter.is_some() {
             if let Some(id) = task.work.successor {
                 let successor = find(tasks, &id)?;
@@ -185,6 +190,10 @@ fn complete(
     if !super::edits::can_complete(&task) {
         return Err(err("approval required for this claim"));
     }
+    if let Some(output) = &output {
+        output.validate()?;
+    }
+    task.work.completion = output;
     task.completed = true;
     task.work.phase = Phase::Open;
     tasks.insert(id, task.clone());
@@ -216,13 +225,26 @@ pub(super) fn apply(
             ..
         } => return next(tasks, actor, filter, *claim, *start, now),
         Go { filter, .. } => return next(tasks, actor, filter, true, true, now),
-        Complete { id, generation } => {
-            return complete(tasks, actor, id.clone(), None, *generation, now)
+        Complete {
+            id,
+            generation,
+            output,
+        } => {
+            return complete(
+                tasks,
+                actor,
+                id.clone(),
+                None,
+                *generation,
+                output.clone(),
+                now,
+            )
         }
         CompleteNext {
             id,
             filter,
             generation,
+            output,
         } => {
             return complete(
                 tasks,
@@ -230,6 +252,7 @@ pub(super) fn apply(
                 id.clone(),
                 Some(filter.clone()),
                 *generation,
+                output.clone(),
                 now,
             )
         }
