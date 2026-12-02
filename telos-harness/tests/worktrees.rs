@@ -25,6 +25,10 @@ fn worktree_request() {
     let repo = root.to_str().unwrap();
     match std::env::var("TELOS_WORKTREE_TEST_CASE").unwrap().as_str() {
         "denied" => assert!(wt.create(repo, "topic").unwrap_err().contains("no-harness")),
+        "managed" => assert!(wt
+            .create(repo, "topic")
+            .unwrap_err()
+            .contains("coordinated ref transition")),
         "allowed" => {
             let restricted = Worktrunk {
                 roots: vec![root.to_path_buf()],
@@ -75,7 +79,12 @@ fn host_task_gates_worktree_mutation() {
     git(&root, &["commit", "--allow-empty", "-qm", "initial"]);
     let store = fixture.path().join("state");
     let invoke = |case: &str, bin: &std::ffi::OsStr| {
-        let output = Command::new(std::env::current_exe().unwrap())
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.env_remove("TELOS_WORKSPACE_DIR");
+        if case == "managed" {
+            cmd.env("TELOS_WORKSPACE_DIR", &store);
+        }
+        let output = cmd
             .args(["--exact", "worktree_request", "--nocapture"])
             .env("TELOS_WORKTREE_TEST_CASE", case)
             .env("TELOS_WORKTREE_TEST_ROOT", &root)
@@ -101,6 +110,7 @@ fn host_task_gates_worktree_mutation() {
         KeyedLogStore::new(store.clone())
             .put_harness(&key, &harness)
             .unwrap();
+        invoke("managed", fixture.path().join("absent-binary").as_os_str());
         invoke("allowed", &bin);
     }
 }
