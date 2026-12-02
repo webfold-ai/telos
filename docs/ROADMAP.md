@@ -183,7 +183,7 @@ and requires it to go red. Runs on every PR and at every wave exit.
 
 ### E1 — Workspace MVP (the coding loop)
 
-**W01 — Real model loop.** Goal: `intent agent -p "task"` runs a real model through tools.
+**W01 — Real model loop.** Goal: `telos-runtime agent -p "task"` runs a real model through tools.
 Entry condition: a committed types-only interface snapshot for `intent-agent` (`ApprovalMode`,
 `Event`, `ToolSpec`); changing those types after dispatch is a wave violation.
 Three contracts are frozen first and change only by explicit decision: **event schema**,
@@ -204,7 +204,7 @@ provider**; only T5 talks to a real model.
 - T4 event log v0 (JSONL, **versioned schema** so W04 extends rather than replaces it) —
   tests: replay produces identical transcript; torn/partial line handling; control: drop an
   event → replay mismatch.
-- T5 `intent agent` one-shot CLI — tests: exit codes, stdout contract; control: remove
+- T5 `telos-runtime agent` one-shot CLI — tests: exit codes, stdout contract; control: remove
   tool-result append → golden transcript drifts.
 - Exit: on the committed 10-task tiny suite, ≥7 tasks pass in 3 of 5 runs, each run archived
   as a transcript; all controls red-on-removal; 2 reviews.
@@ -232,7 +232,7 @@ Brief: `docs/waves/w03b-live-session.md`. Controls `ctrl-w03b-*`; snapshot + cap
 ### E2 — Session and context
 
 **W04 — Store, resume, fork.** Extends T4's versioned event schema (v0 → v1) with recovery
-fields; crash-safe inbox claims; git-tree snapshots + revert at message boundaries; `intent
+fields; crash-safe inbox claims; git-tree snapshots + revert at message boundaries; `telos-runtime
 resume --last`, fork from message N. Controls: fault injection at every write boundary — the
 invariant is "every acked `TurnInput` appears exactly once in the canonical fold hash" (torn
 line, fsync order, double claim, fork-under-append), not one kill fixture; snapshot revert
@@ -374,7 +374,7 @@ W20–W21 are the measured economics; W36–W40 are the resource and budget admi
 stream, outcome/feedback rows): per-block cache attribution + prefix hash, priced cache breaks
 with **causes derived from the projection difference** (`PrefixShape`), section attribution,
 pinned rate tables, `lineage_key` (never the vendor's `prompt_cache_key`), per-vendor cache
-capability table, `intent stats --json`. **Cache guard**: a mock-provider test measures
+capability table, `telos-runtime stats --json`. **Cache guard**: a mock-provider test measures
 byte-identical shared prefixes and fails below the pre-registered tail-average hit; runs on
 every wave exit. Controls: hand-computed cost fixture (perturb the rate table → red);
 composition sum equals request total; provenance labelling (provider reports nothing ⇒
@@ -419,9 +419,9 @@ priced-break assertion red.
  by W20's `intent_core::stats::rates::RateRegistry`. The price is `cost_write − cost_read` over the
  table of the model switched *away from* — the previous rate version — and the event's
  `rate_version` is that table's own `version`, not a local label. Rate tables are delivered as
- `--rates DIR` (`intent model switch`) or `INTENT_RATES_DIR` (the loop has no flag and reads the
+ `--rates DIR` (`telos-runtime model switch`) or `INTENT_RATES_DIR` (the loop has no flag and reads the
  environment); a named directory that cannot be read or parsed refuses, and no directory named at
- all leaves the registry empty. A switch whose model has no table is unpriced — `intent model
+ all leaves the registry empty. A switch whose model has no table is unpriced — `telos-runtime model
  switch` prints `price=unpriced` with the model and the reason — never priced zero (unknown ≠
  zero). Still open: no rate tables ship in-repo, so every switch is unpriced until a directory is
  given, and `DEFAULT_BREAK_SUFFIX_TOKENS = 1_000` is a configured estimate that W27 replaces with
@@ -433,7 +433,7 @@ notification classification with digest coalescing; `task_status`/`task_result`/
 Controls C-O1…C-O7; exit: a mocked 60 s child plus a live stream, keystroke ack p95 < 200 ms.
 
 **W27 — Loop-visibility contract.** `TraceEvent`/`Feedback` contract; `outcome`/`feedback`
-events; per-slice scores + additive receipt fields; `intent trace coverage --json`;
+events; per-slice scores + additive receipt fields; `telos-runtime trace coverage --json`;
 seeded-defect law. Controls C-L1…C-L5. MUST land before W17 relies on `SplitTag`.
  W27 MUST call `TaskTracker::finish()` at stream/session quiescence (the W24
 one-step deferral obligation) so the last task of a session closes.
@@ -460,7 +460,7 @@ column reddens. No Rust.
 **W30 — Config core + Log/Settings overlays.** Strict layered TOML (built-in defaults → user →
 project → local → `--set`) with per-key provenance; `deny_unknown_fields` with edit-distance
 suggestions (fixes the silent-ignore finding); secrets by reference only; one pure edit core
-shared by the `intent config` CLI and the Settings overlay; `config_change` events and receipts;
+shared by the `telos-runtime config` CLI and the Settings overlay; `config_change` events and receipts;
 `import opencode|claude-code|codex --dry-run`; the general Log overlay. Brief:
 `docs/waves/w30-config-and-overlays.md`; evidence `docs/study/config-ux.md`; design
 `design/settings-design.md`. Controls: unknown key reddens; provenance deterministic; TUI edit ≡

@@ -556,7 +556,7 @@ fn the_surface_entry_and_the_primitive_are_one_admission() {
     let direct_rates = direct.rates();
     let surface_rates = via_surface.rates();
 
-    // The primitive, spelled exactly as `intent model switch` spells it:
+    // The primitive, spelled exactly as `telos-runtime model switch` spells it:
     // `current` the caller read off the record, the role's `SwitchCtx`, the
     // CLI's `--rates` pricer.
     let mut direct_host = host_in(&direct);

@@ -38,7 +38,7 @@ use serde_json::{json, Value};
 /// defect it exists to catch.
 pub const SERVICE_ROUTE: &str = "/decide";
 
-/// The fleet state `intent-mcp` requires to start. `intent_decide` reads no fleet
+/// The fleet state `telos-runtime-mcp` requires to start. `intent_decide` reads no fleet
 /// record, so the state only has to exist and stay valid; it is the harness's
 /// start-up precondition, not a decide input.
 const FIXTURE_STATE: &str = "\
@@ -337,7 +337,7 @@ fn answer(path: &str, body: &Value, scripted: f64, reply: Reply) -> (u16, Vec<u8
     )
 }
 
-/// A running `intent-mcp` child with its pipes taken. `HOME` and the OpenCode
+/// A running `telos-runtime-mcp` child with its pipes taken. `HOME` and the OpenCode
 /// variables are scrubbed so a fixture read never depends on the host's
 /// `~/.config/opencode/service.json`, and `INTENT_DECIDE_SERVER` is removed so
 /// `--decide-server` is the only thing that names the service — otherwise a
@@ -354,7 +354,7 @@ impl Server {
     }
 
     pub fn start_with_env(args: &[&str], env: &[(&str, &str)]) -> Self {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_intent-mcp"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_telos-runtime-mcp"));
         command
             .args(args)
             .env_remove("HOME")
@@ -367,7 +367,7 @@ impl Server {
         for (name, value) in env {
             command.env(name, value);
         }
-        let mut child = command.spawn().expect("spawn intent-mcp");
+        let mut child = command.spawn().expect("spawn telos-runtime-mcp");
         let stdin = child.stdin.take().expect("stdin");
         let stdout = BufReader::new(child.stdout.take().expect("stdout"));
         Self {

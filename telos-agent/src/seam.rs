@@ -19,7 +19,7 @@
 //!
 //! Model switching has the same shape one layer up: [`admit_recorded_switch`] is
 //! what a surface calls, and [`admit_model_switch`] is the ONE append path that it
-//! and the CLI's `intent model switch` both reach, so the evaluation freeze and the
+//! and the CLI's `telos-runtime model switch` both reach, so the evaluation freeze and the
 //! single `model_switch` event are the same code on every route.
 
 use crate::approvals::{
@@ -641,7 +641,7 @@ pub enum SwitchRefusal {
     /// The record carries no `session_started`. `current_model_for_role` folds
     /// a dangling `model_switch`, so without this check a log carrying only a
     /// switch would be switched from — a corrupt or hand-edited log is not a
-    /// switchable session (the rule `intent model switch` enforces).
+    /// switchable session (the rule `telos-runtime model switch` enforces).
     NoSessionStart,
     /// The ONE seam refused: unknown role, frozen policy model, live foreign
     /// evaluation holder, an unparseable reference, or a failed append.
@@ -679,7 +679,7 @@ impl From<SwitchError> for SwitchRefusal {
 ///
 /// `old` is this role's model **on the log**, never a value the caller asserts.
 /// `configured` is the caller's resolved role model and is consulted only for a
-/// role with no switch of its own — the same fallback `intent model switch`
+/// role with no switch of its own — the same fallback `telos-runtime model switch`
 /// makes, for the same reason: `session_started.model` is the policy baseline,
 /// so a critic switch must never move the policy model.
 ///

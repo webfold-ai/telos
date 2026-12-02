@@ -96,7 +96,7 @@ instrument (W24 after W04; W26 after W02+W04; W27 after W08).
 
 The smallest supervised supervisor in the Intent runtime: it holds workers active without a lead
 turn. The reconcile tick and refill (`708e62d`), the recurring supervisor (`a4d84bc`) and the
-deploy route (`094c7f3`) are landed. `intent check` is already
+deploy route (`094c7f3`) are landed. `telos-runtime check` is already
 `tooling::command::check_cmd` (`crates/intent-cli/src/main.rs:101`), so the subcommand under this
 plan is `fleet check`.
 

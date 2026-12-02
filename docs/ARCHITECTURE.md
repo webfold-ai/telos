@@ -256,7 +256,7 @@ configured `intent.toml` source SHOULD be preferred when present.
 ## 8. Roadmap
 
 - **M1 — Workspace MVP:** real model policy in `intent-agent` (HTTP), tools read/write/edit/
-  bash, approval modes, session log, `intent agent` one-shot + interactive TUI. Prove on the
+  bash, approval modes, session log, `telos-runtime agent` one-shot + interactive TUI. Prove on the
   tiny suite and a real repo task.
 - **M2 — Session + store:** event-sourced typed log, resume/fork, crash recovery via inbox
   claims, compaction ladder v0, stable-prefix assembly.

@@ -1,7 +1,7 @@
 //! INTENT-MCP-W2-T1 — `intent_return`, the first write on the inbound MCP
 //! surface, against the real process.
 //!
-//! Reached through `CARGO_BIN_EXE_intent-mcp` and a real pipe, for the same
+//! Reached through `CARGO_BIN_EXE_telos-runtime-mcp` and a real pipe, for the same
 //! reason `tests/inbound_mcp.rs` uses it: the framing, the flags and the exit
 //! statuses are properties of the process, not of a re-executed harness.
 //!
@@ -107,7 +107,7 @@ impl Fixture {
     /// `fleet_task` **and** `Ledger::taken`, through the real ledger API. The
     /// success fixture: `fold_ledger` reads this record with `taken: true` and
     /// no `receipt`, which is exactly the precondition a return needs and
-    /// exactly the state a real `intent fleet tick` leaves behind
+    /// exactly the state a real `telos-runtime fleet tick` leaves behind
     /// (`tick.rs:734,747`).
     fn taken(tag: &str) -> Self {
         let root = Self::root_for(tag);
@@ -251,7 +251,7 @@ impl Drop for Fixture {
     }
 }
 
-/// A running `intent-mcp` child with its pipes taken. The OpenCode credential
+/// A running `telos-runtime-mcp` child with its pipes taken. The OpenCode credential
 /// and server are removed so no fixture read reaches the host's config.
 struct Server {
     child: Child,
@@ -261,7 +261,7 @@ struct Server {
 
 impl Server {
     fn start(args: &[&str]) -> Self {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_intent-mcp"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_telos-runtime-mcp"));
         command
             .args(args)
             .env_remove("INTENT_OPENCODE_PASSWORD")
@@ -270,7 +270,7 @@ impl Server {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = command.spawn().expect("spawn intent-mcp");
+        let mut child = command.spawn().expect("spawn telos-runtime-mcp");
         let stdin = child.stdin.take().expect("stdin");
         let stdout = BufReader::new(child.stdout.take().expect("stdout"));
         Self {

@@ -10,7 +10,7 @@
 //! **No SQLite.** The store used to be a SQLite file; that linked a bundled
 //! `libsqlite3-sys` into every telos binary (RUSTSEC-2026-0459). It is now typed
 //! in-memory tables persisted as one `iotadb-log` file ([`crate::derived_log`]).
-//! The store is derived and `intent stats` rebuilds it from `--events` on every
+//! The store is derived and `telos-runtime stats` rebuilds it from `--events` on every
 //! run, so an old `stats.db` needs no migration: it is not read, and is replaced
 //! by the new file at the same path on the next rebuild.
 //!
@@ -295,7 +295,7 @@ impl StatsStore {
         if looks_foreign(path) {
             return Err(StatsError::Store(format!(
                 "{} is a legacy SQLite stats.db; it is not read (SQLite is not linked): \
-                 run `intent stats rebuild` to replace it",
+                 run `telos-runtime stats rebuild` to replace it",
                 path.display()
             )));
         }

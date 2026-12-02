@@ -2,7 +2,7 @@
 //! (`docs/DIAGNOSTICS.md` §1).
 //!
 //! This is deliberately a *view*, not the writer: it tolerates event kinds it
-//! does not understand (so `intent stats` runs over any session log) and
+//! does not understand (so `telos-runtime stats` runs over any session log) and
 //! extracts the typed rows the stats tables need. An absent number is `None`,
 //! never `0`.
 //!

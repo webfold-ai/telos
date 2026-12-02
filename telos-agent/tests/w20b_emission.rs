@@ -205,7 +205,7 @@ fn loop_emits_rows_the_read_side_recomputes() {
         .iter()
         .filter_map(telos_core::stats::raw::PromptBlockRow::from_event)
         .collect();
-    // The raw read side (what `intent stats prompt --json` reads) carries the
+    // The raw read side (what `telos-runtime stats prompt --json` reads) carries the
     // same real byte counts, not just the in-memory event copy.
     assert_eq!(block_rows.len(), expected.blocks.len());
     for (row, e) in block_rows.iter().zip(expected.blocks.iter()) {

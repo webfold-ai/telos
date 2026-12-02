@@ -14,7 +14,7 @@
 //! the minimal integer implementation this wave ships so the switch is testable
 //! without W20; [`RegistryPricer`] is the real one, backed by
 //! `telos_core::stats::rates::RateRegistry`, and both the production call
-//! sites (the model loop and `intent model switch`) use it. The event stores
+//! sites (the model loop and `telos-runtime model switch`) use it. The event stores
 //! every input to the price (`suffix_tokens`, write/read micro-USD,
 //! `rate_version`), so the price is recomputable from the record
 //! (`docs/DIAGNOSTICS.md` §0.2/§2.5).
@@ -94,7 +94,7 @@ pub fn eval_state() -> EvalState {
     }
 }
 
-/// RAII ownership of one evaluation job. `intent run --suite` opens a guard
+/// RAII ownership of one evaluation job. `telos-runtime run --suite` opens a guard
 /// before dispatching any trial and releases it on EVERY exit path — normal
 /// return, `?`, or an unwinding panic — because `Drop` clears the slot.
 ///
@@ -524,7 +524,7 @@ pub fn session_start_model(events: &[Event]) -> Option<String> {
     })
 }
 
-/// A [`Host`] that only appends events — the `intent model switch` seam adapter.
+/// A [`Host`] that only appends events — the `telos-runtime model switch` seam adapter.
 /// A model switch is not a tool call, so there is no executor: [`Host::execute`]
 /// is unreachable and denies rather than pretending to run something.
 pub struct EventHost {
