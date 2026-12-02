@@ -6388,6 +6388,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "telos-shell"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "bytes",
+]
+
+[[package]]
 name = "telos-signature"
 version = "0.1.0"
 dependencies = [
