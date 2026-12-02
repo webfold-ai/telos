@@ -85,17 +85,27 @@ impl Worktrunk {
         Err("cannot resolve worktree target".into())
     }
 
-    fn write_context(&self, path: &str) -> Result<(PathBuf, HarnessKey), String> {
+    fn checkout(&self, path: &str) -> Result<(PathBuf, PathBuf, PathBuf), String> {
         let dir = self.confine(path)?;
-        let task = key::task_from_env()
-            .or_else(key::session_from_env)
-            .ok_or("worktree mutation requires a host-bound Telos task or session")?;
-        let top = key::toplevel(&dir).ok_or("worktree mutation needs a Git checkout")?;
+        let top = key::toplevel(&dir).ok_or("a Git checkout is required")?;
         let common = key::git_common_dir(&top)
             .and_then(|path| path.canonicalize().ok())
             .ok_or("cannot resolve the Git repository")?;
         self.confined_target(&top)?;
         self.confined_target(&common)?;
+        Ok((dir, top, common))
+    }
+
+    fn write_context(&self, path: &str) -> Result<(PathBuf, HarnessKey), String> {
+        let (dir, top, common) = self.checkout(path)?;
+        // A fresh task harness cannot grant a multi-ref operation on behalf of
+        // the managed symbol coordinator, which currently fences a single root.
+        if std::env::var_os("TELOS_WORKSPACE_DIR").is_some() {
+            return Err("managed worktree mutation requires a coordinated ref transition".into());
+        }
+        let task = key::task_from_env()
+            .or_else(key::session_from_env)
+            .ok_or("worktree mutation requires a host-bound Telos task or session")?;
         // A linked worktree of a local repository has no origin slug. Bind it to
         // the primary checkout's key, just as when creating it from that checkout.
         let identity_root = if common.file_name() == Some(std::ffi::OsStr::new(".git")) {
@@ -174,7 +184,7 @@ impl Worktrunk {
 
     /// `wt list --format=json`, verbatim.
     pub fn list(&self, repo: &str) -> Result<Value, String> {
-        let dir = self.confine(repo)?;
+        let (dir, _, _) = self.checkout(repo)?;
         let out = self.run(&dir, &["list", "--format=json"])?;
         serde_json::from_str(&out).map_err(|e| format!("wt list did not return JSON: {e}"))
     }
