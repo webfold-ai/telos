@@ -30,6 +30,9 @@ pub struct TaskSpec {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PlanCommand {
+    BatchCreate {
+        tasks: Vec<TaskSpec>,
+    },
     Create {
         task: TaskSpec,
     },
@@ -205,8 +208,10 @@ struct Change {
 }
 
 mod adaptations;
+pub mod context;
 pub use adaptations::Adaptation;
 mod projection;
+pub mod projects;
 pub use projection::{GraphQuery, GraphView};
 mod edits;
 pub use edits::{Approval, Dependency, DependencyKind, PlanAuthority, TaskPatch};
@@ -401,6 +406,12 @@ impl Coordinator {
         };
         let (ids, mut changes) = match op {
             PlanCommand::Get { id } => return Ok(vec![view(&tasks, &id)?]),
+            PlanCommand::BatchCreate { tasks: specs } => {
+                if specs.is_empty() || specs.len() > 100 {
+                    return Err(err("task batch must contain 1 to 100 tasks"));
+                }
+                add_tasks(&mut tasks, None, specs, actor)?
+            }
             PlanCommand::Create { task } => add_tasks(&mut tasks, None, vec![task], actor)?,
             PlanCommand::Decompose { parent, children } => {
                 add_tasks(&mut tasks, Some(parent), children, actor)?
