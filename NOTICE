@@ -26,3 +26,6 @@ README for its supported API/features and consumer-root patch requirement.
 The gateway-status lookup in telos-policy/src/policy/gsm.rs is original code
 written for this repository under Apache-2.0. Callers supply routing rules;
 the module does not bundle a third-party implementation or rule database.
+
+The restricted telos-shell pipeline derives from Webfold AgentVFS (Apache-2.0).
+The optional stateful Brush session derives from Peregrine pi-bash (Apache-2.0).
