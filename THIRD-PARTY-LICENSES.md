@@ -30,6 +30,14 @@ Licences checked against each resolved crate's Cargo.toml (no SQLite/cloud SDK a
 - tree-sitter-language@0.1.9: MIT
 - tree-sitter-rust@0.24.2: MIT
 
+The optional `agentvfs-history` receipt adapter adds thirteen lock entries:
+AgentVFS, iotadb/iotadb-bm25/iotadb-log/kleis at its native-history revision, and
+telos-shell (six Git entries, Apache-2.0); filetime@0.2.30, fs2@0.4.3,
+tar@0.4.46, winapi@0.3.9, winapi-i686-pc-windows-gnu@0.4.0,
+winapi-x86_64-pc-windows-gnu@0.4.0 and xattr@1.7.0 (seven registry entries,
+MIT OR Apache-2.0, including historical `MIT/Apache-2.0` manifest spelling).
+These remain outside the default lightweight harness feature path.
+
 The historical inventory below is not a fresh whole-workspace licence audit. Source
 adaptation attribution is separately retained in `ATTRIBUTION.md` and `NOTICE`.
 

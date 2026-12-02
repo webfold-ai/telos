@@ -88,7 +88,10 @@ independent replicated directories are NOT distributed CAS. Neither a scope
 string, a local lock, nor a returned ticket is a tenant credential. A managed
 service must authenticate tenant/repo/task/agent, apply its existing Telos
 harness freshness/policy admission, and bind the root or logical mount before
-invoking this API. Coordination supplements that admission; it does not replace it. Do not expose constructor paths from an agent's
+invoking this API. Coordination supplements that admission; it does not replace it. The local
+writer operates ordinary host files: it must not be pointed underneath a managed
+read-only/resource mount to bypass that resource's write policy. If the host
+cannot establish the writable task/tenant/mount mapping, integration must refuse. Do not expose constructor paths from an agent's
 request. Standalone callers own their own directories and can bypass voluntary
 coordination by writing directly; managed hosts must deny that bypass.
 
@@ -143,8 +146,30 @@ a preimage. Rewind swaps a **selected logical VFS mount** to RAM and leaves host
 files alone; it is not host checkout restore. Its native-history adapter reports
 `DurableHistory::{open,commit(ref,expected_ref,operation_id,snapshot),operation(ref,id),load(version,id)}`
 backed by real Lorelake seals/codeface commits and durable operation receipts.
-Concrete pinned AgentVFS adapter integration remains separately gated on its
-owner's tested commit; the trait is not evidence that it has already shipped.
+The optional `agentvfs-history` feature adds `workspace::native_receipt::NativeReceiptBackend`,
+pinned to the owner's tested AgentVFS commit `9c52ece202a89a0ec3f2072cd78dae8b58f2dc7c`.
+The host first persists Telos pending intent, prepares the result through its
+authorized AgentVFS seal/fork/rewind path while writers are fenced, then gives
+that immutable request/result and native ref to this receipt adapter. It hashes
+all scope/actor/mount/fence/operation inputs into the native operation identity,
+uses real `DurableHistory` expected-ref commit, and verifies parent+snapshot ID
+on durable lookup. `NativeReceiptBackend::resume` needs only the authenticated
+pending request and the host's stable native ref mapping; it reloads/verifies the
+native snapshot without any surviving prepared bytes and cannot blindly apply. It **does not implement merge/rewind bytes itself** and does
+not turn the operation enum into a full lifecycle executor. Its selected mount
+identity is the canonical logical VFS path. `cargo-slot test -p telos-harness --features agentvfs-history --test native_receipt`
+passed **2** concrete tests: real RAM seal/fork/expected-ID rewind, native-history
+commit, deliberately lost response, **fresh OS-process** recovery opening both
+durable owners with only pending request, receipt-only recovery and real snapshot
+reload; plus mount/actor/cross-tenant/fence/stale-native-ref refusals.
+`cargo-slot test --locked -p telos-harness --features agentvfs-history --test workspace`
+then passed **17** workspace cases with the concrete feature graph enabled.
+A subsequently added focused `file_wide_replacement_preserves_utf8_bom_and_crlf_bytes`
+case passed separately (**1**, 17 filtered), confirming exact full-file BOM+CRLF
+index/edit byte preservation: 18 unique workspace cases now have passing receipts.
+This
+is real native receipt/recovery conformance, not authenticated managed consumer
+or host checkout restore evidence.
 
 ## Actual source/backend trace and reuse decisions
 
@@ -154,8 +179,9 @@ Inspected defaults, local historical refs and open-PR inventory before adapting:
 |---|---|
 | Telos default `main` at `f22900f0ba684dc79171c88305a00bf52d1870a9` | `telos-harness` has keyed per-task iotadb-log harness/freshness; no shared symbol arbitrator. `telos-core::lease` concerns lane artifacts, not function claims. Telos open-PR query returned none at inspection. |
 | Historical intent imported at `9b01659` | `git log --all -- '*worktrunk*' '*worktree*' '*grit*'` and history grep found the import/docs lineage, not a reusable native function arbiter. Old source-control Operately M3/M4 describe memoryfold state/`intent wt` work but do not prove current native delivery. The standalone webfold-ai/intent and Ptyktos/intent API lookups returned 404; no claim of exhaustive inaccessible history. |
-| Peregrine default is `master`, inspected checkout `01475d715dfaed02773ea7c97011b82d1f066e96` | `/wt`: `packages/coding-agent/src/session/session-worktree.ts:createSessionWorktree`, lines 101-105, calls `repository.worktreeAdd` with **keepChanges:true**, configured clone/backend. `crates/pi-natives/src/vcs.rs` maps this to native `pi-vcs` `worktree_add` (`git/mutate.rs:517+`). gix checkout/native clone reconciliation; not wt/grit executable. `keep_changes` requires source HEAD and preserves dirty tracked/untracked files plus index. |
-| Other Peregrine consumers | `cli/worktree-cli.ts:150`; `task/worktree.ts:791/930/945` clone:false; `security/coordinator.ts:357` detached clone:false; `tools/gh-pr-checkout.ts:500`; bash rewrite routes supported worktree-add commands. These are existing byte/worktree implementations, not symbol authority. |
+| Peregrine **historical inspected checkout** `01475d715dfaed02773ea7c97011b82d1f066e96` (not current default head) | `/wt`: `packages/coding-agent/src/session/session-worktree.ts:createSessionWorktree`, lines 101-105, calls `repository.worktreeAdd` with **keepChanges:true**, configured clone/backend. `crates/pi-natives/src/vcs.rs` maps this to native `pi-vcs` `worktree_add` (`git/mutate.rs:517+`). gix checkout/native clone reconciliation; not wt/grit executable. `keep_changes` requires source HEAD and preserves dirty tracked/untracked files plus index. |
+| Other **historical** Peregrine consumers | `cli/worktree-cli.ts:150`; `task/worktree.ts:791/930/945` clone:false; `security/coordinator.ts:357` detached clone:false; `tools/gh-pr-checkout.ts:500`; bash rewrite routes supported worktree-add commands. These are existing byte/worktree implementations, not symbol authority. |
+| Peregrine current default `master`, remote `fef5e79eb290c688cc43f422a67f8ec8b5ac9f61` | Remote ref rechecked during adoption. Published commit `382e49f7d` removes the TypeScript agent tree (including packages/coding-agent and extensions); contents lookup at the current head confirms absence. The historical /wt consumers above are NOT a current managed runtime. Harness owner reports retained pi-edit host-writer/renderers and external backend launches; no alternate canonical ordinary runtime has been verified here. Consumer routing/authority is a separate owner gate, not silently assumed. |
 | peregrine-agent-api default `main`, inspected checkout `8bb54c2292f1916e0a691f4cf597dea125eca4c4` | `service/src/lib.rs` routes authority to Telos/state to iotaDB/execution to sandbox. No pi-vcs/worktree/AgentVFS calls found in service Rust sources or worktree/native calls in inspected daemon sources. Do not equate Harness's `/wt` behavior with managed API deployment. |
 | Conduit `73b1ba667de9b10c49c118f142eade4105cd3d27` | `src/sessions/worktree.rs` shells out to `wt` with fixed argv. Roots confine; mutations use `--yes --no-hooks`; `create` uses switch/create, merge removes worktree by wt default. MCP owns mutations, HTTP list read-only. Not reused as a native backend. |
 | webfold-ai/worktrunk default `main` | Real worktrunk library/binary tree and Apache-2.0 manifest, not a native iotaDB symbol arbiter. Existing ownership of Git worktree mechanics stays there/pi-vcs, not duplicated in Telos. Open PR list empty at inspection. |
@@ -192,9 +218,25 @@ After making that fixture a synthetic local repository,
 --test harness_concurrency --test read_floor_cases` passed 1+3+1 cases. Thus 126
 component tests passed across these two final component runs; no claim that the
 first aggregate command exited successfully. Fixtures used own-cache TMPDIR.
+With the later BOM/CRLF case and two concrete native receipt cases, 129 unique
+component cases have passing receipts across the recorded runs, not one claimed
+whole-workspace/all-feature aggregate run.
+
+Raw `cargo-slot clippy --locked -p telos-harness --features agentvfs-history
+--all-targets -- -D warnings` is **not green**: eight existing style errors in
+unchanged `src/read_floor.rs`; a diagnostic allowing those categories additionally
+exposed the existing non-octal zero-permission literal in unchanged
+`tests/git_path_classification.rs`. Both files match base `f22900f0` exactly.
+Owned-target diagnostic command passed:
+`cargo-slot clippy --locked -p telos-harness --features agentvfs-history --lib
+--bin telos-workspace --test workspace --test native_receipt -- -D warnings
+-A clippy::unnecessary_map_or -A clippy::collapsible_if -A clippy::manual_contains`.
+These explicit command-line baseline allowances are not a claim that strict
+all-target lint passes; unrelated machine-floor source was not refactored.
 
 Remaining stages: authenticated Peregrine Harness and agent-API tool routing;
-concrete pinned AgentVFS backend adapter and its managed mount conformance tests;
+full authenticated managed mount lifecycle executor beyond the concrete native
+receipt adapter/conformance tests;
 other language grammars/compiler-grade dependency resolution; notifications/
 streaming watch; automatic worker assignment beyond queue promotion; bounded log
 compaction; actual merge/rebase/conflict policies and task acceptance checks;

@@ -589,6 +589,31 @@ fn file_wide_claims_include_cross_file_dependencies() {
     assert_eq!(b.admission, Admission::Queued { position: 1 });
 }
 #[test]
+fn file_wide_replacement_preserves_utf8_bom_and_crlf_bytes() {
+    let (d, c) = fixture();
+    let original = format!("\u{feff}{}", SOURCE.replace('\n', "\r\n"));
+    std::fs::write(d.path().join("lib.rs"), original.as_bytes()).unwrap();
+    c.index_rust(d.path(), "lib.rs", 100).unwrap();
+    let ticket = c.claim(actor("a"), &ids("*"), &[], 60, 100).unwrap();
+    let updated = original.replace("shared() + 2", "shared() + 9");
+    c.edit(
+        &actor("a"),
+        ticket.id,
+        d.path(),
+        "lib.rs",
+        &original,
+        &updated,
+        100,
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read(d.path().join("lib.rs")).unwrap(),
+        updated.as_bytes()
+    );
+    assert!(updated.as_bytes().starts_with(&[0xef, 0xbb, 0xbf]));
+    assert_eq!(updated.matches("\r\n").count(), 3);
+}
+#[test]
 fn new_dependency_and_structural_edits_need_replanning() {
     let (d, c) = fixture();
     let a = c.claim(actor("a"), &ids("alpha"), &[], 60, 100).unwrap();

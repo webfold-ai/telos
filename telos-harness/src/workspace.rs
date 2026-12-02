@@ -15,6 +15,8 @@ use std::fs::{File, OpenOptions};
 use std::path::{Component, Path, PathBuf};
 
 pub mod index;
+#[cfg(feature = "agentvfs-history")]
+pub mod native_receipt;
 
 pub type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug)]
@@ -379,6 +381,7 @@ impl Coordinator {
     /// authority lock through validation and atomic rename. Whole-file writes
     /// are allowed only with a file-wide claim; symbol edits must stay inside
     /// one indexed range. File digests fence stale indexes and external changes.
+    #[allow(clippy::too_many_arguments)] // Published one-operation consumer ABI: identity + exact replacement.
     pub fn edit(
         &self,
         actor: &Actor,
@@ -425,14 +428,13 @@ impl Coordinator {
             .claims
             .iter()
             .any(|c| c.symbol == format!("{path}::*") && c.mode == Mode::Write);
-        if !whole_file {
-            if indexed.symbols.iter().map(|s| &s.id).collect::<Vec<_>>()
+        if !whole_file
+            && indexed.symbols.iter().map(|s| &s.id).collect::<Vec<_>>()
                 != next_index.symbols.iter().map(|s| &s.id).collect::<Vec<_>>()
-            {
-                return Err(err(
-                    "symbol structure changed; release and obtain file-wide authority",
-                ));
-            }
+        {
+            return Err(err(
+                "symbol structure changed; release and obtain file-wide authority",
+            ));
         }
         // File-wide writers also need shared claims on dependencies in OTHER
         // files; the wildcard is not a bypass of dependency arbitration.
