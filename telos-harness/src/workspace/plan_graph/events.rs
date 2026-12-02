@@ -7,6 +7,7 @@ pub struct PlanEvent {
     pub cursor: String,
     pub tasks: BTreeSet<String>,
     pub selection: bool,
+    pub context: BTreeSet<String>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -79,7 +80,7 @@ impl Coordinator {
                 break;
             };
             let row: Change = wirefold::serde_bridge::from_msgpack(&frame.payload).map_err(err)?;
-            if row.scope != self.scope || !(1..=5).contains(&row.schema) {
+            if row.scope != self.scope || !(1..=6).contains(&row.schema) {
                 return Err(err("plan scope or schema mismatch"));
             }
             let cursor = format!("{scope_key}:{}", frame.offset);
@@ -88,6 +89,12 @@ impl Coordinator {
                 cursor: cursor.clone(),
                 tasks,
                 selection: row.selection.is_some(),
+                context: row
+                    .context
+                    .removed
+                    .into_iter()
+                    .chain(row.context.put.into_iter().map(|entry| entry.id))
+                    .collect(),
             });
             page.next = Some(cursor);
         }
