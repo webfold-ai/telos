@@ -211,7 +211,7 @@ impl Coordinator {
             return Err(err("plan scope or schema mismatch"));
         }
         drop(lock);
-        Self::new(root, first.scope)?.run_plan(None, super::PlanAuthority::Agent)?;
+        Self::new(root, first.scope)?.run_plan(None, super::PlanAuthority::Agent, false)?;
         Ok(())
     }
 }
@@ -241,6 +241,7 @@ mod tests {
                     pre_condition: None,
                     post_condition: None,
                     description: None,
+                    files: vec![],
                     recovery: RecoveryPolicy {
                         max_retries: Some(2),
                         retry_delay_ms: 10,

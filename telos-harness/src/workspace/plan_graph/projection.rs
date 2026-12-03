@@ -234,6 +234,7 @@ fn preview(mut tasks: Tasks, actor: &Actor, query: GraphQuery) -> Result<GraphVi
                 pre_condition: None,
                 post_condition: None,
                 description: None,
+                files: vec![],
             };
             adaptations::insert(&mut tasks, actor, after, before, task)?;
         }
