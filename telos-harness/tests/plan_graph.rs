@@ -237,7 +237,7 @@ fn filtered_work_races_transitions_and_completion_replay() {
     rejected(op(winner, "cancel"));
     let failed = ok(run(
         other,
-        json!({"action":"fail","id":"first","reason":"fixture failure"}),
+        json!({"action":"fail","id":"first","reason":"fixture failure","generation":2}),
     ));
     assert_eq!(failed[0]["state"], "failed");
     assert_eq!(
@@ -245,10 +245,15 @@ fn filtered_work_races_transitions_and_completion_replay() {
         json!([])
     );
     rejected(op(winner, "retry"));
-    assert_eq!(ok(op(other, "retry"))[0]["task"]["work"]["retries"], 1);
+    assert_eq!(
+        ok(run(
+            other,
+            json!({"action":"retry","id":"first","generation":2})
+        ))[0]["task"]["work"]["retries"],
+        1
+    );
     ok(run(winner, json!({"action":"go","filter":filter})));
-    let finish =
-        json!({"action":"complete_next","id":"first","filter":{"kind":"test","tags":["blue"]}});
+    let finish = json!({"action":"complete_next","id":"first","generation":3,"filter":{"kind":"test","tags":["blue"]}});
     let handoff = ok(run(winner, finish.clone()));
     assert_eq!(handoff[0]["state"], "completed");
     assert_eq!(handoff[1]["task"]["spec"]["id"], "second");
