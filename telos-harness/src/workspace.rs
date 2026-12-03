@@ -812,12 +812,15 @@ fn check_edit(
         Err(err("edit falls outside write claims"))
     }
 }
-fn confined(root: &Path, path: &str) -> Result<PathBuf> {
-    if path.is_empty()
-        || Path::new(path)
+fn is_relative_path(path: &str) -> bool {
+    !path.is_empty()
+        && Path::new(path)
             .components()
-            .any(|c| !matches!(c, Component::Normal(_)))
-    {
+            .all(|c| matches!(c, Component::Normal(_)))
+}
+
+fn confined(root: &Path, path: &str) -> Result<PathBuf> {
+    if !is_relative_path(path) {
         return Err(err("expected a normalized relative path"));
     }
     let root = root.canonicalize().map_err(err)?;

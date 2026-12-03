@@ -31,6 +31,28 @@ pub struct TaskSpec {
     pub post_condition: Option<String>,
     #[serde(default)]
     pub description: Option<String>,
+    /// Advisory repository-relative file declarations.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+}
+
+impl TaskSpec {
+    fn validate_files(&mut self) -> Result<()> {
+        if self.files.len() > 100
+            || self.files.iter().any(|path| {
+                path.len() > 1024
+                    || !super::is_relative_path(path)
+                    || path.contains(['\\', ':'])
+                    || path.chars().any(char::is_control)
+                    || path.split('/').any(|part| matches!(part, "" | "." | ".."))
+            })
+        {
+            return Err(err("invalid plan task file paths"));
+        }
+        self.files.sort();
+        self.files.dedup();
+        Ok(())
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -180,6 +202,52 @@ pub struct TaskView {
     pub blocked_by: BTreeSet<String>,
 }
 
+#[derive(Debug, Serialize)]
+pub struct FileConflict {
+    pub path: String,
+    pub task_id: String,
+    pub agent_id: String,
+    pub status: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PlanGoView {
+    pub tasks: Vec<TaskView>,
+    pub file_conflicts: Vec<FileConflict>,
+}
+
+fn selection_view(tasks: &Tasks, selected: Vec<TaskView>, report_files: bool) -> PlanGoView {
+    let mut file_conflicts = Vec::new();
+    if let Some(selection) = selected.first().filter(|_| report_files) {
+        for (id, task) in tasks.iter() {
+            let Some(owner) = &task.owner else {
+                continue;
+            };
+            if id == &selection.task.spec.id || task.completed {
+                continue;
+            }
+            let status = match task.work.phase.name() {
+                Some("running") => "running",
+                None => "claimed",
+                _ => continue,
+            };
+            for path in &task.spec.files {
+                file_conflicts.push(FileConflict {
+                    path: path.clone(),
+                    task_id: id.clone(),
+                    agent_id: owner.agent.clone(),
+                    status,
+                });
+            }
+        }
+        file_conflicts.sort_by(|a, b| (&a.path, &a.task_id).cmp(&(&b.path, &b.task_id)));
+    }
+    PlanGoView {
+        tasks: selected,
+        file_conflicts,
+    }
+}
+
 // One iotaDB CRC frame contains the whole accepted operation, including all
 // children in one decomposition. Never rewrite the graph on a rejected claim.
 #[derive(Serialize, Deserialize)]
@@ -327,6 +395,7 @@ fn add_tasks(
             ));
         }
         spec.recovery.validate()?;
+        spec.validate_files()?;
         spec.dependencies.sort();
         spec.dependencies.dedup();
         spec.tags.sort();
@@ -379,14 +448,31 @@ impl Coordinator {
         authority: PlanAuthority,
     ) -> Result<Vec<TaskView>> {
         validate_actor(actor)?;
-        self.run_plan(Some((actor, op)), authority)
+        Ok(self.run_plan(Some((actor, op)), authority, false)?.tasks)
+    }
+
+    /// Select work and report active peer declarations under one journal lock.
+    pub fn plan_go_with_file_conflicts(
+        &self,
+        actor: &Actor,
+        filter: ReadyFilter,
+        request_id: Option<String>,
+        authority: PlanAuthority,
+    ) -> Result<PlanGoView> {
+        validate_actor(actor)?;
+        self.run_plan(
+            Some((actor, PlanCommand::Go { filter, request_id })),
+            authority,
+            true,
+        )
     }
 
     fn run_plan(
         &self,
         request: Option<(&Actor, PlanCommand)>,
         authority: PlanAuthority,
-    ) -> Result<Vec<TaskView>> {
+        report_files: bool,
+    ) -> Result<PlanGoView> {
         let (_lock, mut log) = self.open_scoped_log("plan-graph-v1.log")?;
         let mut tasks = Tasks::new();
         let mut selection = request
@@ -433,7 +519,7 @@ impl Coordinator {
             self.append_plan(&mut log, due, None, Default::default())?;
         }
         if let Some(original) = replay {
-            return original
+            let result = original
                 .into_iter()
                 .map(|prior| {
                     let id = &prior.task.spec.id;
@@ -446,14 +532,17 @@ impl Coordinator {
                         Ok(prior)
                     }
                 })
-                .collect();
+                .collect::<Result<Vec<_>>>()?;
+            return Ok(selection_view(&tasks, result, report_files));
         }
         let Some((actor, op)) = request else {
-            return Ok(Vec::new());
+            return Ok(selection_view(&tasks, Vec::new(), false));
         };
         let mut context = context::ContextDelta::default();
         let (ids, mut changes) = match op {
-            PlanCommand::Get { id } => return Ok(vec![view(&tasks, &id)?]),
+            PlanCommand::Get { id } => {
+                return Ok(selection_view(&tasks, vec![view(&tasks, &id)?], false))
+            }
             PlanCommand::ImportTemplate { prefix, template } => {
                 let (ids, tasks, imported) =
                     templates::import(&mut tasks, &entries, actor, prefix, template, authority)?;
@@ -501,7 +590,7 @@ impl Coordinator {
             }
             self.append_plan(&mut log, changes, selection, context)?;
         }
-        Ok(result)
+        Ok(selection_view(&tasks, result, report_files))
     }
     fn apply_plan_frame(&self, tasks: &mut Tasks, change: &mut Change) -> Result<()> {
         if !(1..=7).contains(&change.schema) || change.scope != self.scope {
