@@ -39,6 +39,14 @@ pub struct ReadyFilter {
 #[serde(default)]
 pub struct WorkState {
     pub phase: Phase,
+    pub generation: u64,
+    pub started_ms: Option<u64>,
+    pub failed_ms: Option<u64>,
+    pub permanent_child_failure: bool,
+    pub successor_generation: Option<u64>,
+    pub superseded: bool,
+    pub completion: Option<super::Completion>,
+    pub approval: Option<super::edits::Approval>,
     pub order: u64,
     pub heartbeat_ms: Option<u64>,
     pub progress: Option<u8>,
@@ -74,14 +82,21 @@ fn ready(tasks: &Tasks, filter: &ReadyFilter) -> Result<Vec<String>> {
     Ok(ranked.into_iter().map(|(_, _, id)| id).collect())
 }
 
-fn now_ms() -> Result<u64> {
+pub(super) fn now_ms() -> Result<u64> {
     let time = SystemTime::now().duration_since(UNIX_EPOCH).map_err(err)?;
     u64::try_from(time.as_millis()).map_err(err)
 }
-fn assign(task: &mut Task, actor: &Actor, start: bool) -> Result<()> {
+fn assign(task: &mut Task, actor: &Actor, start: bool, now: u64) -> Result<()> {
+    task.work.approval = None;
+    task.work.generation = task
+        .work
+        .generation
+        .checked_add(1)
+        .ok_or_else(|| err("claim generation exhausted"))?;
+    task.work.started_ms = start.then_some(now);
     task.owner = Some(actor.clone());
     task.work.phase = if start { Phase::Running } else { Phase::Open };
-    task.work.heartbeat_ms = Some(now_ms()?);
+    task.work.heartbeat_ms = Some(now);
     Ok(())
 }
 
@@ -91,6 +106,7 @@ fn next(
     filter: &ReadyFilter,
     claim: bool,
     start: bool,
+    now: u64,
 ) -> Result<Changes> {
     let Some(id) = ready(tasks, filter)?.into_iter().next() else {
         return Ok((vec![], vec![]));
@@ -99,8 +115,15 @@ fn next(
         return Ok((vec![id], vec![]));
     }
     let mut task = find(tasks, &id)?.clone();
-    assign(&mut task, actor, start)?;
+    assign(&mut task, actor, start, now)?;
     Ok((vec![id], vec![task]))
+}
+
+fn check_generation(task: &Task, expected: Option<u64>) -> Result<()> {
+    if expected.map_or(task.work.generation > 1, |g| g != task.work.generation) {
+        return Err(err("claim generation is stale or missing"));
+    }
+    Ok(())
 }
 
 fn require_owner(task: &Task, actor: &Actor) -> Result<()> {
@@ -136,26 +159,49 @@ fn complete(
     actor: &Actor,
     id: String,
     filter: Option<ReadyFilter>,
+    generation: Option<u64>,
+    output: Option<super::Completion>,
+    now: u64,
 ) -> Result<Changes> {
     let mut task = find(tasks, &id)?.clone();
     if task.owner.as_ref() != Some(actor) {
         return Err(err("only the claimant may complete this task"));
     }
+    check_generation(&task, generation)?;
     let mut ids = vec![id.clone()];
     if task.completed {
+        if output.is_some() && output != task.work.completion {
+            return Err(err("completion output already recorded"));
+        }
         if filter.is_some() {
-            ids.extend(task.work.successor);
+            if let Some(id) = task.work.successor {
+                let successor = find(tasks, &id)?;
+                if successor.work.generation != task.work.successor_generation.unwrap_or(1)
+                    || successor.owner.as_ref() != Some(actor)
+                {
+                    return Err(err("successor claim has been released"));
+                }
+                ids.push(id);
+            }
         }
         return Ok((ids, vec![]));
     }
     active(&task)?;
+    if !super::edits::can_complete(&task) {
+        return Err(err("approval required for this claim"));
+    }
+    if let Some(output) = &output {
+        output.validate()?;
+    }
+    task.work.completion = output;
     task.completed = true;
     task.work.phase = Phase::Open;
     tasks.insert(id, task.clone());
-    let mut changes = Vec::new();
+    let mut changes = super::maintenance::roll_up(tasks, now)?;
     if let Some(filter) = filter {
-        let (successors, claimed) = next(tasks, actor, &filter, true, true)?;
+        let (successors, claimed) = next(tasks, actor, &filter, true, true, now)?;
         task.work.successor = successors.first().cloned();
+        task.work.successor_generation = claimed.first().map(|t| t.work.generation);
         ids.extend(successors);
         changes.extend(claimed);
     }
@@ -163,7 +209,12 @@ fn complete(
     Ok((ids, changes))
 }
 
-pub(super) fn apply(tasks: &mut Tasks, actor: &Actor, command: PlanCommand) -> Result<Changes> {
+pub(super) fn apply(
+    tasks: &mut Tasks,
+    actor: &Actor,
+    command: PlanCommand,
+    now: u64,
+) -> Result<Changes> {
     use PlanCommand::*;
     let id = match &command {
         Ready { filter } => return Ok((ready(tasks, filter)?, vec![])),
@@ -172,23 +223,60 @@ pub(super) fn apply(tasks: &mut Tasks, actor: &Actor, command: PlanCommand) -> R
             claim,
             start,
             ..
-        } => return next(tasks, actor, filter, *claim, *start),
-        Go { filter, .. } => return next(tasks, actor, filter, true, true),
-        Complete { id } => return complete(tasks, actor, id.clone(), None),
-        CompleteNext { id, filter } => {
-            return complete(tasks, actor, id.clone(), Some(filter.clone()))
+        } => return next(tasks, actor, filter, *claim, *start, now),
+        Go { filter, .. } => return next(tasks, actor, filter, true, true, now),
+        Complete {
+            id,
+            generation,
+            output,
+        } => {
+            return complete(
+                tasks,
+                actor,
+                id.clone(),
+                None,
+                *generation,
+                output.clone(),
+                now,
+            )
+        }
+        CompleteNext {
+            id,
+            filter,
+            generation,
+            output,
+        } => {
+            return complete(
+                tasks,
+                actor,
+                id.clone(),
+                Some(filter.clone()),
+                *generation,
+                output.clone(),
+                now,
+            )
         }
         Claim { id }
-        | Start { id }
-        | Heartbeat { id }
+        | Start { id, .. }
+        | Heartbeat { id, .. }
         | Progress { id, .. }
         | Pause { id, .. }
         | Fail { id, .. }
-        | Retry { id }
-        | Cancel { id } => id.clone(),
+        | Retry { id, .. }
+        | Cancel { id, .. } => id.clone(),
         _ => unreachable!("graph read and creation are handled by the caller"),
     };
     let mut task = find(tasks, &id)?.clone();
+    let fence = match &command {
+        Start { generation, .. }
+        | Heartbeat { generation, .. }
+        | Progress { generation, .. }
+        | Pause { generation, .. }
+        | Fail { generation, .. }
+        | Retry { generation, .. }
+        | Cancel { generation, .. } => *generation,
+        _ => None,
+    };
     match command {
         Claim { .. } => {
             if task.completed {
@@ -207,10 +295,11 @@ pub(super) fn apply(tasks: &mut Tasks, actor: &Actor, command: PlanCommand) -> R
             if !blockers.is_empty() {
                 return Err(err(format!("unfinished dependencies: {blockers:?}")));
             }
-            assign(&mut task, actor, false)?;
+            assign(&mut task, actor, false, now)?;
         }
         Start { .. } | Heartbeat { .. } | Progress { .. } | Pause { .. } | Fail { .. } => {
             require_owner(&task, actor)?;
+            check_generation(&task, fence)?;
             active(&task)?;
             match command {
                 Start { .. } => {
@@ -218,10 +307,11 @@ pub(super) fn apply(tasks: &mut Tasks, actor: &Actor, command: PlanCommand) -> R
                         return Ok((vec![id], vec![]));
                     }
                     task.work.phase = Phase::Running;
-                    task.work.heartbeat_ms = Some(now_ms()?);
+                    task.work.started_ms = Some(now);
+                    task.work.heartbeat_ms = Some(now);
                 }
                 Heartbeat { .. } => {
-                    task.work.heartbeat_ms = Some(now_ms()?);
+                    task.work.heartbeat_ms = Some(now);
                 }
                 Progress { percent, note, .. } => progress(&mut task, Some(percent), note)?,
                 Pause { percent, note, .. } => {
@@ -239,15 +329,28 @@ pub(super) fn apply(tasks: &mut Tasks, actor: &Actor, command: PlanCommand) -> R
                     }
                     task.work.phase = Phase::Failed;
                     task.work.failure = Some(reason);
+                    task.work.failed_ms = Some(now);
                 }
                 _ => unreachable!(),
             }
         }
         Retry { .. } => {
             require_owner(&task, actor)?;
+            check_generation(&task, fence)?;
             if task.work.phase != Phase::Failed {
                 return Err(err("only a failed task may be retried"));
             }
+            if task.work.permanent_child_failure
+                || task
+                    .spec
+                    .recovery
+                    .max_retries
+                    .is_some_and(|n| task.work.retries >= n)
+            {
+                return Err(err("retry budget exhausted"));
+            }
+            task.work.failed_ms = None;
+            task.work.failure = None;
             task.work.retries = task
                 .work
                 .retries
@@ -260,6 +363,9 @@ pub(super) fn apply(tasks: &mut Tasks, actor: &Actor, command: PlanCommand) -> R
         Cancel { .. } => {
             if task.owner.is_some() {
                 require_owner(&task, actor)?;
+                check_generation(&task, fence)?;
+            } else if task.work.generation > 0 {
+                return Err(err("only the claimant may change this task"));
             }
             if task.completed {
                 return Err(err("task is complete"));
