@@ -141,12 +141,12 @@ pub(super) fn import(
     }
     let mut ids = BTreeMap::new();
     for row in &mut template.tasks {
-        let id = &row.task.id;
-        if !portable_id(id) || row.task.title.trim().is_empty() {
+        if !portable_id(&row.task.id) || row.task.title.trim().is_empty() {
             return Err(err("invalid plan template"));
         }
         row.task.recovery.validate()?;
         row.task.validate_files()?;
+        let id = &row.task.id;
         let mapped = format!("{prefix}/{id}");
         if tasks.get(&mapped).is_some() || ids.insert(id.clone(), mapped).is_some() {
             return Err(err("plan template task ID already exists"));
