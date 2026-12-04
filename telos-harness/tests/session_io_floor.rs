@@ -177,9 +177,15 @@ fn every_refusal_names_the_route_to_the_same_information() {
     assert!(m.contains("agentvfs"), "{m}");
     assert!(m.contains("`pi`"), "{m}");
     assert!(m.contains("/home/u/.pi/agent/sessions"), "{m}");
-    assert!(m.contains("orca-ide search"), "{m}");
-    assert!(m.contains("orca-ide agent read"), "{m}");
     assert!(m.contains("session-io-floor"), "{m}");
+    // OUR stack is named first; Orca is the compatibility fallback only.
+    let ours = m.find("memoryfold.session_search").expect("names our stack");
+    let orca = m.find("orca-ide").expect("keeps the Orca fallback");
+    assert!(ours < orca, "Orca is named before our stack: {m}");
+    assert!(m.contains("memoryfold.doc_search"), "{m}");
+    assert!(m.contains("conduit.sessions_list"), "{m}");
+    assert!(m.contains("ptyktos.tree_search"), "{m}");
+    assert!(m.contains("webfold_index_file_search"), "{m}");
 
     // The Orca store has no agentvfs mount, so it names the command instead.
     let r = refused(
