@@ -22,11 +22,24 @@ use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::session_io;
+
+/// Which floor a refusal came from. Both are rank 0: neither is ever authorised.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Floor {
+    /// A secret would have been read or printed.
+    Secrets,
+    /// A session transcript would have been read, watched or walked from the filesystem.
+    SessionTranscript,
+}
+
 /// A refusal: the rule that tripped and a content-free explanation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refusal {
     pub rule: &'static str,
     pub detail: String,
+    /// The floor that refused. Both floors refuse unconditionally.
+    pub floor: Floor,
 }
 
 impl Refusal {
@@ -34,13 +47,27 @@ impl Refusal {
         Self {
             rule,
             detail: detail.into(),
+            floor: Floor::Secrets,
+        }
+    }
+    fn session_transcript(rule: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            rule,
+            detail: detail.into(),
+            floor: Floor::SessionTranscript,
         }
     }
     pub fn message(&self) -> String {
-        format!(
-            "[secrets-floor] blocked ({}): {} Rank 0: reading or printing a secret is never authorised; no harness changes that.",
-            self.rule, self.detail
-        )
+        match self.floor {
+            Floor::Secrets => format!(
+                "[secrets-floor] blocked ({}): {} Rank 0: reading or printing a secret is never authorised; no harness changes that.",
+                self.rule, self.detail
+            ),
+            Floor::SessionTranscript => format!(
+                "[session-io-floor] blocked ({}): {} Rank 0: an agent never reads, watches or walks a session transcript from the filesystem; the route named above is the only way in, and no harness changes that.",
+                self.rule, self.detail
+            ),
+        }
     }
 }
 
@@ -1131,12 +1158,38 @@ impl Analyzer {
                 if let Some(what) = classify(&cand) {
                     return self.deny("secret-path", format!("`{part}` is {what}."));
                 }
+                if let Some(family) = session_io::classify(&cand, &self.home) {
+                    return Err(Refusal::session_transcript(
+                        "session-transcript",
+                        format!(
+                            "`{part}` is inside the {family} session transcript tree. {}",
+                            session_io::alternative(family)
+                        ),
+                    ));
+                }
                 if reader && recursive && cand.is_dir() && self.is_home_ancestor(&cand) {
                     return self.deny(
                         "recursive-over-home",
                         format!("`{part}` contains the home directory, so a recursive read would reach credential files."),
                     );
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// The session-transcript floor for one operand string. A transcript tree is refused however
+    /// the command reaches it: as a file, as a directory to walk, or as the root of a watcher.
+    fn check_session_operand(&self, raw: &str) -> R {
+        for cand in self.candidates(&self.tilde(raw)) {
+            if let Some(family) = session_io::classify(&cand, &self.home) {
+                return Err(Refusal::session_transcript(
+                    "session-transcript",
+                    format!(
+                        "`{raw}` is inside the {family} session transcript tree. {}",
+                        session_io::alternative(family)
+                    ),
+                ));
             }
         }
         Ok(())
@@ -1458,6 +1511,19 @@ impl Analyzer {
                     }
                     i += 1;
                 }
+                // The search root is the tree the walk covers. A walk over a transcript tree is
+                // the manual read the session floor refuses, so the root is judged here even
+                // though `find` prints only names.
+                for a in &args {
+                    if a.text.starts_with('-') {
+                        continue;
+                    }
+                    if let Expanded::Values(vs) = self.expand(a) {
+                        for v in vs {
+                            self.check_session_operand(&v)?;
+                        }
+                    }
+                }
                 return Ok(());
             }
             "cd" | "pushd" => {
@@ -1655,6 +1721,11 @@ impl Analyzer {
             if PATTERN_FIRST.contains(&name) {
                 if skip_valued.contains(&t) {
                     i += 1;
+                    // The value of -e/--regexp is a pattern, not a path — but a pattern that
+                    // names a transcript tree is an intent to search one.
+                    if let Some(a) = args.get(i) {
+                        self.check_session_operand(&a.text)?;
+                    }
                     continue;
                 }
                 if skip_valued
@@ -1669,9 +1740,22 @@ impl Analyzer {
             }
             if !t.starts_with('-') && pattern_pending {
                 pattern_pending = false;
+                // The first positional of a pattern-first command is normally the pattern, but
+                // `rg --files <path>` has no pattern and its only positional is the tree being
+                // walked. Either way, a positional that names a transcript tree is an intent to
+                // search one, so it is judged.
+                self.check_session_operand(t)?;
                 continue;
             }
             if inert {
+                // An existence/listing command reveals no secret, so it is allowed to name any
+                // path. A transcript tree is different: listing it is the same manual read the
+                // session floor refuses, so it is judged even when the command is inert.
+                if let Expanded::Values(vs) = self.expand(a) {
+                    for v in vs {
+                        self.check_session_operand(&v)?;
+                    }
+                }
                 continue;
             }
             match self.expand(a) {
@@ -1708,6 +1792,15 @@ impl Analyzer {
                         "secret-path",
                         format!("an interpreter was handed text naming a secret location (`{n}`)."),
                     );
+                }
+                if let Some(family) = session_io::needle_in(&a.text) {
+                    return Err(Refusal::session_transcript(
+                        "session-transcript",
+                        format!(
+                            "an interpreter was handed text naming the {family} session transcript tree. {}",
+                            session_io::alternative(family)
+                        ),
+                    ));
                 }
             }
         }
@@ -1842,7 +1935,20 @@ pub fn check(tool: &str, input: &Value, cwd: &Path, home: &Path) -> R {
             }
             Ok(())
         }
-        // `glob`/`find`/`ls` return names, which reveal no content: the same as `ls`.
+        // `glob`/`find`/`ls` return names, which reveal no content: the same as `ls` — except for a
+        // session transcript tree, where listing the tree is the same manual read the session floor
+        // refuses, and where the tool has no other way to reach the session.
+        "glob" => {
+            if let Some(p) = field(input, &["path", "cwd"]) {
+                a.check_session_operand(p)?;
+            }
+            if let Some(pat) = field(input, &["pattern"]) {
+                if pat.starts_with('/') || pat.starts_with('~') {
+                    a.check_session_operand(pat)?;
+                }
+            }
+            Ok(())
+        }
         _ => Ok(()),
     }
 }

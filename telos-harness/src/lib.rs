@@ -52,6 +52,7 @@ pub mod compile;
 pub mod key;
 pub mod read_floor;
 pub mod record;
+pub mod session_io;
 pub mod store;
 #[cfg(feature = "worktrunk-backend")]
 pub mod worktrees;
