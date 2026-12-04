@@ -1,7 +1,6 @@
 use super::{err, find, view, Actor, Coordinator, PlanAuthority, Result, Scope};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::File;
 use std::io::ErrorKind;
 
 const LOG: &str = "plan-context-v1.log";

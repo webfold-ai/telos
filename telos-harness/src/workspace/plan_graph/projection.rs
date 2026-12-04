@@ -92,7 +92,105 @@ pub enum GraphView {
     },
     Preview {
         changes: Vec<StateDiff>,
+        effect: MutationEffect,
     },
+}
+
+/// The readiness effect of one graph mutation: which tasks became ready or
+/// blocked, which were accelerated or delayed, and the project's longest
+/// blocking chain after the change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MutationEffect {
+    pub delayed: Vec<String>,
+    pub accelerated: Vec<String>,
+    pub ready_now: Vec<String>,
+    pub blocked_now: Vec<String>,
+    pub critical_path: Vec<String>,
+    pub depth: usize,
+}
+
+/// Availability rank of one task state. A task that cannot be worked on yet
+/// ranks below a ready one, work in progress outranks ready work, and a
+/// finished task outranks every open one. Retired tasks rank lowest.
+fn availability(state: &str) -> i32 {
+    match state {
+        "blocked" => 0,
+        "ready" => 1,
+        "claimed" => 2,
+        "running" => 3,
+        "completed" => 4,
+        _ => -1,
+    }
+}
+
+pub(super) fn state_map(tasks: &Tasks) -> Result<BTreeMap<String, &'static str>> {
+    tasks
+        .iter()
+        .map(|(id, _)| Ok((id.clone(), view(tasks, id)?.state)))
+        .collect()
+}
+
+/// Compare the state of every task before and after one mutation and report
+/// the readiness effect. A task that appears for the first time counts as
+/// accelerated, because it was not available before.
+pub(super) fn mutation_effect(
+    tasks: &Tasks,
+    before: &BTreeMap<String, &'static str>,
+    after: &BTreeMap<String, &'static str>,
+) -> Result<MutationEffect> {
+    let path = critical_path(tasks, &open_nodes(tasks))?;
+    let depth = path.len();
+    Ok(mutation_effect_over(before, after, path, depth))
+}
+
+fn mutation_effect_over(
+    before: &BTreeMap<String, &'static str>,
+    after: &BTreeMap<String, &'static str>,
+    path: Vec<String>,
+    depth: usize,
+) -> MutationEffect {
+    let mut delayed = Vec::new();
+    let mut accelerated = Vec::new();
+    let mut ready_now = Vec::new();
+    let mut blocked_now = Vec::new();
+    for (id, state) in after {
+        let prior = before.get(id).copied();
+        if prior == Some(*state) {
+            continue;
+        }
+        let before_rank = prior.map_or(-1, availability);
+        let after_rank = availability(state);
+        match (prior, *state) {
+            (prior, "ready") if prior != Some("ready") => {
+                ready_now.push(id.clone());
+                accelerated.push(id.clone());
+            }
+            (Some("ready" | "claimed" | "running"), "blocked") => {
+                blocked_now.push(id.clone());
+                delayed.push(id.clone());
+            }
+            _ if after_rank > before_rank => accelerated.push(id.clone()),
+            _ if after_rank < before_rank => delayed.push(id.clone()),
+            _ => {}
+        }
+    }
+    for set in [
+        &mut delayed,
+        &mut accelerated,
+        &mut ready_now,
+        &mut blocked_now,
+    ] {
+        set.sort();
+        set.dedup();
+    }
+    MutationEffect {
+        delayed,
+        accelerated,
+        ready_now,
+        blocked_now,
+        critical_path: path,
+        depth,
+    }
 }
 
 fn checked_limit(limit: usize) -> Result<usize> {
@@ -199,6 +297,14 @@ fn states(tasks: &Tasks) -> Result<BTreeMap<String, (&'static str, BTreeSet<Stri
 
 fn preview(mut tasks: Tasks, actor: &Actor, query: GraphQuery) -> Result<GraphView> {
     let before = states(&tasks)?;
+    let before_states: BTreeMap<String, &'static str> = before
+        .iter()
+        .map(|(id, (state, _))| (id.clone(), *state))
+        .collect();
+    // The chain belongs to the project as it stands; only the readiness sets
+    // describe the simulated change.
+    let live_path = critical_path(&tasks, &open_nodes(&tasks))?;
+    let depth = live_path.len();
     match query {
         GraphQuery::PreviewCancel { id } => {
             let mut task = find(&tasks, &id)?.clone();
@@ -252,7 +358,9 @@ fn preview(mut tasks: Tasks, actor: &Actor, query: GraphQuery) -> Result<GraphVi
             });
         }
     }
-    Ok(GraphView::Preview { changes })
+    let after_states = state_map(&tasks)?;
+    let effect = mutation_effect_over(&before_states, &after_states, live_path, depth);
+    Ok(GraphView::Preview { changes, effect })
 }
 
 impl Coordinator {
