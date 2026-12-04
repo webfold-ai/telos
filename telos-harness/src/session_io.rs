@@ -89,21 +89,32 @@ pub fn classify(path: &Path, home: &Path) -> Option<&'static str> {
 
 /// The supported route to the same information, for a refusal message.
 ///
-/// It names the routes that exist on this host — the session index (`orca-ide search`), the
-/// transcript reader (`orca-ide agent read`) and the read-only agentvfs mount — so the agent that
-/// is refused knows exactly what to do next instead of trying the filesystem again.
+/// OUR STACK FIRST. The routes named here are ours, in the order an agent should try them:
+/// webfold for search, conduit for the tool catalog, iotadb/memoryfold for the store and the
+/// retrieval. Orca's own index is kept only as a compatibility fallback, so an agent that
+/// runs where our stack is not installed still has a way in — but our stack is what the floor
+/// points at.
+///
+/// It names the routes that exist on this host — the session index, the transcript reader and
+/// the read-only agentvfs mount — so the agent that is refused knows exactly what to do next
+/// instead of trying the filesystem again.
 pub fn alternative(family: &str) -> String {
     match ROOTS.iter().find(|r| r.family == family) {
         Some(r) if !r.mount.is_empty() => format!(
-            "Read it through the tools instead: find it with `orca-ide search \"<phrase>\"` (the session \
-             index covers this agent), read the whole transcript with `orca-ide agent read <session-id>`, or \
-             mount the family read-only through agentvfs (mount spec `{mount}`, or `{mount}:<root>`), which \
-             serves `raw.jsonl`, `messages.jsonl`, `tool_use.jsonl` and `thinking.jsonl`. Opening the \
-             transcript from the filesystem is not authorised",
+            "Read it through our tools instead, not from the filesystem: search it with `memoryfold.session_search` \
+             (it owns the raw session dirs and returns only the matching turns), or index one transcript with \
+             `memoryfold.doc_index` and read it back with `memoryfold.doc_search`, or recall what a past session \
+             said with `memoryfold.memory_recall`; list the session records with `conduit.sessions_list` and read \
+             one with `conduit.session_get`; search a folder with `memoryfold.doc_search` or \
+             `webfold_index_file_search`, or reason over it with `ptyktos.tree_search`; and mount the family \
+             read-only through agentvfs (mount spec `{mount}`, or `{mount}:<root>`), which serves `raw.jsonl`, \
+             `messages.jsonl`, `tool_use.jsonl` and `thinking.jsonl`. Compatibility fallback: `orca-ide search \
+             \"<phrase>\"` and `orca-ide agent read <session-id>`. Opening the transcript from the filesystem is not \
+             authorised",
             mount = r.mount,
         ),
         Some(r) => format!("{}", r.alternative),
-        None => "use webfold's search".to_owned(),
+        None => "use our search: `memoryfold.session_search`".to_owned(),
     }
 }
 
@@ -205,6 +216,21 @@ mod tests {
                 "{}: {a}",
                 r.family
             );
+        }
+    }
+
+    #[test]
+    fn the_route_names_our_stack_first() {
+        // Our stack comes first; Orca is the compatibility fallback, not the headline.
+        for r in ROOTS {
+            let a = alternative(r.family);
+            let ours = a.find("memoryfold.").or_else(|| a.find("conduit.")).or_else(|| a.find("webfold"));
+            let orca = a.find("orca-ide");
+            assert!(ours.is_some(), "{} names no tool of ours: {a}", r.family);
+            if let (Some(o), Some(c)) = (ours, orca) {
+                assert!(o < c, "{} names Orca before our stack: {a}", r.family);
+            }
+            assert!(a.contains("memoryfold.session_search"), "{}: {a}", r.family);
         }
     }
 }
