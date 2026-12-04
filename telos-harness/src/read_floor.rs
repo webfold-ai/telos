@@ -31,6 +31,8 @@ pub enum Floor {
     Secrets,
     /// A session transcript would have been read, watched or walked from the filesystem.
     SessionTranscript,
+    /// A harness's own scattered memory location would have been written to or read from.
+    MemoryScatter,
 }
 
 /// A refusal: the rule that tripped and a content-free explanation.
@@ -57,6 +59,13 @@ impl Refusal {
             floor: Floor::SessionTranscript,
         }
     }
+    fn memory_scatter(rule: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            rule,
+            detail: detail.into(),
+            floor: Floor::MemoryScatter,
+        }
+    }
     pub fn message(&self) -> String {
         match self.floor {
             Floor::Secrets => format!(
@@ -65,6 +74,10 @@ impl Refusal {
             ),
             Floor::SessionTranscript => format!(
                 "[session-io-floor] blocked ({}): {} Rank 0: an agent never reads, watches or walks a session transcript from the filesystem; the route named above is the only way in, and no harness changes that.",
+                self.rule, self.detail
+            ),
+            Floor::MemoryScatter => format!(
+                "[memory-floor] blocked ({}): {} Rank 0: a harness's memory lives in our store, not in its own scattered directory; the route named above is the only way in, and no harness changes that.",
                 self.rule, self.detail
             ),
         }
@@ -1167,6 +1180,16 @@ impl Analyzer {
                         ),
                     ));
                 }
+                if let Some(family) = session_io::classify_scatter(&cand, &self.home) {
+                    return Err(Refusal::memory_scatter(
+                        "memory-scatter",
+                        format!(
+                            "`{part}` is inside the {family}, a harness's own scattered memory \
+                             location. {}",
+                            session_io::scatter_route(family)
+                        ),
+                    ));
+                }
                 if reader && recursive && cand.is_dir() && self.is_home_ancestor(&cand) {
                     return self.deny(
                         "recursive-over-home",
@@ -1188,6 +1211,16 @@ impl Analyzer {
                     format!(
                         "`{raw}` is inside the {family} session transcript tree. {}",
                         session_io::alternative(family)
+                    ),
+                ));
+            }
+            if let Some(family) = session_io::classify_scatter(&cand, &self.home) {
+                return Err(Refusal::memory_scatter(
+                    "memory-scatter",
+                    format!(
+                        "`{raw}` is inside the {family}, a harness's own scattered memory \
+                         location. {}",
+                        session_io::scatter_route(family)
                     ),
                 ));
             }
