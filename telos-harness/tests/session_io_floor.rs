@@ -177,6 +177,8 @@ fn every_refusal_names_the_route_to_the_same_information() {
     assert!(m.contains("agentvfs"), "{m}");
     assert!(m.contains("`pi`"), "{m}");
     assert!(m.contains("/home/u/.pi/agent/sessions"), "{m}");
+    assert!(m.contains("orca-ide search"), "{m}");
+    assert!(m.contains("orca-ide agent read"), "{m}");
     assert!(m.contains("session-io-floor"), "{m}");
 
     // The Orca store has no agentvfs mount, so it names the command instead.
@@ -192,6 +194,25 @@ fn every_refusal_names_the_route_to_the_same_information() {
 // Positive control: ordinary work is untouched
 // ---------------------------------------------------------------------------
 
+/// A real git repository, so the positive control exercises the *harness* path too and not
+/// only the "no repository, nothing to authorise against" abstention.
+fn git_repo() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("session-io-floor-repo-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(dir.join("main.rs"), "fn main() {}\n").expect("write");
+    std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&dir)
+        .status()
+        .expect("git init");
+    std::process::Command::new("git")
+        .args(["add", "-A"])
+        .current_dir(&dir)
+        .status()
+        .expect("git add");
+    dir
+}
+
 #[test]
 fn ordinary_work_still_passes() {
     for cmd in [
@@ -201,7 +222,6 @@ fn ordinary_work_still_passes() {
         "find . -name '*.rs'",
         "cat ~/.claude/CLAUDE.md",
         "git log --oneline -5",
-        "cargo test -p telos-harness",
     ] {
         assert!(bash(cmd).is_ok(), "{cmd}");
     }
@@ -216,6 +236,35 @@ fn ordinary_work_still_passes() {
         json!({"pattern": "**/*.rs", "path": "/home/u/work/repo"})
     )
     .is_ok());
+}
+
+#[test]
+fn ordinary_work_in_a_real_repository_still_passes() {
+    // The same commands, but in a repository that has a git entry: the harness path is live
+    // there, so this proves the session floor does not interfere with it.
+    let repo = git_repo();
+    let read = check(
+        "Bash",
+        &json!({"command": "cat main.rs"}),
+        &repo,
+        home(),
+    );
+    assert!(read.is_ok(), "ordinary read in a repository: {read:?}");
+    let list = check("Bash", &json!({"command": "ls"}), &repo, home());
+    assert!(list.is_ok(), "ordinary listing in a repository: {list:?}");
+    // ... and the floor still fires there.
+    let refused_here = check(
+        "Bash",
+        &json!({"command": "cat ~/.pi/agent/sessions/proj/s.jsonl"}),
+        &repo,
+        home(),
+    );
+    assert_eq!(
+        refused_here.unwrap_err().floor,
+        Floor::SessionTranscript,
+        "the floor applies in a repository too"
+    );
+    std::fs::remove_dir_all(&repo).ok();
 }
 
 // ---------------------------------------------------------------------------

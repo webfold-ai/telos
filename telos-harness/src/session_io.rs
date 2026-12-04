@@ -89,18 +89,20 @@ pub fn classify(path: &Path, home: &Path) -> Option<&'static str> {
 
 /// The supported route to the same information, for a refusal message.
 ///
-/// It names the mount (or the command), so the agent that is refused knows exactly what to do
-/// next instead of trying the filesystem again.
+/// It names the routes that exist on this host — the session index (`orca-ide search`), the
+/// transcript reader (`orca-ide agent read`) and the read-only agentvfs mount — so the agent that
+/// is refused knows exactly what to do next instead of trying the filesystem again.
 pub fn alternative(family: &str) -> String {
     match ROOTS.iter().find(|r| r.family == family) {
         Some(r) if !r.mount.is_empty() => format!(
-            "Read it through the agentvfs `{mount}` mount instead: `agentvfs-cli` serves that family read-only under \
-             `/sessions/<project>/<session>/`, with the views `raw.jsonl`, `messages.jsonl`, `tool_use.jsonl` and \
-             `thinking.jsonl` (mount spec `{mount}`, or `{mount}:<root>` for another root), and webfold's search covers \
-             it too. Opening the transcript from the filesystem is not authorised",
+            "Read it through the tools instead: find it with `orca-ide search \"<phrase>\"` (the session \
+             index covers this agent), read the whole transcript with `orca-ide agent read <session-id>`, or \
+             mount the family read-only through agentvfs (mount spec `{mount}`, or `{mount}:<root>`), which \
+             serves `raw.jsonl`, `messages.jsonl`, `tool_use.jsonl` and `thinking.jsonl`. Opening the \
+             transcript from the filesystem is not authorised",
             mount = r.mount,
         ),
-        Some(r) => r.alternative.to_string(),
+        Some(r) => format!("{}", r.alternative),
         None => "use webfold's search".to_owned(),
     }
 }
@@ -188,6 +190,21 @@ mod tests {
                 r.family
             );
             assert!(!alternative(r.family).is_empty());
+        }
+    }
+
+    #[test]
+    fn the_route_names_the_tools_that_exist_on_this_host() {
+        // The session index and the transcript reader are installed and working here, so every
+        // refusal must name one of them: a refusal that names only a mount that is not running
+        // would dead-end the agent.
+        for r in ROOTS {
+            let a = alternative(r.family);
+            assert!(
+                a.contains("orca-ide search") || a.contains("orca-ide agent read"),
+                "{}: {a}",
+                r.family
+            );
         }
     }
 }
