@@ -311,3 +311,64 @@ fn the_secrets_floor_still_applies() {
     assert_eq!(r.floor, Floor::Secrets);
     assert!(r.message().contains("secrets-floor"));
 }
+
+// ---------------------------------------------------------------------------
+// The memory floor: a harness's own scattered memory location is not a store
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_write_into_a_harnesss_own_memory_directory_is_refused() {
+    // The point of the floor: the harnesses stop scattering. A write into the Antigravity
+    // "brain", the Gemini CLI history or OpenCode's storage is refused, and the refusal names
+    // the import tool that works.
+    for cmd in [
+        "echo notes > ~/.gemini/antigravity/brain/plan.md",
+        "tee ~/.gemini/antigravity/brain/plan.md",
+        "cp notes.md ~/.gemini/antigravity/brain/plan.md",
+        "echo x >> ~/.gemini/antigravity-cli/history.jsonl",
+        "echo x > ~/.local/share/opencode/storage/session/x.json",
+        "echo x > ~/.local/state/opencode/prompt-history.jsonl",
+    ] {
+        let r = refused(bash(cmd), cmd);
+        assert_eq!(r.floor, Floor::MemoryScatter, "{cmd}");
+        assert_eq!(r.rule, "memory-scatter", "{cmd}");
+        let m = r.message();
+        assert!(m.contains("memoryfold.session_import"), "{cmd}: {m}");
+        assert!(m.contains("memoryfold.session_search"), "{cmd}: {m}");
+        assert!(m.contains("memoryfold.doc_search"), "{cmd}: {m}");
+        assert!(m.contains("memory-floor"), "{cmd}: {m}");
+    }
+}
+
+#[test]
+fn a_read_of_a_harnesss_own_memory_directory_is_refused() {
+    for cmd in [
+        "cat ~/.gemini/antigravity/brain/plan.md",
+        "ls ~/.local/share/opencode/storage",
+        "grep -r notes ~/.gemini/antigravity/brain",
+        "cat ~/.local/state/opencode/prompt-history.jsonl",
+    ] {
+        let r = refused(bash(cmd), cmd);
+        assert_eq!(r.floor, Floor::MemoryScatter, "{cmd}");
+        assert!(r.message().contains("memoryfold.session_import"), "{cmd}");
+    }
+}
+
+#[test]
+fn a_path_that_merely_looks_like_a_memory_directory_still_passes() {
+    // The floor is about the real directory, not about the words: an ordinary project file with
+    // "brain" in its name is still ordinary work.
+    for cmd in [
+        "cat ./brain.md",
+        "cat ~/projects/brainstorm/notes.md",
+        "echo hi > ./brain/notes.txt",
+    ] {
+        assert!(bash(cmd).is_ok(), "{cmd} must still be allowed");
+    }
+}
+
+#[test]
+fn the_transcript_floor_still_applies_to_a_transcript() {
+    let r = refused(bash("cat ~/.pi/agent/sessions/proj/s.jsonl"), "transcript");
+    assert_eq!(r.floor, Floor::SessionTranscript);
+}
