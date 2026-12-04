@@ -62,13 +62,19 @@ pub const ROOTS: &[Root] = &[
         family: "orca agent session",
         rel: ".config/orca/agent-session-domain.db",
         mount: "",
-        alternative: "read it with `orca-ide agent read <session-id>`, or find it with `orca-ide search \"<phrase>\"`",
+        alternative: "list the session records with `conduit.sessions_list` and read one with \
+                      `conduit.session_get`, or search what a past session said with \
+                      `memoryfold.session_search`; compatibility fallback: read it with \
+                      `orca-ide agent read <session-id>`, or find it with `orca-ide search \"<phrase>\"`",
     },
     Root {
         family: "orca agent session attachment",
         rel: ".config/orca/agent-session-attachments",
         mount: "",
-        alternative: "read it with `orca-ide agent read <session-id>`",
+        alternative: "list the session records with `conduit.sessions_list` and read one with \
+                      `conduit.session_get`, or search what a past session said with \
+                      `memoryfold.session_search`; compatibility fallback: read it with \
+                      `orca-ide agent read <session-id>`",
     },
 ];
 
