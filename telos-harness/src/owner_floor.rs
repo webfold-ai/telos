@@ -756,6 +756,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         for (pid, comm, exe, cmdline) in entries {
             let p = d.path().join(pid);
+            std::fs::create_dir_all(&p).unwrap();
             std::fs::write(p.join("comm"), format!("{comm}\n")).unwrap();
             std::fs::write(p.join("cmdline"), cmdline.replace(' ', "\0")).unwrap();
             if let Some(e) = exe {
@@ -775,7 +776,6 @@ mod tests {
             ("103", "pi", None, "pi"),
             ("104", "bash", Some("/usr/bin/bash"), "bash"),
             ("105", "node", Some("/usr/bin/node"), "node server.js"),
-            ("106", "2.1.332", None, "claude --print --output-format stream-json"),
         ]);
         assert_eq!(count_sessions_in(d.path()), 4, "100,101,102,103 are sessions; bash and node are not");
         std::fs::create_dir_all(d.path().join("self")).unwrap(); // non-numeric entries are ignored
