@@ -297,7 +297,7 @@ mod tests {
     }
 
     fn text_of(r: &ToolResult) -> String {
-        serde_json::to_string(r).unwrap()
+        format!("{{\"isError\":{},\"content\":{},\"structured\":{}}}", r.is_error, Value::Array(r.content.clone()), r.structured.clone().unwrap_or(Value::Null))
     }
 
     #[test]
