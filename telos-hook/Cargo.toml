@@ -20,6 +20,7 @@ path = "src/telos_mcp.rs"
 telos-window = { path = "../telos-window" }
 telos-harness = { path = "../telos-harness" }
 serde_json = { workspace = true }
+sha2 = "0.10"
 # The one MCP server protocol core (telos#32 merged `telos-runtime-mcp` onto it). The harness server supplies only its
 # tools; framing, lifecycle, version negotiation and JSON-RPC error codes are the core's. Same rev as
 # telos-runtime pins, so one conduit-mcp resolves in the graph.
