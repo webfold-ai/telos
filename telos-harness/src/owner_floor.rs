@@ -31,9 +31,9 @@ pub enum Enforcement {
 
 /// (id, enforcement, text). The text is what the agent reads.
 pub const RULES: &[(&str, Enforcement, &str)] = &[
-    ("R-A", Enforcement::Mechanical, "Reporting: every undelivered part of a plan is stated with action, owner and an absolute-clock estimate; a slip is posted with its cause, next action and an absolute time BEFORE the target passes. Outbound reports that mention a slip without all three are refused. Reading status from the instruments before reporting is advisory."),
+    ("R-A", Enforcement::Mechanical, "Reporting: every undelivered part of a plan is stated with action, owner and an absolute-clock estimate; a slip is posted with its cause, next action and an absolute time BEFORE the target passes. Outbound reports that mention a slip without all three are refused. KNOWN LIMIT: a `--body-file` written earlier in the SAME shell command does not exist yet when the hook runs, so it is not linted then (it is linted when a later command names it). Reading status from the instruments before reporting is advisory."),
     ("R-B", Enforcement::Advisory, "No idle: a worker idle on an open task is woken, or its stall is named, in the same cycle. ADVISORY: no hook can observe idleness."),
-    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to CT591/CT597/the build box, box-run (runs on the box) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts, and any binary renamed or run through an interpreter other than sh/bash/zsh -c. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except orca, ssh, scp and kill (so a session can always be closed). MCP sidecars are thin bindings and are never run directly to probe them."),
+    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to CT591/CT597/the build box, box-run (runs on the box) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts, and any binary renamed or run through an interpreter other than sh/bash/zsh -c. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except ssh, scp, kill and the closing/inspecting orca subcommands (agent|terminal close, status, list, worktree ps, bot item|work|chats reads, orchestration check|reply|ask|send), so a session can be closed but cannot launch more. MCP sidecars are thin bindings and are never run directly to probe them."),
     ("R-D", Enforcement::Advisory, "Decide, do not ask routine questions; escalate only a missing owner-held secret, naming its exact slot. ADVISORY: no hook can judge a question's necessity."),
     ("R-E", Enforcement::Mechanical, "Every new CT or VM is created with CPU and memory limits: `pct|qm create|clone` must carry --cpuunits, --cpulimit and --memory (cgroup v2 default weight is 100; use cpuunits 20 and a cpulimit for build workloads)."),
     ("R-F", Enforcement::Mechanical, "No separate memory stores: memory, session and folder search are iotaDB + telos + webfold search + agentvfs with conduit. Writing an MCP server entry named memory* or memoryfold* into a harness config is refused; creating other stores is ADVISORY."),
@@ -101,8 +101,18 @@ impl Host {
 
 /// The PID in a lead marker, only if that process is alive under `proc_root`.
 pub fn live_marker_pid(proc_root: &Path, content: &str) -> Option<u32> {
-    let pid: u32 = content.trim().parse().ok()?;
-    proc_root.join(pid.to_string()).exists().then_some(pid)
+    let mut it = content.split_whitespace();
+    let pid: u32 = it.next()?.parse().ok()?;
+    let dir = proc_root.join(pid.to_string());
+    if !dir.exists() {
+        return None;
+    }
+    // PID reuse: a marker written as "<pid> <starttime>" must match the process's starttime; a bare pid must still be
+    // an agent process (a reused pid is usually some other program).
+    match it.next() {
+        Some(t) => (starttime(&dir).as_deref() == Some(t)).then_some(pid),
+        None => is_agent_process(&dir).then_some(pid),
+    }
 }
 
 /// Is `target` an ancestor of (or equal to) `start` under `proc_root`? Reads `status` PPid lines; bounded depth.
@@ -128,9 +138,18 @@ pub fn has_ancestor(proc_root: &Path, start: u32, target: u32) -> bool {
 
 /// Is the process at `dir` (a `/proc/<pid>`) an agent CLI? Claude Code runs as `.../claude/versions/<ver>`, so its `comm`
 /// is the version string; the executable path (or `comm == claude`) identifies it. codex, pi and opencode are named by
-/// `comm`. `cmdline` carrying `--output-format stream-json` (Claude's non-interactive protocol) also counts.
+/// `comm`. There is NO cmdline fallback: Orca's `orca-provider-exec` wrappers carry `--output-format stream-json` too and
+/// are not sessions, so they are excluded by comm/argv0 before anything else.
 fn is_agent_process(dir: &Path) -> bool {
     let comm = std::fs::read_to_string(dir.join("comm")).unwrap_or_default();
+    let argv0 = std::fs::read(dir.join("cmdline")).ok().map(|b| {
+        let first = b.split(|c| *c == 0).next().unwrap_or(&[]).to_vec();
+        let s = String::from_utf8_lossy(&first).into_owned();
+        s.rsplit('/').next().unwrap_or("").to_string()
+    });
+    if comm.trim() == "orca-provider-exec" || argv0.as_deref() == Some("orca-provider-exec") {
+        return false;
+    }
     if matches!(comm.trim(), "claude" | "codex" | "pi" | "opencode") {
         return true;
     }
@@ -140,12 +159,14 @@ fn is_agent_process(dir: &Path) -> bool {
             return true;
         }
     }
-    std::fs::read(dir.join("cmdline"))
-        .map(|b| {
-            let s = String::from_utf8_lossy(&b).replace('\0', " ");
-            s.contains("--output-format stream-json") && s.contains("claude")
-        })
-        .unwrap_or(false)
+    false
+}
+
+/// Field 22 (starttime) of `/proc/<pid>/stat`.
+fn starttime(dir: &Path) -> Option<String> {
+    let stat = std::fs::read_to_string(dir.join("stat")).ok()?;
+    let after = &stat[stat.rfind(')')? + 1..];
+    after.split_whitespace().nth(19).map(str::to_string)
 }
 
 /// Live local agent sessions under `proc_root`. An unreadable /proc counts as 0 (fail open for the cap only; every other
@@ -492,11 +513,31 @@ fn is_mcp_config_path(path: &str) -> bool {
 }
 
 /// Commands an over-cap session may always run, so it can always close sessions and reach the cluster.
-const CAP_EXEMPT: &[&str] = &["orca", "orca-ide", "ssh", "scp", "kill"];
+const CAP_EXEMPT: &[&str] = &["ssh", "scp", "kill"];
+
+/// `orca`/`orca-ide` subcommands an over-cap session may run: closing and inspecting, replying to the coordinator. NOT
+/// `agent launch`, `terminal create`/`split`, `worktree create` or `orchestration worker-start`, which add sessions.
+fn orca_exempt(args: &[String]) -> bool {
+    let a = |i: usize| args.get(i).map(String::as_str).unwrap_or("");
+    match a(0) {
+        "status" | "list" => true,
+        "agent" => matches!(a(1), "close" | "stop" | "status" | "list" | "read" | "show"),
+        "terminal" => matches!(a(1), "close" | "stop" | "list" | "read" | "show" | "status"),
+        "worktree" => matches!(a(1), "ps" | "list" | "show"),
+        "bot" => matches!(a(1), "item" | "work" | "chats") && matches!(a(2), "list" | "show" | ""),
+        "orchestration" => matches!(a(1), "check" | "reply" | "ask" | "send"),
+        _ => false,
+    }
+}
 
 fn cap_exempt(command: &str) -> bool {
     let segs = segments(command);
-    !segs.is_empty() && segs.iter().all(|w| command_of(w).map(|(c, _)| CAP_EXEMPT.contains(&c)).unwrap_or(false))
+    !segs.is_empty()
+        && segs.iter().all(|w| match command_of(w) {
+            Some((c, args)) if matches!(c, "orca" | "orca-ide") => orca_exempt(args),
+            Some((c, _)) => CAP_EXEMPT.contains(&c),
+            None => false,
+        })
 }
 
 /// The decision for one tool call. `tool` is the runtime's tool name (any case), `input` its arguments.
@@ -511,7 +552,7 @@ pub fn check(tool: &str, input: &Value, host: &Host) -> Result<(), Refusal> {
     if host.workstation && (is_shell || is_edit) && !(is_shell && cap_exempt(command)) {
         let cap = if host.session_cap == 0 { 1 } else { host.session_cap };
         if host.lead_marked && !host.is_lead && host.local_sessions > cap {
-            return Err(Refusal::new("R-C", format!("{} local agent sessions are running and the cap is {cap}; this session is not the lead, so its tools are refused (orca, ssh, scp and kill still run, to close sessions). Close a session or run the work in a cluster VM.", host.local_sessions)));
+            return Err(Refusal::new("R-C", format!("{} local agent sessions are running and the cap is {cap}; this session is not the lead, so its tools are refused (closing and inspecting orca commands, ssh, scp and kill still run, to close sessions). Close a session or run the work in a cluster VM.", host.local_sessions)));
         }
     }
 
@@ -715,7 +756,6 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         for (pid, comm, exe, cmdline) in entries {
             let p = d.path().join(pid);
-            std::fs::create_dir_all(&p).unwrap();
             std::fs::write(p.join("comm"), format!("{comm}\n")).unwrap();
             std::fs::write(p.join("cmdline"), cmdline.replace(' ', "\0")).unwrap();
             if let Some(e) = exe {
@@ -737,9 +777,9 @@ mod tests {
             ("105", "node", Some("/usr/bin/node"), "node server.js"),
             ("106", "2.1.332", None, "claude --print --output-format stream-json"),
         ]);
-        assert_eq!(count_sessions_in(d.path()), 5, "100,101,102,103,106 are sessions; bash and node are not");
+        assert_eq!(count_sessions_in(d.path()), 4, "100,101,102,103 are sessions; bash and node are not");
         std::fs::create_dir_all(d.path().join("self")).unwrap(); // non-numeric entries are ignored
-        assert_eq!(count_sessions_in(d.path()), 5);
+        assert_eq!(count_sessions_in(d.path()), 4);
         assert_eq!(count_sessions_in(&d.path().join("missing")), 0, "unreadable /proc fails open");
     }
 
@@ -853,5 +893,61 @@ mod tests {
         for ok in ["npm run build --help", "pip list", "uv --version", "gh pr list", "git fetch origin"] {
             assert_eq!(refused(ok, &ws()), None, "{ok}");
         }
+    }
+
+    // ---- re-check residuals (#83 R1-R3) ----
+
+    #[test]
+    fn r1_orca_provider_exec_wrappers_are_not_sessions_and_cmdline_alone_is_not_enough() {
+        let d = fake_proc(&[
+            ("100", "2.1.332", Some("/home/u/.local/share/claude/versions/2.1.332"), "claude"),
+            ("101", "2.1.332", Some("/home/u/.local/share/claude/versions/2.1.332"), "claude --output-format stream-json"),
+            // the wrappers: stream-json on the cmdline, by comm and by argv0, even with a claude exe path
+            ("200", "orca-provider-exec", Some("/usr/bin/node"), "orca-provider-exec claude --output-format stream-json"),
+            ("201", "node", Some("/usr/bin/node"), "/opt/orca/bin/orca-provider-exec claude --output-format stream-json"),
+            ("202", "orca-provider-exec", Some("/home/u/.local/share/claude/versions/2.1.332"), "claude --output-format stream-json"),
+            ("203", "node", Some("/usr/bin/node"), "node claude --output-format stream-json"),
+        ]);
+        assert_eq!(count_sessions_in(d.path()), 2, "only the two real Claude processes");
+    }
+
+    #[test]
+    fn r2_an_over_cap_session_cannot_launch_more_sessions_but_can_close_and_inspect() {
+        let over = Host { local_sessions: 9, lead_marked: true, ..ws() };
+        for bad in [
+            "orca orchestration worker-start --spec x", "orca agent launch claude", "orca-ide agent launch x", "orca terminal create",
+            "orca worktree create x", "orca bot item add x", "orca status && orca orchestration worker-start --spec x",
+        ] {
+            assert_eq!(refused(bad, &over), Some("R-C"), "{bad}");
+        }
+        for ok in [
+            "orca agent close abc", "orca terminal close abc", "orca status", "orca terminal list", "orca worktree ps", "orca bot item list",
+            "orca bot work list", "orca bot chats", "orca orchestration check", "orca orchestration reply --id m --body ok", "orca-ide agent stop x",
+            "ssh root@mini1 'pct exec 591 -- ls'", "kill 12",
+        ] {
+            assert_eq!(refused(ok, &over), None, "{ok}");
+        }
+    }
+
+    #[test]
+    fn r2_a_reused_pid_does_not_keep_a_dead_leads_marker_alive() {
+        // pid 400 is alive but is bash, not an agent: a bare-pid marker is stale
+        let d = fake_proc(&[("400", "bash", Some("/usr/bin/bash"), "bash"), ("401", "claude", None, "claude")]);
+        assert_eq!(live_marker_pid(d.path(), "400"), None, "reused pid, not an agent");
+        assert_eq!(live_marker_pid(d.path(), "401"), Some(401));
+        // with a starttime in the marker the starttime must match
+        std::fs::write(d.path().join("401/stat"), "401 (claude code) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 98765 0 0").unwrap();
+        assert_eq!(live_marker_pid(d.path(), "401 98765"), Some(401));
+        assert_eq!(live_marker_pid(d.path(), "401 11111"), None, "same pid, different process start");
+        std::fs::write(d.path().join("400/stat"), "400 (bash) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 555 0 0").unwrap();
+        assert_eq!(live_marker_pid(d.path(), "400 555"), Some(400), "an explicit starttime match wins over the comm check");
+    }
+
+    #[test]
+    fn r3_the_report_file_limit_is_stated_in_the_rule_text() {
+        let t = RULES.iter().find(|r| r.0 == "R-A").unwrap().2;
+        assert!(t.contains("KNOWN LIMIT") && t.contains("SAME shell command"), "{t}");
+        // and it is the real behaviour: a file that does not exist yet is not linted
+        assert_eq!(refused("echo 'slip' > /nonexistent-dir-x/r.md && orca orchestration send --body-file /nonexistent-dir-x/r.md", &Host::default()), None);
     }
 }
