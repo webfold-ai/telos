@@ -112,8 +112,8 @@ iotadb-log = { git = "https://github.com/webfold-ai/iotadb", rev = "8673b6218749
 # memoryfold at a private mirror, which neither [patch] nor cargo source
 # replacement can redirect without a vendored lockfile, and the gate never uses
 # the receipt persistence that dependency exists for.
-telos-harness = { git = "https://github.com/webfold-ai/telos", rev = "8f9a697db149683a654f0c4a5da75832be684b98", default-features = false, features = ["worktrunk-backend"] }
-telos-policy = { git = "https://github.com/webfold-ai/telos", rev = "c9c2c0f9a89ec5434ff57b1e0c90f6fa6f099e07" }
+telos-harness = { path = "../telos-harness", default-features = false, features = ["worktrunk-backend"] }
+telos-policy = { path = "../telos-policy" }
 
 # The in-house HTTP stack. `servelet` is what webfold already serves on: core
 # request/response types, a router, h1/h2 framing and an outbound client. Adding
@@ -140,3 +140,8 @@ default = []
 # adds no dependency.
 tree-search = []
 
+
+# Telos workspace rule (see ../Cargo.toml): SWC's JSX entity reader needs the checked smartstring adapter, and a nested
+# workspace root must select it itself. telos-policy is now a path dependency of this crate, so the same patch applies.
+[patch.crates-io]
+smartstring = { path = "../compat/smartstring" }
