@@ -33,7 +33,7 @@ pub enum Enforcement {
 pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-A", Enforcement::Mechanical, "Reporting: every undelivered part of a plan is stated with action, owner and an absolute-clock estimate; a slip is posted with its cause, next action and an absolute time BEFORE the target passes. Outbound reports that mention a slip without all three are refused. KNOWN LIMIT: a `--body-file` written earlier in the SAME shell command does not exist yet when the hook runs, so it is not linted then (it is linted when a later command names it). Reading status from the instruments before reporting is advisory."),
     ("R-B", Enforcement::Advisory, "No idle: a worker idle on an open task is woken, or its stall is named, in the same cycle. ADVISORY: no hook can observe idleness."),
-    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to CT591/CT597/the build box, box-run (runs on the box) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts, and any binary renamed or run through an interpreter other than sh/bash/zsh -c. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except ssh, scp, kill and the closing/inspecting orca subcommands (agent|terminal close, status, list, worktree ps, bot item|work|chats reads, orchestration check|reply|ask|send), so a session can be closed but cannot launch more. MCP sidecars are thin bindings and are never run directly to probe them."),
+    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to CT591/CT597/the build box, box-run (runs on the box) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts, and any binary renamed or run through an interpreter other than sh/bash/zsh -c. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except ssh, scp, kill and the closing/inspecting orca subcommands (agent|terminal close, status, list, worktree ps, bot item|work|chats reads, orchestration check|reply and send --type status|reply), so a session can be closed but cannot launch more. MCP sidecars are thin bindings and are never run directly to probe them."),
     ("R-D", Enforcement::Advisory, "Decide, do not ask routine questions; escalate only a missing owner-held secret, naming its exact slot. ADVISORY: no hook can judge a question's necessity."),
     ("R-E", Enforcement::Mechanical, "Every new CT or VM is created with CPU and memory limits: `pct|qm create|clone` must carry --cpuunits, --cpulimit and --memory (cgroup v2 default weight is 100; use cpuunits 20 and a cpulimit for build workloads)."),
     ("R-F", Enforcement::Mechanical, "No separate memory stores: memory, session and folder search are iotaDB + telos + webfold search + agentvfs with conduit. Writing an MCP server entry named memory* or memoryfold* into a harness config is refused; creating other stores is ADVISORY."),
@@ -142,12 +142,16 @@ pub fn has_ancestor(proc_root: &Path, start: u32, target: u32) -> bool {
 /// are not sessions, so they are excluded by comm/argv0 before anything else.
 fn is_agent_process(dir: &Path) -> bool {
     let comm = std::fs::read_to_string(dir.join("comm")).unwrap_or_default();
-    let argv0 = std::fs::read(dir.join("cmdline")).ok().map(|b| {
-        let first = b.split(|c| *c == 0).next().unwrap_or(&[]).to_vec();
-        let s = String::from_utf8_lossy(&first).into_owned();
-        s.rsplit('/').next().unwrap_or("").to_string()
-    });
-    if comm.trim() == "orca-provider-exec" || argv0.as_deref() == Some("orca-provider-exec") {
+    // Orca's wrapper. The kernel truncates `comm` to 15 bytes, so it reads `orca-provider-e`, never the full name:
+    // match the truncated comm, the basename of either of the first two argv words (the wrapper may be run through
+    // node), and the exe basename.
+    const WRAPPER: &str = "orca-provider-exec";
+    let base_is_wrapper = |s: &str| s.rsplit('/').next() == Some(WRAPPER);
+    let argv_wrapper = std::fs::read(dir.join("cmdline"))
+        .map(|b| b.split(|c| *c == 0).take(2).any(|w| base_is_wrapper(&String::from_utf8_lossy(w))))
+        .unwrap_or(false);
+    let exe_wrapper = std::fs::read_link(dir.join("exe")).map(|e| base_is_wrapper(&e.to_string_lossy())).unwrap_or(false);
+    if comm.trim() == &WRAPPER[..15] || argv_wrapper || exe_wrapper {
         return false;
     }
     if matches!(comm.trim(), "claude" | "codex" | "pi" | "opencode") {
@@ -525,7 +529,12 @@ fn orca_exempt(args: &[String]) -> bool {
         "terminal" => matches!(a(1), "close" | "stop" | "list" | "read" | "show" | "status"),
         "worktree" => matches!(a(1), "ps" | "list" | "show"),
         "bot" => matches!(a(1), "item" | "work" | "chats") && matches!(a(2), "list" | "show" | ""),
-        "orchestration" => matches!(a(1), "check" | "reply" | "ask" | "send"),
+        "orchestration" => match a(1) {
+            "check" | "reply" => true,
+            // a status/reply send only; a handoff or question send re-opens and wakes a worker
+            "send" => args.windows(2).any(|w| w[0] == "--type" && matches!(w[1].as_str(), "status" | "reply")) || args.iter().any(|x| x == "--type=status" || x == "--type=reply"),
+            _ => false,
+        },
         _ => false,
     }
 }
@@ -905,7 +914,9 @@ mod tests {
             // the wrappers: stream-json on the cmdline, by comm and by argv0, even with a claude exe path
             ("200", "orca-provider-exec", Some("/usr/bin/node"), "orca-provider-exec claude --output-format stream-json"),
             ("201", "node", Some("/usr/bin/node"), "/opt/orca/bin/orca-provider-exec claude --output-format stream-json"),
-            ("202", "orca-provider-exec", Some("/home/u/.local/share/claude/versions/2.1.332"), "claude --output-format stream-json"),
+            ("202", "orca-provider-e", Some("/home/u/.local/share/claude/versions/2.1.332"), "claude --output-format stream-json"), // comm is truncated to 15 bytes
+            ("204", "node", Some("/usr/bin/node"), "node /opt/orca/bin/orca-provider-exec claude --output-format stream-json"),
+            ("205", "2.1.332", Some("/x/orca-provider-exec"), "claude"),
             ("203", "node", Some("/usr/bin/node"), "node claude --output-format stream-json"),
         ]);
         assert_eq!(count_sessions_in(d.path()), 2, "only the two real Claude processes");
@@ -915,14 +926,14 @@ mod tests {
     fn r2_an_over_cap_session_cannot_launch_more_sessions_but_can_close_and_inspect() {
         let over = Host { local_sessions: 9, lead_marked: true, ..ws() };
         for bad in [
-            "orca orchestration worker-start --spec x", "orca agent launch claude", "orca-ide agent launch x", "orca terminal create",
+            "orca orchestration worker-start --spec x", "orca orchestration send --type handoff --body x", "orca orchestration send --type question --body x", "orca orchestration ask --question x", "orca orchestration send --subject x", "orca agent launch claude", "orca-ide agent launch x", "orca terminal create",
             "orca worktree create x", "orca bot item add x", "orca status && orca orchestration worker-start --spec x",
         ] {
             assert_eq!(refused(bad, &over), Some("R-C"), "{bad}");
         }
         for ok in [
             "orca agent close abc", "orca terminal close abc", "orca status", "orca terminal list", "orca worktree ps", "orca bot item list",
-            "orca bot work list", "orca bot chats", "orca orchestration check", "orca orchestration reply --id m --body ok", "orca-ide agent stop x",
+            "orca bot work list", "orca bot chats", "orca orchestration check", "orca orchestration reply --id m --body ok", "orca orchestration send --type status --body x", "orca orchestration send --type reply --body x", "orca orchestration send --type=status --body x", "orca-ide agent stop x",
             "ssh root@mini1 'pct exec 591 -- ls'", "kill 12",
         ] {
             assert_eq!(refused(ok, &over), None, "{ok}");
