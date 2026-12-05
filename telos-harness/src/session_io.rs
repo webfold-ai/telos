@@ -93,6 +93,66 @@ pub fn classify(path: &Path, home: &Path) -> Option<&'static str> {
     })
 }
 
+/// The route an agent uses instead of a harness's own scattered memory location.
+///
+/// Our store owns the memory: the harness's history is imported once (normalised into the
+/// canonical JSONL transcript shape) and lives in the durable store, where one index and one
+/// search serve every harness. Nothing is written back into the scattered directory.
+pub fn scatter_route(family: &str) -> String {
+    let _ = family;
+    "Write it into our store, not into the harness's own directory: import the harness's \
+     history with `memoryfold.session_import` (it normalises every harness into one shape and \
+     writes it into the durable store), then find it with `memoryfold.session_search` or \
+     `memoryfold.doc_search` and recall it with `memoryfold.memory_recall`; the session records \
+     are listed by `conduit.sessions_list`. A harness's own memory directory is not a store"
+        .to_owned()
+}
+
+/// A harness's own scattered memory location: the files a harness writes its memory into,
+/// outside our store.
+pub struct Scatter {
+    /// The name of the location, as it appears in a refusal.
+    pub family: &'static str,
+    /// The path under the user's home.
+    pub rel: &'static str,
+}
+
+/// The scattered memory locations this floor knows about.
+///
+/// Each one is a place a harness writes its own memory, where our store should be instead: the
+/// Antigravity "brain" (markdown an agent wrote), the Gemini CLI history, and OpenCode's storage
+/// and state. The refusal names the import tool, so the agent has a route that works.
+pub const SCATTER: &[Scatter] = &[
+    Scatter {
+        family: "antigravity brain",
+        rel: ".gemini/antigravity/brain",
+    },
+    Scatter {
+        family: "gemini cli history",
+        rel: ".gemini/antigravity-cli/history.jsonl",
+    },
+    Scatter {
+        family: "opencode storage",
+        rel: ".local/share/opencode/storage",
+    },
+    Scatter {
+        family: "opencode state",
+        rel: ".local/state/opencode",
+    },
+];
+
+/// The scattered memory location a path is inside, if any.
+#[must_use]
+pub fn classify_scatter(cand: &Path, home: &Path) -> Option<&'static str> {
+    for s in SCATTER {
+        let root = home.join(s.rel);
+        if cand == root || cand.starts_with(&root) {
+            return Some(s.family);
+        }
+    }
+    None
+}
+
 /// The supported route to the same information, for a refusal message.
 ///
 /// OUR STACK FIRST. The routes named here are ours, in the order an agent should try them:
