@@ -218,7 +218,11 @@ mod path_policy {
 
         /// Drop result lines whose path is on the deny list, with the continuation lines (indented snippets) that
         /// follow them, and say how many were dropped. A result line starts with `path:first-last` (webfold's folder
-        /// search) or a bare path. Lines that do not start with a path are kept.
+        /// search) or a bare path. After a denied result, following lines are dropped until the next line that starts with
+        /// a path token (a token with `/` or `.`, optionally `:first-last`): indented AND unindented snippet lines.
+        /// LIMIT: the check is on the reported NAME. A symlink with an innocent name that points at a secret, or a secret
+        /// whose name looks harmless, is not recognised here (only the starting directory is canonicalised); a secret in
+        /// the snippet of an allowed file is not caught either.
         pub fn drop_denied_results(&self, text: &str) -> String {
             let mut out = String::new();
             let mut dropped = 0usize;
@@ -236,9 +240,12 @@ mod path_policy {
                     Some(i) if token[i + 1..].chars().all(|c| c.is_ascii_digit() || c == '-') => &token[..i],
                     _ => token.trim_end_matches(':'),
                 };
-                if (path.contains('/') || path.contains('.')) && self.lexical_denied(path) {
+                let is_path = path.contains('/') || path.contains('.');
+                if is_path && self.lexical_denied(path) {
                     dropping = true;
                     dropped += 1;
+                } else if !is_path && dropping {
+                    // an unindented snippet line that continues a denied result: dropped with it
                 } else {
                     dropping = false;
                     out.push_str(line);
@@ -447,12 +454,12 @@ mod tests {
         let home = d.path().join("home");
         std::fs::create_dir_all(&home).unwrap();
         let p = policy_in(&home, &[&home]);
-        let raw = "proj/.env:3-5 API_KEY=abc\n  KEY=abc snippet\nproj/src/lib.rs:10-12 fn main\n  fn ok\n\
+        let raw = "proj/.env:3-5 API_KEY=abc\n  KEY=abc snippet\nAPI_KEY=abc\nunindented continuation line\nproj/src/lib.rs:10-12 fn main\n  fn ok\n\
                    /home/u/.ssh/id_rsa:1-2 x\nserver.pem:1-1 y\nconfig/credentials.json:1-1 z\nsecrets/a.txt:1 q\n  more secret text\n\
                    ~/.claude/projects/p/t.jsonl:9-9 transcript\nREADME.md:1-2 hello\n";
         let out = p.drop_denied_results(raw);
         assert!(out.contains("proj/src/lib.rs:10-12 fn main") && out.contains("  fn ok") && out.contains("README.md:1-2 hello"), "{out}");
-        for gone in ["API_KEY", "KEY=abc", ".ssh", "server.pem", "credentials", "secrets/a.txt", "more secret text", "t.jsonl"] {
+        for gone in ["API_KEY", "KEY=abc", "unindented continuation", ".ssh", "server.pem", "credentials", "secrets/a.txt", "more secret text", "t.jsonl"] {
             assert!(!out.contains(gone) || out.contains("[telos-mcp:") && !out.lines().any(|l| l.contains(gone) && !l.starts_with("[telos-mcp:")), "{gone} leaked: {out}");
         }
         assert!(out.contains("[telos-mcp: 6 result line(s) dropped"), "{out}");
