@@ -17,7 +17,7 @@ serde_json = { workspace = true }
 # The one MCP server protocol core (telos#32 merged `telos-runtime-mcp` onto it). The harness server supplies only its
 # tools; framing, lifecycle, version negotiation and JSON-RPC error codes are the core's. Same rev as
 # telos-runtime pins, so one conduit-mcp resolves in the graph.
-conduit-mcp = { git = "https://github.com/webfold-ai/conduit", rev = "8b1381d2e926f81bd20a8d97b6d30902a966a298", package = "conduit-mcp" }
+conduit-mcp = { path = "../conduit/mcp" }
 
 [dev-dependencies]
 tempfile = "3"

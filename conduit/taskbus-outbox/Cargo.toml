@@ -1,0 +1,31 @@
+[workspace]
+members = []
+# Intentionally EMPTY — this crate keeps its own workspace so `cargo test`
+# here builds the std-only core alone, without conduit's dependency graph.
+# conduit depends on it by path; the async adapter and its fault-injection
+# tests live in conduit (see README.md).
+
+[package]
+name        = "taskbus-outbox"
+version     = "0.1.0"
+edition     = "2021"
+description = "Pure, std-only, Aeneas-extractable core of an idempotent Operately mirror (token-embedded, lookup-before-create, replay-safe outbox)."
+license     = "Apache-2.0"
+
+[lib]
+name    = "taskbus_outbox"
+path    = "src/lib.rs"
+
+# Intentionally NO dependencies. The crate is std-only — that is the
+# contract. Pulling in `serde`, `chrono`, `tokio`, or any other crate
+# here would silently re-introduce the coupling this crate was
+# extracted to avoid.
+[dependencies]
+
+# Same: tests are pure std as well.
+[dev-dependencies]
+
+[profile.release]
+opt-level = 3
+lto       = "thin"
+codegen-units = 1

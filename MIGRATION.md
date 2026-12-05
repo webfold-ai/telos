@@ -549,3 +549,21 @@ that a reader can tell what moved from what was renamed.
 ### Verification
 
 See the pull request for the measured numbers.
+
+## Step (d) — conduit into telos (Orca item 187)
+
+Source: `webfold-ai/conduit` main `08e34908`, imported with `git subtree add --prefix=conduit`, so every conduit
+commit is an ancestor of this tree (`git log -- conduit/` follows the old history). Licence (Apache-2.0), `NOTICE`,
+`DCO`, `redact/LICENSE-betterleaks` and `redact/LIFTED-FROM.md` are unchanged.
+
+| old | new |
+|---|---|
+| `conduit:src`, `conduit:Cargo.toml` (crate `conduit`) | `telos:conduit/` (nested workspace, excluded from the root like `headroom`) |
+| `conduit:mcp` (package `conduit-mcp`) | `telos:conduit/mcp` (package name unchanged) |
+| `conduit:{redact,taskq,taskbus-outbox,completion}` | `telos:conduit/{redact,taskq,taskbus-outbox,completion}` |
+| `conduit-mcp = { git = ".../conduit", rev = … }` in telos-runtime, telos-hook, telos-agent | `conduit-mcp = { path = "../conduit/mcp" }` |
+| conduit's `telos-policy` / `telos-harness` git pins (`c9c2c0f9`, `8f9a697d`) | `path = "../telos-policy"`, `path = "../telos-harness"` |
+
+This removes the cross-repository cycle: conduit pinned telos and telos pinned conduit-mcp. External consumers re-pin
+`conduit-mcp` to `git = ".../telos", package = "conduit-mcp"` at the merge revision; `webfold-ai/conduit` is archived only
+after every consumer has re-pinned.
