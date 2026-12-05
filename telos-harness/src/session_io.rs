@@ -64,7 +64,7 @@ pub const ROOTS: &[Root] = &[
         mount: "",
         alternative: "list the session records with `conduit.sessions_list` and read one with \
                       `conduit.session_get`, or search what a past session said with \
-                      `webfold_folder_search` over the transcript root (matching passages, bounded read); compatibility fallback: read it with \
+                      the agentvfs mount of the family (telos-mcp refuses a direct folder search of a transcript root); compatibility fallback: read it with \
                       `orca-ide agent read <session-id>`, or find it with `orca-ide search \"<phrase>\"`",
     },
     Root {
@@ -73,7 +73,7 @@ pub const ROOTS: &[Root] = &[
         mount: "",
         alternative: "list the session records with `conduit.sessions_list` and read one with \
                       `conduit.session_get`, or search what a past session said with \
-                      `webfold_folder_search` over the transcript root (matching passages, bounded read); compatibility fallback: read it with \
+                      the agentvfs mount of the family (telos-mcp refuses a direct folder search of a transcript root); compatibility fallback: read it with \
                       `orca-ide agent read <session-id>`",
     },
 ];
@@ -102,7 +102,7 @@ pub fn scatter_route(family: &str) -> String {
     let _ = family;
     "Write it into our store, not into the harness's own directory: import the harness's \
      history with `telos-session import ... --out FILE` then `conduit-sessions ingest FILE` (it normalises every harness into one shape and \
-     writes it into the durable store), then find what was said with `webfold_folder_search` or \
+     writes it into the durable store), then read it back with `conduit.session_get` or search a prebuilt index with \
      `webfold_index_file_search` and recall durable notes with the telos memory tool (`memory`, op search); the session records \
      are listed by `conduit.sessions_list`. A harness's own memory directory is not a store"
         .to_owned()
@@ -167,9 +167,9 @@ pub fn classify_scatter(cand: &Path, home: &Path) -> Option<&'static str> {
 pub fn alternative(family: &str) -> String {
     match ROOTS.iter().find(|r| r.family == family) {
         Some(r) if !r.mount.is_empty() => format!(
-            "Read it through our tools instead, not from the filesystem: search it with `webfold_folder_search` \
-             (BM25 passages over the transcript root, a bounded read, not whole files), or index a folder with `webfold_index_update` \
-             and read it back with `webfold_index_file_search`, or recall what a past session \
+            "Read it through our tools instead, not from the filesystem: list the session records with `conduit.sessions_list` and read one with `conduit.session_get` \
+             (telos-mcp refuses a direct folder search of a transcript root), or search a prebuilt index \
+             with `webfold_index_file_search`, or recall what a past session \
              said with the telos memory tool (`memory`, op search); list the session records with `conduit.sessions_list` and read \
              one with `conduit.session_get`; search a folder with `webfold_folder_search` or \
              `webfold_index_file_search`, or reason over it with `ptyktos.tree_search`; and mount the family \
@@ -180,7 +180,7 @@ pub fn alternative(family: &str) -> String {
             mount = r.mount,
         ),
         Some(r) => format!("{}", r.alternative),
-        None => "use our search: `webfold_folder_search`".to_owned(),
+        None => "use our search: `conduit.sessions_list`, `conduit.session_get`".to_owned(),
     }
 }
 
@@ -296,7 +296,7 @@ mod tests {
             if let (Some(o), Some(c)) = (ours, orca) {
                 assert!(o < c, "{} names Orca before our stack: {a}", r.family);
             }
-            assert!(a.contains("webfold_folder_search"), "{}: {a}", r.family);
+            assert!(a.contains("conduit.sessions_list"), "{}: {a}", r.family);
         }
     }
 }

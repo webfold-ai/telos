@@ -6,15 +6,18 @@
 //!   that `telos-hook harness-mcp` serves;
 //! * the conduit session tools (`sessions_list`, `sessions_timeline`, `session_get`, `usage_summary`,
 //!   `events_summary`), forwarded to `conduit-sessions serve`, which opens its store per call;
-//! * the webfold search tools (`webfold_folder_search`, `webfold_index_file_search`, `webfold_index_stats`,
-//!   `webfold_index_update`), forwarded to `webfold-mcp`.
+//! * the webfold search tools (`webfold_folder_search`, `webfold_index_file_search`, `webfold_index_stats`),
+//!   forwarded to `webfold-mcp` after a path policy check. `webfold_index_update` is NOT forwarded: it needs a `seed_url` (a crawl), and no crawl or download runs on the workstation.
 //!
 //! A forwarded server is spawned on the first call that needs it, never at `initialize` or `tools/list` (the tool
 //! schemas below are static), so an idle session costs only this process. This replaces `memoryfold-mcp`, which replayed
 //! its whole kvlog into RAM per session.
 //!
 //! Environment: `TELOS_MCP_SESSIONS_BIN` (default `conduit-sessions`) and `TELOS_MCP_WEBFOLD_BIN` (default
-//! `webfold-mcp`) name the child programs; both are resolved through `PATH`.
+//! `webfold-mcp`) name the child programs; both are resolved through `PATH`. Children inherit this process's whole
+//! environment (nothing is added or removed). Each child is driven by one `Mutex`, so calls to the same child are
+//! serialised: a slow call blocks the next one to that child. Every forwarded tool is read-only, so a call that times
+//! out (120 s) drops the child (the next call starts a fresh one) without leaving a half-written store.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -68,11 +71,6 @@ fn forwarded() -> Vec<(Child, Tool)> {
             json!({"type": "object", "properties": {"path": {"type": "string"}, "query": {"type": "string"}, "top": top(10)}, "required": ["path", "query"]}))),
         (Child::Webfold, Tool::new("webfold_index_stats", "Inspect a persistent Webfold index JSONL artifact.",
             json!({"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}))),
-        (Child::Webfold, Tool::new("webfold_index_update", "Crawl and merge extracted pages into a deduped persistent Webfold index JSONL artifact.",
-            json!({"type": "object", "properties": {"path": {"type": "string"}, "seed_url": {"type": "string"},
-                "max_pages": {"type": "integer", "minimum": 1, "maximum": 10000, "default": 50},
-                "depth": {"type": "integer", "minimum": 0, "maximum": 20, "default": 2},
-                "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 1800, "default": 300}}, "required": ["path", "seed_url"]}))),
     ]
 }
 
@@ -137,19 +135,106 @@ impl Lazy {
     }
 }
 
+/// Which paths `webfold_folder_search(dir)`, `webfold_index_file_search(path)` and `webfold_index_stats(path)` may read.
+/// The path is resolved (`~`, relative to the working directory, symlinks, `..`) and must lie under an allow root and
+/// outside the deny list. It does NOT inspect what an allowed directory contains: webfold searches the files in it.
+mod path_policy {
+    use std::path::{Path, PathBuf};
+
+    pub struct Policy {
+        pub home: PathBuf,
+        pub allow_roots: Vec<PathBuf>,
+    }
+
+    /// Home-relative trees that are never searched: keys, cloud credentials, and agent session transcripts (those are
+    /// read through the session tools, not by folder search).
+    const DENY_UNDER_HOME: &[&str] = &[".ssh", ".aws", ".gnupg", ".claude/projects"];
+
+    fn canon(p: &Path) -> PathBuf {
+        std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+    }
+
+    impl Policy {
+        /// `TELOS_MCP_ALLOW_ROOTS` (colon separated) or, by default, the working directory, `~/orca` and `~/projects`.
+        pub fn from_env(cwd: &Path) -> Policy {
+            let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
+            let roots: Vec<PathBuf> = match std::env::var("TELOS_MCP_ALLOW_ROOTS").ok().filter(|v| !v.trim().is_empty()) {
+                Some(list) => list.split(':').filter(|s| !s.is_empty()).map(PathBuf::from).collect(),
+                None => vec![cwd.to_path_buf(), home.join("orca"), home.join("projects")],
+            };
+            Policy { home: canon(&home), allow_roots: roots.iter().map(|r| canon(r)).collect() }
+        }
+
+        /// The canonical path if it may be searched, else the sentence naming why not.
+        pub fn check(&self, raw: &str, cwd: &Path) -> Result<PathBuf, String> {
+            let expanded = match raw.strip_prefix("~/") {
+                Some(rest) => self.home.join(rest),
+                None => PathBuf::from(raw),
+            };
+            let abs = if expanded.is_absolute() { expanded } else { cwd.join(expanded) };
+            let path = std::fs::canonicalize(&abs).map_err(|e| format!("cannot resolve {raw:?}: {e}"))?;
+            for d in DENY_UNDER_HOME {
+                if path.starts_with(self.home.join(d)) {
+                    return Err(format!("{raw:?} is under ~/{d}, which telos-mcp never searches (keys, credentials and session transcripts)."));
+                }
+            }
+            for c in path.components() {
+                let name = c.as_os_str().to_string_lossy().to_ascii_lowercase();
+                if name.starts_with(".env")
+                    || name.ends_with(".pem")
+                    || name.ends_with(".key")
+                    || name.ends_with(".p12")
+                    || name.ends_with(".pfx")
+                    || name.contains("credential")
+                    || name.contains("secret")
+                {
+                    return Err(format!("{raw:?} names a secret-looking path component ({name:?}); telos-mcp never searches it."));
+                }
+            }
+            if self.allow_roots.iter().any(|r| path.starts_with(r)) {
+                Ok(path)
+            } else {
+                Err(format!("{raw:?} is outside the allowed roots; set TELOS_MCP_ALLOW_ROOTS to widen them."))
+            }
+        }
+    }
+}
+
 pub struct TelosMcp {
     harness: HarnessServer,
     sessions: Lazy,
     webfold: Lazy,
+    policy: path_policy::Policy,
 }
 
 impl TelosMcp {
     pub fn new() -> Self {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("/"));
+        Self::with_policy(path_policy::Policy::from_env(&cwd))
+    }
+
+    fn with_policy(policy: path_policy::Policy) -> Self {
         Self {
             harness: HarnessServer,
             sessions: Lazy::new("TELOS_MCP_SESSIONS_BIN", "conduit-sessions", &["serve"]),
             webfold: Lazy::new("TELOS_MCP_WEBFOLD_BIN", "webfold-mcp", &[]),
+            policy,
         }
+    }
+
+    /// The argument that names a path for a webfold tool, checked against the path policy and replaced by its
+    /// canonical form, so the child never sees an unresolved path.
+    fn vet_path(&self, name: &str, args: &mut Value) -> Result<(), String> {
+        let key = match name {
+            "webfold_folder_search" => "dir",
+            "webfold_index_file_search" | "webfold_index_stats" => "path",
+            _ => return Ok(()),
+        };
+        let Some(raw) = args.get(key).and_then(Value::as_str) else { return Ok(()) };
+        let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("/"));
+        let canonical = self.policy.check(raw, &cwd)?;
+        args[key] = Value::String(canonical.to_string_lossy().into_owned());
+        Ok(())
     }
 }
 
@@ -170,10 +255,13 @@ impl Describe for TelosMcp {
 impl Handler for TelosMcp {
     fn call(&self, name: &str, arguments: Value) -> Result<ToolResult, CallError> {
         if let Some((child, _)) = forwarded().into_iter().find(|(_, t)| t.name == name) {
-            let args: Value = Value::Object(arguments.as_object().cloned().unwrap_or_else(Map::new));
+            let mut args: Value = Value::Object(arguments.as_object().cloned().unwrap_or_else(Map::new));
             return Ok(match child {
                 Child::Sessions => self.sessions.call(name, &args),
-                Child::Webfold => self.webfold.call(name, &args),
+                Child::Webfold => match self.vet_path(name, &mut args) {
+                    Ok(()) => self.webfold.call(name, &args),
+                    Err(why) => ToolResult::error(format!("refused: {why}")),
+                },
             });
         }
         self.harness.call(name, arguments)
@@ -216,7 +304,7 @@ mod tests {
         for want in [
             "harness_state", "harness_generate", "harness_phase", "harness_verify", "harness_authorize",
             "sessions_list", "sessions_timeline", "session_get", "usage_summary", "events_summary",
-            "webfold_folder_search", "webfold_index_file_search", "webfold_index_stats", "webfold_index_update",
+            "webfold_folder_search", "webfold_index_file_search", "webfold_index_stats",
         ] {
             assert!(n.iter().any(|x| x == want), "missing {want}: {n:?}");
         }
@@ -238,5 +326,63 @@ mod tests {
         let server = TelosMcp::new();
         let r = rpc(&server, json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"claim_add","arguments":{}}}));
         assert!(r.get("error").is_some(), "{r}");
+    }
+
+    // ---- review fixes (#82 F1/F2) ----
+
+    fn policy_in(home: &std::path::Path, roots: &[&std::path::Path]) -> path_policy::Policy {
+        path_policy::Policy {
+            home: std::fs::canonicalize(home).unwrap(),
+            allow_roots: roots.iter().map(|r| std::fs::canonicalize(r).unwrap()).collect(),
+        }
+    }
+
+    #[test]
+    fn f2_the_path_policy_allows_roots_and_refuses_secrets_transcripts_and_escapes() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("home");
+        let proj = home.join("proj");
+        for sub in ["proj/src", ".ssh", ".aws", ".gnupg", ".claude/projects/p", "proj/secrets", "proj/.envs", "outside"] {
+            std::fs::create_dir_all(if sub == "outside" { d.path().join(sub) } else { home.join(sub) }).unwrap();
+        }
+        for f in ["proj/server.pem", "proj/my_credentials.json", "proj/id.key", "proj/.env.local"] {
+            std::fs::write(home.join(f), "x").unwrap();
+        }
+        std::os::unix::fs::symlink(d.path().join("outside"), proj.join("link")).unwrap();
+        // the allow root contains the whole home so the deny list is what decides inside it
+        let p = policy_in(&home, &[&home]);
+        let cwd = proj.clone();
+        assert!(p.check(proj.join("src").to_str().unwrap(), &cwd).is_ok());
+        assert!(p.check("src", &cwd).is_ok(), "relative to the working directory");
+        for bad in [".ssh", ".aws", ".gnupg", ".claude/projects", ".claude/projects/p", "proj/secrets", "proj/.envs", "proj/server.pem", "proj/my_credentials.json", "proj/id.key", "proj/.env.local"] {
+            let e = p.check(home.join(bad).to_str().unwrap(), &cwd).unwrap_err();
+            assert!(e.contains("never searches"), "{bad}: {e}");
+        }
+        let p2 = policy_in(&home, &[&proj]);
+        assert!(p2.check(d.path().join("outside").to_str().unwrap(), &cwd).unwrap_err().contains("outside the allowed roots"));
+        assert!(p2.check("link", &cwd).unwrap_err().contains("outside the allowed roots"), "a symlink out of the root is resolved first");
+        assert!(p2.check("../../outside", &cwd).is_err(), ".. traversal");
+        assert!(p2.check("/etc", &cwd).is_err());
+        assert!(p2.check("nonexistent", &cwd).unwrap_err().contains("cannot resolve"));
+    }
+
+    #[test]
+    fn f2_a_refused_path_never_reaches_the_child_and_index_update_is_not_offered() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("root");
+        std::fs::create_dir_all(&root).unwrap();
+        // a child that would fail loudly if it were ever started
+        std::env::set_var("TELOS_MCP_WEBFOLD_BIN", "/nonexistent/webfold-must-not-start");
+        let server = TelosMcp::with_policy(policy_in(&root, &[&root]));
+        for (tool, key) in [("webfold_folder_search", "dir"), ("webfold_index_file_search", "path"), ("webfold_index_stats", "path")] {
+            let r = rpc(&server, json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":tool,"arguments":{key:"/etc","query":"x"}}}));
+            assert_eq!(r["result"]["isError"], json!(true), "{tool}: {r}");
+            let text = r["result"]["content"][0]["text"].as_str().unwrap();
+            assert!(text.starts_with("refused:") && text.contains("outside the allowed roots"), "{text}");
+        }
+        assert!(server.webfold.session.lock().unwrap().is_none());
+        let r = rpc(&server, json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"webfold_index_update","arguments":{"path":"x","seed_url":"https://example.org"}}}));
+        assert!(r.get("error").is_some(), "no crawl is forwarded: {r}");
+        assert!(!names(&server).iter().any(|n| n == "webfold_index_update"));
     }
 }
