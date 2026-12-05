@@ -6965,6 +6965,7 @@ version = "0.1.0"
 dependencies = [
  "conduit-mcp",
  "serde_json",
+ "sha2 0.10.9",
  "telos-harness",
  "telos-window",
  "tempfile",
