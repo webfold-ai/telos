@@ -334,7 +334,7 @@ fn a_write_into_a_harnesss_own_memory_directory_is_refused() {
         assert_eq!(r.rule, "memory-scatter", "{cmd}");
         let m = r.message();
         assert!(m.contains("conduit-sessions ingest"), "{cmd}: {m}");
-        assert!(m.contains("webfold_folder_search"), "{cmd}: {m}");
+        assert!(m.contains("conduit.sessions_list"), "{cmd}: {m}");
         assert!(m.contains("webfold_index_file_search"), "{cmd}: {m}");
         assert!(m.contains("memory-floor"), "{cmd}: {m}");
     }
