@@ -1,7 +1,7 @@
 use std::io::Write;
 use std::path::Path;
 
-mod harness;
+use telos_hook::harness;
 
 /// The trailer's field names. One place, so the hook and any reader agree.
 pub const SESSION_FIELD: &str = "Session-Id";

@@ -10,6 +10,12 @@ publish = false
 name = "telos-hook"
 path = "src/main.rs"
 
+# The one MCP surface per agent session (item 187): harness tools served in-process, session and search tools forwarded
+# to the binaries that own them, spawned on first use. Replaces memoryfold-mcp in session configs.
+[[bin]]
+name = "telos-mcp"
+path = "src/telos_mcp.rs"
+
 [dependencies]
 telos-window = { path = "../telos-window" }
 telos-harness = { path = "../telos-harness" }
@@ -17,7 +23,7 @@ serde_json = { workspace = true }
 # The one MCP server protocol core (telos#32 merged `telos-runtime-mcp` onto it). The harness server supplies only its
 # tools; framing, lifecycle, version negotiation and JSON-RPC error codes are the core's. Same rev as
 # telos-runtime pins, so one conduit-mcp resolves in the graph.
-conduit-mcp = { path = "../conduit/mcp" }
+conduit-mcp = { path = "../conduit/mcp", features = ["client"] }
 
 [dev-dependencies]
 tempfile = "3"

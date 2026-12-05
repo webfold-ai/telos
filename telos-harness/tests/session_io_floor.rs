@@ -179,10 +179,10 @@ fn every_refusal_names_the_route_to_the_same_information() {
     assert!(m.contains("/home/u/.pi/agent/sessions"), "{m}");
     assert!(m.contains("session-io-floor"), "{m}");
     // OUR stack is named first; Orca is the compatibility fallback only.
-    let ours = m.find("memoryfold.session_search").expect("names our stack");
+    let ours = m.find("webfold_folder_search").expect("names our stack");
     let orca = m.find("orca-ide").expect("keeps the Orca fallback");
     assert!(ours < orca, "Orca is named before our stack: {m}");
-    assert!(m.contains("memoryfold.doc_search"), "{m}");
+    assert!(m.contains("webfold_index_file_search"), "{m}");
     assert!(m.contains("conduit.sessions_list"), "{m}");
     assert!(m.contains("ptyktos.tree_search"), "{m}");
     assert!(m.contains("webfold_index_file_search"), "{m}");
@@ -333,9 +333,9 @@ fn a_write_into_a_harnesss_own_memory_directory_is_refused() {
         assert_eq!(r.floor, Floor::MemoryScatter, "{cmd}");
         assert_eq!(r.rule, "memory-scatter", "{cmd}");
         let m = r.message();
-        assert!(m.contains("memoryfold.session_import"), "{cmd}: {m}");
-        assert!(m.contains("memoryfold.session_search"), "{cmd}: {m}");
-        assert!(m.contains("memoryfold.doc_search"), "{cmd}: {m}");
+        assert!(m.contains("conduit-sessions ingest"), "{cmd}: {m}");
+        assert!(m.contains("conduit.sessions_list"), "{cmd}: {m}");
+        assert!(m.contains("webfold_index_file_search"), "{cmd}: {m}");
         assert!(m.contains("memory-floor"), "{cmd}: {m}");
     }
 }
@@ -350,7 +350,7 @@ fn a_read_of_a_harnesss_own_memory_directory_is_refused() {
     ] {
         let r = refused(bash(cmd), cmd);
         assert_eq!(r.floor, Floor::MemoryScatter, "{cmd}");
-        assert!(r.message().contains("memoryfold.session_import"), "{cmd}");
+        assert!(r.message().contains("conduit-sessions ingest"), "{cmd}");
     }
 }
 
