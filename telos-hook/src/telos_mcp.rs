@@ -105,7 +105,7 @@ impl Lazy {
         }
     }
 
-    fn call(&self, tool: &str, arguments: &Value) -> ToolResult {
+    fn call(&self, tool: &str, arguments: &Value, post: &dyn Fn(String) -> String) -> ToolResult {
         let mut guard = match self.session.lock() {
             Ok(g) => g,
             Err(p) => p.into_inner(),
@@ -125,7 +125,7 @@ impl Lazy {
         };
         match session.call_tool(tool, arguments) {
             Ok(outcome) if outcome.is_error => ToolResult::error(outcome.render()),
-            Ok(outcome) => ToolResult::text(outcome.render()),
+            Ok(outcome) => ToolResult::text(post(outcome.render())),
             Err(e) => {
                 // A dead or wedged child is dropped so the next call starts a fresh one.
                 *guard = None;
@@ -180,14 +180,7 @@ mod path_policy {
             }
             for c in path.components() {
                 let name = c.as_os_str().to_string_lossy().to_ascii_lowercase();
-                if name.starts_with(".env")
-                    || name.ends_with(".pem")
-                    || name.ends_with(".key")
-                    || name.ends_with(".p12")
-                    || name.ends_with(".pfx")
-                    || name.contains("credential")
-                    || name.contains("secret")
-                {
+                if secret_component(&name) {
                     return Err(format!("{raw:?} names a secret-looking path component ({name:?}); telos-mcp never searches it."));
                 }
             }
@@ -196,6 +189,66 @@ mod path_policy {
             } else {
                 Err(format!("{raw:?} is outside the allowed roots; set TELOS_MCP_ALLOW_ROOTS to widen them."))
             }
+        }
+    }
+
+    /// A path component that marks a secret: `.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*credential*`, `*secret*`.
+    pub fn secret_component(lower: &str) -> bool {
+        lower.starts_with(".env")
+            || lower.ends_with(".pem")
+            || lower.ends_with(".key")
+            || lower.ends_with(".p12")
+            || lower.ends_with(".pfx")
+            || lower.contains("credential")
+            || lower.contains("secret")
+    }
+
+    impl Policy {
+        /// Lexical deny for a path that webfold REPORTED (relative to the searched directory or absolute): a secret
+        /// component, a `.ssh`/`.aws`/`.gnupg` component, or `.claude/projects`.
+        fn lexical_denied(&self, raw: &str) -> bool {
+            let expanded = match raw.strip_prefix("~/") {
+                Some(rest) => self.home.join(rest),
+                None => PathBuf::from(raw),
+            };
+            let comps: Vec<String> = expanded.components().map(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase()).collect();
+            comps.iter().any(|c| secret_component(c) || matches!(c.as_str(), ".ssh" | ".aws" | ".gnupg"))
+                || comps.windows(2).any(|w| w[0] == ".claude" && w[1] == "projects")
+        }
+
+        /// Drop result lines whose path is on the deny list, with the continuation lines (indented snippets) that
+        /// follow them, and say how many were dropped. A result line starts with `path:first-last` (webfold's folder
+        /// search) or a bare path. Lines that do not start with a path are kept.
+        pub fn drop_denied_results(&self, text: &str) -> String {
+            let mut out = String::new();
+            let mut dropped = 0usize;
+            let mut dropping = false;
+            for line in text.lines() {
+                if line.starts_with(char::is_whitespace) {
+                    if !dropping {
+                        out.push_str(line);
+                        out.push('\n');
+                    }
+                    continue;
+                }
+                let token = line.split_whitespace().next().unwrap_or("");
+                let path = match token.rfind(':') {
+                    Some(i) if token[i + 1..].chars().all(|c| c.is_ascii_digit() || c == '-') => &token[..i],
+                    _ => token.trim_end_matches(':'),
+                };
+                if (path.contains('/') || path.contains('.')) && self.lexical_denied(path) {
+                    dropping = true;
+                    dropped += 1;
+                } else {
+                    dropping = false;
+                    out.push_str(line);
+                    out.push('\n');
+                }
+            }
+            if dropped > 0 {
+                out.push_str(&format!("[telos-mcp: {dropped} result line(s) dropped: the path matched the secret deny list (.env*, *.pem, *.key, *credential*, *secret*, ~/.ssh, ~/.aws, ~/.gnupg, ~/.claude/projects)]\n"));
+            }
+            out
         }
     }
 }
@@ -257,9 +310,9 @@ impl Handler for TelosMcp {
         if let Some((child, _)) = forwarded().into_iter().find(|(_, t)| t.name == name) {
             let mut args: Value = Value::Object(arguments.as_object().cloned().unwrap_or_else(Map::new));
             return Ok(match child {
-                Child::Sessions => self.sessions.call(name, &args),
+                Child::Sessions => self.sessions.call(name, &args, &|s| s),
                 Child::Webfold => match self.vet_path(name, &mut args) {
-                    Ok(()) => self.webfold.call(name, &args),
+                    Ok(()) => self.webfold.call(name, &args, &|s| self.policy.drop_denied_results(&s)),
                     Err(why) => ToolResult::error(format!("refused: {why}")),
                 },
             });
@@ -384,5 +437,47 @@ mod tests {
         let r = rpc(&server, json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"webfold_index_update","arguments":{"path":"x","seed_url":"https://example.org"}}}));
         assert!(r.get("error").is_some(), "no crawl is forwarded: {r}");
         assert!(!names(&server).iter().any(|n| n == "webfold_index_update"));
+    }
+
+    // ---- re-check residual R4: results are filtered too ----
+
+    #[test]
+    fn r4_denied_paths_are_dropped_from_results_with_a_count() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let p = policy_in(&home, &[&home]);
+        let raw = "proj/.env:3-5 API_KEY=abc\n  KEY=abc snippet\nproj/src/lib.rs:10-12 fn main\n  fn ok\n\
+                   /home/u/.ssh/id_rsa:1-2 x\nserver.pem:1-1 y\nconfig/credentials.json:1-1 z\nsecrets/a.txt:1 q\n  more secret text\n\
+                   ~/.claude/projects/p/t.jsonl:9-9 transcript\nREADME.md:1-2 hello\n";
+        let out = p.drop_denied_results(raw);
+        assert!(out.contains("proj/src/lib.rs:10-12 fn main") && out.contains("  fn ok") && out.contains("README.md:1-2 hello"), "{out}");
+        for gone in ["API_KEY", "KEY=abc", ".ssh", "server.pem", "credentials", "secrets/a.txt", "more secret text", "t.jsonl"] {
+            assert!(!out.contains(gone) || out.contains("[telos-mcp:") && !out.lines().any(|l| l.contains(gone) && !l.starts_with("[telos-mcp:")), "{gone} leaked: {out}");
+        }
+        assert!(out.contains("[telos-mcp: 6 result line(s) dropped"), "{out}");
+        assert_eq!(p.drop_denied_results("a/b.rs:1-2 x\n"), "a/b.rs:1-2 x\n", "nothing dropped, no note");
+    }
+
+    #[test]
+    fn r4_end_to_end_a_proj_env_file_inside_an_allowed_root_never_reaches_the_model() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("root");
+        std::fs::create_dir_all(root.join("proj/src")).unwrap();
+        std::fs::write(root.join("proj/.env"), "API_KEY=abc").unwrap();
+        // a stand-in for webfold-mcp that answers every tools/call with a canned result naming proj/.env
+        let script = d.path().join("fake-webfold.sh");
+        std::fs::write(&script, "#!/bin/sh\nwhile IFS= read -r line; do\n  id=$(printf '%s' \"$line\" | sed -n 's/.*\"id\":\\([0-9]*\\).*/\\1/p')\n  case \"$line\" in\n    *'\"method\":\"initialize\"'*) printf '{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"fake\",\"version\":\"0\"}}}\\n' \"$id\";;\n    *'\"method\":\"tools/call\"'*) printf '{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"%s\"}]}}\\n' \"$id\" \"$FAKE_REPLY\";;\n  esac\ndone\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::env::set_var("TELOS_MCP_WEBFOLD_BIN", &script);
+        std::env::set_var("FAKE_REPLY", "proj/.env:1-1 API_KEY=abc\\n  API_KEY=abc\\nproj/src/lib.rs:1-1 fn ok");
+        let server = TelosMcp::with_policy(policy_in(&root, &[&root]));
+        let r = rpc(&server, json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"webfold_folder_search","arguments":{"dir": root.join("proj").to_str().unwrap(),"query":"API_KEY"}}}));
+        let text = r["result"]["content"][0]["text"].as_str().unwrap_or("").to_string();
+        assert!(r["result"]["isError"] != json!(true), "{r}");
+        assert!(text.contains("proj/src/lib.rs:1-1 fn ok"), "{text}");
+        assert!(!text.contains("API_KEY") && !text.contains("proj/.env"), "the secret reached the model: {text}");
+        assert!(text.contains("1 result line(s) dropped"), "{text}");
     }
 }
