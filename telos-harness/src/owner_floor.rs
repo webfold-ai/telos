@@ -16,6 +16,8 @@
 //! * R-E CT/VM limits       mechanical: `pct|qm create|clone` without --cpuunits, --cpulimit and --memory
 //! * R-F no memory stores   mechanical for writing an MCP server entry named memory*; the rest is advisory
 
+use std::path::Path;
+
 use serde_json::Value;
 
 use crate::record::Constraint;
@@ -31,7 +33,7 @@ pub enum Enforcement {
 pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-A", Enforcement::Mechanical, "Reporting: every undelivered part of a plan is stated with action, owner and an absolute-clock estimate; a slip is posted with its cause, next action and an absolute time BEFORE the target passes. Outbound reports that mention a slip without all three are refused. Reading status from the instruments before reporting is advisory."),
     ("R-B", Enforcement::Advisory, "No idle: a worker idle on an open task is woken, or its stall is named, in the same cycle. ADVISORY: no hook can observe idleness."),
-    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster (ssh, cargo-slot, box-run stay allowed). Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused. MCP sidecars are thin bindings and are never run directly to probe them."),
+    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to CT591/CT597/the build box, box-run (runs on the box) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts, and any binary renamed or run through an interpreter other than sh/bash/zsh -c. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except orca, ssh, scp and kill (so a session can always be closed). MCP sidecars are thin bindings and are never run directly to probe them."),
     ("R-D", Enforcement::Advisory, "Decide, do not ask routine questions; escalate only a missing owner-held secret, naming its exact slot. ADVISORY: no hook can judge a question's necessity."),
     ("R-E", Enforcement::Mechanical, "Every new CT or VM is created with CPU and memory limits: `pct|qm create|clone` must carry --cpuunits, --cpulimit and --memory (cgroup v2 default weight is 100; use cpuunits 20 and a cpulimit for build workloads)."),
     ("R-F", Enforcement::Mechanical, "No separate memory stores: memory, session and folder search are iotaDB + telos + webfold search + agentvfs with conduit. Writing an MCP server entry named memory* or memoryfold* into a harness config is refused; creating other stores is ADVISORY."),
@@ -71,39 +73,88 @@ pub struct Host {
 
 impl Host {
     /// From the environment: `TELOS_WORKSTATION=1` (or the hostname listed in `TELOS_WORKSTATION_HOSTS`),
-    /// `TELOS_LOCAL_SESSION_CAP`, `TELOS_LEAD_SESSION=1` (this session is the lead) and the marker file
-    /// `$HOME/.local/state/telos/lead-session` (its existence says a lead is designated).
+    /// `TELOS_LOCAL_SESSION_CAP`, and the lead: `TELOS_LEAD_SESSION=1`, or the marker file
+    /// `$HOME/.local/state/telos/lead-session` holding the PID of the lead session. The marker only counts while that PID
+    /// is alive (a stale marker designates nobody, so the cap refuses nobody), and this process is the lead when that
+    /// PID is one of its ancestors.
     pub fn from_env() -> Host {
         let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
         let hostname = std::fs::read_to_string("/etc/hostname").unwrap_or_default();
         let listed = env("TELOS_WORKSTATION_HOSTS")
             .map(|l| l.split(',').any(|h| h.trim() == hostname.trim()))
             .unwrap_or(false);
-        let marker = env("HOME")
-            .map(|h| std::path::Path::new(&h).join(".local/state/telos/lead-session").exists())
-            .unwrap_or(false);
-        let is_lead = env("TELOS_LEAD_SESSION").map(|v| v == "1").unwrap_or(false);
+        let proc = Path::new("/proc");
+        let marker_pid = env("HOME")
+            .and_then(|h| std::fs::read_to_string(Path::new(&h).join(".local/state/telos/lead-session")).ok())
+            .and_then(|c| live_marker_pid(proc, &c));
+        let env_lead = env("TELOS_LEAD_SESSION").map(|v| v == "1").unwrap_or(false);
+        let is_lead = env_lead || marker_pid.map(|p| has_ancestor(proc, std::process::id(), p)).unwrap_or(false);
         Host {
             workstation: env("TELOS_WORKSTATION").map(|v| v == "1").unwrap_or(false) || listed,
-            local_sessions: count_local_sessions(),
+            local_sessions: count_sessions_in(proc),
             session_cap: env("TELOS_LOCAL_SESSION_CAP").and_then(|v| v.parse().ok()).unwrap_or(0),
             is_lead,
-            lead_marked: marker || is_lead,
+            lead_marked: env_lead || marker_pid.is_some(),
         }
     }
 }
 
-/// Live local agent sessions: processes whose command name is a known agent CLI. Unreadable /proc counts as 0 (fail open
-/// for the cap only; every other rule is unaffected).
-fn count_local_sessions() -> usize {
-    let Ok(dir) = std::fs::read_dir("/proc") else { return 0 };
+/// The PID in a lead marker, only if that process is alive under `proc_root`.
+pub fn live_marker_pid(proc_root: &Path, content: &str) -> Option<u32> {
+    let pid: u32 = content.trim().parse().ok()?;
+    proc_root.join(pid.to_string()).exists().then_some(pid)
+}
+
+/// Is `target` an ancestor of (or equal to) `start` under `proc_root`? Reads `status` PPid lines; bounded depth.
+pub fn has_ancestor(proc_root: &Path, start: u32, target: u32) -> bool {
+    let mut pid = start;
+    for _ in 0..64 {
+        if pid == target {
+            return true;
+        }
+        if pid <= 1 {
+            return false;
+        }
+        let ppid = std::fs::read_to_string(proc_root.join(pid.to_string()).join("status"))
+            .ok()
+            .and_then(|s| s.lines().find_map(|l| l.strip_prefix("PPid:").and_then(|v| v.trim().parse::<u32>().ok())));
+        match ppid {
+            Some(p) => pid = p,
+            None => return false,
+        }
+    }
+    false
+}
+
+/// Is the process at `dir` (a `/proc/<pid>`) an agent CLI? Claude Code runs as `.../claude/versions/<ver>`, so its `comm`
+/// is the version string; the executable path (or `comm == claude`) identifies it. codex, pi and opencode are named by
+/// `comm`. `cmdline` carrying `--output-format stream-json` (Claude's non-interactive protocol) also counts.
+fn is_agent_process(dir: &Path) -> bool {
+    let comm = std::fs::read_to_string(dir.join("comm")).unwrap_or_default();
+    if matches!(comm.trim(), "claude" | "codex" | "pi" | "opencode") {
+        return true;
+    }
+    if let Ok(exe) = std::fs::read_link(dir.join("exe")) {
+        let exe = exe.to_string_lossy();
+        if exe.contains("/claude/versions/") || exe.ends_with("/claude") {
+            return true;
+        }
+    }
+    std::fs::read(dir.join("cmdline"))
+        .map(|b| {
+            let s = String::from_utf8_lossy(&b).replace('\0', " ");
+            s.contains("--output-format stream-json") && s.contains("claude")
+        })
+        .unwrap_or(false)
+}
+
+/// Live local agent sessions under `proc_root`. An unreadable /proc counts as 0 (fail open for the cap only; every other
+/// rule is unaffected).
+pub fn count_sessions_in(proc_root: &Path) -> usize {
+    let Ok(dir) = std::fs::read_dir(proc_root) else { return 0 };
     dir.flatten()
         .filter(|e| e.file_name().to_string_lossy().bytes().all(|b| b.is_ascii_digit()))
-        .filter(|e| {
-            std::fs::read_to_string(e.path().join("comm"))
-                .map(|c| matches!(c.trim(), "claude" | "codex" | "pi" | "opencode"))
-                .unwrap_or(false)
-        })
+        .filter(|e| is_agent_process(&e.path()))
         .count()
 }
 
@@ -189,20 +240,30 @@ fn base(word: &str) -> &str {
     word.rsplit('/').next().unwrap_or(word)
 }
 
+/// Wrappers that run the next command unchanged: skipped to find the real command word.
+const WRAPPERS: &[&str] = &["env", "nice", "time", "command", "exec", "nohup", "ionice", "sudo", "stdbuf", "timeout"];
+
 /// The command word of a segment, past env assignments and transparent wrappers; plus the words after it.
 fn command_of(words: &[String]) -> Option<(&str, &[String])> {
     let mut i = 0;
     while i < words.len() {
         let w = words[i].as_str();
         let is_assign = w.contains('=') && !w.starts_with('-') && w.split('=').next().map(|k| k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).unwrap_or(false);
-        if is_assign || matches!(base(w), "env" | "nice" | "time" | "command" | "exec" | "nohup" | "ionice") {
+        let wrapper = base(w);
+        if is_assign || WRAPPERS.contains(&wrapper) {
             i += 1;
-            // `nice -n 10`, `ionice -c 3`: skip a dash option and its number
+            // `nice -n 10`, `ionice -c 3`, `sudo -u x`: skip dash options and a numeric value after one
             while i < words.len() && words[i].starts_with('-') {
+                let opt = words[i].as_str();
                 i += 1;
-                if i < words.len() && words[i].chars().all(|c| c.is_ascii_digit()) {
+                let takes_value = wrapper == "sudo" && matches!(opt, "-u" | "-g" | "-h" | "-p" | "-C" | "-D" | "-r" | "-t" | "-U");
+                if i < words.len() && (takes_value || words[i].chars().all(|c| c.is_ascii_digit())) {
                     i += 1;
                 }
+            }
+            // `timeout 30 cargo build`: the duration
+            if wrapper == "timeout" && i < words.len() && words[i].chars().next().map(|c| c.is_ascii_digit()).unwrap_or(false) {
+                i += 1;
             }
             continue;
         }
@@ -211,36 +272,62 @@ fn command_of(words: &[String]) -> Option<(&str, &[String])> {
     None
 }
 
-/// Commands that may run locally even though their name looks like a build tool.
-const CLUSTER_TOOLS: &[&str] = &["ssh", "scp", "rsync", "cargo-slot", "box-run", "lane-status", "orca", "gh", "git", "pct", "qm"];
+/// Commands that run on or talk to another machine, or are not builds. `cargo-slot` and `cargo-slot2` are deliberately
+/// NOT here: they build on the workstation and only gate its memory. `box-run` runs its command on the build box.
+const CLUSTER_TOOLS: &[&str] = &["ssh", "scp", "rsync", "box-run", "lane-status", "orca", "orca-ide", "gh", "git", "pct", "qm", "kill"];
+
+fn has_arg(args: &[String], any: &[&str]) -> bool {
+    args.iter().any(|a| any.contains(&a.as_str()))
+}
 
 fn workstation_refusal(cmd: &str, args: &[String]) -> Option<String> {
     let name = cmd;
-    if CLUSTER_TOOLS.contains(&name) && !(name == "git" && args.first().map(String::as_str) == Some("clone")) {
+    let clones = (name == "git" && args.first().map(String::as_str) == Some("clone")) || (name == "gh" && args.first().map(String::as_str) == Some("repo") && args.get(1).map(String::as_str) == Some("clone"));
+    if CLUSTER_TOOLS.contains(&name) && !clones {
         return None;
     }
-    let refused = match name {
-        "cargo" | "rustc" | "rustup" | "nix" | "nix-build" | "nix-shell" | "nix-env" | "docker" | "podman" | "docker-compose" | "wget" => true,
-        "git" => true, // only `git clone` reaches here
-        "curl" => args.iter().any(|a| matches!(a.as_str(), "-o" | "-O" | "--output" | "--remote-name") || a.starts_with("-o") && a.len() > 2),
-        n if n.starts_with("cargo-") => true,
-        _ => false,
-    };
-    refused.then(|| format!("`{name}` is not run on the workstation: run it on the cluster (ssh to the build box or CT, cargo-slot, box-run). No cargo, rustc, nix, docker, vendor, fetch, clone or download here."))
+    let refused = clones
+        || match name {
+            "cargo" | "rustc" | "rustup" | "nix" | "nix-build" | "nix-shell" | "nix-env" | "docker" | "podman" | "docker-compose" | "wget" | "npx" => true,
+            "pip" | "pip3" | "pipx" => has_arg(args, &["install"]),
+            "uv" => has_arg(args, &["install", "add", "sync", "pip", "tool"]),
+            "npm" | "pnpm" | "yarn" | "bun" => has_arg(args, &["install", "i", "add", "ci"]),
+            "curl" => args.iter().any(|a| matches!(a.as_str(), "-o" | "-O" | "--output" | "--remote-name") || a.starts_with("-o") && a.len() > 2),
+            n if n.starts_with("cargo-") => true,
+            _ => false,
+        };
+    refused.then(|| {
+        if name.starts_with("cargo-slot") {
+            format!("`{name}` builds ON the workstation (it only gates memory), so it is refused like cargo: run the build on the cluster (ssh to CT591/CT597/the build box, box-run, or pct exec over ssh).")
+        } else {
+            format!("`{name}` is not run on the workstation: run it on the cluster (ssh to CT591/CT597/the build box, box-run, or pct exec over ssh). No cargo, rustc, nix, docker, package install, vendor, fetch, clone or download here.")
+        }
+    })
 }
 
 /// R-E: the whole command text is scanned, quotes included, because `ssh mini 'pct create ...'` still creates a CT.
+/// `create` must carry the three limits itself; `clone` accepts none of them, so a clone must be chained with a
+/// `pct set|qm set` in the same command text that carries them.
 fn limits_refusal(command: &str) -> Option<String> {
     let lower = command.to_ascii_lowercase();
-    let creates = ["pct create", "qm create", "pct clone", "qm clone"].iter().any(|p| lower.contains(p));
-    if !creates {
-        return None;
+    let missing = |lower: &str| -> Vec<&'static str> {
+        ["--cpuunits", "--cpulimit", "--memory"].into_iter().filter(|f| !flag_has_number(lower, f)).collect()
+    };
+    for kind in ["pct", "qm"] {
+        if lower.contains(&format!("{kind} create")) {
+            let m = missing(&lower);
+            if !m.is_empty() {
+                return Some(format!("a CT/VM is created without {}: pass --cpuunits (20 for build workloads), --cpulimit and --memory with numbers.", m.join(", ")));
+            }
+        }
+        if lower.contains(&format!("{kind} clone")) {
+            let m = missing(&lower);
+            if !lower.contains(&format!("{kind} set")) || !m.is_empty() {
+                return Some(format!("`{kind} clone` accepts no --cpuunits/--cpulimit/--memory: chain `&& {kind} set <id> --cpuunits N --cpulimit N --memory N` in the SAME command so the clone is limited (missing: {}).", if m.is_empty() { format!("a `{kind} set`") } else { m.join(", ") }));
+            }
+        }
     }
-    let missing: Vec<&str> = ["--cpuunits", "--cpulimit", "--memory"]
-        .into_iter()
-        .filter(|f| !flag_has_number(&lower, f))
-        .collect();
-    (!missing.is_empty()).then(|| format!("a CT/VM is created without {}: pass --cpuunits (20 for build workloads), --cpulimit and --memory with numbers.", missing.join(", ")))
+    None
 }
 
 fn flag_has_number(text: &str, flag: &str) -> bool {
@@ -273,13 +360,23 @@ fn has_clock(text: &str) -> bool {
     iso || (hhmm && zone)
 }
 
+/// A report is about a slip when it says so: the word slip/slipped/slips/slipping, or a phrase naming a missed or late
+/// target. A bare `delay` or `delayed` (a TCP delay, a delayed ack) is NOT a slip.
+fn is_slip(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    let words = word_set(text);
+    words.iter().any(|w| matches!(w.as_str(), "slip" | "slips" | "slipped" | "slipping"))
+        || ["missed target", "missed the target", "missed deadline", "missed the deadline", "late against", "running late", "behind schedule", "past the target", "past target"]
+            .iter()
+            .any(|p| lower.contains(p))
+}
+
 /// R-A: a report that mentions a slip must carry a cause, a next action and an absolute time.
 pub fn lint_report(text: &str) -> Result<(), String> {
-    let words = word_set(text);
-    let slip = words.iter().any(|w| matches!(w.as_str(), "slip" | "slips" | "slipped" | "slipping" | "delayed" | "delay" | "missed"));
-    if !slip {
+    if !is_slip(text) {
         return Ok(());
     }
+    let words = word_set(text);
     let lower = text.to_ascii_lowercase();
     let mut missing = Vec::new();
     if !(words.iter().any(|w| matches!(w.as_str(), "cause" | "because" | "due")) ) {
@@ -298,17 +395,38 @@ pub fn lint_report(text: &str) -> Result<(), String> {
     }
 }
 
-/// The text flags whose value is a report.
+/// The text flags whose value is a report, and the flags that name a file holding one.
 const REPORT_FLAGS: &[&str] = &["--body", "--text", "--question", "--subject"];
+const REPORT_FILE_FLAGS: &[&str] = &["--body-file", "--text-file", "--question-file"];
+/// A named report file is read up to this many bytes.
+const REPORT_FILE_MAX: u64 = 64 * 1024;
 
-fn report_texts(words: &[String]) -> Vec<&str> {
+fn read_bounded(path: &str) -> Option<String> {
+    use std::io::Read;
+    if path == "-" || path.is_empty() {
+        return None;
+    }
+    let mut buf = Vec::new();
+    std::fs::File::open(path).ok()?.take(REPORT_FILE_MAX).read_to_end(&mut buf).ok()?;
+    Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
+fn report_texts(words: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     for (i, w) in words.iter().enumerate() {
-        if let Some(v) = REPORT_FLAGS.iter().find_map(|f| w.strip_prefix(&format!("{f}="))) {
+        let inline = REPORT_FLAGS.iter().find_map(|f| w.strip_prefix(&format!("{f}=")).map(str::to_string));
+        let file = REPORT_FILE_FLAGS.iter().find_map(|f| w.strip_prefix(&format!("{f}=")).map(str::to_string));
+        if let Some(v) = inline {
             out.push(v);
+        } else if let Some(p) = file {
+            out.extend(read_bounded(&p));
         } else if REPORT_FLAGS.contains(&w.as_str()) {
             if let Some(v) = words.get(i + 1) {
-                out.push(v.as_str());
+                out.push(v.clone());
+            }
+        } else if REPORT_FILE_FLAGS.contains(&w.as_str()) {
+            if let Some(p) = words.get(i + 1) {
+                out.extend(read_bounded(p));
             }
         }
     }
@@ -319,30 +437,53 @@ fn is_report_command(cmd: &str, args: &[String]) -> bool {
     cmd == "orca" && matches!(args.first().map(String::as_str), Some("orchestration") | Some("bot"))
 }
 
-/// R-F: an MCP server entry named memory* in a harness config, as JSON key or TOML table.
+/// R-F: an MCP server entry named memory* in a harness config. TOML: a `[mcp_servers.memory*]` table. JSON: a key
+/// `"memory*"` whose value is an object that opens with a server field (`command`, `url`, `type`, `args`, `transport`);
+/// a `"command"` elsewhere in the edit (hook entries use it) is not enough.
 fn memory_server_entry(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     if lower.contains("[mcp_servers.memory") {
         return true;
     }
-    let b = lower.as_bytes();
-    let mut i = 0;
-    while let Some(p) = lower[i..].find("\"memory") {
-        let start = i + p + 1;
-        if let Some(q) = lower[start..].find('"') {
-            let after = lower[start + q + 1..].trim_start();
-            if after.starts_with(':') && lower.contains("\"command\"") | lower.contains("\"url\"") | lower.contains("mcpservers") {
-                return true;
-            }
-            i = start + q + 1;
-        } else {
-            break;
-        }
-        if i >= b.len() {
-            break;
+    let mut from = 0;
+    while let Some(p) = lower[from..].find("\"memory") {
+        let start = from + p + 1;
+        let Some(q) = lower[start..].find('"') else { break };
+        let after = lower[start + q + 1..].trim_start();
+        from = start + q + 1;
+        let Some(after) = after.strip_prefix(':') else { continue };
+        let Some(after) = after.trim_start().strip_prefix('{') else { continue };
+        let Some(after) = after.trim_start().strip_prefix('"') else { continue };
+        let key: String = after.chars().take_while(|c| *c != '"').collect();
+        if matches!(key.as_str(), "command" | "url" | "type" | "args" | "transport") {
+            return true;
         }
     }
     false
+}
+
+/// R-F for shell: a command that writes a known harness settings file (a `>` redirect whose target is one, `tee`,
+/// `sed -i`, `jq`, `cp`, `mv`, `perl`) and names a memory* server. A classifier on the command text, not a parser.
+fn memory_config_write(command: &str) -> bool {
+    let lower = command.to_ascii_lowercase();
+    const TARGETS: &[&str] = &["settings.json", "settings.local.json", ".claude.json", "config.toml", "mcp.json", "mcp_config.json"];
+    if !TARGETS.iter().any(|t| lower.contains(t)) {
+        return false;
+    }
+    let names_memory = lower.contains("memoryfold") || lower.contains("mcp_servers.memory") || lower.contains("\"memory") || lower.contains("\\\"memory");
+    if !names_memory {
+        return false;
+    }
+    let redirect = lower.rfind('>').map(|i| TARGETS.iter().any(|t| lower[i..].contains(t))).unwrap_or(false);
+    let tool_write = segments(command).iter().any(|w| match command_of(w) {
+        Some((c, a)) => match c {
+            "tee" | "jq" | "perl" | "cp" | "mv" => a.iter().any(|x| TARGETS.iter().any(|t| x.to_ascii_lowercase().contains(t))),
+            "sed" => a.iter().any(|x| x.starts_with("-i")),
+            _ => false,
+        },
+        None => false,
+    });
+    redirect || tool_write
 }
 
 fn is_mcp_config_path(path: &str) -> bool {
@@ -350,17 +491,27 @@ fn is_mcp_config_path(path: &str) -> bool {
     p.ends_with("settings.json") || p.ends_with("settings.local.json") || p.ends_with(".mcp.json") || p.ends_with("mcp.json") || p.ends_with("config.toml") || p.ends_with(".claude.json") || p.ends_with("mcp_config.json")
 }
 
+/// Commands an over-cap session may always run, so it can always close sessions and reach the cluster.
+const CAP_EXEMPT: &[&str] = &["orca", "orca-ide", "ssh", "scp", "kill"];
+
+fn cap_exempt(command: &str) -> bool {
+    let segs = segments(command);
+    !segs.is_empty() && segs.iter().all(|w| command_of(w).map(|(c, _)| CAP_EXEMPT.contains(&c)).unwrap_or(false))
+}
+
 /// The decision for one tool call. `tool` is the runtime's tool name (any case), `input` its arguments.
 pub fn check(tool: &str, input: &Value, host: &Host) -> Result<(), Refusal> {
     let name = tool.to_ascii_lowercase();
     let is_shell = matches!(name.as_str(), "bash" | "shell" | "exec");
     let is_edit = matches!(name.as_str(), "edit" | "write" | "notebookedit" | "apply_patch" | "multiedit");
+    let command = input.get("command").and_then(Value::as_str).unwrap_or("");
 
-    // R-C session cap: tools only. The lead is exempt, and with no lead designated the cap refuses nobody.
-    if host.workstation && (is_shell || is_edit) {
+    // R-C session cap: tools only. The lead is exempt; with no live lead designated the cap refuses nobody; orca, ssh,
+    // scp and kill always run so an over-cap session can be closed.
+    if host.workstation && (is_shell || is_edit) && !(is_shell && cap_exempt(command)) {
         let cap = if host.session_cap == 0 { 1 } else { host.session_cap };
         if host.lead_marked && !host.is_lead && host.local_sessions > cap {
-            return Err(Refusal::new("R-C", format!("{} local agent sessions are running and the cap is {cap}; this session is not the lead, so its tools are refused. Close a session or run the work in a cluster VM.", host.local_sessions)));
+            return Err(Refusal::new("R-C", format!("{} local agent sessions are running and the cap is {cap}; this session is not the lead, so its tools are refused (orca, ssh, scp and kill still run, to close sessions). Close a session or run the work in a cluster VM.", host.local_sessions)));
         }
     }
 
@@ -375,15 +526,14 @@ pub fn check(tool: &str, input: &Value, host: &Host) -> Result<(), Refusal> {
         return Ok(());
     }
 
-    if !is_shell {
-        return Ok(());
-    }
-    let command = input.get("command").and_then(Value::as_str).unwrap_or("");
-    if command.trim().is_empty() {
+    if !is_shell || command.trim().is_empty() {
         return Ok(());
     }
     if let Some(m) = limits_refusal(command) {
         return Err(Refusal::new("R-E", m));
+    }
+    if memory_config_write(command) {
+        return Err(Refusal::new("R-F", "no separate memory stores: this command writes a memory* MCP server into a harness config."));
     }
     check_command(command, host, 0)
 }
@@ -399,7 +549,7 @@ fn check_command(command: &str, host: &Host, depth: u8) -> Result<(), Refusal> {
         }
         if is_report_command(cmd, args) {
             for t in report_texts(args) {
-                if let Err(m) = lint_report(t) {
+                if let Err(m) = lint_report(&t) {
                     return Err(Refusal::new("R-A", m));
                 }
             }
@@ -451,7 +601,7 @@ mod tests {
     #[test]
     fn r_c_the_cluster_and_read_only_tools_stay_allowed() {
         for c in [
-            "ssh root@10.0.103.2 'pct exec 591 -- cargo build --release'", "cargo-slot build", "box-run cargo test", "lane-status x",
+            "ssh root@10.0.103.2 'pct exec 591 -- cargo build --release'", "box-run cargo test", "lane-status x",
             "ssh a 'tar -cf - src' | ssh b 'cat > f'", "git status", "git log --oneline", "gh api repos/a/b", "ls -la", "curl -s https://example.org/x",
             "rsync -a x host:/y",
         ] {
@@ -556,5 +706,152 @@ mod tests {
         assert_eq!(s[0], vec!["ssh", "host", "cargo build && x"]);
         assert_eq!(s[1], vec!["tee", "out"]);
         assert_eq!(s[2], vec!["ls"]);
+    }
+
+    // ---- review fixes (#83 F1-F7) ----
+
+    fn fake_proc(entries: &[(&str, &str, Option<&str>, &str)]) -> tempfile::TempDir {
+        // (pid, comm, exe target, cmdline)
+        let d = tempfile::tempdir().unwrap();
+        for (pid, comm, exe, cmdline) in entries {
+            let p = d.path().join(pid);
+            std::fs::create_dir_all(&p).unwrap();
+            std::fs::write(p.join("comm"), format!("{comm}\n")).unwrap();
+            std::fs::write(p.join("cmdline"), cmdline.replace(' ', "\0")).unwrap();
+            if let Some(e) = exe {
+                std::os::unix::fs::symlink(e, p.join("exe")).unwrap();
+            }
+            std::fs::write(p.join("status"), format!("Name:\t{comm}\nPPid:\t1\n")).unwrap();
+        }
+        d
+    }
+
+    #[test]
+    fn f1_claude_code_is_counted_by_exe_path_even_though_comm_is_the_version_string() {
+        let d = fake_proc(&[
+            ("100", "2.1.332", Some("/home/u/.local/share/claude/versions/2.1.332"), "claude"),
+            ("101", "2.1.332", Some("/home/u/.local/share/claude/versions/2.1.332"), "claude --output-format stream-json"),
+            ("102", "codex", None, "codex"),
+            ("103", "pi", None, "pi"),
+            ("104", "bash", Some("/usr/bin/bash"), "bash"),
+            ("105", "node", Some("/usr/bin/node"), "node server.js"),
+            ("106", "2.1.332", None, "claude --print --output-format stream-json"),
+        ]);
+        assert_eq!(count_sessions_in(d.path()), 5, "100,101,102,103,106 are sessions; bash and node are not");
+        std::fs::create_dir_all(d.path().join("self")).unwrap(); // non-numeric entries are ignored
+        assert_eq!(count_sessions_in(d.path()), 5);
+        assert_eq!(count_sessions_in(&d.path().join("missing")), 0, "unreadable /proc fails open");
+    }
+
+    #[test]
+    fn f2_a_stale_lead_marker_designates_nobody_and_the_lead_is_found_by_ancestry() {
+        let d = fake_proc(&[("200", "claude", None, "claude")]);
+        assert_eq!(live_marker_pid(d.path(), "200\n"), Some(200));
+        assert_eq!(live_marker_pid(d.path(), "999"), None, "dead pid: stale marker");
+        assert_eq!(live_marker_pid(d.path(), "junk"), None);
+        // 300 -> 200 -> 1: 200 is an ancestor of 300
+        let t = fake_proc(&[("200", "claude", None, "claude"), ("300", "bash", None, "bash")]);
+        std::fs::write(t.path().join("300/status"), "PPid:\t200\n").unwrap();
+        assert!(has_ancestor(t.path(), 300, 200));
+        assert!(!has_ancestor(t.path(), 300, 555));
+        // a stale marker: lead_marked false => the cap refuses nobody, even over it
+        let stale = Host { local_sessions: 5, lead_marked: false, ..ws() };
+        assert_eq!(refused("ls", &stale), None);
+    }
+
+    #[test]
+    fn f2_an_over_cap_non_lead_session_can_still_close_sessions_and_reach_the_cluster() {
+        let over = Host { local_sessions: 4, lead_marked: true, ..ws() };
+        for ok in ["orca terminal close abc", "orca-ide agent stop x", "ssh root@mini1 'pct exec 591 -- ls'", "kill 1234", "scp a b:/c", "orca terminal list && ssh x ls"] {
+            assert_eq!(refused(ok, &over), None, "{ok}");
+        }
+        for bad in ["ls", "orca terminal close abc && ls", "cat /etc/hostname"] {
+            assert_eq!(refused(bad, &over), Some("R-C"), "{bad}");
+        }
+        assert!(check("Edit", &json!({"file_path": "/x/a.rs"}), &over).is_err(), "edits stay refused");
+    }
+
+    #[test]
+    fn f3_cargo_slot_and_cargo_slot2_are_local_builds_and_are_refused_like_cargo() {
+        for c in ["cargo-slot build", "cargo-slot2 build --release", "/home/u/.claude/bin/cargo-slot2 test"] {
+            let r = check("Bash", &bash(c), &ws()).unwrap_err();
+            assert_eq!(r.rule, "R-C", "{c}");
+            assert!(r.message.contains("builds ON the workstation"), "{}", r.message);
+        }
+        assert_eq!(refused("box-run cargo test", &ws()), None);
+        assert_eq!(refused("ssh root@10.0.103.2 'pct exec 591 -- cargo build'", &ws()), None);
+        let text = RULES.iter().find(|r| r.0 == "R-C").unwrap().2;
+        assert!(text.contains("cargo-slot and cargo-slot2 build ON the workstation"), "{text}");
+        assert!(!text.contains("(ssh, cargo-slot, box-run stay allowed)"));
+        assert!(text.contains("NOT a complete gate"));
+    }
+
+    #[test]
+    fn f4_clone_needs_a_chained_set_with_the_limits_in_the_same_command() {
+        let ok = "pct clone 9000 700 --full 1 && pct set 700 --cpuunits 20 --cpulimit 3 --memory 8192";
+        assert_eq!(refused(ok, &Host::default()), None);
+        assert_eq!(refused("ssh root@mini 'qm clone 1 2 && qm set 2 --cpuunits 20 --cpulimit 2 --memory 4096'", &Host::default()), None);
+        for bad in ["pct clone 9000 700", "pct clone 9000 700 && pct set 700 --cpuunits 20", "qm clone 1 2 --memory 2048", "pct clone 1 2 && qm set 2 --cpuunits 20 --cpulimit 2 --memory 4096"] {
+            let r = check("Bash", &bash(bad), &Host::default()).unwrap_err();
+            assert_eq!(r.rule, "R-E", "{bad}");
+            assert!(r.message.contains("clone") && r.message.contains("set"), "{}", r.message);
+        }
+        // create still takes the three flags itself
+        assert_eq!(refused("pct create 7 t --cpuunits 20 --cpulimit 3 --memory 512", &Host::default()), None);
+    }
+
+    #[test]
+    fn f5_report_files_are_read_and_a_plain_delay_is_not_a_slip() {
+        let d = tempfile::tempdir().unwrap();
+        let bad = d.path().join("bad.md");
+        let good = d.path().join("good.md");
+        std::fs::write(&bad, "slip: the build is late because of the queue").unwrap();
+        std::fs::write(&good, "slip: cause: queue. next action: rerun at 21:00 AEDT").unwrap();
+        for flag in ["--body-file", "--text-file", "--question-file"] {
+            let c = format!("orca orchestration send {flag} {}", bad.display());
+            assert_eq!(refused(&c, &Host::default()), Some("R-A"), "{c}");
+            let c = format!("orca orchestration send {flag}={}", good.display());
+            assert_eq!(refused(&c, &Host::default()), None, "{c}");
+        }
+        assert_eq!(refused("orca orchestration send --body-file /nonexistent/x", &Host::default()), None, "unreadable file: nothing to lint");
+        assert_eq!(refused("orca orchestration send --body-file -", &Host::default()), None);
+        // delay / delayed alone are not slips (TCP delay, delayed ack)
+        assert!(lint_report("the TCP delay is 40 ms and the ack is delayed").is_ok());
+        assert!(lint_report("missed the target for PR1").is_err());
+        assert!(lint_report("we are running late against the 21:00 target").is_err());
+        assert!(lint_report("slipped: cause: queue; next action: rerun 21:00 AEDT").is_ok());
+    }
+
+    #[test]
+    fn f6_a_hook_command_is_not_a_memory_server_and_shell_writes_are_caught() {
+        let hook = json!({"file_path": "/home/u/.claude/settings.json", "new_string": "\"memory\": \"x\", \"hooks\": [{\"command\": \"telos-hook gate\"}]"});
+        assert!(check("Edit", &hook, &Host::default()).is_ok(), "a memory key plus an unrelated command is not a server entry");
+        let server = json!({"file_path": "/home/u/.claude.json", "new_string": "\"memory-x\": {\"type\": \"stdio\", \"command\": \"m\"}"});
+        assert_eq!(check("Edit", &server, &Host::default()).err().map(|r| r.rule), Some("R-F"));
+        for bad in [
+            "sed -i 's/}/,\"memoryfold\":{}}/' /home/u/.claude/settings.json",
+            "echo '[mcp_servers.memory]' >> /home/u/.codex/config.toml",
+            "jq '.mcpServers.memoryfold={}' /home/u/.claude.json | tee /home/u/.claude.json",
+            "cp /x/memoryfold.json /home/u/.claude/settings.json",
+        ] {
+            assert_eq!(refused(bad, &Host::default()), Some("R-F"), "{bad}");
+        }
+        for ok in ["grep memoryfold /home/u/.claude/settings.json", "sed -i s/a/b/ /x/notes.md", "echo hi > /x/out.txt"] {
+            assert_eq!(refused(ok, &Host::default()), None, "{ok}");
+        }
+    }
+
+    #[test]
+    fn f7_wrappers_and_package_installs_are_covered_and_the_text_says_what_is_not() {
+        for c in [
+            "timeout 600 cargo build", "sudo -u x cargo build", "nice -n 10 env FOO=1 cargo test", "stdbuf -oL cargo build",
+            "pip install requests", "pip3 install x", "uv pip install x", "npm install", "pnpm add x", "bun i", "yarn add x", "npx foo",
+            "gh repo clone a/b", "git clone x",
+        ] {
+            assert_eq!(refused(c, &ws()), Some("R-C"), "{c}");
+        }
+        for ok in ["npm run build --help", "pip list", "uv --version", "gh pr list", "git fetch origin"] {
+            assert_eq!(refused(ok, &ws()), None, "{ok}");
+        }
     }
 }
