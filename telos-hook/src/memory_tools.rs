@@ -305,6 +305,9 @@ mod tests {
         assert_eq!(memory_id("global", "a fact"), memory_id("global", "a fact"));
         assert_ne!(memory_id("global", "a fact"), memory_id("repo", "a fact"));
         assert!(memory_id("global", "a fact") < (1u64 << 53));
+        // Pinned against `iotadb`'s memory-migrate (the same function over the same bytes), so migrated and live ids agree.
+        assert_eq!(memory_id("global", "a fact"), 5_360_928_627_262_043);
+        assert_eq!(memory_id("repo", "a fact"), 502_882_347_107_593);
     }
 
     #[test]
