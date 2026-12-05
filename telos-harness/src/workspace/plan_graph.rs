@@ -4,7 +4,7 @@
 use super::{err, validate_actor, Actor, Coordinator, Result, Scope};
 use apeiron::map::hashtrinity::Table;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -314,7 +314,7 @@ pub use adaptations::Adaptation;
 pub use templates::PlanTemplate;
 mod projection;
 pub mod projects;
-pub use projection::{GraphQuery, GraphView};
+pub use projection::{GraphQuery, GraphView, MutationEffect};
 mod edits;
 pub use edits::{Approval, Dependency, DependencyKind, PlanAuthority, TaskPatch};
 mod lifecycle;
@@ -448,7 +448,21 @@ impl Coordinator {
         authority: PlanAuthority,
     ) -> Result<Vec<TaskView>> {
         validate_actor(actor)?;
-        Ok(self.run_plan(Some((actor, op)), authority, false)?.tasks)
+        Ok(self.run_plan(Some((actor, op)), authority, false)?.0.tasks)
+    }
+
+    /// Apply an authorized operation and report the affected tasks with the
+    /// readiness effect of the change. Only an operation that changes the graph
+    /// carries an effect; a read or a lifecycle change carries none.
+    pub fn plan_tasks_with_effect(
+        &self,
+        actor: &Actor,
+        op: PlanCommand,
+        authority: PlanAuthority,
+    ) -> Result<(Vec<TaskView>, Option<MutationEffect>)> {
+        validate_actor(actor)?;
+        let (view, effect) = self.run_plan(Some((actor, op)), authority, false)?;
+        Ok((view.tasks, effect))
     }
 
     /// Select work and report active peer declarations under one journal lock.
@@ -460,11 +474,13 @@ impl Coordinator {
         authority: PlanAuthority,
     ) -> Result<PlanGoView> {
         validate_actor(actor)?;
-        self.run_plan(
-            Some((actor, PlanCommand::Go { filter, request_id })),
-            authority,
-            true,
-        )
+        Ok(self
+            .run_plan(
+                Some((actor, PlanCommand::Go { filter, request_id })),
+                authority,
+                true,
+            )?
+            .0)
     }
 
     fn run_plan(
@@ -472,7 +488,7 @@ impl Coordinator {
         request: Option<(&Actor, PlanCommand)>,
         authority: PlanAuthority,
         report_files: bool,
-    ) -> Result<PlanGoView> {
+    ) -> Result<(PlanGoView, Option<MutationEffect>)> {
         let (_lock, mut log) = self.open_scoped_log("plan-graph-v1.log")?;
         let mut tasks = Tasks::new();
         let mut selection = request
@@ -533,15 +549,19 @@ impl Coordinator {
                     }
                 })
                 .collect::<Result<Vec<_>>>()?;
-            return Ok(selection_view(&tasks, result, report_files));
+            return Ok((selection_view(&tasks, result, report_files), None));
         }
         let Some((actor, op)) = request else {
-            return Ok(selection_view(&tasks, Vec::new(), false));
+            return Ok((selection_view(&tasks, Vec::new(), false), None));
         };
         let mut context = context::ContextDelta::default();
+        let mut effect_before: Option<BTreeMap<String, &'static str>> = None;
         let (ids, mut changes) = match op {
             PlanCommand::Get { id } => {
-                return Ok(selection_view(&tasks, vec![view(&tasks, &id)?], false))
+                return Ok((
+                    selection_view(&tasks, vec![view(&tasks, &id)?], false),
+                    None,
+                ))
             }
             PlanCommand::ImportTemplate { prefix, template } => {
                 let (ids, tasks, imported) =
@@ -560,6 +580,7 @@ impl Coordinator {
                 add_tasks(&mut tasks, Some(parent), children, actor)?
             }
             PlanCommand::Adapt { adaptation } => {
+                effect_before = Some(projection::state_map(&tasks)?);
                 adaptations::apply(&mut tasks, actor, adaptation, authority)?
             }
             PlanCommand::AddDependency { id, edge } => {
@@ -580,6 +601,14 @@ impl Coordinator {
             tasks.insert(task.spec.id.clone(), task.clone());
         }
         changes.extend(maintenance::roll_up(&mut tasks, now)?);
+        let effect = match effect_before {
+            Some(before) => Some(projection::mutation_effect(
+                &tasks,
+                &before,
+                &projection::state_map(&tasks)?,
+            )?),
+            None => None,
+        };
         let result = ids
             .iter()
             .map(|id| view(&tasks, id))
@@ -590,7 +619,7 @@ impl Coordinator {
             }
             self.append_plan(&mut log, changes, selection, context)?;
         }
-        Ok(selection_view(&tasks, result, report_files))
+        Ok((selection_view(&tasks, result, report_files), effect))
     }
     fn apply_plan_frame(&self, tasks: &mut Tasks, change: &mut Change) -> Result<()> {
         if !(1..=7).contains(&change.schema) || change.scope != self.scope {
