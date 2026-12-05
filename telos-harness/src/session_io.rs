@@ -64,7 +64,7 @@ pub const ROOTS: &[Root] = &[
         mount: "",
         alternative: "list the session records with `conduit.sessions_list` and read one with \
                       `conduit.session_get`, or search what a past session said with \
-                      `memoryfold.session_search`; compatibility fallback: read it with \
+                      `webfold_folder_search` over the transcript root (matching passages, bounded read); compatibility fallback: read it with \
                       `orca-ide agent read <session-id>`, or find it with `orca-ide search \"<phrase>\"`",
     },
     Root {
@@ -73,7 +73,7 @@ pub const ROOTS: &[Root] = &[
         mount: "",
         alternative: "list the session records with `conduit.sessions_list` and read one with \
                       `conduit.session_get`, or search what a past session said with \
-                      `memoryfold.session_search`; compatibility fallback: read it with \
+                      `webfold_folder_search` over the transcript root (matching passages, bounded read); compatibility fallback: read it with \
                       `orca-ide agent read <session-id>`",
     },
 ];
@@ -101,9 +101,9 @@ pub fn classify(path: &Path, home: &Path) -> Option<&'static str> {
 pub fn scatter_route(family: &str) -> String {
     let _ = family;
     "Write it into our store, not into the harness's own directory: import the harness's \
-     history with `memoryfold.session_import` (it normalises every harness into one shape and \
-     writes it into the durable store), then find it with `memoryfold.session_search` or \
-     `memoryfold.doc_search` and recall it with `memoryfold.memory_recall`; the session records \
+     history with `telos-session import ... --out FILE` then `conduit-sessions ingest FILE` (it normalises every harness into one shape and \
+     writes it into the durable store), then find what was said with `webfold_folder_search` or \
+     `webfold_index_file_search` and recall durable notes with the telos memory tool (`memory`, op search); the session records \
      are listed by `conduit.sessions_list`. A harness's own memory directory is not a store"
         .to_owned()
 }
@@ -156,7 +156,7 @@ pub fn classify_scatter(cand: &Path, home: &Path) -> Option<&'static str> {
 /// The supported route to the same information, for a refusal message.
 ///
 /// OUR STACK FIRST. The routes named here are ours, in the order an agent should try them:
-/// webfold for search, conduit for the tool catalog, iotadb/memoryfold for the store and the
+/// webfold for search, conduit for the tool catalog, iotadb for the store and the
 /// retrieval. Orca's own index is kept only as a compatibility fallback, so an agent that
 /// runs where our stack is not installed still has a way in — but our stack is what the floor
 /// points at.
@@ -167,11 +167,11 @@ pub fn classify_scatter(cand: &Path, home: &Path) -> Option<&'static str> {
 pub fn alternative(family: &str) -> String {
     match ROOTS.iter().find(|r| r.family == family) {
         Some(r) if !r.mount.is_empty() => format!(
-            "Read it through our tools instead, not from the filesystem: search it with `memoryfold.session_search` \
-             (it owns the raw session dirs and returns only the matching turns), or index one transcript with \
-             `memoryfold.doc_index` and read it back with `memoryfold.doc_search`, or recall what a past session \
-             said with `memoryfold.memory_recall`; list the session records with `conduit.sessions_list` and read \
-             one with `conduit.session_get`; search a folder with `memoryfold.doc_search` or \
+            "Read it through our tools instead, not from the filesystem: search it with `webfold_folder_search` \
+             (BM25 passages over the transcript root, a bounded read, not whole files), or index a folder with `webfold_index_update` \
+             and read it back with `webfold_index_file_search`, or recall what a past session \
+             said with the telos memory tool (`memory`, op search); list the session records with `conduit.sessions_list` and read \
+             one with `conduit.session_get`; search a folder with `webfold_folder_search` or \
              `webfold_index_file_search`, or reason over it with `ptyktos.tree_search`; and mount the family \
              read-only through agentvfs (mount spec `{mount}`, or `{mount}:<root>`), which serves `raw.jsonl`, \
              `messages.jsonl`, `tool_use.jsonl` and `thinking.jsonl`. Compatibility fallback: `orca-ide search \
@@ -180,7 +180,7 @@ pub fn alternative(family: &str) -> String {
             mount = r.mount,
         ),
         Some(r) => format!("{}", r.alternative),
-        None => "use our search: `memoryfold.session_search`".to_owned(),
+        None => "use our search: `webfold_folder_search`".to_owned(),
     }
 }
 
@@ -290,13 +290,13 @@ mod tests {
         // Our stack comes first; Orca is the compatibility fallback, not the headline.
         for r in ROOTS {
             let a = alternative(r.family);
-            let ours = a.find("memoryfold.").or_else(|| a.find("conduit.")).or_else(|| a.find("webfold"));
+            let ours = a.find("webfold_").or_else(|| a.find("conduit.")).or_else(|| a.find("webfold"));
             let orca = a.find("orca-ide");
             assert!(ours.is_some(), "{} names no tool of ours: {a}", r.family);
             if let (Some(o), Some(c)) = (ours, orca) {
                 assert!(o < c, "{} names Orca before our stack: {a}", r.family);
             }
-            assert!(a.contains("memoryfold.session_search"), "{}: {a}", r.family);
+            assert!(a.contains("webfold_folder_search"), "{}: {a}", r.family);
         }
     }
 }
