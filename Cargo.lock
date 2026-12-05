@@ -1021,19 +1021,10 @@ dependencies = [
 [[package]]
 name = "conduit-mcp"
 version = "0.1.0"
-source = "git+https://github.com/webfold-ai/conduit?rev=8637b755f0a12ecfbee2b5d6f2de1d271bf8f6db#8637b755f0a12ecfbee2b5d6f2de1d271bf8f6db"
 dependencies = [
  "serde",
  "serde_json",
  "ureq",
-]
-
-[[package]]
-name = "conduit-mcp"
-version = "0.1.0"
-source = "git+https://github.com/webfold-ai/conduit?rev=8b1381d2e926f81bd20a8d97b6d30902a966a298#8b1381d2e926f81bd20a8d97b6d30902a966a298"
-dependencies = [
- "serde_json",
 ]
 
 [[package]]
@@ -6889,7 +6880,7 @@ version = "0.1.0"
 dependencies = [
  "agent-loop",
  "anyhow",
- "conduit-mcp 0.1.0 (git+https://github.com/webfold-ai/conduit?rev=8637b755f0a12ecfbee2b5d6f2de1d271bf8f6db)",
+ "conduit-mcp",
  "libc",
  "memoryfold",
  "regex",
@@ -6972,7 +6963,7 @@ dependencies = [
 name = "telos-hook"
 version = "0.1.0"
 dependencies = [
- "conduit-mcp 0.1.0 (git+https://github.com/webfold-ai/conduit?rev=8b1381d2e926f81bd20a8d97b6d30902a966a298)",
+ "conduit-mcp",
  "serde_json",
  "telos-harness",
  "telos-window",
@@ -7024,7 +7015,7 @@ name = "telos-runtime"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "conduit-mcp 0.1.0 (git+https://github.com/webfold-ai/conduit?rev=8b1381d2e926f81bd20a8d97b6d30902a966a298)",
+ "conduit-mcp",
  "libc",
  "regex",
  "serde",
