@@ -19,6 +19,9 @@
 //! serialised: a slow call blocks the next one to that child. Every forwarded tool is read-only, so a call that times
 //! out (120 s) drops the child (the next call starts a fresh one) without leaving a half-written store.
 
+#[path = "memory_tools.rs"]
+mod memory_tools;
+
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
@@ -308,12 +311,16 @@ impl Describe for TelosMcp {
     fn tools(&self) -> Vec<Tool> {
         let mut tools = self.harness.tools();
         tools.extend(forwarded().into_iter().map(|(_, t)| t));
+        tools.extend(memory_tools::specs());
         tools
     }
 }
 
 impl Handler for TelosMcp {
     fn call(&self, name: &str, arguments: Value) -> Result<ToolResult, CallError> {
+        if memory_tools::is_memory_tool(name) {
+            return Ok(memory_tools::call(name, &arguments));
+        }
         if let Some((child, _)) = forwarded().into_iter().find(|(_, t)| t.name == name) {
             let mut args: Value = Value::Object(arguments.as_object().cloned().unwrap_or_else(Map::new));
             return Ok(match child {
@@ -365,6 +372,7 @@ mod tests {
             "harness_state", "harness_generate", "harness_phase", "harness_verify", "harness_authorize",
             "sessions_list", "sessions_timeline", "session_get", "usage_summary", "events_summary",
             "webfold_folder_search", "webfold_index_file_search", "webfold_index_stats",
+            "memory_record", "memory_recall", "memory_forget",
         ] {
             assert!(n.iter().any(|x| x == want), "missing {want}: {n:?}");
         }
