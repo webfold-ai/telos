@@ -174,6 +174,9 @@ pub fn generate(
         check: Some("bash:destructive".into()),
     });
 
+    // The owner's corrections (item 189): mechanical rules rank 0, advisory ones rank 1, each labelled.
+    constraints.extend(crate::owner_floor::constraints());
+
     let sources = source_digests(&root);
     let mut n = 0usize;
     for src in &sources {
