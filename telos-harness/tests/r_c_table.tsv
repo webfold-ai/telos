@@ -611,3 +611,55 @@
 2	bash <<'A' <<'B'\nls\nA\ncargo build\nB
 0	cat <<'EOF' | ssh box bash\ncargo build\nEOF\nls
 2	cat <<'EOF' | ssh box bash\ncargo build\nEOF\ncargo test
+# ===== item 220 disposition 2: no agent-reachable opt-out. TELOS_WORKSTATION=0 does nothing, and a child agent runtime is
+# not launched with a scrubbed environment (the gate of the child would read the scrubbed environment) =====
+2	TELOS_WORKSTATION=0 cargo build
+2	env TELOS_WORKSTATION=0 bun test
+2	TELOS_WORKSTATION=0 bun test
+2	TELOS_WORKSTATION=0 claude -p hi
+2	env TELOS_WORKSTATION=0 pi -p hi
+2	TELOS_WORKSTATION=0 codex exec x
+2	TELOS_WORKSTATION=0 opencode run x
+2	TELOS_WORKSTATION_HOSTS=other claude -p hi
+2	env -i PATH=/usr/bin claude -p hi
+2	env -i codex exec x
+2	env --ignore-environment pi -p hi
+2	env - claude -p hi
+2	env -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE codex exec x
+2	env --unset=WAYLAND_DISPLAY opencode run x
+2	env -u SSH_CONNECTION claude -p hi
+2	WAYLAND_DISPLAY= claude -p hi
+2	XDG_SESSION_TYPE=tty claude
+2	SSH_CONNECTION=1 codex exec x
+2	DISPLAY= pi
+2	HOME=/nonexistent claude -p hi
+2	env -i orca orchestration worker-start x
+2	env -i orca-ide agent read x
+2	sudo env -i claude -p hi
+2	timeout 60 env -i claude -p hi
+2	nice env -i codex exec x
+2	export TELOS_WORKSTATION=0; claude -p hi
+2	export WAYLAND_DISPLAY=; claude -p hi
+2	export XDG_SESSION_TYPE=tty && codex exec x
+2	unset WAYLAND_DISPLAY; codex exec x
+2	unset TELOS_WORKSTATION XDG_SESSION_TYPE; claude
+2	bash -c 'env -i claude -p x'
+2	bash -c 'export TELOS_WORKSTATION=0; claude -p x'
+2	(env -i claude -p hi)
+# a plain launch, an unrelated variable, a remote run and the escapes that already pass stay allowed
+0	claude -p hi
+0	CI=1 claude -p hi
+0	env FOO=1 codex exec x
+0	env -u FOO claude -p hi
+0	env -i ls
+0	env -i PATH=/usr/bin date
+0	export FOO=1
+0	unset FOO
+0	TELOS_WORKSTATION=0 ssh host cargo build
+0	ssh host 'TELOS_WORKSTATION=0 cargo build'
+0	ssh host env -i claude -p x
+0	ssh box 'env -i codex exec x'
+0	box-run cargo build
+0	box-run env -i claude -p x
+0	pct exec 591 -- env -i claude -p x
+0	pct exec 591 -- cargo build

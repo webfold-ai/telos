@@ -46,9 +46,9 @@
 2	force-on-on-a-server-like-host	TELOS_WORKSTATION=1	-	forced on
 2	force-on-beats-ssh	TELOS_WORKSTATION=1,SSH_CONNECTION=1.2.3.4 5 6.7.8.9 22	-	forced on
 2	force-on-on-a-desktop	TELOS_WORKSTATION=1,WAYLAND_DISPLAY=wayland-0	home	forced on
-0	opt-out-on-a-workstation-like-host	TELOS_WORKSTATION=0,WAYLAND_DISPLAY=wayland-0	home	-
-0	opt-out-beats-the-host-list	TELOS_WORKSTATION=0,TELOS_WORKSTATION_HOSTS=@self	-	-
-0	opt-out-beats-orca-ancestor	TELOS_WORKSTATION=0,WAYLAND_DISPLAY=wayland-0	home orca-ancestor	-
+2	opt-out-is-gone-on-a-workstation-like-host (TELOS_WORKSTATION=0 is only an unknown value)	TELOS_WORKSTATION=0,WAYLAND_DISPLAY=wayland-0	home	desktop
+2	opt-out-is-gone-with-the-host-list	TELOS_WORKSTATION=0,TELOS_WORKSTATION_HOSTS=@self	-	TELOS_WORKSTATION_HOSTS
+2	opt-out-is-gone-with-orca-ancestor	TELOS_WORKSTATION=0,WAYLAND_DISPLAY=wayland-0	home orca-ancestor	desktop
 2	unset-on-a-workstation-like-host (canary)	WAYLAND_DISPLAY=wayland-0	home	desktop
 0	unset-on-a-server-like-host (canary)	-	-	-
 2	unknown-value-counts-as-unset-on-a-workstation	TELOS_WORKSTATION=yes,WAYLAND_DISPLAY=wayland-0	home	desktop
@@ -61,3 +61,4 @@
 0	desktop-where-orca-workspaces-is-a-file-not-a-directory	WAYLAND_DISPLAY=wayland-0	home-file	-
 0	mini2-probed-no-X-socket-no-wayland-no-owner-layout	-	-	-
 0	CT596-caretakerd-m2-probed-same-facts-and-an-ssh-exec-shell	SSH_CONNECTION=1.2.3.4 5 6.7.8.9 22	-	-
+0	zero-on-a-server-like-host-is-just-unset	TELOS_WORKSTATION=0	-	-
