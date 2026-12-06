@@ -45,3 +45,27 @@
 0	unknown-shape-with-prose-description	{"tool_name":"shell","tool_input":{"description":"run the tests on the box"}}	-
 0	grep-tool	{"tool_name":"Grep","tool_input":{"pattern":"cargo build","path":"/x"}}	-
 0	box-run-array	{"tool_name":"shell","tool_input":{"command":["box-run","cargo","test"]}}	-
+# ----- one row per key the matcher knows (built from the key lists, not captured from a runtime) -----
+2	key-shell-command	{"tool_name":"shell","tool_input":{"shell_command":"cargo build"}}	-
+2	key-command-line	{"tool_name":"shell","tool_input":{"command_line":"cargo build"}}	-
+2	key-commandLine-camel	{"tool_name":"shell","tool_input":{"commandLine":"bun test"}}	-
+2	input-key-parameters	{"tool_name":"shell","parameters":{"command":"cargo build"}}	-
+2	input-key-params	{"tool_name":"shell","params":{"command":"cargo build"}}	-
+2	input-key-args-top-level	{"tool_name":"shell","args":{"command":"cargo build"}}	-
+2	input-key-input-nested	{"tool_name":"shell","tool_input":{"input":{"command":"cargo build"}}}	-
+2	input-key-arguments-nested	{"tool_name":"shell","tool_input":{"arguments":{"cmd":"bun test"}}}	-
+2	input-key-params-nested	{"tool_name":"shell","tool_input":{"params":{"command":"cargo build"}}}	-
+2	input-key-parameters-nested	{"tool_name":"shell","tool_input":{"parameters":{"command":"cargo build"}}}	-
+2	tool-key-name	{"name":"bash","input":{"command":"cargo build"}}	-
+2	tool-key-tool-name-camel-array	{"toolName":"shell","toolInput":{"command":["cargo","test"]}}	-
+2	tool-name-terminal-unknown-shape	{"tool_name":"terminal","tool_input":{"line":"cargo build"}}	unrecognised payload shape
+2	tool-name-run_command-unknown-shape	{"tool_name":"run_command","tool_input":{"line":"bun test"}}	unrecognised payload shape
+2	tool-name-exec-unknown-shape	{"tool_name":"exec","tool_input":{"line":"cargo build"}}	unrecognised payload shape
+2	tool-name-local_shell-unknown-shape	{"tool_name":"local_shell","tool_input":{"line":"bun test"}}	unrecognised payload shape
+2	array-element-with-a-single-quote	{"tool_name":"shell","tool_input":{"command":["bash","-lc","echo 'hi' && cargo build"]}}	-
+0	array-element-with-a-semicolon-is-one-argument	{"tool_name":"shell","tool_input":{"command":["git","commit","-m","fix; cargo build"]}}	-
+0	array-argv-echo-with-build-words	{"tool_name":"shell","tool_input":{"command":["echo","cargo build"]}}	-
+0	edit-tool-name-with-command-like-key	{"tool_name":"Write","tool_input":{"file_path":"/x/a.sh","content":"cargo build"}}	-
+0	notebookedit-tool	{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"/x/a.ipynb","new_source":"bun test"}}	-
+0	non-shell-tool-with-no-command	{"tool_name":"WebFetch","tool_input":{"url":"https://example.org/next","prompt":"serve node"}}	-
+0	mcp-tool-without-a-shell-name	{"tool_name":"mcp__telos__memory_recall","tool_input":{"query":"cargo build bun test"}}	-
