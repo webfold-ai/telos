@@ -5,7 +5,7 @@
 #   runs from an Orca desktop AppImage mount, seen in its argv0 (in-process rows only: the binary test cannot fake a
 #   process tree); `orca-ancestor-exe` is the same seen only in its exe link.
 #   `@self` as a HOSTS value is this machine's own hostname.
-# The rule: TELOS_WORKSTATION=1 forces on, =0 opts out, a listed hostname is on, otherwise on iff there is a desktop session
+# The rule: TELOS_WORKSTATION=1 forces on, there is NO opt-out (=0 is just an unknown value), a listed hostname is on, otherwise on iff there is a desktop session
 # (WAYLAND_DISPLAY, or XDG_SESSION_TYPE x11/wayland; a bare DISPLAY is Xvfb on a headless serve) AND it is not an ssh
 # session AND (the owner home layout OR an Orca desktop ancestor). Servers where
 # building is the point (the build box, mini containers and VMs, a headless `orca serve` host) have no display session,

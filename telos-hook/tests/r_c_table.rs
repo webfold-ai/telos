@@ -191,10 +191,10 @@ fn unset_workstation_flag_is_a_canary() {
     assert!(text.contains(TAG), "{text}");
 }
 
-/// A row is one line; the two characters `\n` stand for a newline (heredoc rows).
+/// A row is one line; the two characters `\n` stand for a newline and `\t` for a tab (heredoc rows).
 fn unescape(cmd: &'static str) -> &'static str {
-    if cmd.contains("\\n") {
-        Box::leak(cmd.replace("\\n", "\n").into_boxed_str())
+    if cmd.contains("\\n") || cmd.contains("\\t") {
+        Box::leak(cmd.replace("\\n", "\n").replace("\\t", "\t").into_boxed_str())
     } else {
         cmd
     }

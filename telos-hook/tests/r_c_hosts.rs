@@ -2,7 +2,7 @@
 //! `telos-harness/tests/r_c_hosts.rs` (`r_c_hosts.tsv`), minus the `orca-ancestor` rows (a process tree cannot be faked
 //! for a child process). The environment is cleared and rebuilt from the row, so what decides is only what the row says:
 //! a server-like fixture (no display session) must allow `bun test` when the variable is unset, a workstation-like one
-//! must refuse it, `TELOS_WORKSTATION=0` must allow it anywhere and `=1` must refuse it anywhere. A refusal must carry
+//! must refuse it, `TELOS_WORKSTATION=0` is just an unknown value (no opt-out) and `=1` must refuse it anywhere. A refusal must carry
 //! the `[owner-floor R-C]` tag and the one-line reason `[R-C is active here: ...]`.
 
 use serde_json::json;

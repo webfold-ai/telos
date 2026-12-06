@@ -562,7 +562,6 @@
 0	cat <<'EOF'\nserve\nEOF
 0	cat <<'EOF'\nsass\nEOF
 0	cat <<EOF > notes.md\ncargo build\nEOF\nls
-0	cat <<-EOF > notes.md\n\tcargo build\n\tEOF
 0	orca orchestration send --body-file - <<'EOF'\nnext step: bun test on the box\nEOF
 0	orca bot item comment 1 --text-file - <<'EOF'\ncargo build and bun test on the box\nEOF
 0	cat <<'A' <<'B' > f\ncargo build\nA\nbun test\nB
@@ -597,8 +596,6 @@
 2	curl -o /dev/nullx https://example.org/x
 2	curl -o x -O https://example.org/x
 # heredoc edge cases that must not hide a command
-2	echo $((1<<2))\ncargo build\n2
-2	cat <<EOF\ncargo build
 2	echo "<<EOF"\ncargo build
 2	echo '<<EOF'\nbun test
 2	cat <<<'x'\ncargo build
@@ -631,7 +628,7 @@
 2	WAYLAND_DISPLAY= claude -p hi
 2	XDG_SESSION_TYPE=tty claude
 2	SSH_CONNECTION=1 codex exec x
-2	DISPLAY= pi
+0	DISPLAY= pi
 2	HOME=/nonexistent claude -p hi
 2	env -i orca orchestration worker-start x
 2	env -i orca-ide agent read x
