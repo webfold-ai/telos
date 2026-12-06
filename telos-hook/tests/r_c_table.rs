@@ -43,7 +43,9 @@ fn bin() -> PathBuf {
 
 fn fixture() -> PathBuf {
     let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("r-c-table-home");
-    std::fs::create_dir_all(home.join("work")).unwrap();
+    std::fs::create_dir_all(home.join("work/.git")).unwrap();
+    // a repository with a remote, so the harness gate has a key to look for (the stateful-layer test needs one)
+    std::fs::write(home.join("work/.git/config"), "[core]\n bare = false\n[remote \"origin\"]\n url = https://example.invalid/synthetic/r-c-table.git\n").unwrap();
     home
 }
 

@@ -10,7 +10,8 @@
 //!
 //! * R-A reporting          mechanical lint on outbound reports (`orca orchestration ...`, `orca bot item comment`)
 //! * R-B no idle            advisory
-//! * R-C workstation        mechanical: local cargo/rustc/nix/docker/downloads on the workstation; over-cap local
+//! * R-C workstation        mechanical: local cargo/rustc/nix/docker/downloads and every JS runner (bun, npm, pnpm, yarn,
+//!                          node, deno, vitest, tsc, ...; help and version forms excepted) on the workstation; over-cap local
 //!                          sessions (tools only, the lead is exempt); running a memory sidecar directly
 //! * R-D decide             advisory
 //! * R-E CT/VM limits       mechanical: `pct|qm create|clone` without --cpuunits, --cpulimit and --memory
@@ -33,7 +34,7 @@ pub enum Enforcement {
 pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-A", Enforcement::Mechanical, "Reporting: every undelivered part of a plan is stated with action, owner and an absolute-clock estimate; a slip is posted with its cause, next action and an absolute time BEFORE the target passes. Outbound reports that mention a slip without all three are refused. KNOWN LIMIT: a `--body-file` written earlier in the SAME shell command does not exist yet when the hook runs, so it is not linted then (it is linted when a later command names it). Reading status from the instruments before reporting is advisory."),
     ("R-B", Enforcement::Advisory, "No idle: a worker idle on an open task is woken, or its stall is named, in the same cycle. ADVISORY: no hook can observe idleness."),
-    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to CT591/CT597/the build box, box-run (runs on the box) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts, and any binary renamed or run through an interpreter other than sh/bash/zsh -c. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except ssh, scp, kill and the closing/inspecting orca subcommands (agent|terminal close, status, list, worktree ps, bot item|work|chats reads, orchestration check|reply and send --type status|reply), so a session can be closed but cannot launch more. MCP sidecars are thin bindings and are never run directly to probe them."),
+    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to CT591/CT597/the build box, box-run (runs on the box) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. So is every JavaScript runner (bun, bunx, npm, pnpm, yarn, corepack, node, deno, tsx, ts-node, vitest, jest, tsc, eslint, next, vite, webpack, rollup, esbuild and the other test, build and lint runners in JS_RUNNERS) whatever it is asked to do: test, check, build, lint, dev, `npm run <anything>`, `node file.js`, `bun file.ts`; only --help, -h, --version and -v given before any script or subcommand are allowed. A run on the cluster (`ssh host bun test`, box-run, pct exec) stays allowed. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts (a shell script that calls bun), `xargs`/`find -exec` launches, an `env -S` string, and any binary renamed or run through an interpreter other than sh/bash/zsh/dash/ksh/ash -c and eval. tests/r_c_table.tsv lists every spelling that is covered; a spelling that is not in the table is not known to be covered. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except ssh, scp, kill and the closing/inspecting orca subcommands (agent|terminal close, status, list, worktree ps, bot item|work|chats reads, orchestration check|reply and send --type status|reply), so a session can be closed but cannot launch more. MCP sidecars are thin bindings and are never run directly to probe them."),
     ("R-D", Enforcement::Advisory, "Decide, do not ask routine questions; escalate only a missing owner-held secret, naming its exact slot. ADVISORY: no hook can judge a question's necessity."),
     ("R-E", Enforcement::Mechanical, "Every new CT or VM is created with CPU and memory limits: `pct|qm create|clone` must carry --cpuunits, --cpulimit and --memory (cgroup v2 default weight is 100; use cpuunits 20 and a cpulimit for build workloads)."),
     ("R-F", Enforcement::Mechanical, "No separate memory stores: memory, session and folder search are iotaDB + telos + webfold search + agentvfs with conduit. Writing an MCP server entry named memory* or memoryfold* into a harness config is refused; creating other stores is ADVISORY."),
@@ -268,21 +269,44 @@ fn base(word: &str) -> &str {
 /// Wrappers that run the next command unchanged: skipped to find the real command word.
 const WRAPPERS: &[&str] = &["env", "nice", "time", "command", "exec", "nohup", "ionice", "sudo", "stdbuf", "timeout"];
 
-/// The command word of a segment, past env assignments and transparent wrappers; plus the words after it.
+/// Options of a wrapper that take the NEXT word as their value, so the value is not mistaken for the command word
+/// (`timeout -s KILL 30 bun test`, `env -u FOO bun test`, `sudo -u x npm test`). A purely numeric value (`nice -n 10`,
+/// `ionice -c 3`, `timeout -k 5`) is skipped by the numeric rule in [`command_of`], so only non-numeric values are listed.
+fn wrapper_takes_value(wrapper: &str, opt: &str) -> bool {
+    match wrapper {
+        "sudo" => matches!(opt, "-u" | "-g" | "-h" | "-p" | "-C" | "-D" | "-r" | "-t" | "-U"),
+        "env" => matches!(opt, "-u" | "-C" | "--unset" | "--chdir"),
+        "timeout" => matches!(opt, "-s" | "-k" | "--signal" | "--kill-after"),
+        "ionice" => matches!(opt, "-c" | "--class"),
+        "stdbuf" => matches!(opt, "-i" | "-o" | "-e" | "--input" | "--output" | "--error"),
+        "time" => matches!(opt, "-f" | "-o" | "--format" | "--output"),
+        "exec" => opt == "-a",
+        _ => false,
+    }
+}
+
+/// The command word of a segment, past env assignments, transparent wrappers and group openers (`(`, `{`, `!`); plus the
+/// words after it. `command -v|-V x` only looks `x` up, so it has no command word.
 fn command_of(words: &[String]) -> Option<(&str, &[String])> {
     let mut i = 0;
     while i < words.len() {
-        let w = words[i].as_str();
+        let w = words[i].trim_start_matches('(');
+        if w.is_empty() || w == "{" || w == "!" {
+            i += 1;
+            continue;
+        }
         let is_assign = w.contains('=') && !w.starts_with('-') && w.split('=').next().map(|k| k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).unwrap_or(false);
         let wrapper = base(w);
         if is_assign || WRAPPERS.contains(&wrapper) {
             i += 1;
-            // `nice -n 10`, `ionice -c 3`, `sudo -u x`: skip dash options and a numeric value after one
+            // `nice -n 10`, `ionice -c 3`, `sudo -u x`, `timeout -s KILL 30`: skip dash options and the value after one
             while i < words.len() && words[i].starts_with('-') {
                 let opt = words[i].as_str();
                 i += 1;
-                let takes_value = wrapper == "sudo" && matches!(opt, "-u" | "-g" | "-h" | "-p" | "-C" | "-D" | "-r" | "-t" | "-U");
-                if i < words.len() && (takes_value || words[i].chars().all(|c| c.is_ascii_digit())) {
+                if wrapper == "command" && matches!(opt, "-v" | "-V") {
+                    return None;
+                }
+                if i < words.len() && (wrapper_takes_value(wrapper, opt) || words[i].chars().all(|c| c.is_ascii_digit())) {
                     i += 1;
                 }
             }
@@ -305,24 +329,97 @@ fn has_arg(args: &[String], any: &[&str]) -> bool {
     args.iter().any(|a| any.contains(&a.as_str()))
 }
 
+/// JavaScript package managers, runtimes, bundlers, compilers, test runners and linters (Orca item 220). On the
+/// workstation each of these is refused unless it is a help or version form ([`js_help_or_version`]): a test, check,
+/// build, lint, dev server, `npm run <anything>`, `node file.js` or `bun file.ts` is the same memory hog `cargo` is, and a
+/// list of verbs cannot know what a package script compiles. One entry per runner, each with its own row in
+/// `tests/r_c_table.tsv`.
+const JS_RUNNERS: &[&str] = &[
+    "bun", "bunx", "npm", "pnpm", "pnpx", "yarn", "yarnpkg", "corepack", "node", "nodejs", "deno", "tsx", "ts-node", "ts-node-esm", "vitest", "jest", "tsc",
+    "tsc-watch", "eslint", "next", "nuxt", "nuxi", "vite", "webpack", "webpack-cli", "rollup", "esbuild", "parcel", "tsup", "turbo", "nx", "mocha", "ava",
+    "playwright", "cypress", "prettier", "biome", "stylelint", "astro", "babel", "swc", "gulp", "grunt", "ng", "react-scripts", "gatsby", "storybook", "lerna",
+    "rspack", "remix", "svelte-kit",
+];
+
+/// A word of a classified command without a trailing redirection (`test>log` is `test`) or a closing group (`)`).
+fn js_arg(a: &str) -> &str {
+    a.split(['>', '<']).next().unwrap_or("").trim_end_matches([')', '}'])
+}
+
+/// `--help`, `-h`, `--version` or `-v` given BEFORE any script, subcommand or `--`: only flags may precede it. A flag
+/// after a script (`node build.js -v`, `bun run build -- --help`) is that script's argument, and the script runs.
+fn js_help_or_version(args: &[String]) -> bool {
+    for raw in args {
+        let a = js_arg(raw);
+        if a != raw && (a.is_empty() || a.chars().all(|c| c.is_ascii_digit())) {
+            continue; // a redirection (`> out`, `2>/dev/null`) is not an argument
+        }
+        if matches!(a, "--help" | "-h" | "--version" | "-v") {
+            return true;
+        }
+        if a == "--" || !a.starts_with('-') {
+            return false;
+        }
+    }
+    false
+}
+
+fn js_refusal(name: &str, args: &[String]) -> bool {
+    JS_RUNNERS.contains(&name) && !js_help_or_version(args)
+}
+
+/// curl writes a file with `-o`, `-O`, `--output`, `--remote-name`, `--remote-name-all`, or either short flag inside a
+/// cluster (`-sSLo x`, `-sO`, `-ox`). A cluster is read left to right and stops at a flag that takes a value
+/// (`-XPOST`, `-HAccept:o`), whose rest is that value.
+fn curl_downloads(args: &[String]) -> bool {
+    args.iter().any(|a| {
+        let a = a.as_str();
+        if matches!(a, "--output" | "--remote-name" | "--remote-name-all") || a.starts_with("--output=") {
+            return true;
+        }
+        if a.len() > 1 && a.starts_with('-') && !a.starts_with("--") {
+            for c in a[1..].chars() {
+                if c == 'o' || c == 'O' {
+                    return true;
+                }
+                if "AbcCdDeEFHKmPQrTuUwXxyYzt".contains(c) {
+                    break;
+                }
+            }
+        }
+        false
+    })
+}
+
+/// The inner command of `sh -c '...'`, `bash -lc '...'`, `sh -ec '...'`: the word after the first option cluster that
+/// contains `c`.
+fn shell_inner(args: &[String]) -> Option<&String> {
+    let i = args.iter().position(|a| a == "-c" || (a.starts_with('-') && !a.starts_with("--") && a.len() > 2 && a[1..].chars().all(|c| c.is_ascii_alphabetic()) && a.contains('c')))?;
+    args.get(i + 1)
+}
+
 fn workstation_refusal(cmd: &str, args: &[String]) -> Option<String> {
     let name = cmd;
     let clones = (name == "git" && args.first().map(String::as_str) == Some("clone")) || (name == "gh" && args.first().map(String::as_str) == Some("repo") && args.get(1).map(String::as_str) == Some("clone"));
     if CLUSTER_TOOLS.contains(&name) && !clones {
         return None;
     }
+    let js = js_refusal(name, args);
     let refused = clones
+        || js
         || match name {
             "cargo" | "rustc" | "rustup" | "nix" | "nix-build" | "nix-shell" | "nix-env" | "docker" | "podman" | "docker-compose" | "wget" | "npx" => true,
             "pip" | "pip3" | "pipx" => has_arg(args, &["install"]),
             "uv" => has_arg(args, &["install", "add", "sync", "pip", "tool"]),
             "npm" | "pnpm" | "yarn" | "bun" => has_arg(args, &["install", "i", "add", "ci"]),
-            "curl" => args.iter().any(|a| matches!(a.as_str(), "-o" | "-O" | "--output" | "--remote-name") || a.starts_with("-o") && a.len() > 2),
+            "curl" => curl_downloads(args),
             n if n.starts_with("cargo-") => true,
             _ => false,
         };
     refused.then(|| {
-        if name.starts_with("cargo-slot") {
+        if js && !(matches!(name, "npm" | "pnpm" | "yarn" | "bun") && has_arg(args, &["install", "i", "add", "ci"])) {
+            format!("`{name}` runs JavaScript tooling (test, check, build, lint, dev, a package script, a bundle or a script file) ON the workstation, so it is refused like cargo: run it on the cluster (ssh to CT591/CT597/the build box, box-run, or pct exec over ssh). Only --help, -h, --version and -v before any script or subcommand are allowed here.")
+        } else if name.starts_with("cargo-slot") {
             format!("`{name}` builds ON the workstation (it only gates memory), so it is refused like cargo: run the build on the cluster (ssh to CT591/CT597/the build box, box-run, or pct exec over ssh).")
         } else {
             format!("`{name}` is not run on the workstation: run it on the cluster (ssh to CT591/CT597/the build box, box-run, or pct exec over ssh). No cargo, rustc, nix, docker, package install, vendor, fetch, clone or download here.")
@@ -609,12 +706,14 @@ fn check_command(command: &str, host: &Host, depth: u8) -> Result<(), Refusal> {
                 return Err(Refusal::new("R-C", m));
             }
             // `sh -c "cargo build"` is still a local cargo.
-            if depth < 2 && matches!(cmd, "sh" | "bash" | "zsh") {
-                if let Some(i) = args.iter().position(|a| a == "-c") {
-                    if let Some(inner) = args.get(i + 1) {
-                        check_command(inner, host, depth + 1)?;
-                    }
+            // `bash -lc`, `sh -ec`, `eval "..."` and a nested `sh -c "sh -c '...'"` are the same local run.
+            if depth < 4 && matches!(cmd, "sh" | "bash" | "zsh" | "dash" | "ksh" | "ash") {
+                if let Some(inner) = shell_inner(args) {
+                    check_command(inner, host, depth + 1)?;
                 }
+            }
+            if depth < 4 && cmd == "eval" {
+                check_command(&args.join(" "), host, depth + 1)?;
             }
         }
     }
@@ -896,12 +995,24 @@ mod tests {
             "timeout 600 cargo build", "sudo -u x cargo build", "nice -n 10 env FOO=1 cargo test", "stdbuf -oL cargo build",
             "pip install requests", "pip3 install x", "uv pip install x", "npm install", "pnpm add x", "bun i", "yarn add x", "npx foo",
             "gh repo clone a/b", "git clone x",
+            // item 220: a help flag AFTER a script or subcommand is that script's argument, so the script runs
+            "npm run build --help",
         ] {
             assert_eq!(refused(c, &ws()), Some("R-C"), "{c}");
         }
-        for ok in ["npm run build --help", "pip list", "uv --version", "gh pr list", "git fetch origin"] {
+        for ok in ["pip list", "uv --version", "gh pr list", "git fetch origin", "npm --help", "node -v"] {
             assert_eq!(refused(ok, &ws()), None, "{ok}");
         }
+    }
+
+    #[test]
+    fn item_220_a_js_refusal_says_what_it_is_and_an_install_keeps_its_old_text() {
+        let js = check("Bash", &bash("bun test"), &ws()).unwrap_err().message;
+        assert!(js.contains("JavaScript tooling") && js.contains("--help, -h, --version and -v"), "{js}");
+        let install = check("Bash", &bash("bun install"), &ws()).unwrap_err().message;
+        assert!(install.contains("No cargo, rustc, nix, docker, package install"), "{install}");
+        let text = RULES.iter().find(|r| r.0 == "R-C").unwrap().2;
+        assert!(text.contains("JS_RUNNERS") && text.contains("tests/r_c_table.tsv") && text.contains("--help, -h, --version and -v"), "{text}");
     }
 
     // ---- re-check residuals (#83 R1-R3) ----

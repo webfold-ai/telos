@@ -399,3 +399,62 @@
 0	curl -d 'a=o' https://example.org/x
 0	curl -X POST -d 'o=O' https://example.org/x
 0	ssh a 'tar -cf - src' | ssh b 'cat > f'
+# ===== pins for single alternatives of the rule (each is the row that kills one mutant, see the item 220 PR body) =====
+0	bun 2>/dev/null --version
+0	node </dev/null --version
+0	bun --version>out.txt
+0	(node --version)
+2	(bun test)
+2	( bun test )
+2	(cargo build)
+2	! bun test
+2	node -- --help
+2	node -- --version
+2	timeout --signal KILL 30 npm test
+2	timeout -k 5s 30 bun test
+2	timeout --kill-after 5s 30 bun test
+2	env --unset FOO bun test
+2	env --chdir web bun test
+2	time -f %e bun test
+2	time -o out.txt bun test
+2	time --format %e bun test
+2	time --output out.txt bun test
+2	exec -a x bun test
+2	stdbuf -o L bun test
+2	stdbuf --output L bun test
+2	ksh -c 'bun test'
+2	ash -c 'bun test'
+0	bash -xe yarn
+2	sh -c "sh -c 'sh -c \"bun test\"'"
+# curl: a flag that takes a value swallows the rest of its cluster, so an o inside the value is not a download
+0	curl -Ao https://example.org/x
+0	curl -bo https://example.org/x
+0	curl -co https://example.org/x
+0	curl -Co https://example.org/x
+0	curl -do https://example.org/x
+0	curl -Do https://example.org/x
+0	curl -eo https://example.org/x
+0	curl -Eo https://example.org/x
+0	curl -Fo https://example.org/x
+0	curl -Ho https://example.org/x
+0	curl -Ko https://example.org/x
+0	curl -mo https://example.org/x
+0	curl -Po https://example.org/x
+0	curl -Qo https://example.org/x
+0	curl -ro https://example.org/x
+0	curl -To https://example.org/x
+0	curl -uo https://example.org/x
+0	curl -Uo https://example.org/x
+0	curl -wo https://example.org/x
+0	curl -Xo https://example.org/x
+0	curl -xo https://example.org/x
+0	curl -yo https://example.org/x
+0	curl -Yo https://example.org/x
+0	curl -zo https://example.org/x
+0	curl -to https://example.org/x
+2	ionice -c idle bun test
+2	ionice --class idle bun test
+2	stdbuf -i 4K bun test
+2	stdbuf --input 4K bun test
+2	stdbuf -e L bun test
+2	stdbuf --error L bun test
