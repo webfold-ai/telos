@@ -455,28 +455,50 @@ fn js_refusal(name: &str, args: &[String]) -> bool {
     JS_RUNNERS.contains(&name) && !js_help_or_version(name, args)
 }
 
-/// curl writes a file with `-o`, `-O`, `--output`, `--remote-name`, `--remote-name-all`, or either short flag inside a
-/// cluster (`-sSLo x`, `-sO`, `-ox`). A cluster is read left to right and stops at a flag that takes a value
-/// (`-XPOST`, `-HAccept:o`), whose rest is that value.
+/// curl writes a file with `-o FILE`, `-O`, `--output FILE`, `--remote-name`, `--remote-name-all`, or either short flag
+/// inside a cluster (`-sSLo x`, `-sO`, `-ox`). A cluster is read left to right and stops at a flag that takes a value
+/// (`-XPOST`, `-HAccept:o`), whose rest is that value. An output to `/dev/null` writes nothing (a status probe).
 fn curl_downloads(args: &[String]) -> bool {
-    args.iter().any(|a| {
+    let to_null = |v: Option<&String>| v.map(String::as_str) == Some("/dev/null");
+    for (i, a) in args.iter().enumerate() {
         let a = a.as_str();
-        if matches!(a, "--output" | "--remote-name" | "--remote-name-all") || a.starts_with("--output=") {
+        if matches!(a, "--remote-name" | "--remote-name-all") {
             return true;
         }
+        if a == "--output" {
+            if !to_null(args.get(i + 1)) {
+                return true;
+            }
+            continue;
+        }
+        if let Some(v) = a.strip_prefix("--output=") {
+            if v != "/dev/null" {
+                return true;
+            }
+            continue;
+        }
         if a.len() > 1 && a.starts_with('-') && !a.starts_with("--") {
-            for c in a[1..].chars() {
-                if c == 'o' || c == 'O' {
+            for (j, c) in a[1..].char_indices() {
+                if c == 'O' {
                     return true;
+                }
+                if c == 'o' {
+                    let rest = &a[1 + j + 1..];
+                    let null = if rest.is_empty() { to_null(args.get(i + 1)) } else { rest == "/dev/null" };
+                    if !null {
+                        return true;
+                    }
+                    break;
                 }
                 if "AbcCdDeEFHKmPQrTuUwXxyYzt".contains(c) {
                     break;
                 }
             }
         }
-        false
-    })
+    }
+    false
 }
+
 
 /// The inner command of `sh -c '...'`, `bash -lc '...'`, `sh -ec '...'`: the word after the first option cluster that
 /// contains `c`.
@@ -782,8 +804,167 @@ fn check_inner(tool: &str, input: &Value, host: &Host) -> Result<(), Refusal> {
     check_command(command, host, 0)
 }
 
+/// Heredoc bodies are DATA unless a local shell reads them (Orca item 220). Returns the command with every heredoc body
+/// removed (the `<<WORD` operator stays) and, per heredoc, the command line that carries it plus its body. Quote aware
+/// (`echo "<<EOF"` is not a heredoc), handles `<<-` and several heredocs on one line, and refuses to guess in two cases
+/// so nothing is hidden: `<<` inside `((...))` arithmetic, and a body that is never terminated (the text stays a command).
+pub fn split_heredocs(command: &str) -> (String, Vec<(String, String)>) {
+    let chars: Vec<char> = command.chars().collect();
+    let n = chars.len();
+    let mut out = String::new();
+    let mut line_start = 0usize;
+    let mut docs: Vec<(String, String)> = Vec::new();
+    let mut pending: Vec<(String, bool)> = Vec::new();
+    let mut quote: Option<char> = None;
+    let mut i = 0;
+    while i < n {
+        let c = chars[i];
+        if let Some(q) = quote {
+            out.push(c);
+            i += 1;
+            if c == q {
+                quote = None;
+            } else if c == '\\' && q == '"' && i < n {
+                out.push(chars[i]);
+                i += 1;
+            }
+            continue;
+        }
+        match c {
+            '\\' => {
+                out.push(c);
+                i += 1;
+                if i < n {
+                    out.push(chars[i]);
+                    i += 1;
+                }
+            }
+            '\'' | '"' => {
+                quote = Some(c);
+                out.push(c);
+                i += 1;
+            }
+            '\n' => {
+                let line = out[line_start..].to_string();
+                out.push('\n');
+                i += 1;
+                if !pending.is_empty() {
+                    let mut rest = i;
+                    let mut found: Vec<String> = Vec::new();
+                    let mut ok = true;
+                    for (delim, strip) in &pending {
+                        let mut body = String::new();
+                        let mut terminated = false;
+                        while rest < n {
+                            let mut j = rest;
+                            while j < n && chars[j] != '\n' {
+                                j += 1;
+                            }
+                            let l: String = chars[rest..j].iter().collect();
+                            rest = if j < n { j + 1 } else { j };
+                            let cmp = if *strip { l.trim_start_matches('\t') } else { l.as_str() };
+                            if cmp == delim {
+                                terminated = true;
+                                break;
+                            }
+                            body.push_str(&l);
+                            body.push('\n');
+                        }
+                        if !terminated {
+                            ok = false;
+                            break;
+                        }
+                        found.push(body);
+                    }
+                    if ok {
+                        for body in found {
+                            docs.push((line.clone(), body));
+                        }
+                        i = rest;
+                    } // else: not a heredoc after all; the following text stays visible as commands
+                    pending.clear();
+                }
+                line_start = out.len();
+            }
+            '<' if chars.get(i + 1) == Some(&'<') && chars.get(i + 2) != Some(&'<') && chars.get(i + 2) != Some(&'(') && arith_depth(&out[line_start..]) == 0 => {
+                out.push_str("<<");
+                i += 2;
+                let mut strip = false;
+                if chars.get(i) == Some(&'-') {
+                    strip = true;
+                    out.push('-');
+                    i += 1;
+                }
+                while i < n && (chars[i] == ' ' || chars[i] == '\t') {
+                    out.push(chars[i]);
+                    i += 1;
+                }
+                let mut d = String::new();
+                let mut q2: Option<char> = None;
+                while i < n {
+                    let ch = chars[i];
+                    match q2 {
+                        Some(q) => {
+                            out.push(ch);
+                            i += 1;
+                            if ch == q {
+                                q2 = None;
+                            } else {
+                                d.push(ch);
+                            }
+                        }
+                        None => {
+                            if ch.is_whitespace() || matches!(ch, ';' | '|' | '&' | '<' | '>' | '(' | ')') {
+                                break;
+                            }
+                            out.push(ch);
+                            i += 1;
+                            if ch == '\'' || ch == '"' {
+                                q2 = Some(ch);
+                            } else if ch == '\\' {
+                                if i < n {
+                                    d.push(chars[i]);
+                                    out.push(chars[i]);
+                                    i += 1;
+                                }
+                            } else {
+                                d.push(ch);
+                            }
+                        }
+                    }
+                }
+                if d.is_empty() {
+                    continue;
+                }
+                pending.push((d, strip));
+            }
+            _ => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    (out, docs)
+}
+
+/// Open `((` minus closed `))` on a line: a `<<` inside arithmetic is a shift, not a heredoc.
+fn arith_depth(line: &str) -> i32 {
+    line.matches("((").count() as i32 - line.matches("))").count() as i32
+}
+
+/// Is the process that reads this heredoc a LOCAL shell? `line` is the command line that carries the `<<`: the segment
+/// with the `<<` word reads it, or the next segment when it is piped into one (`cat <<EOF | bash`). `ssh box bash <<EOF`
+/// and `cat <<EOF | ssh box bash` are remote runs, so their bodies are data.
+fn heredoc_read_by_local_shell(line: &str) -> bool {
+    let is_shell = |w: &[String]| command_of(w).map(|(c, _)| matches!(c, "sh" | "bash" | "zsh" | "dash" | "ksh" | "ash" | "source" | ".")).unwrap_or(false);
+    let segs = segments(line);
+    let Some(i) = segs.iter().position(|s| s.iter().any(|w| w.starts_with("<<"))) else { return true };
+    is_shell(&segs[i]) || segs.get(i + 1).map(|s| is_shell(s)).unwrap_or(false)
+}
+
 fn check_command(command: &str, host: &Host, depth: u8) -> Result<(), Refusal> {
-    for words in segments(command) {
+    let (stripped, docs) = split_heredocs(command);
+    for words in segments(&stripped) {
         let Some((cmd, args)) = command_of(&words) else { continue };
         if matches!(cmd, "memoryfold_mcp" | "memoryfold-mcp") {
             return Err(Refusal::new("R-C", "an MCP sidecar is a thin binding and is never run directly to probe it (memoryfold-mcp replays its whole log into RAM)."));
@@ -811,6 +992,14 @@ fn check_command(command: &str, host: &Host, depth: u8) -> Result<(), Refusal> {
             }
             if depth < 4 && cmd == "eval" {
                 check_command(&args.join(" "), host, depth + 1)?;
+            }
+        }
+    }
+    // A heredoc body is data, unless a local shell reads it: then it is a script and every line is a command.
+    if host.workstation && depth < 4 {
+        for (line, body) in docs {
+            if heredoc_read_by_local_shell(&line) {
+                check_command(&body, host, depth + 1)?;
             }
         }
     }

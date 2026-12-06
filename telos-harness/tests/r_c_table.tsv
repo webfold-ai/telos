@@ -596,3 +596,18 @@
 2	curl -s -o /dev/null -o out.txt https://example.org/x
 2	curl -o /dev/nullx https://example.org/x
 2	curl -o x -O https://example.org/x
+# heredoc edge cases that must not hide a command
+2	echo $((1<<2))\ncargo build\n2
+2	cat <<EOF\ncargo build
+2	echo "<<EOF"\ncargo build
+2	echo '<<EOF'\nbun test
+2	cat <<<'x'\ncargo build
+2	cat <<EOF\nprose\nEOF\nbun test
+0	cat <<EOF\nprose\nEOF
+0	source /dev/null <<EOF\nEOF
+2	source /dev/stdin <<EOF\ncargo build\nEOF
+2	. /dev/stdin <<EOF\nbun test\nEOF
+2	env bash <<'EOF'\ncargo build\nEOF
+2	bash <<'A' <<'B'\nls\nA\ncargo build\nB
+0	cat <<'EOF' | ssh box bash\ncargo build\nEOF\nls
+2	cat <<'EOF' | ssh box bash\ncargo build\nEOF\ncargo test
