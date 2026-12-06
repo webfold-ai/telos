@@ -146,10 +146,10 @@ pub(super) fn cascade(tasks: &Tasks, id: String, authority: PlanAuthority) -> Re
             continue;
         }
         let mut task = find(tasks, &id)?.clone();
-        if task.owner.is_some() && task.work.phase != Phase::Cancelled {
+        if task.owner.is_some() && !task.work.phase.retired() {
             return Err(err("cascade would cancel an assigned task"));
         }
-        if task.work.phase != Phase::Cancelled {
+        if !task.work.phase.retired() {
             task.work.phase = Phase::Cancelled;
             changes.push(task);
         }

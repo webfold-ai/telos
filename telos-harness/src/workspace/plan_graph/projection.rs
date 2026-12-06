@@ -208,7 +208,7 @@ fn outstanding(tasks: &Tasks, id: &String) -> Result<BTreeSet<String>> {
 fn open_nodes(tasks: &Tasks) -> BTreeSet<String> {
     tasks
         .iter()
-        .filter(|(_, task)| !task.completed && task.work.phase != Phase::Cancelled)
+        .filter(|(_, task)| !task.completed && !task.work.phase.retired())
         .map(|(id, _)| id.clone())
         .collect()
 }
