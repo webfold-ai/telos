@@ -40,7 +40,7 @@ fn rows() -> Vec<(i32, &'static str)> {
         .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
         .map(|l| {
             let (code, cmd) = l.split_once('\t').unwrap_or_else(|| panic!("row without a tab: {l:?}"));
-            (code.trim().parse().unwrap(), cmd)
+            (code.trim().parse().unwrap(), unescape(cmd))
         })
         .collect()
 }
@@ -113,7 +113,7 @@ fn every_row_has_the_expected_exit_through_the_gate_binary_with_the_rc_tag() {
         let o = via_gate(&home, cmd, true);
         let tagged = o.text.contains(TAG);
         if report {
-            println!("gate exit={} want={} rc_tag={} :: {}", o.code, want, tagged, cmd);
+            println!("gate exit={} want={} rc_tag={} :: {}", o.code, want, tagged, cmd.replace('\n', "\\n"));
         }
         let ok = o.code == want && (want == 0 || tagged);
         if !ok {
@@ -189,4 +189,13 @@ fn unset_workstation_flag_is_a_canary() {
     let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
     assert_eq!(o.status.code(), Some(2), "{text}");
     assert!(text.contains(TAG), "{text}");
+}
+
+/// A row is one line; the two characters `\n` stand for a newline (heredoc rows).
+fn unescape(cmd: &'static str) -> &'static str {
+    if cmd.contains("\\n") {
+        Box::leak(cmd.replace("\\n", "\n").into_boxed_str())
+    } else {
+        cmd
+    }
 }

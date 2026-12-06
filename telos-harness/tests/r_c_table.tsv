@@ -545,3 +545,54 @@
 0	ava --version
 0	grunt --version
 0	ava -h
+# ===== item 220 disposition 1: heredoc bodies and quoted prose are DATA; a body is scanned only when a LOCAL shell reads it =====
+# (rows use \n for a newline). Prose and commands as the body of a heredoc whose consumer is not a local shell: allowed.
+0	cat <<'EOF' > notes.md\ndocker run x\nEOF
+0	cat <<'EOF' > notes.md\ncargo build\nEOF
+0	cat <<'EOF' > notes.md\nnpm install\nEOF
+0	cat > f.sh <<EOF\ncargo build\nEOF
+0	cat > f.sh <<EOF\ncargo build --release\nbun test\nEOF
+0	cat <<'EOF'\nnext we serve the page\nEOF
+0	cat <<'EOF'\nserve the page\nEOF
+0	cat <<'EOF'\nnode is slow\nEOF
+0	cat <<'EOF'\nbun test passed\nEOF
+0	cat <<'EOF'\n  bun test\nEOF
+0	cat <<'EOF'\nvite build is green\nEOF
+0	cat <<'EOF'\nturbo mode on\nEOF
+0	cat <<'EOF'\nserve\nEOF
+0	cat <<'EOF'\nsass\nEOF
+0	cat <<EOF > notes.md\ncargo build\nEOF\nls
+0	cat <<-EOF > notes.md\n\tcargo build\n\tEOF
+0	orca orchestration send --body-file - <<'EOF'\nnext step: bun test on the box\nEOF
+0	orca bot item comment 1 --text-file - <<'EOF'\ncargo build and bun test on the box\nEOF
+0	cat <<'A' <<'B' > f\ncargo build\nA\nbun test\nB
+# a remote shell reading the body is not local
+0	cat <<'EOF' | ssh box bash\ncargo build\nEOF
+0	ssh box bash <<'EOF'\ncargo build\nEOF
+0	ssh box bash -s <<'EOF'\nbun test\nEOF
+0	ssh box 'bash -s' <<'EOF'\nbun run build\nEOF
+# quoted prose is data too
+0	echo "next we serve the page"
+0	printf '%s\n' "bun test passed"
+0	git commit -m "node is slow, cargo build is slow, next time use the box"
+# a LOCAL shell reading the body is a local run: still refused
+2	bash <<'EOF'\ncargo build\nEOF
+2	sh <<EOF\nbun test\nEOF
+2	zsh <<'EOF'\nls\nnpm run build\nEOF
+2	cat <<'EOF' | bash\ncargo build\nEOF
+2	cat <<'EOF' | sh -s\nbun test\nEOF
+2	sudo bash <<'EOF'\ncargo build\nEOF
+2	bash -s <<'EOF'\ncargo build\nEOF
+2	cat <<'EOF' > f.sh\necho hi\nEOF\nbash f.sh <<'EOF'\ncargo build\nEOF
+# commands after a heredoc end are still commands
+2	cat <<'EOF' > notes.md\nprose\nEOF\ncargo build
+2	cat <<'EOF'\nprose\nEOF\nbun test
+# curl that writes to /dev/null writes nothing
+0	curl -s -o /dev/null -w '%{http_code}' https://example.org/x
+0	curl --output /dev/null https://example.org/x
+0	curl -sSo /dev/null https://example.org/x
+0	curl -o/dev/null https://example.org/x
+0	curl --output=/dev/null https://example.org/x
+2	curl -s -o /dev/null -o out.txt https://example.org/x
+2	curl -o /dev/nullx https://example.org/x
+2	curl -o x -O https://example.org/x

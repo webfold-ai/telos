@@ -20,7 +20,7 @@ pub fn rows() -> Vec<(i32, &'static str)> {
         .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
         .map(|l| {
             let (code, cmd) = l.split_once('\t').unwrap_or_else(|| panic!("row without a tab: {l:?}"));
-            (code.trim().parse().unwrap_or_else(|_| panic!("bad expected exit in {l:?}")), cmd)
+            (code.trim().parse().unwrap_or_else(|_| panic!("bad expected exit in {l:?}")), unescape(cmd))
         })
         .collect()
 }
@@ -62,4 +62,13 @@ fn the_table_is_not_trivial() {
     let refused = rows.iter().filter(|(w, _)| *w == 2).count();
     let allowed = rows.iter().filter(|(w, _)| *w == 0).count();
     assert!(refused >= 250 && allowed >= 60, "{refused} refused / {allowed} allowed rows");
+}
+
+/// A row is one line; the two characters `\n` stand for a newline (heredoc rows).
+fn unescape(cmd: &'static str) -> &'static str {
+    if cmd.contains("\\n") {
+        Box::leak(cmd.replace("\\n", "\n").into_boxed_str())
+    } else {
+        cmd
+    }
 }
