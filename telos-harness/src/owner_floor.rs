@@ -10,7 +10,8 @@
 //!
 //! * R-A reporting          mechanical lint on outbound reports (`orca orchestration ...`, `orca bot item comment`)
 //! * R-B no idle            advisory
-//! * R-C workstation        mechanical: local cargo/rustc/nix/docker/downloads on the workstation; over-cap local
+//! * R-C workstation        mechanical: local cargo/rustc/nix/docker/downloads and every JS runner (bun, npm, pnpm, yarn,
+//!                          node, deno, vitest, tsc, ...; help and version forms excepted) on the workstation; over-cap local
 //!                          sessions (tools only, the lead is exempt); running a memory sidecar directly
 //! * R-D decide             advisory
 //! * R-E CT/VM limits       mechanical: `pct|qm create|clone` without --cpuunits, --cpulimit and --memory
@@ -33,7 +34,7 @@ pub enum Enforcement {
 pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-A", Enforcement::Mechanical, "Reporting: every undelivered part of a plan is stated with action, owner and an absolute-clock estimate; a slip is posted with its cause, next action and an absolute time BEFORE the target passes. Outbound reports that mention a slip without all three are refused. KNOWN LIMIT: a `--body-file` written earlier in the SAME shell command does not exist yet when the hook runs, so it is not linted then (it is linted when a later command names it). Reading status from the instruments before reporting is advisory."),
     ("R-B", Enforcement::Advisory, "No idle: a worker idle on an open task is woken, or its stall is named, in the same cycle. ADVISORY: no hook can observe idleness."),
-    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to CT591/CT597/the build box, box-run (runs on the box) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts, and any binary renamed or run through an interpreter other than sh/bash/zsh -c. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except ssh, scp, kill and the closing/inspecting orca subcommands (agent|terminal close, status, list, worktree ps, bot item|work|chats reads, orchestration check|reply and send --type status|reply), so a session can be closed but cannot launch more. MCP sidecars are thin bindings and are never run directly to probe them."),
+    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to CT591/CT597/the build box, box-run (runs on the box) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. So is every JavaScript runner (bun, bunx, npm, pnpm, yarn, corepack, node, deno, tsx, ts-node, vitest, jest, tsc, eslint, next, vite, webpack, rollup, esbuild and the other test, build and lint runners in JS_RUNNERS) whatever it is asked to do: test, check, build, lint, dev, `npm run <anything>`, `node file.js`, `bun file.ts`; only --help, -h, --version or -v as the ONLY argument is allowed. A run on the cluster (`ssh host bun test`, box-run, pct exec) stays allowed. R-C is ON by default on a recognised owner workstation (a desktop session, WAYLAND_DISPLAY or XDG_SESSION_TYPE x11/wayland and not a bare Xvfb DISPLAY, not over ssh, on the owner home layout or inside the Orca desktop app) and OFF on hosts with no display session (build box, containers, VMs, headless orca serve); TELOS_WORKSTATION=1 forces it on, TELOS_WORKSTATION_HOSTS lists hostnames, there is NO opt-out (an agent could give it to itself; the escape is the cluster: ssh to the build box, box-run, pct exec) and a child agent runtime is not launched with a scrubbed environment (env -i, env -u WAYLAND_DISPLAY, TELOS_WORKSTATION=0 claude); every R-C refusal says which signal made it active. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts (a shell script that calls bun), `xargs`/`find -exec` launches, an `env -S` string, and any binary renamed or run through an interpreter other than sh/bash/zsh/dash/ksh/ash -c and eval. tests/r_c_table.tsv lists every spelling that is covered; a spelling that is not in the table is not known to be covered. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except ssh, scp, kill and the closing/inspecting orca subcommands (agent|terminal close, status, list, worktree ps, bot item|work|chats reads, orchestration check|reply and send --type status|reply), so a session can be closed but cannot launch more. MCP sidecars are thin bindings and are never run directly to probe them."),
     ("R-D", Enforcement::Advisory, "Decide, do not ask routine questions; escalate only a missing owner-held secret, naming its exact slot. ADVISORY: no hook can judge a question's necessity."),
     ("R-E", Enforcement::Mechanical, "Every new CT or VM is created with CPU and memory limits: `pct|qm create|clone` must carry --cpuunits, --cpulimit and --memory (cgroup v2 default weight is 100; use cpuunits 20 and a cpulimit for build workloads)."),
     ("R-F", Enforcement::Mechanical, "No separate memory stores: memory, session and folder search are iotaDB + telos + webfold search + agentvfs with conduit. Writing an MCP server entry named memory* or memoryfold* into a harness config is refused; creating other stores is ADVISORY."),
@@ -56,11 +57,94 @@ pub fn constraints() -> Vec<Constraint> {
         .collect()
 }
 
+/// The facts the gate has about the machine, with no config file: injected so every recognition signal is a table row.
+#[derive(Clone, Debug, Default)]
+pub struct Signals {
+    /// `TELOS_WORKSTATION` (non-empty): `1` forces R-C on; anything else is "unset". There is no opt-out: an agent could give it to itself.
+    pub var: Option<String>,
+    /// The hostname is listed in `TELOS_WORKSTATION_HOSTS`.
+    pub host_listed: bool,
+    /// An interactive desktop session: `WAYLAND_DISPLAY` set, or `XDG_SESSION_TYPE` x11 or wayland. A bare `DISPLAY` is NOT
+    /// one: a headless `orca serve` runs under Xvfb (peregrine1, CT117: `DISPLAY=:100` and the owner home layout, no session type).
+    pub display: bool,
+    /// The session came in over ssh (`SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY`): a forwarded `DISPLAY` on a server is
+    /// not a desktop.
+    pub ssh: bool,
+    /// An ancestor process runs from an Orca desktop AppImage mount (`/.mount_orca`): the desktop app's session tree,
+    /// not a headless `orca serve`.
+    pub orca_desktop: bool,
+    /// The owner's home layout: `$HOME/orca/workspaces` is a directory.
+    pub owner_home: bool,
+}
+
+impl Signals {
+    /// Collect the signals. `env` reads a variable (empty counts as unset), `proc_root` is `/proc`, `home` the home
+    /// directory, `hostname` the machine's, `pid` the process whose ancestors are examined.
+    pub fn gather(env: &dyn Fn(&str) -> Option<String>, proc_root: &Path, home: Option<&Path>, hostname: &str, pid: u32) -> Signals {
+        let set = |k: &str| env(k).map(|v| !v.trim().is_empty()).unwrap_or(false);
+        Signals {
+            var: env("TELOS_WORKSTATION").map(|v| v.trim().to_string()),
+            host_listed: env("TELOS_WORKSTATION_HOSTS").map(|l| l.split(',').any(|h| h.trim() == hostname.trim() && !h.trim().is_empty())).unwrap_or(false),
+            display: set("WAYLAND_DISPLAY") || matches!(env("XDG_SESSION_TYPE").as_deref().map(str::trim), Some("x11" | "wayland")),
+            ssh: set("SSH_CONNECTION") || set("SSH_CLIENT") || set("SSH_TTY"),
+            orca_desktop: ancestor_matches(proc_root, pid, |dir| in_orca_mount(dir)),
+            owner_home: home.map(|h| h.join("orca/workspaces").is_dir()).unwrap_or(false),
+        }
+    }
+}
+
+/// Is the process at `dir` (a `/proc/<pid>`) running from an Orca desktop AppImage mount?
+fn in_orca_mount(dir: &Path) -> bool {
+    let exe = std::fs::read_link(dir.join("exe")).map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+    let argv0 = std::fs::read(dir.join("cmdline")).map(|b| String::from_utf8_lossy(b.split(|c| *c == 0).next().unwrap_or(&[])).into_owned()).unwrap_or_default();
+    exe.contains("/.mount_orca") || argv0.contains("/.mount_orca")
+}
+
+/// Does `start` or any ancestor (bounded depth) satisfy `pred`? Reads `status` PPid lines under `proc_root`.
+pub fn ancestor_matches(proc_root: &Path, start: u32, pred: impl Fn(&Path) -> bool) -> bool {
+    let mut pid = start;
+    for _ in 0..64 {
+        if pid <= 1 {
+            return false;
+        }
+        let dir = proc_root.join(pid.to_string());
+        if pred(&dir) {
+            return true;
+        }
+        let ppid = std::fs::read_to_string(dir.join("status")).ok().and_then(|s| s.lines().find_map(|l| l.strip_prefix("PPid:").and_then(|v| v.trim().parse::<u32>().ok())));
+        match ppid {
+            Some(p) => pid = p,
+            None => return false,
+        }
+    }
+    false
+}
+
+/// Is R-C on, and why. The reason is printed with every R-C refusal so an exit 2 is attributable.
+pub fn recognise(s: &Signals) -> (bool, &'static str) {
+    match s.var.as_deref() {
+        Some("1") => return (true, "TELOS_WORKSTATION=1 (forced on)"),
+        _ => {}
+    }
+    if s.host_listed {
+        return (true, "this hostname is listed in TELOS_WORKSTATION_HOSTS");
+    }
+    // The default: a desktop display session that did not come in over ssh, on the owner's home layout or inside the Orca
+    // desktop app's process tree. No display session (the build box, containers, VMs, a headless `orca serve`) is never
+    // a workstation, whatever else is true of it.
+    if s.display && !s.ssh && (s.owner_home || s.orca_desktop) {
+        return (true, "default: desktop session recognised as the owner's workstation");
+    }
+    (false, "not a recognised workstation")
+}
+
 /// What the rules need to know about the machine and the session. Injected so tests are deterministic.
 #[derive(Clone, Debug, Default)]
 pub struct Host {
     /// This machine is the owner's workstation (R-C applies).
     pub workstation: bool,
+    /// Why `workstation` is what it is (printed with every R-C refusal). Empty for an injected host.
+    pub workstation_why: &'static str,
     /// Live local agent sessions, this one included.
     pub local_sessions: usize,
     /// The cap; 0 means "use the default of 1".
@@ -72,7 +156,8 @@ pub struct Host {
 }
 
 impl Host {
-    /// From the environment: `TELOS_WORKSTATION=1` (or the hostname listed in `TELOS_WORKSTATION_HOSTS`),
+    /// From the environment: R-C is on when `TELOS_WORKSTATION=1`, when the hostname is listed in `TELOS_WORKSTATION_HOSTS`,
+    /// or by default on a recognised desktop (see [`recognise`]); there is no opt-out. Also
     /// `TELOS_LOCAL_SESSION_CAP`, and the lead: `TELOS_LEAD_SESSION=1`, or the marker file
     /// `$HOME/.local/state/telos/lead-session` holding the PID of the lead session. The marker only counts while that PID
     /// is alive (a stale marker designates nobody, so the cap refuses nobody), and this process is the lead when that
@@ -80,9 +165,9 @@ impl Host {
     pub fn from_env() -> Host {
         let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
         let hostname = std::fs::read_to_string("/etc/hostname").unwrap_or_default();
-        let listed = env("TELOS_WORKSTATION_HOSTS")
-            .map(|l| l.split(',').any(|h| h.trim() == hostname.trim()))
-            .unwrap_or(false);
+        let home = env("HOME");
+        let signals = Signals::gather(&env, Path::new("/proc"), home.as_deref().map(Path::new), &hostname, std::process::id());
+        let (workstation, workstation_why) = recognise(&signals);
         let proc = Path::new("/proc");
         let marker_pid = env("HOME")
             .and_then(|h| std::fs::read_to_string(Path::new(&h).join(".local/state/telos/lead-session")).ok())
@@ -90,7 +175,8 @@ impl Host {
         let env_lead = env("TELOS_LEAD_SESSION").map(|v| v == "1").unwrap_or(false);
         let is_lead = env_lead || marker_pid.map(|p| has_ancestor(proc, std::process::id(), p)).unwrap_or(false);
         Host {
-            workstation: env("TELOS_WORKSTATION").map(|v| v == "1").unwrap_or(false) || listed,
+            workstation,
+            workstation_why,
             local_sessions: count_sessions_in(proc),
             session_cap: env("TELOS_LOCAL_SESSION_CAP").and_then(|v| v.parse().ok()).unwrap_or(0),
             is_lead,
@@ -200,7 +286,14 @@ impl Refusal {
 /// `ssh host 'cargo build'` is the words `ssh`, `host`, `cargo build`). Separators are `;`, `&`, `|` and newline outside
 /// quotes. This is a classifier, not a shell: `$(..)` and backticks are not expanded.
 pub fn segments(command: &str) -> Vec<Vec<String>> {
-    let mut out: Vec<Vec<String>> = Vec::new();
+    split_segments(command).into_iter().map(|(w, _)| w).collect()
+}
+
+/// [`segments`] plus the separator that FOLLOWS each segment: `|` (a pipe, also `|&`), `o` (`||`), `a` (`&&`), or the
+/// separator character itself (`;`, `&`, newline). A word-initial unquoted `#` starts a comment that runs to the end of the
+/// line, as in a shell: nothing in it is a command and a `<<` in it is not a heredoc.
+pub fn split_segments(command: &str) -> Vec<(Vec<String>, char)> {
+    let mut out: Vec<(Vec<String>, char)> = Vec::new();
     let mut words: Vec<String> = Vec::new();
     let mut cur = String::new();
     let mut have = false;
@@ -231,12 +324,29 @@ pub fn segments(command: &str) -> Vec<Vec<String>> {
                     }
                 }
                 ';' | '&' | '|' | '\n' => {
+                    let sep = match c {
+                        '|' if chars.peek() == Some(&'|') => {
+                            chars.next();
+                            'o'
+                        }
+                        '&' if chars.peek() == Some(&'&') => {
+                            chars.next();
+                            'a'
+                        }
+                        other => other,
+                    };
                     if have {
                         words.push(std::mem::take(&mut cur));
                         have = false;
                     }
                     if !words.is_empty() {
-                        out.push(std::mem::take(&mut words));
+                        out.push((std::mem::take(&mut words), sep));
+                    }
+                }
+                '#' if !have => {
+                    // a comment: skip to the end of the line (the newline itself is still a separator)
+                    while chars.peek().map(|n| *n != '\n').unwrap_or(false) {
+                        chars.next();
                     }
                 }
                 c if c.is_whitespace() => {
@@ -256,7 +366,7 @@ pub fn segments(command: &str) -> Vec<Vec<String>> {
         words.push(cur);
     }
     if !words.is_empty() {
-        out.push(words);
+        out.push((words, ' '));
     }
     out
 }
@@ -268,21 +378,44 @@ fn base(word: &str) -> &str {
 /// Wrappers that run the next command unchanged: skipped to find the real command word.
 const WRAPPERS: &[&str] = &["env", "nice", "time", "command", "exec", "nohup", "ionice", "sudo", "stdbuf", "timeout"];
 
-/// The command word of a segment, past env assignments and transparent wrappers; plus the words after it.
+/// Options of a wrapper that take the NEXT word as their value, so the value is not mistaken for the command word
+/// (`timeout -s KILL 30 bun test`, `env -u FOO bun test`, `sudo -u x npm test`). A purely numeric value (`nice -n 10`,
+/// `ionice -c 3`, `timeout -k 5`) is skipped by the numeric rule in [`command_of`], so only non-numeric values are listed.
+fn wrapper_takes_value(wrapper: &str, opt: &str) -> bool {
+    match wrapper {
+        "sudo" => matches!(opt, "-u" | "-g" | "-h" | "-p" | "-C" | "-D" | "-r" | "-t" | "-U"),
+        "env" => matches!(opt, "-u" | "-C" | "--unset" | "--chdir"),
+        "timeout" => matches!(opt, "-s" | "-k" | "--signal" | "--kill-after"),
+        "ionice" => matches!(opt, "-c" | "--class"),
+        "stdbuf" => matches!(opt, "-i" | "-o" | "-e" | "--input" | "--output" | "--error"),
+        "time" => matches!(opt, "-f" | "-o" | "--format" | "--output"),
+        "exec" => opt == "-a",
+        _ => false,
+    }
+}
+
+/// The command word of a segment, past env assignments, transparent wrappers and group openers (`(`, `{`, `!`); plus the
+/// words after it. `command -v|-V x` only looks `x` up, so it has no command word.
 fn command_of(words: &[String]) -> Option<(&str, &[String])> {
     let mut i = 0;
     while i < words.len() {
-        let w = words[i].as_str();
+        let w = words[i].trim_start_matches('(');
+        if w.is_empty() || w == "{" || w == "!" {
+            i += 1;
+            continue;
+        }
         let is_assign = w.contains('=') && !w.starts_with('-') && w.split('=').next().map(|k| k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).unwrap_or(false);
         let wrapper = base(w);
         if is_assign || WRAPPERS.contains(&wrapper) {
             i += 1;
-            // `nice -n 10`, `ionice -c 3`, `sudo -u x`: skip dash options and a numeric value after one
+            // `nice -n 10`, `ionice -c 3`, `sudo -u x`, `timeout -s KILL 30`: skip dash options and the value after one
             while i < words.len() && words[i].starts_with('-') {
                 let opt = words[i].as_str();
                 i += 1;
-                let takes_value = wrapper == "sudo" && matches!(opt, "-u" | "-g" | "-h" | "-p" | "-C" | "-D" | "-r" | "-t" | "-U");
-                if i < words.len() && (takes_value || words[i].chars().all(|c| c.is_ascii_digit())) {
+                if wrapper == "command" && matches!(opt, "-v" | "-V") {
+                    return None;
+                }
+                if i < words.len() && (wrapper_takes_value(wrapper, opt) || words[i].chars().all(|c| c.is_ascii_digit())) {
                     i += 1;
                 }
             }
@@ -297,6 +430,54 @@ fn command_of(words: &[String]) -> Option<(&str, &[String])> {
     None
 }
 
+/// The variables the gate reads to recognise the workstation (and the opt-in variables). A launch that changes them for a
+/// child agent runtime would run that runtime's gate with R-C off, so on a workstation it is refused (item 220: there is no
+/// agent-reachable opt-out). The escapes that already pass are `box-run`, `ssh`, `pct exec`.
+fn is_recognition_var(name: &str) -> bool {
+    name.starts_with("TELOS_WORKSTATION") || matches!(name, "WAYLAND_DISPLAY" | "XDG_SESSION_TYPE" | "SSH_CONNECTION" | "SSH_CLIENT" | "SSH_TTY" | "HOME")
+}
+
+/// Agent runtimes and the orchestrator that starts them: each one runs its own gate from its own environment.
+const AGENT_RUNTIMES: &[&str] = &["claude", "codex", "pi", "opencode", "orca", "orca-ide"];
+
+/// Does the part of a segment before the command word clear or change the recognition variables: an assignment
+/// (`WAYLAND_DISPLAY= claude`), `env -i|--ignore-environment|-`, `env -u VAR|--unset VAR|--unset=VAR`?
+fn scrubs_recognition(prefix: &[String]) -> bool {
+    let mut in_env = false;
+    let mut k = 0;
+    while k < prefix.len() {
+        let w = prefix[k].trim_start_matches('(');
+        if base(w) == "env" {
+            in_env = true;
+        } else if let Some((name, _)) = w.split_once('=').filter(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')) {
+            if is_recognition_var(name) {
+                return true;
+            }
+        } else if in_env {
+            match w {
+                "-i" | "--ignore-environment" | "-" => return true,
+                "-u" | "--unset" => {
+                    if prefix.get(k + 1).map(|v| is_recognition_var(v)).unwrap_or(false) {
+                        return true;
+                    }
+                }
+                _ => {
+                    if w.strip_prefix("--unset=").map(is_recognition_var).unwrap_or(false) || w.strip_prefix("-u").filter(|r| !r.is_empty() && !r.starts_with('-')).map(is_recognition_var).unwrap_or(false) {
+                        return true;
+                    }
+                }
+            }
+        }
+        k += 1;
+    }
+    false
+}
+
+/// `export|unset NAME...` of a recognition variable: pointless unless a later command in the same shell inherits it.
+fn changes_recognition_var(cmd: &str, args: &[String]) -> bool {
+    matches!(cmd, "export" | "unset") && args.iter().any(|a| is_recognition_var(a.split('=').next().unwrap_or("")))
+}
+
 /// Commands that run on or talk to another machine, or are not builds. `cargo-slot` and `cargo-slot2` are deliberately
 /// NOT here: they build on the workstation and only gate its memory. `box-run` runs its command on the build box.
 const CLUSTER_TOOLS: &[&str] = &["ssh", "scp", "rsync", "box-run", "lane-status", "orca", "orca-ide", "gh", "git", "pct", "qm", "kill"];
@@ -305,24 +486,120 @@ fn has_arg(args: &[String], any: &[&str]) -> bool {
     args.iter().any(|a| any.contains(&a.as_str()))
 }
 
+/// JavaScript package managers, runtimes, bundlers, compilers, test runners and linters (Orca item 220). On the
+/// workstation each of these is refused unless it is a help or version form ([`js_help_or_version`]): a test, check,
+/// build, lint, dev server, `npm run <anything>`, `node file.js` or `bun file.ts` is the same memory hog `cargo` is, and a
+/// list of verbs cannot know what a package script compiles. One entry per runner, each with its own row in
+/// `tests/r_c_table.tsv`.
+const JS_RUNNERS: &[&str] = &[
+    "bun", "bunx", "npm", "pnpm", "pnpx", "yarn", "yarnpkg", "corepack", "node", "nodejs", "deno", "tsx", "ts-node", "ts-node-esm", "vitest", "jest", "tsc",
+    "tsc-watch", "eslint", "next", "nuxt", "nuxi", "vite", "webpack", "webpack-cli", "rollup", "esbuild", "parcel", "tsup", "turbo", "nx", "mocha", "ava",
+    "playwright", "cypress", "prettier", "biome", "stylelint", "astro", "babel", "swc", "gulp", "grunt", "ng", "react-scripts", "gatsby", "storybook", "lerna",
+    "rspack", "remix", "svelte-kit", "svelte-check", "vue-tsc", "wrangler", "nodemon", "prisma", "drizzle-kit", "postcss", "tailwindcss", "sass", "pm2", "knip",
+    "vitepress", "docusaurus", "serve", "http-server", "concurrently", "npm-run-all", "tsserver",
+];
+
+/// A word of a classified command without a trailing redirection (`test>log` is `test`) or a closing group (`)`).
+fn js_arg(a: &str) -> &str {
+    a.split(['>', '<']).next().unwrap_or("").trim_end_matches([')', '}'])
+}
+
+/// `--help`, `-h`, `--version` or `-v` as the ONLY argument (redirections do not count). Anything else is a run: a flag
+/// after a script (`node build.js -v`, `bun run build -- --help`) is that script's argument, and a flag before one
+/// (`grunt -v build`, `ava -v`, `npm -v test`) does not stop the tool from running the rest.
+fn js_help_or_version(name: &str, args: &[String]) -> bool {
+    let mut real = args.iter().filter(|raw| {
+        let a = js_arg(raw);
+        !(a != raw.as_str() && (a.is_empty() || a.chars().all(|c| c.is_ascii_digit()))) // a redirection (`> out`, `2>/dev/null`)
+    });
+    match (real.next(), real.next()) {
+        (Some(only), None) => match js_arg(only) {
+            "--help" | "-h" | "--version" => true,
+            "-v" => !matches!(name, "ava" | "grunt"), // ava and grunt spell --verbose `-v`: that runs
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn js_refusal(name: &str, args: &[String]) -> bool {
+    JS_RUNNERS.contains(&name) && !js_help_or_version(name, args)
+}
+
+/// curl writes a file with `-o FILE`, `-O`, `--output FILE`, `--remote-name`, `--remote-name-all`, or either short flag
+/// inside a cluster (`-sSLo x`, `-sO`, `-ox`). A cluster is read left to right and stops at a flag that takes a value
+/// (`-XPOST`, `-HAccept:o`), whose rest is that value. An output to `/dev/null` writes nothing (a status probe).
+fn curl_downloads(args: &[String]) -> bool {
+    let to_null = |v: Option<&String>| v.map(String::as_str) == Some("/dev/null");
+    for (i, a) in args.iter().enumerate() {
+        let a = a.as_str();
+        if matches!(a, "--remote-name" | "--remote-name-all") {
+            return true;
+        }
+        if a == "--output" {
+            if !to_null(args.get(i + 1)) {
+                return true;
+            }
+            continue;
+        }
+        if let Some(v) = a.strip_prefix("--output=") {
+            if v != "/dev/null" {
+                return true;
+            }
+            continue;
+        }
+        if a.len() > 1 && a.starts_with('-') && !a.starts_with("--") {
+            for (j, c) in a[1..].char_indices() {
+                if c == 'O' {
+                    return true;
+                }
+                if c == 'o' {
+                    let rest = &a[1 + j + 1..];
+                    let null = if rest.is_empty() { to_null(args.get(i + 1)) } else { rest == "/dev/null" };
+                    if !null {
+                        return true;
+                    }
+                    break;
+                }
+                if "AbcCdDeEFHKmPQrTuUwXxyYzt".contains(c) {
+                    break;
+                }
+            }
+        }
+    }
+    false
+}
+
+
+/// The inner command of `sh -c '...'`, `bash -lc '...'`, `sh -ec '...'`: the word after the first option cluster that
+/// contains `c`.
+fn shell_inner(args: &[String]) -> Option<&String> {
+    let i = args.iter().position(|a| a == "-c" || (a.starts_with('-') && !a.starts_with("--") && a.len() > 2 && a[1..].chars().all(|c| c.is_ascii_alphabetic()) && a.contains('c')))?;
+    args.get(i + 1)
+}
+
 fn workstation_refusal(cmd: &str, args: &[String]) -> Option<String> {
     let name = cmd;
     let clones = (name == "git" && args.first().map(String::as_str) == Some("clone")) || (name == "gh" && args.first().map(String::as_str) == Some("repo") && args.get(1).map(String::as_str) == Some("clone"));
     if CLUSTER_TOOLS.contains(&name) && !clones {
         return None;
     }
+    let js = js_refusal(name, args);
     let refused = clones
+        || js
         || match name {
             "cargo" | "rustc" | "rustup" | "nix" | "nix-build" | "nix-shell" | "nix-env" | "docker" | "podman" | "docker-compose" | "wget" | "npx" => true,
             "pip" | "pip3" | "pipx" => has_arg(args, &["install"]),
             "uv" => has_arg(args, &["install", "add", "sync", "pip", "tool"]),
             "npm" | "pnpm" | "yarn" | "bun" => has_arg(args, &["install", "i", "add", "ci"]),
-            "curl" => args.iter().any(|a| matches!(a.as_str(), "-o" | "-O" | "--output" | "--remote-name") || a.starts_with("-o") && a.len() > 2),
+            "curl" => curl_downloads(args),
             n if n.starts_with("cargo-") => true,
             _ => false,
         };
     refused.then(|| {
-        if name.starts_with("cargo-slot") {
+        if js && !(matches!(name, "npm" | "pnpm" | "yarn" | "bun") && has_arg(args, &["install", "i", "add", "ci"])) {
+            format!("`{name}` runs JavaScript tooling (test, check, build, lint, dev, a package script, a bundle or a script file) ON the workstation, so it is refused like cargo: run it on the cluster (ssh to CT591/CT597/the build box, box-run, or pct exec over ssh). Only --help, -h, --version or -v as the only argument is allowed here.")
+        } else if name.starts_with("cargo-slot") {
             format!("`{name}` builds ON the workstation (it only gates memory), so it is refused like cargo: run the build on the cluster (ssh to CT591/CT597/the build box, box-run, or pct exec over ssh).")
         } else {
             format!("`{name}` is not run on the workstation: run it on the cluster (ssh to CT591/CT597/the build box, box-run, or pct exec over ssh). No cargo, rustc, nix, docker, package install, vendor, fetch, clone or download here.")
@@ -551,10 +828,23 @@ fn cap_exempt(command: &str) -> bool {
 
 /// The decision for one tool call. `tool` is the runtime's tool name (any case), `input` its arguments.
 pub fn check(tool: &str, input: &Value, host: &Host) -> Result<(), Refusal> {
+    check_inner(tool, input, host).map_err(|mut r| {
+        // One line says WHY R-C is active, so an exit 2 is attributable (recognised workstation vs the variable).
+        if r.rule == "R-C" && !host.workstation_why.is_empty() {
+            r.message.push_str(&format!(" [R-C is active here: {}]", host.workstation_why));
+        }
+        r
+    })
+}
+
+fn check_inner(tool: &str, input: &Value, host: &Host) -> Result<(), Refusal> {
     let name = tool.to_ascii_lowercase();
-    let is_shell = matches!(name.as_str(), "bash" | "shell" | "exec");
     let is_edit = matches!(name.as_str(), "edit" | "write" | "notebookedit" | "apply_patch" | "multiedit");
-    let command = input.get("command").and_then(Value::as_str).unwrap_or("");
+    let command_text = find_command(input, 0, shellish(&name));
+    let command = command_text.as_deref().unwrap_or("");
+    // A shell tool by name (Bash, shell, exec_command, local_shell, run_shell_command, an MCP shell tool, ...) or any
+    // other tool that carries a command string.
+    let is_shell = shellish(&name) || (!is_edit && !command.is_empty());
 
     // R-C session cap: tools only. The lead is exempt; with no live lead designated the cap refuses nobody; orca, ssh,
     // scp and kill always run so an over-cap session can be closed.
@@ -588,8 +878,252 @@ pub fn check(tool: &str, input: &Value, host: &Host) -> Result<(), Refusal> {
     check_command(command, host, 0)
 }
 
+/// Heredoc bodies are DATA unless a local shell reads them (Orca item 220). Returns the command with every heredoc body
+/// removed (the `<<WORD` operator stays) and, per heredoc, the command line that carries it plus its body. Quote aware
+/// (`echo "<<EOF"` is not a heredoc), handles `<<-` and several heredocs on one line, and refuses to guess in two cases
+/// so nothing is hidden: `<<` inside `((...))` arithmetic, and a body that is never terminated (the text stays a command).
+pub struct Heredoc {
+    /// The command line that carries the `<<` operator.
+    pub line: String,
+    pub body: String,
+    /// Which heredoc operator on that line this is (0 for the first).
+    pub ord: usize,
+    /// The delimiter was quoted or backslashed: the body is not expanded by the shell.
+    pub quoted: bool,
+}
+
+pub fn split_heredocs(command: &str) -> (String, Vec<Heredoc>) {
+    let chars: Vec<char> = command.chars().collect();
+    let n = chars.len();
+    let mut out = String::new();
+    let mut line_start = 0usize;
+    let mut docs: Vec<Heredoc> = Vec::new();
+    let mut pending: Vec<(String, bool, bool)> = Vec::new();
+    let mut quote: Option<char> = None;
+    let mut i = 0;
+    while i < n {
+        let c = chars[i];
+        if let Some(q) = quote {
+            out.push(c);
+            i += 1;
+            if c == q {
+                quote = None;
+            } else if c == '\\' && q == '"' && i < n {
+                out.push(chars[i]);
+                i += 1;
+            }
+            continue;
+        }
+        match c {
+            '\\' => {
+                out.push(c);
+                i += 1;
+                if i < n {
+                    out.push(chars[i]);
+                    i += 1;
+                }
+            }
+            '\'' | '"' => {
+                quote = Some(c);
+                out.push(c);
+                i += 1;
+            }
+            '\n' => {
+                let line = out[line_start..].to_string();
+                out.push('\n');
+                i += 1;
+                if !pending.is_empty() {
+                    let mut rest = i;
+                    let mut found: Vec<String> = Vec::new();
+                    let mut ok = true;
+                    for (delim, strip, _) in &pending {
+                        let mut body = String::new();
+                        let mut terminated = false;
+                        while rest < n {
+                            let mut j = rest;
+                            while j < n && chars[j] != '\n' {
+                                j += 1;
+                            }
+                            let l: String = chars[rest..j].iter().collect();
+                            rest = if j < n { j + 1 } else { j };
+                            let cmp = if *strip { l.trim_start_matches('\t') } else { l.as_str() };
+                            if cmp == delim {
+                                terminated = true;
+                                break;
+                            }
+                            body.push_str(&l);
+                            body.push('\n');
+                        }
+                        if !terminated {
+                            ok = false;
+                            break;
+                        }
+                        found.push(body);
+                    }
+                    if ok {
+                        for (ord, body) in found.into_iter().enumerate() {
+                            docs.push(Heredoc { line: line.clone(), body, ord, quoted: pending[ord].2 });
+                        }
+                        i = rest;
+                    } // else: not a heredoc after all; the following text stays visible as commands
+                    pending.clear();
+                }
+                line_start = out.len();
+            }
+            '<' if chars.get(i + 1) == Some(&'<') && chars.get(i + 2) != Some(&'<') && chars.get(i + 2) != Some(&'(') && arith_depth(&out[line_start..]) == 0 => {
+                out.push_str("<<");
+                i += 2;
+                let mut strip = false;
+                if chars.get(i) == Some(&'-') {
+                    strip = true;
+                    out.push('-');
+                    i += 1;
+                }
+                while i < n && (chars[i] == ' ' || chars[i] == '\t') {
+                    out.push(chars[i]);
+                    i += 1;
+                }
+                let mut d = String::new();
+                let mut q2: Option<char> = None;
+                let mut dquoted = false;
+                while i < n {
+                    let ch = chars[i];
+                    match q2 {
+                        Some(q) => {
+                            out.push(ch);
+                            i += 1;
+                            if ch == q {
+                                q2 = None;
+                            } else {
+                                d.push(ch);
+                            }
+                        }
+                        None => {
+                            if ch.is_whitespace() || matches!(ch, ';' | '|' | '&' | '<' | '>' | '(' | ')') {
+                                break;
+                            }
+                            out.push(ch);
+                            i += 1;
+                            if ch == '\'' || ch == '"' {
+                                q2 = Some(ch);
+                                dquoted = true;
+                            } else if ch == '\\' {
+                                dquoted = true;
+                                if i < n {
+                                    d.push(chars[i]);
+                                    out.push(chars[i]);
+                                    i += 1;
+                                }
+                            } else {
+                                d.push(ch);
+                            }
+                        }
+                    }
+                }
+                if d.is_empty() {
+                    continue;
+                }
+                pending.push((d, strip, dquoted));
+            }
+            '#' if out[line_start..].chars().last().map(|p| p.is_whitespace() || matches!(p, ';' | '|' | '&' | '(')).unwrap_or(true) => {
+                // a word-initial `#` is a comment to the end of the line: a `<<` in it is not a heredoc
+                while i < n && chars[i] != '\n' {
+                    out.push(chars[i]);
+                    i += 1;
+                }
+            }
+            _ => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    (out, docs)
+}
+
+/// Open `((` minus closed `))` on a line: a `<<` inside arithmetic is a shift, not a heredoc.
+fn arith_depth(line: &str) -> i32 {
+    line.matches("((").count() as i32 - line.matches("))").count() as i32
+}
+
+/// Is the process that reads this heredoc a LOCAL shell? `line` is the command line that carries the `<<`: the segment
+/// with the `<<` word reads it, or the next segment when it is piped into one (`cat <<EOF | bash`). `ssh box bash <<EOF`
+/// and `cat <<EOF | ssh box bash` are remote runs, so their bodies are data.
+fn heredoc_read_by_local_shell(line: &str, ord: usize) -> bool {
+    let is_shell = |w: &[String]| command_of(w).map(|(c, _)| matches!(c, "sh" | "bash" | "zsh" | "dash" | "ksh" | "ash" | "source" | ".")).unwrap_or(false);
+    let segs = split_segments(line);
+    // This heredoc's own operator: the `ord`-th word that contains `<<` (`bash 3<<EOF` has the word `3<<EOF`).
+    let mut seen = 0;
+    let mut at = None;
+    'find: for (idx, (words, _)) in segs.iter().enumerate() {
+        for w in words {
+            if w.contains("<<") {
+                if seen == ord {
+                    at = Some(idx);
+                    break 'find;
+                }
+                seen += 1;
+            }
+        }
+    }
+    let Some(mut i) = at else { return true };
+    // Its consumer, then the rest of its pipeline: `cat <<EOF | tee x | bash` feeds the body to bash. `;`, `&&`, `||` and `&`
+    // end the pipeline.
+    loop {
+        if is_shell(&segs[i].0) {
+            return true;
+        }
+        if segs[i].1 == '|' && i + 1 < segs.len() {
+            i += 1;
+        } else {
+            return false;
+        }
+    }
+}
+
+/// The text of every `$(...)` and backtick command substitution in a heredoc body (nested parentheses balanced).
+fn command_substitutions(body: &str) -> Vec<String> {
+    let chars: Vec<char> = body.chars().collect();
+    let mut subs = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '\\' {
+            i += 2;
+            continue;
+        }
+        if chars[i] == '$' && chars.get(i + 1) == Some(&'(') && chars.get(i + 2) != Some(&'(') {
+            let mut depth = 1;
+            let mut j = i + 2;
+            while j < chars.len() && depth > 0 {
+                match chars[j] {
+                    '(' => depth += 1,
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+                j += 1;
+            }
+            let end = if depth == 0 { j - 1 } else { j };
+            subs.push(chars[i + 2..end].iter().collect::<String>());
+            i += 2; // look inside as well: nested substitutions are scanned again by the recursion on the text
+            continue;
+        }
+        if chars[i] == '`' {
+            let mut j = i + 1;
+            while j < chars.len() && chars[j] != '`' {
+                j += 1;
+            }
+            subs.push(chars[i + 1..j.min(chars.len())].iter().collect::<String>());
+            i = j + 1;
+            continue;
+        }
+        i += 1;
+    }
+    subs
+}
+
 fn check_command(command: &str, host: &Host, depth: u8) -> Result<(), Refusal> {
-    for words in segments(command) {
+    let (stripped, docs) = split_heredocs(command);
+    for words in segments(&stripped) {
         let Some((cmd, args)) = command_of(&words) else { continue };
         if matches!(cmd, "memoryfold_mcp" | "memoryfold-mcp") {
             return Err(Refusal::new("R-C", "an MCP sidecar is a thin binding and is never run directly to probe it (memoryfold-mcp replays its whole log into RAM)."));
@@ -605,16 +1139,38 @@ fn check_command(command: &str, host: &Host, depth: u8) -> Result<(), Refusal> {
             }
         }
         if host.workstation {
+            // No agent-reachable opt-out: the recognition variables are not changed for a child agent runtime.
+            let prefix = &words[..words.len().saturating_sub(args.len() + 1)];
+            if (AGENT_RUNTIMES.contains(&cmd) && scrubs_recognition(prefix)) || changes_recognition_var(cmd, args) {
+                return Err(Refusal::new("R-C", format!("`{cmd}` would change the variables the workstation gate reads (TELOS_WORKSTATION*, WAYLAND_DISPLAY, XDG_SESSION_TYPE, SSH_*, HOME) for a child agent runtime or a later command, which is an opt-out an agent could give itself: there is none. Run the work on the cluster instead (ssh to the build box, box-run, pct exec).")));
+            }
             if let Some(m) = workstation_refusal(cmd, args) {
                 return Err(Refusal::new("R-C", m));
             }
             // `sh -c "cargo build"` is still a local cargo.
-            if depth < 2 && matches!(cmd, "sh" | "bash" | "zsh") {
-                if let Some(i) = args.iter().position(|a| a == "-c") {
-                    if let Some(inner) = args.get(i + 1) {
-                        check_command(inner, host, depth + 1)?;
-                    }
+            // `bash -lc`, `sh -ec`, `eval "..."` and a nested `sh -c "sh -c '...'"` are the same local run.
+            if depth < 4 && matches!(cmd, "sh" | "bash" | "zsh" | "dash" | "ksh" | "ash") {
+                if let Some(inner) = shell_inner(args) {
+                    check_command(inner, host, depth + 1)?;
                 }
+            }
+            if depth < 4 && cmd == "eval" {
+                check_command(&args.join(" "), host, depth + 1)?;
+            }
+        }
+    }
+    // A heredoc body is data, unless a local shell reads it: then it is a script and every line is a command.
+    if host.workstation && depth < 4 {
+        for doc in docs {
+            // An unquoted delimiter means the local shell expands the body BEFORE any consumer sees it, so a `$(cmd)` or
+            // backtick in it runs here whoever reads the body (`ssh box bash <<EOF` included).
+            if !doc.quoted {
+                for sub in command_substitutions(&doc.body) {
+                    check_command(&sub, host, depth + 1)?;
+                }
+            }
+            if heredoc_read_by_local_shell(&doc.line, doc.ord) {
+                check_command(&doc.body, host, depth + 1)?;
             }
         }
     }
@@ -627,7 +1183,7 @@ mod tests {
     use serde_json::json;
 
     fn ws() -> Host {
-        Host { workstation: true, local_sessions: 1, session_cap: 0, is_lead: false, lead_marked: false }
+        Host { workstation: true, workstation_why: "", local_sessions: 1, session_cap: 0, is_lead: false, lead_marked: false }
     }
     fn bash(c: &str) -> Value {
         json!({ "command": c })
@@ -896,12 +1452,24 @@ mod tests {
             "timeout 600 cargo build", "sudo -u x cargo build", "nice -n 10 env FOO=1 cargo test", "stdbuf -oL cargo build",
             "pip install requests", "pip3 install x", "uv pip install x", "npm install", "pnpm add x", "bun i", "yarn add x", "npx foo",
             "gh repo clone a/b", "git clone x",
+            // item 220: a help flag AFTER a script or subcommand is that script's argument, so the script runs
+            "npm run build --help",
         ] {
             assert_eq!(refused(c, &ws()), Some("R-C"), "{c}");
         }
-        for ok in ["npm run build --help", "pip list", "uv --version", "gh pr list", "git fetch origin"] {
+        for ok in ["pip list", "uv --version", "gh pr list", "git fetch origin", "npm --help", "node -v"] {
             assert_eq!(refused(ok, &ws()), None, "{ok}");
         }
+    }
+
+    #[test]
+    fn item_220_a_js_refusal_says_what_it_is_and_an_install_keeps_its_old_text() {
+        let js = check("Bash", &bash("bun test"), &ws()).unwrap_err().message;
+        assert!(js.contains("JavaScript tooling") && js.contains("as the only argument"), "{js}");
+        let install = check("Bash", &bash("bun install"), &ws()).unwrap_err().message;
+        assert!(install.contains("No cargo, rustc, nix, docker, package install"), "{install}");
+        let text = RULES.iter().find(|r| r.0 == "R-C").unwrap().2;
+        assert!(text.contains("JS_RUNNERS") && text.contains("tests/r_c_table.tsv") && text.contains("ONLY argument"), "{text}");
     }
 
     // ---- re-check residuals (#83 R1-R3) ----
@@ -961,4 +1529,153 @@ mod tests {
         // and it is the real behaviour: a file that does not exist yet is not linted
         assert_eq!(refused("echo 'slip' > /nonexistent-dir-x/r.md && orca orchestration send --body-file /nonexistent-dir-x/r.md", &Host::default()), None);
     }
+}
+
+#[cfg(test)]
+mod heredoc_tests {
+    use super::*;
+
+    fn host() -> Host {
+        Host { workstation: true, ..Host::default() }
+    }
+
+    #[test]
+    fn a_heredoc_that_cannot_be_told_from_arithmetic_or_is_never_closed_hides_nothing() {
+        // The live gate's secrets floor refuses these first (unparseable heredoc), so they are not shared table rows; R-C
+        // alone must still see the command.
+        for c in ["echo $((1<<2))\ncargo build\n2", "cat <<EOF\ncargo build", "cat <<EOF\nprose\nbun test"] {
+            assert!(check("Bash", &serde_json::json!({ "command": c }), &host()).is_err(), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn split_heredocs_removes_bodies_and_keeps_everything_else() {
+        let (out, docs) = split_heredocs("cat <<'EOF' > f\nprose\nmore\nEOF\nls");
+        assert_eq!(out, "cat <<'EOF' > f\nls");
+        assert_eq!((docs[0].line.as_str(), docs[0].body.as_str(), docs[0].ord, docs[0].quoted), ("cat <<'EOF' > f", "prose\nmore\n", 0, true));
+        let (out, docs) = split_heredocs("echo \"<<EOF\"\nls");
+        assert_eq!(out, "echo \"<<EOF\"\nls");
+        assert!(docs.is_empty());
+        let (_, docs) = split_heredocs("cat <<-X\n\tbody\n\tX\n");
+        assert_eq!(docs[0].body, "\tbody\n");
+        let h = Host { workstation: true, ..Host::default() };
+        assert!(check("Bash", &serde_json::json!({"command": "cat <<-EOF > n\n\tcargo build\n\tEOF"}), &h).is_ok());
+        assert!(check("Bash", &serde_json::json!({"command": "bash <<-EOF\n\tcargo build\n\tEOF"}), &h).is_err());
+        assert_eq!(docs[0].body, "\tbody\n");
+    }
+}
+
+/// A tool whose name says it runs a shell command (any case): Bash, shell, exec, exec_command, local_shell,
+/// run_shell_command, an MCP shell tool, a terminal tool.
+fn shellish(name_lower: &str) -> bool {
+    ["bash", "shell", "exec", "terminal"].iter().any(|k| name_lower.contains(k)) || name_lower == "run_command"
+}
+
+const COMMAND_KEYS: &[&str] = &["command", "cmd", "script", "shell_command", "command_line", "commandLine"];
+const EXPLICIT_COMMAND_KEYS: &[&str] = &["command", "cmd", "shell_command", "command_line", "commandLine"];
+const INPUT_KEYS: &[&str] = &["tool_input", "toolInput", "input", "arguments", "args", "parameters", "params"];
+const TOOL_KEYS: &[&str] = &["tool_name", "toolName", "tool", "name"];
+
+fn quote_word(w: &str) -> String {
+    if !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || "_./=:@%+,-".contains(c)) {
+        w.to_string()
+    } else {
+        format!("'{}'", w.replace('\'', "'\\''"))
+    }
+}
+
+/// The command text of a value: a string as is, an argv array joined with each element quoted (`["bash","-lc","a && b"]`
+/// becomes `bash -lc 'a && b'`).
+fn command_value(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) => Some(s.clone()),
+        Value::Array(a) if !a.is_empty() && a.iter().all(Value::is_string) => Some(a.iter().filter_map(Value::as_str).map(quote_word).collect::<Vec<_>>().join(" ")),
+        _ => None,
+    }
+}
+
+/// Find the command in a tool input by known keys: a string or an argv array under `command`, `cmd`, `shell_command`,
+/// `command_line`, `commandLine` (explicit command keys, any tool) and, for a SHELL-LIKE tool only, also `script`, a bare
+/// string input, a JSON string holding such an object, and strings under `args`, `arguments`, `input`, `params`: those
+/// are prose for other tools (a Skill's `args`, a Workflow's `script`, an MCP tool's text). Objects are searched
+/// two levels down.
+fn find_command(input: &Value, depth: u8, shell: bool) -> Option<String> {
+    match input {
+        Value::String(s) => {
+            if !shell {
+                return None;
+            }
+            let t = s.trim_start();
+            if t.starts_with('{') {
+                if let Ok(v) = serde_json::from_str::<Value>(t) {
+                    return find_command(&v, depth + 1, shell);
+                }
+            }
+            Some(s.clone())
+        }
+        Value::Object(m) => {
+            for k in if shell { COMMAND_KEYS } else { EXPLICIT_COMMAND_KEYS } {
+                if let Some(c) = m.get(*k).and_then(command_value) {
+                    return Some(c);
+                }
+            }
+            if depth < 3 {
+                for k in INPUT_KEYS {
+                    if let Some(c) = m.get(*k).and_then(|v| find_command(v, depth + 1, shell)) {
+                        return Some(c);
+                    }
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+/// The key paths of a payload, two levels deep, for the refusal note: `tool_name,tool_input{weird{line}}`.
+pub fn payload_shape(v: &Value) -> String {
+    fn walk(v: &Value, depth: u8) -> String {
+        match v {
+            Value::Object(m) => m.iter().map(|(k, c)| if depth < 3 && c.is_object() { format!("{k}{{{}}}", walk(c, depth + 1)) } else { k.clone() }).collect::<Vec<_>>().join(","),
+            Value::Array(_) => "[..]".to_string(),
+            _ => String::new(),
+        }
+    }
+    walk(v, 0)
+}
+
+fn string_leaves<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
+    match v {
+        Value::String(s) => out.push(s),
+        Value::Array(a) => a.iter().for_each(|c| string_leaves(c, out)),
+        Value::Object(m) => m.values().for_each(|c| string_leaves(c, out)),
+        _ => {}
+    }
+}
+
+/// The decision for a whole hook payload, whatever its shape. The tool name and the input are found by known keys
+/// (`tool_name|toolName|tool|name`, `tool_input|toolInput|input|arguments|args|...`), the command inside the input by
+/// known keys ([`find_command`]: string, argv array, `cmd`, nested `args`). When the shape is NOT recognised (no tool name,
+/// or a shell-like tool with no command key) every string in the raw payload is checked as a command, with the heredoc and
+/// quoted-prose exclusions of any command, and a refusal names the shape so a fixture is added.
+pub fn check_payload(v: &Value, host: &Host) -> Result<(), Refusal> {
+    let tool = TOOL_KEYS.iter().find_map(|k| v.get(*k).and_then(Value::as_str)).unwrap_or("");
+    let input = INPUT_KEYS.iter().find_map(|k| v.get(*k)).unwrap_or(v);
+    check(tool, input, host)?;
+    let name = tool.to_ascii_lowercase();
+    let known = find_command(input, 0, shellish(&name)).is_some()
+        || matches!(name.as_str(), "edit" | "write" | "notebookedit" | "apply_patch" | "multiedit")
+        || (!name.is_empty() && !shellish(&name));
+    if known || !host.workstation {
+        return Ok(());
+    }
+    let mut leaves = Vec::new();
+    string_leaves(v, &mut leaves);
+    for leaf in leaves.into_iter().filter(|l| *l != tool) {
+        if let Err(mut r) = check("Bash", &serde_json::json!({ "command": leaf }), host) {
+            r.message.push_str(&format!(" [unrecognised payload shape: {}; the command was found by scanning every string in the payload; add a fixture for this shape]", payload_shape(v)));
+            return Err(r);
+        }
+    }
+    Ok(())
 }

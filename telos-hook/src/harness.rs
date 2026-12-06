@@ -584,7 +584,7 @@ pub fn gate() -> ExitCode {
         let tool = v.get("tool_name").and_then(Value::as_str).unwrap_or("");
         let input = v.get("tool_input").unwrap_or(&Value::Null);
         // The owner floor (item 189) is always on, like the read floor: not behind a task key or TELOS_HARNESS_GATE.
-        if let Err(r) = telos_harness::owner_floor::check(tool, input, &telos_harness::owner_floor::Host::from_env()) {
+        if let Err(r) = telos_harness::owner_floor::check_payload(v, &telos_harness::owner_floor::Host::from_env()) {
             eprintln!("{}", r.message);
             return ExitCode::from(2);
         }
@@ -803,7 +803,7 @@ fn check_for_pi(args: &[String]) -> ExitCode {
             "[secrets-floor] the tool input could not be parsed; refused fail-closed.".into(),
         );
     };
-    if let Err(r) = telos_harness::owner_floor::check(&tool, &input, &telos_harness::owner_floor::Host::from_env()) {
+    if let Err(r) = telos_harness::owner_floor::check_payload(&json!({"tool_name": tool, "tool_input": input}), &telos_harness::owner_floor::Host::from_env()) {
         return deny(r.message);
     }
     if let Err(reason) = workspace_preflight(&tool, &input) {

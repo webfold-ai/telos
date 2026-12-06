@@ -1,0 +1,64 @@
+# R-C host recognition table (Orca item 220, review round 2). Command is always `bun test`.
+# Columns, TAB separated: EXPECTED-EXIT, NAME, ENV (comma separated KEY=VALUE, `-` for none), FIXTURE FLAGS (space
+# separated, `-` for none), WHY (substring of the stderr reason on a refusal, `-` on an allow).
+#   FIXTURE FLAGS: `home` = $HOME/orca/workspaces is a directory (the owner's home layout), `home-file` = it is a plain file; `orca-ancestor` = an ancestor process
+#   runs from an Orca desktop AppImage mount, seen in its argv0 (in-process rows only: the binary test cannot fake a
+#   process tree); `orca-ancestor-exe` is the same seen only in its exe link.
+#   `@self` as a HOSTS value is this machine's own hostname.
+# The rule: TELOS_WORKSTATION=1 forces on, there is NO opt-out (=0 is just an unknown value), a listed hostname is on, otherwise on iff there is a desktop session
+# (WAYLAND_DISPLAY, or XDG_SESSION_TYPE x11/wayland; a bare DISPLAY is Xvfb on a headless serve) AND it is not an ssh
+# session AND (the owner home layout OR an Orca desktop ancestor). Servers where
+# building is the point (the build box, mini containers and VMs, a headless `orca serve` host) have no display session,
+# so they stay OFF whatever else is true of them.
+#
+# ----- server-like hosts: unset means allowed -----
+0	server-bare	-	-	-
+0	server-owner-layout-no-display (headless orca serve with the owner home layout)	-	home	-
+0	server-orca-ancestor-no-display (headless serve started from an AppImage)	-	orca-ancestor	-
+0	server-orca-ancestor-and-home-no-display	-	home orca-ancestor	-
+0	server-xdg-tty	XDG_SESSION_TYPE=tty	home	-
+0	server-xdg-empty	XDG_SESSION_TYPE=	home	-
+0	build-box-like (user with factory/, no display, ssh login)	SSH_CONNECTION=1.2.3.4 5 6.7.8.9 22	-	-
+0	container-root-no-display	HOME=/root	-	-
+# ----- workstation-like hosts: unset means refused -----
+2	desktop-wayland-display	WAYLAND_DISPLAY=wayland-0	home	desktop
+0	server-xvfb-display-only (CT117 peregrine1 headless serve: DISPLAY=:100, owner home layout)	DISPLAY=:100	home	-
+0	x11-display-variable-alone-is-not-a-desktop	DISPLAY=:0	home	-
+2	desktop-xdg-wayland	XDG_SESSION_TYPE=wayland	home	desktop
+2	desktop-xdg-x11	XDG_SESSION_TYPE=x11	home	desktop
+2	desktop-display-and-orca-ancestor-no-home	WAYLAND_DISPLAY=wayland-0	orca-ancestor	desktop
+2	desktop-all-signals	WAYLAND_DISPLAY=wayland-0,DISPLAY=:0,XDG_SESSION_TYPE=wayland	home orca-ancestor	desktop
+# a desktop that is not the owner's (no owner layout, no Orca desktop tree) is not recognised: opt in with =1
+0	other-desktop-no-owner-layout	WAYLAND_DISPLAY=wayland-0	-	-
+0	other-desktop-xdg-no-owner-layout	XDG_SESSION_TYPE=x11	-	-
+# ----- ssh sessions are never a desktop, even with a forwarded display -----
+0	ssh-x-forward-ssh-connection	XDG_SESSION_TYPE=x11,DISPLAY=localhost:10.0,SSH_CONNECTION=1.2.3.4 5 6.7.8.9 22	home	-
+0	ssh-x-forward-ssh-tty	XDG_SESSION_TYPE=x11,DISPLAY=localhost:10.0,SSH_TTY=/dev/pts/3	home	-
+0	ssh-wayland-ssh-client	WAYLAND_DISPLAY=wayland-0,SSH_CLIENT=1.2.3.4 5 22	home	-
+0	ssh-with-orca-ancestor	XDG_SESSION_TYPE=x11,DISPLAY=localhost:10.0,SSH_CONNECTION=1.2.3.4 5 6.7.8.9 22	home orca-ancestor	-
+# ----- the hostname list -----
+2	listed-hostname-alone	TELOS_WORKSTATION_HOSTS=@self	-	TELOS_WORKSTATION_HOSTS
+2	listed-hostname-among-others	TELOS_WORKSTATION_HOSTS=other-a,@self,other-b	-	TELOS_WORKSTATION_HOSTS
+0	other-hostname-listed	TELOS_WORKSTATION_HOSTS=other-a,other-b	-	-
+0	empty-host-list-entry-matches-nothing	TELOS_WORKSTATION_HOSTS=,	-	-
+2	listed-hostname-beats-ssh	TELOS_WORKSTATION_HOSTS=@self,SSH_CONNECTION=1.2.3.4 5 6.7.8.9 22	-	TELOS_WORKSTATION_HOSTS
+# ----- the variable -----
+2	force-on-on-a-server-like-host	TELOS_WORKSTATION=1	-	forced on
+2	force-on-beats-ssh	TELOS_WORKSTATION=1,SSH_CONNECTION=1.2.3.4 5 6.7.8.9 22	-	forced on
+2	force-on-on-a-desktop	TELOS_WORKSTATION=1,WAYLAND_DISPLAY=wayland-0	home	forced on
+2	opt-out-is-gone-on-a-workstation-like-host (TELOS_WORKSTATION=0 is only an unknown value)	TELOS_WORKSTATION=0,WAYLAND_DISPLAY=wayland-0	home	desktop
+2	opt-out-is-gone-with-the-host-list	TELOS_WORKSTATION=0,TELOS_WORKSTATION_HOSTS=@self	-	TELOS_WORKSTATION_HOSTS
+2	opt-out-is-gone-with-orca-ancestor	TELOS_WORKSTATION=0,WAYLAND_DISPLAY=wayland-0	home orca-ancestor	desktop
+2	unset-on-a-workstation-like-host (canary)	WAYLAND_DISPLAY=wayland-0	home	desktop
+0	unset-on-a-server-like-host (canary)	-	-	-
+2	unknown-value-counts-as-unset-on-a-workstation	TELOS_WORKSTATION=yes,WAYLAND_DISPLAY=wayland-0	home	desktop
+0	unknown-value-counts-as-unset-on-a-server	TELOS_WORKSTATION=yes	-	-
+2	empty-value-counts-as-unset-on-a-workstation	TELOS_WORKSTATION=,WAYLAND_DISPLAY=wayland-0	home	desktop
+0	empty-value-counts-as-unset-on-a-server	TELOS_WORKSTATION=	-	-
+# ----- the Orca desktop process tree is recognised by argv0 or by the exe link -----
+2	desktop-orca-ancestor-exe-only	WAYLAND_DISPLAY=wayland-0	orca-ancestor-exe	desktop
+0	server-orca-ancestor-exe-only-no-display	-	orca-ancestor-exe	-
+0	desktop-where-orca-workspaces-is-a-file-not-a-directory	WAYLAND_DISPLAY=wayland-0	home-file	-
+0	mini2-probed-no-X-socket-no-wayland-no-owner-layout	-	-	-
+0	CT596-caretakerd-m2-probed-same-facts-and-an-ssh-exec-shell	SSH_CONNECTION=1.2.3.4 5 6.7.8.9 22	-	-
+0	zero-on-a-server-like-host-is-just-unset	TELOS_WORKSTATION=0	-	-

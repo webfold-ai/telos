@@ -1,0 +1,99 @@
+# R-C payload shapes (Orca item 220 disposition 3). EXPECTED-EXIT TAB NAME TAB PAYLOAD (one line of JSON) TAB WHY.
+# WHY is a substring the refusal must contain; `-` means a KNOWN shape: it must refuse WITHOUT the unrecognised-shape note, so the key lists are tested and not hidden by the fallback; `floor:X` = the secrets floor (which runs before R-C and does not look
+# at the workstation flag) already refuses this shape with X in its message, on and off the workstation; R-C must still refuse it in-process. Run with TELOS_WORKSTATION=1 through the real `telos-hook gate`
+# (when the payload has tool_name and tool_input also through `harness check --runtime pi`) and in-process `check_payload`.
+# SOURCE of each shape: the Claude Code and pi rows are the hook payloads those runtimes send; every other row is a shape NAMED in
+# the 358bb672 review of PR 85 (array command, `cmd` key, tool/input keys, camelCase toolName/toolInput, MCP shell tool,
+# nested args) or built from it. NONE of the non-Claude rows is a real codex or opencode capture: those are item 223.
+# ----- known shapes: the command is found by key and checked like any command -----
+2	claude-bash-string	{"tool_name":"Bash","tool_input":{"command":"cargo build"}}	-
+2	pi-lowercase-bash	{"tool_name":"bash","tool_input":{"command":"bun test"}}	-
+2	shell-string	{"tool_name":"shell","tool_input":{"command":"cargo build"}}	-
+2	shell-array-bash-lc	{"tool_name":"shell","tool_input":{"command":["bash","-lc","cargo build"]}}	-
+2	shell-array-compound-script	{"tool_name":"shell","tool_input":{"command":["bash","-lc","ls && cargo build"]}}	-
+2	shell-array-sh-c-bun	{"tool_name":"shell","tool_input":{"command":["sh","-c","cd web && bun test"]}}	-
+2	shell-array-plain-argv	{"tool_name":"shell","tool_input":{"command":["cargo","build"]}}	-
+2	local-shell-array	{"tool_name":"local_shell","tool_input":{"command":["bash","-lc","bun test"]}}	-
+2	exec-command-cmd-key	{"tool_name":"exec_command","tool_input":{"cmd":"cargo build"}}	-
+2	exec-command-cmd-bun	{"tool_name":"exec_command","tool_input":{"cmd":"bun run build"}}	-
+2	run-shell-command	{"tool_name":"run_shell_command","tool_input":{"command":"cargo build"}}	-
+2	tool-and-input-keys	{"tool":"bash","input":{"command":"cargo build"}}	-
+2	camel-case-keys	{"toolName":"Bash","toolInput":{"command":"bun test"}}	-
+2	mcp-shell-tool	{"tool_name":"mcp__host__shell","tool_input":{"command":"cargo build"}}	-
+2	command-nested-under-args	{"tool_name":"bash","tool_input":{"args":{"command":"cargo build"}}}	floor:unparseable
+2	arguments-key-instead-of-tool-input	{"tool_name":"shell","arguments":{"command":"cargo build"}}	-
+2	bare-string-tool-input	{"tool_name":"bash","tool_input":"cargo build"}	floor:unparseable
+2	arguments-as-a-json-string	{"tool_name":"shell","arguments":"{\"command\":\"cargo build\"}"}	-
+2	unknown-tool-name-with-a-command-key	{"tool_name":"run_it","tool_input":{"command":"cargo build"}}	-
+2	script-key	{"tool_name":"shell","tool_input":{"script":"bun test"}}	-
+# ----- unknown shapes: the raw payload is scanned and the refusal names the shape so a fixture is added -----
+2	shell-with-an-unknown-key	{"tool_name":"shell","tool_input":{"weird":{"line":"cargo build"}}}	unrecognised payload shape
+2	shell-with-a-list-of-lines	{"tool_name":"shell","tool_input":{"lines":["ls","bun test"]}}	unrecognised payload shape
+2	no-tool-name-at-all	{"payload":{"x":"bun test"}}	unrecognised payload shape
+2	exec-tool-with-unknown-key	{"tool_name":"exec_command","tool_input":{"line":"cargo build"}}	unrecognised payload shape
+# ----- allowed -----
+0	array-ls	{"tool_name":"shell","tool_input":{"command":["bash","-lc","ls -la"]}}	-
+0	exec-command-ls	{"tool_name":"exec_command","tool_input":{"cmd":"ls"}}	-
+0	camel-case-ls	{"toolName":"Bash","toolInput":{"command":"ls"}}	-
+0	array-ssh-remote-run	{"tool_name":"shell","tool_input":{"command":["ssh","host","cargo build"]}}	-
+0	array-bash-lc-ssh-remote	{"tool_name":"shell","tool_input":{"command":["bash","-lc","ssh host 'bun test'"]}}	-
+0	exec-command-ssh-remote	{"tool_name":"exec_command","tool_input":{"cmd":"ssh root@host bun test"}}	-
+0	array-heredoc-to-cat	{"tool_name":"shell","tool_input":{"command":["bash","-lc","cat <<'EOF'\nnext we serve\ncargo build\nEOF"]}}	-
+0	read-tool-with-runner-words-in-the-path	{"tool_name":"Read","tool_input":{"file_path":"/x/next/serve/node"}}	-
+0	edit-tool-with-build-words-in-the-content	{"tool_name":"Edit","tool_input":{"file_path":"/x/notes.md","old_string":"a","new_string":"cargo build"}}	-
+0	unknown-shape-with-a-benign-leaf	{"tool_name":"shell","tool_input":{"weird":{"line":"ls"}}}	-
+0	unknown-shape-with-prose-description	{"tool_name":"shell","tool_input":{"description":"run the tests on the box"}}	-
+0	grep-tool	{"tool_name":"Grep","tool_input":{"pattern":"cargo build","path":"/x"}}	-
+0	box-run-array	{"tool_name":"shell","tool_input":{"command":["box-run","cargo","test"]}}	-
+# ----- one row per key the matcher knows (built from the key lists, not captured from a runtime) -----
+2	key-shell-command	{"tool_name":"shell","tool_input":{"shell_command":"cargo build"}}	-
+2	key-command-line	{"tool_name":"shell","tool_input":{"command_line":"cargo build"}}	-
+2	key-commandLine-camel	{"tool_name":"shell","tool_input":{"commandLine":"bun test"}}	-
+2	input-key-parameters	{"tool_name":"shell","parameters":{"command":"cargo build"}}	-
+2	input-key-params	{"tool_name":"shell","params":{"command":"cargo build"}}	-
+2	input-key-args-top-level	{"tool_name":"shell","args":{"command":"cargo build"}}	-
+2	input-key-input-nested	{"tool_name":"shell","tool_input":{"input":{"command":"cargo build"}}}	-
+2	input-key-arguments-nested	{"tool_name":"shell","tool_input":{"arguments":{"cmd":"bun test"}}}	-
+2	input-key-params-nested	{"tool_name":"shell","tool_input":{"params":{"command":"cargo build"}}}	-
+2	input-key-parameters-nested	{"tool_name":"shell","tool_input":{"parameters":{"command":"cargo build"}}}	-
+2	tool-key-name	{"name":"bash","input":{"command":"cargo build"}}	-
+2	tool-key-tool-name-camel-array	{"toolName":"shell","toolInput":{"command":["cargo","test"]}}	-
+2	tool-name-terminal-unknown-shape	{"tool_name":"terminal","tool_input":{"line":"cargo build"}}	unrecognised payload shape
+2	tool-name-run_command-unknown-shape	{"tool_name":"run_command","tool_input":{"line":"bun test"}}	unrecognised payload shape
+2	tool-name-exec-unknown-shape	{"tool_name":"exec","tool_input":{"line":"cargo build"}}	unrecognised payload shape
+2	tool-name-local_shell-unknown-shape	{"tool_name":"local_shell","tool_input":{"line":"bun test"}}	unrecognised payload shape
+2	array-element-with-a-single-quote	{"tool_name":"shell","tool_input":{"command":["bash","-lc","echo 'hi' && cargo build"]}}	-
+0	array-element-with-a-semicolon-is-one-argument	{"tool_name":"shell","tool_input":{"command":["git","commit","-m","fix; cargo build"]}}	-
+0	array-argv-echo-with-build-words	{"tool_name":"shell","tool_input":{"command":["echo","cargo build"]}}	-
+0	edit-tool-name-with-command-like-key	{"tool_name":"Write","tool_input":{"file_path":"/x/a.sh","content":"cargo build"}}	-
+0	notebookedit-tool	{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"/x/a.ipynb","new_source":"bun test"}}	-
+0	non-shell-tool-with-no-command	{"tool_name":"WebFetch","tool_input":{"url":"https://example.org/next","prompt":"serve node"}}	-
+0	mcp-tool-without-a-shell-name	{"tool_name":"mcp__telos__memory_recall","tool_input":{"query":"cargo build bun test"}}	-
+2	run-bash-tool-with-an-unknown-key	{"tool_name":"run_bash","tool_input":{"line":"cargo build"}}	unrecognised payload shape
+0	array-argv-with-an-apostrophe-is-one-argument	{"tool_name":"shell","tool_input":{"command":["git","commit","-m","it's fine; cargo build"]}}	-
+# the tool name is found by every known key (a benign tool under each key must not fall into the unknown-shape scan)
+0	tool-key-toolName-camel-read	{"toolName":"Read","toolInput":{"file_path":"/x/next/serve"}}	-
+0	tool-key-tool-read	{"tool":"Read","input":{"file_path":"/x/next/serve"}}	-
+0	tool-key-name-read	{"name":"Read","input":{"file_path":"/x/next/serve"}}	-
+2	bare-string-input-on-shell	{"tool_name":"shell","tool_input":"cargo build"}	-
+# ----- round 4 (c): a bare string, or a script/args/input/arguments/params string, is a command only for a shell-like tool or under an explicit command key -----
+0	skill-args-prose	{"tool_name":"Skill","tool_input":{"skill":"review","args":"next steps are clear and bun test"}}	-
+0	workflow-script-with-a-prompt-line	{"tool_name":"Workflow","tool_input":{"script":"const r = await agent('fix it')\nbun test\n"}}	-
+0	mcp-prose-in-input-string	{"tool_name":"mcp__x__note","tool_input":{"input":"node is slow"}}	-
+0	mcp-prose-in-arguments-string	{"tool_name":"mcp__x__note","tool_input":{"arguments":"serve the page"}}	-
+0	mcp-prose-in-params-string	{"tool_name":"mcp__x__note","tool_input":{"params":"bun test passed"}}	-
+0	mcp-prose-in-args-string	{"tool_name":"mcp__x__note","tool_input":{"args":"next we serve"}}	-
+0	mcp-bare-string-input	{"tool_name":"mcp__x__note","tool_input":"next we serve"}	-
+0	mcp-prose-nested-args-string	{"tool_name":"mcp__x__note","tool_input":{"args":{"text":"bun test passed"}}}	-
+2	shell-args-string	{"tool_name":"shell","tool_input":{"args":"cargo build"}}	-
+2	shell-arguments-string	{"tool_name":"shell","tool_input":{"arguments":"bun test"}}	-
+2	shell-params-string	{"tool_name":"shell","tool_input":{"params":"cargo build"}}	-
+2	shell-input-string	{"tool_name":"shell","tool_input":{"input":"cargo build"}}	-
+2	non-shell-tool-with-an-explicit-command-key	{"tool_name":"mcp__x__run","tool_input":{"cmd":"cargo build"}}	-
+2	non-shell-tool-with-nested-explicit-command-key	{"tool_name":"mcp__x__run","tool_input":{"args":{"command":"bun test"}}}	-
+2	non-shell-tool-with-shell-command-key	{"tool_name":"mcp__x__run","tool_input":{"shell_command":"cargo build"}}	-
+2	unknown-shape-still-names-the-shape	{"tool_name":"shell","tool_input":{"weird":{"text":"cargo build"}}}	unrecognised payload shape
+0	workflow-script-key-on-a-shell-named-tool-is-a-command-but-this-is-not	{"tool_name":"Workflow","tool_input":{"script":"ls"}}	-
+2	non-shell-tool-with-command-line-key	{"tool_name":"mcp__x__run","tool_input":{"command_line":"cargo build"}}	-
+2	non-shell-tool-with-commandLine-key	{"tool_name":"mcp__x__run","tool_input":{"commandLine":"bun test"}}	-
+0	non-shell-tool-with-script-key-holding-a-build-line	{"tool_name":"mcp__x__run","tool_input":{"script":"cargo build"}}	-
