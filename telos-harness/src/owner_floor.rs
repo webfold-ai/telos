@@ -1445,3 +1445,10 @@ mod heredoc_tests {
         assert_eq!(docs[0].1, "\tbody\n");
     }
 }
+
+/// The decision for a whole hook payload, whatever its shape (stub: the shape-tolerant version follows).
+pub fn check_payload(v: &Value, host: &Host) -> Result<(), Refusal> {
+    let tool = v.get("tool_name").and_then(Value::as_str).unwrap_or("");
+    let input = v.get("tool_input").unwrap_or(&Value::Null);
+    check(tool, input, host)
+}

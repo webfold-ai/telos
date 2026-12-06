@@ -1,0 +1,47 @@
+# R-C payload shapes (Orca item 220 disposition 3). EXPECTED-EXIT TAB NAME TAB PAYLOAD (one line of JSON) TAB WHY.
+# WHY is a substring the refusal must contain, `-` for none; `floor:X` = the secrets floor (which runs before R-C and does not look
+# at the workstation flag) already refuses this shape with X in its message, on and off the workstation; R-C must still refuse it in-process. Run with TELOS_WORKSTATION=1 through the real `telos-hook gate`
+# (when the payload has tool_name and tool_input also through `harness check --runtime pi`) and in-process `check_payload`.
+# SOURCE of each shape: the Claude Code and pi rows are the hook payloads those runtimes send; every other row is a shape NAMED in
+# the 358bb672 review of PR 85 (array command, `cmd` key, tool/input keys, camelCase toolName/toolInput, MCP shell tool,
+# nested args) or built from it. NONE of the non-Claude rows is a real codex or opencode capture: those are item 223.
+# ----- known shapes: the command is found by key and checked like any command -----
+2	claude-bash-string	{"tool_name":"Bash","tool_input":{"command":"cargo build"}}	-
+2	pi-lowercase-bash	{"tool_name":"bash","tool_input":{"command":"bun test"}}	-
+2	shell-string	{"tool_name":"shell","tool_input":{"command":"cargo build"}}	-
+2	shell-array-bash-lc	{"tool_name":"shell","tool_input":{"command":["bash","-lc","cargo build"]}}	-
+2	shell-array-compound-script	{"tool_name":"shell","tool_input":{"command":["bash","-lc","ls && cargo build"]}}	-
+2	shell-array-sh-c-bun	{"tool_name":"shell","tool_input":{"command":["sh","-c","cd web && bun test"]}}	-
+2	shell-array-plain-argv	{"tool_name":"shell","tool_input":{"command":["cargo","build"]}}	-
+2	local-shell-array	{"tool_name":"local_shell","tool_input":{"command":["bash","-lc","bun test"]}}	-
+2	exec-command-cmd-key	{"tool_name":"exec_command","tool_input":{"cmd":"cargo build"}}	-
+2	exec-command-cmd-bun	{"tool_name":"exec_command","tool_input":{"cmd":"bun run build"}}	-
+2	run-shell-command	{"tool_name":"run_shell_command","tool_input":{"command":"cargo build"}}	-
+2	tool-and-input-keys	{"tool":"bash","input":{"command":"cargo build"}}	-
+2	camel-case-keys	{"toolName":"Bash","toolInput":{"command":"bun test"}}	-
+2	mcp-shell-tool	{"tool_name":"mcp__host__shell","tool_input":{"command":"cargo build"}}	-
+2	command-nested-under-args	{"tool_name":"bash","tool_input":{"args":{"command":"cargo build"}}}	floor:unparseable
+2	arguments-key-instead-of-tool-input	{"tool_name":"shell","arguments":{"command":"cargo build"}}	-
+2	bare-string-tool-input	{"tool_name":"bash","tool_input":"cargo build"}	floor:unparseable
+2	arguments-as-a-json-string	{"tool_name":"shell","arguments":"{\"command\":\"cargo build\"}"}	-
+2	unknown-tool-name-with-a-command-key	{"tool_name":"run_it","tool_input":{"command":"cargo build"}}	-
+2	script-key	{"tool_name":"shell","tool_input":{"script":"bun test"}}	-
+# ----- unknown shapes: the raw payload is scanned and the refusal names the shape so a fixture is added -----
+2	shell-with-an-unknown-key	{"tool_name":"shell","tool_input":{"weird":{"line":"cargo build"}}}	unrecognised payload shape
+2	shell-with-a-list-of-lines	{"tool_name":"shell","tool_input":{"lines":["ls","bun test"]}}	unrecognised payload shape
+2	no-tool-name-at-all	{"payload":{"x":"bun test"}}	unrecognised payload shape
+2	exec-tool-with-unknown-key	{"tool_name":"exec_command","tool_input":{"line":"cargo build"}}	unrecognised payload shape
+# ----- allowed -----
+0	array-ls	{"tool_name":"shell","tool_input":{"command":["bash","-lc","ls -la"]}}	-
+0	exec-command-ls	{"tool_name":"exec_command","tool_input":{"cmd":"ls"}}	-
+0	camel-case-ls	{"toolName":"Bash","toolInput":{"command":"ls"}}	-
+0	array-ssh-remote-run	{"tool_name":"shell","tool_input":{"command":["ssh","host","cargo build"]}}	-
+0	array-bash-lc-ssh-remote	{"tool_name":"shell","tool_input":{"command":["bash","-lc","ssh host 'bun test'"]}}	-
+0	exec-command-ssh-remote	{"tool_name":"exec_command","tool_input":{"cmd":"ssh root@host bun test"}}	-
+0	array-heredoc-to-cat	{"tool_name":"shell","tool_input":{"command":["bash","-lc","cat <<'EOF'\nnext we serve\ncargo build\nEOF"]}}	-
+0	read-tool-with-runner-words-in-the-path	{"tool_name":"Read","tool_input":{"file_path":"/x/next/serve/node"}}	-
+0	edit-tool-with-build-words-in-the-content	{"tool_name":"Edit","tool_input":{"file_path":"/x/notes.md","old_string":"a","new_string":"cargo build"}}	-
+0	unknown-shape-with-a-benign-leaf	{"tool_name":"shell","tool_input":{"weird":{"line":"ls"}}}	-
+0	unknown-shape-with-prose-description	{"tool_name":"shell","tool_input":{"description":"run the tests on the box"}}	-
+0	grep-tool	{"tool_name":"Grep","tool_input":{"pattern":"cargo build","path":"/x"}}	-
+0	box-run-array	{"tool_name":"shell","tool_input":{"command":["box-run","cargo","test"]}}	-
