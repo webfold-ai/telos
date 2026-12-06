@@ -76,3 +76,21 @@
 0	tool-key-tool-read	{"tool":"Read","input":{"file_path":"/x/next/serve"}}	-
 0	tool-key-name-read	{"name":"Read","input":{"file_path":"/x/next/serve"}}	-
 2	bare-string-input-on-shell	{"tool_name":"shell","tool_input":"cargo build"}	-
+# ----- round 4 (c): a bare string, or a script/args/input/arguments/params string, is a command only for a shell-like tool or under an explicit command key -----
+0	skill-args-prose	{"tool_name":"Skill","tool_input":{"skill":"review","args":"next steps are clear and bun test"}}	-
+0	workflow-script-with-a-prompt-line	{"tool_name":"Workflow","tool_input":{"script":"const r = await agent('fix it')\nbun test\n"}}	-
+0	mcp-prose-in-input-string	{"tool_name":"mcp__x__note","tool_input":{"input":"node is slow"}}	-
+0	mcp-prose-in-arguments-string	{"tool_name":"mcp__x__note","tool_input":{"arguments":"serve the page"}}	-
+0	mcp-prose-in-params-string	{"tool_name":"mcp__x__note","tool_input":{"params":"bun test passed"}}	-
+0	mcp-prose-in-args-string	{"tool_name":"mcp__x__note","tool_input":{"args":"next we serve"}}	-
+0	mcp-bare-string-input	{"tool_name":"mcp__x__note","tool_input":"next we serve"}	-
+0	mcp-prose-nested-args-string	{"tool_name":"mcp__x__note","tool_input":{"args":{"text":"bun test passed"}}}	-
+2	shell-args-string	{"tool_name":"shell","tool_input":{"args":"cargo build"}}	-
+2	shell-arguments-string	{"tool_name":"shell","tool_input":{"arguments":"bun test"}}	-
+2	shell-params-string	{"tool_name":"shell","tool_input":{"params":"cargo build"}}	-
+2	shell-input-string	{"tool_name":"shell","tool_input":{"input":"cargo build"}}	-
+2	non-shell-tool-with-an-explicit-command-key	{"tool_name":"mcp__x__run","tool_input":{"cmd":"cargo build"}}	-
+2	non-shell-tool-with-nested-explicit-command-key	{"tool_name":"mcp__x__run","tool_input":{"args":{"command":"bun test"}}}	-
+2	non-shell-tool-with-shell-command-key	{"tool_name":"mcp__x__run","tool_input":{"shell_command":"cargo build"}}	-
+2	unknown-shape-still-names-the-shape	{"tool_name":"shell","tool_input":{"weird":{"text":"cargo build"}}}	unrecognised payload shape
+0	workflow-script-key-on-a-shell-named-tool-is-a-command-but-this-is-not	{"tool_name":"Workflow","tool_input":{"script":"ls"}}	-

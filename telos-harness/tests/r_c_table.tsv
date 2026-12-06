@@ -666,3 +666,42 @@
 2	env -uTELOS_WORKSTATION codex exec x
 0	stdbuf -i 4K claude -p x
 0	ionice -c idle claude -p x
+# ===== round 4 (a): a word-initial # starts a comment, so a << in it is not a heredoc and cannot hide a command =====
+2	echo hi # <<EOF\ncargo build\nEOF
+2	true # it is <<X\ncargo build\nX
+2	true # it's <<X\ncargo build\nX
+2	ls;# <<EOF\ncargo build\nEOF
+2	(true # <<EOF\ncargo build\nEOF
+0	echo hi # cargo build
+0	echo a#b <<EOF\ncargo build\nEOF
+0	cat <<EOF # note\ncargo build\nEOF
+0	echo $#
+2	ls # note\ncargo build
+# ===== round 4 (b): each heredoc resolves its OWN consumer and follows the pipeline to its end =====
+2	cat <<A | cat >/dev/null; bash <<B\nprose\nA\ncargo build\nB
+2	cat <<EOF | tee x | bash\ncargo build\nEOF
+2	cat <<EOF | tee x | sh -s\nbun test\nEOF
+2	cat <<'A' | tee x | cat | sh\ncargo build\nA
+2	cat <<A && bash <<B\nx\nA\ncargo build\nB
+2	bash 3<<EOF\ncargo build\nEOF
+2	cat <<A |& bash\ncargo build\nA
+0	cat <<A | cat >/dev/null; echo hi\ncargo build\nA
+0	cat <<A | cat >/dev/null; ssh box bash <<B\ncargo build\nA\ncargo build\nB
+0	cat <<EOF | tee x | ssh box bash\ncargo build\nEOF
+0	ssh box bash <<EOF\ncargo build\nEOF
+0	cat <<A && echo hi | bash\ncargo build\nA
+0	cat <<A || echo hi | bash\ncargo build\nA
+0	cat <<A & bash -c 'echo hi'\ncargo build\nA
+# ===== round 4 (e): an UNQUOTED delimiter lets the local shell expand the body, so a substitution in it runs here =====
+2	cat <<EOF\n$(cargo build)\nEOF
+2	cat <<EOF > f\nhello `bun test`\nEOF
+2	ssh box bash <<EOF\n$(cargo build)\nEOF
+2	cat <<EOF\nnested $(echo $(cargo build))\nEOF
+2	cat <<EOF\nprose\n$(cd web && bun run build)\nEOF
+0	cat <<'EOF'\n$(cargo build)\nEOF
+0	cat <<"EOF"\n$(cargo build)\nEOF
+0	cat <<\EOF\n$(cargo build)\nEOF
+0	cat <<EOF\n$(ls)\nEOF
+0	cat <<EOF\nprice is $5 and cargo build\nEOF
+0	cat <<EOF\n\$(cargo build)\nEOF
+0	cat <<EOF\n$(echo hi)\nEOF
