@@ -815,9 +815,12 @@ pub fn check(tool: &str, input: &Value, host: &Host) -> Result<(), Refusal> {
 
 fn check_inner(tool: &str, input: &Value, host: &Host) -> Result<(), Refusal> {
     let name = tool.to_ascii_lowercase();
-    let is_shell = matches!(name.as_str(), "bash" | "shell" | "exec");
     let is_edit = matches!(name.as_str(), "edit" | "write" | "notebookedit" | "apply_patch" | "multiedit");
-    let command = input.get("command").and_then(Value::as_str).unwrap_or("");
+    let command_text = find_command(input, 0);
+    let command = command_text.as_deref().unwrap_or("");
+    // A shell tool by name (Bash, shell, exec_command, local_shell, run_shell_command, an MCP shell tool, ...) or any
+    // other tool that carries a command string.
+    let is_shell = shellish(&name) || (!is_edit && !command.is_empty());
 
     // R-C session cap: tools only. The lead is exempt; with no live lead designated the cap refuses nobody; orca, ssh,
     // scp and kill always run so an over-cap session can be closed.
@@ -1446,9 +1449,111 @@ mod heredoc_tests {
     }
 }
 
-/// The decision for a whole hook payload, whatever its shape (stub: the shape-tolerant version follows).
+/// A tool whose name says it runs a shell command (any case): Bash, shell, exec, exec_command, local_shell,
+/// run_shell_command, an MCP shell tool, a terminal tool.
+fn shellish(name_lower: &str) -> bool {
+    ["bash", "shell", "exec", "terminal"].iter().any(|k| name_lower.contains(k)) || name_lower == "run_command"
+}
+
+const COMMAND_KEYS: &[&str] = &["command", "cmd", "script", "shell_command", "command_line", "commandLine"];
+const INPUT_KEYS: &[&str] = &["tool_input", "toolInput", "input", "arguments", "args", "parameters", "params"];
+const TOOL_KEYS: &[&str] = &["tool_name", "toolName", "tool", "name"];
+
+fn quote_word(w: &str) -> String {
+    if !w.is_empty() && w.chars().all(|c| c.is_ascii_alphanumeric() || "_./=:@%+,-".contains(c)) {
+        w.to_string()
+    } else {
+        format!("'{}'", w.replace('\'', "'\\''"))
+    }
+}
+
+/// The command text of a value: a string as is, an argv array joined with each element quoted (`["bash","-lc","a && b"]`
+/// becomes `bash -lc 'a && b'`).
+fn command_value(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) => Some(s.clone()),
+        Value::Array(a) if !a.is_empty() && a.iter().all(Value::is_string) => Some(a.iter().filter_map(Value::as_str).map(quote_word).collect::<Vec<_>>().join(" ")),
+        _ => None,
+    }
+}
+
+/// Find the command in a tool input by known keys: a string or an argv array under `command`, `cmd`, `script`, ...;
+/// a bare string input; a JSON string holding such an object; the same keys nested under `args`, `arguments`, `input`,
+/// `params` (two levels).
+fn find_command(input: &Value, depth: u8) -> Option<String> {
+    match input {
+        Value::String(s) => {
+            let t = s.trim_start();
+            if t.starts_with('{') {
+                if let Ok(v) = serde_json::from_str::<Value>(t) {
+                    return find_command(&v, depth + 1);
+                }
+            }
+            Some(s.clone())
+        }
+        Value::Object(m) => {
+            for k in COMMAND_KEYS {
+                if let Some(c) = m.get(*k).and_then(command_value) {
+                    return Some(c);
+                }
+            }
+            if depth < 3 {
+                for k in INPUT_KEYS {
+                    if let Some(c) = m.get(*k).and_then(|v| find_command(v, depth + 1)) {
+                        return Some(c);
+                    }
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+/// The key paths of a payload, two levels deep, for the refusal note: `tool_name,tool_input{weird{line}}`.
+pub fn payload_shape(v: &Value) -> String {
+    fn walk(v: &Value, depth: u8) -> String {
+        match v {
+            Value::Object(m) => m.iter().map(|(k, c)| if depth < 3 && c.is_object() { format!("{k}{{{}}}", walk(c, depth + 1)) } else { k.clone() }).collect::<Vec<_>>().join(","),
+            Value::Array(_) => "[..]".to_string(),
+            _ => String::new(),
+        }
+    }
+    walk(v, 0)
+}
+
+fn string_leaves<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
+    match v {
+        Value::String(s) => out.push(s),
+        Value::Array(a) => a.iter().for_each(|c| string_leaves(c, out)),
+        Value::Object(m) => m.values().for_each(|c| string_leaves(c, out)),
+        _ => {}
+    }
+}
+
+/// The decision for a whole hook payload, whatever its shape. The tool name and the input are found by known keys
+/// (`tool_name|toolName|tool|name`, `tool_input|toolInput|input|arguments|args|...`), the command inside the input by
+/// known keys ([`find_command`]: string, argv array, `cmd`, nested `args`). When the shape is NOT recognised (no tool name,
+/// or a shell-like tool with no command key) every string in the raw payload is checked as a command, with the heredoc and
+/// quoted-prose exclusions of any command, and a refusal names the shape so a fixture is added.
 pub fn check_payload(v: &Value, host: &Host) -> Result<(), Refusal> {
-    let tool = v.get("tool_name").and_then(Value::as_str).unwrap_or("");
-    let input = v.get("tool_input").unwrap_or(&Value::Null);
-    check(tool, input, host)
+    let tool = TOOL_KEYS.iter().find_map(|k| v.get(*k).and_then(Value::as_str)).unwrap_or("");
+    let input = INPUT_KEYS.iter().find_map(|k| v.get(*k)).unwrap_or(v);
+    check(tool, input, host)?;
+    let name = tool.to_ascii_lowercase();
+    let known = find_command(input, 0).is_some()
+        || matches!(name.as_str(), "edit" | "write" | "notebookedit" | "apply_patch" | "multiedit")
+        || (!name.is_empty() && !shellish(&name));
+    if known || !host.workstation {
+        return Ok(());
+    }
+    let mut leaves = Vec::new();
+    string_leaves(v, &mut leaves);
+    for leaf in leaves.into_iter().filter(|l| *l != tool) {
+        if let Err(mut r) = check("Bash", &serde_json::json!({ "command": leaf }), host) {
+            r.message.push_str(&format!(" [unrecognised payload shape: {}; the command was found by scanning every string in the payload; add a fixture for this shape]", payload_shape(v)));
+            return Err(r);
+        }
+    }
+    Ok(())
 }

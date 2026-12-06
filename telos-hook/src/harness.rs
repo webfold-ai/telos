@@ -803,7 +803,7 @@ fn check_for_pi(args: &[String]) -> ExitCode {
             "[secrets-floor] the tool input could not be parsed; refused fail-closed.".into(),
         );
     };
-    if let Err(r) = telos_harness::owner_floor::check(&tool, &input, &telos_harness::owner_floor::Host::from_env()) {
+    if let Err(r) = telos_harness::owner_floor::check_payload(&json!({"tool_name": tool, "tool_input": input}), &telos_harness::owner_floor::Host::from_env()) {
         return deny(r.message);
     }
     if let Err(reason) = workspace_preflight(&tool, &input) {
