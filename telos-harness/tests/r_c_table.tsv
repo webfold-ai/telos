@@ -1,0 +1,401 @@
+# R-C regression table (Orca item 220). One row per command spelling: EXPECTED-EXIT <TAB> COMMAND.
+#   2 = the gate refuses it on the workstation ([owner-floor R-C]); 0 = it must stay allowed.
+# Every row is run with TELOS_WORKSTATION=1 through telos-hook gate, telos-hook harness check --runtime pi, and
+# owner_floor::check; with the workstation flag off every row must exit 0 (R-C is inert off the workstation).
+# Lines starting with # and blank lines are ignored. Commands are single-line; the tab is the only separator.
+#
+# ===== JS runners: bare spellings, one row per runner (a runner missing from the list is a red row) =====
+2	bun
+2	npm
+2	pnpm
+2	yarn
+2	yarnpkg
+2	corepack
+2	bunx
+2	pnpx
+2	node
+2	nodejs
+2	deno
+2	tsx
+2	ts-node
+2	ts-node-esm
+2	vitest
+2	jest
+2	tsc
+2	tsc-watch
+2	eslint
+2	next
+2	nuxt
+2	nuxi
+2	vite
+2	webpack
+2	webpack-cli
+2	rollup
+2	esbuild
+2	parcel
+2	tsup
+2	turbo
+2	nx
+2	mocha
+2	ava
+2	playwright
+2	cypress
+2	prettier
+2	biome
+2	stylelint
+2	astro
+2	babel
+2	swc
+2	gulp
+2	grunt
+2	ng
+2	react-scripts
+2	gatsby
+2	storybook
+2	lerna
+2	rspack
+2	remix
+2	svelte-kit
+# ===== bun =====
+2	bun test
+2	bun test --coverage
+2	bun run test
+2	bun run check
+2	bun run build
+2	bun run lint
+2	bun run dev
+2	bun run anything-else
+2	bun run file.ts
+2	bun file.ts
+2	bun build ./src/index.ts --outdir out
+2	bun x vitest
+2	bun --cwd web test
+2	bun --bun run build
+# ===== npm =====
+2	npm test
+2	npm t
+2	npm run build
+2	npm run test -- --watch
+2	npm run check
+2	npm run lint
+2	npm run dev
+2	npm run anything-else
+2	npm start
+2	npm exec vitest
+2	npm --prefix web test
+2	npm -w web run build
+2	npm publish
+# ===== pnpm =====
+2	pnpm test
+2	pnpm build
+2	pnpm run build
+2	pnpm check
+2	pnpm dev
+2	pnpm lint
+2	pnpm dlx create-vite
+2	pnpm exec vitest
+2	pnpm -C web test
+2	pnpm --filter web build
+2	pnpm anything-else
+# ===== yarn =====
+2	yarn build
+2	yarn test
+2	yarn lint
+2	yarn run build
+2	yarn dlx create-vite
+2	yarn workspace web build
+2	yarn anything-else
+# ===== node =====
+2	node script.js
+2	node build.js
+2	node ./scripts/bundle.mjs
+2	node --max-old-space-size=4096 build.js
+2	node -e 'console.log(1)'
+2	node --check x.js
+# ===== deno and the other direct runners =====
+2	deno test
+2	deno task build
+2	deno run x.ts
+2	deno check x.ts
+2	deno lint
+2	tsx script.ts
+2	ts-node x.ts
+2	vitest run
+2	jest --ci
+2	tsc --noEmit
+2	tsc -b
+2	tsc -p .
+2	eslint .
+2	next build
+2	next dev
+2	vite build
+2	webpack --mode production
+2	rollup -c
+2	esbuild x.ts --bundle
+2	playwright test
+2	cypress run
+2	mocha test
+2	prettier --check .
+2	tsup src/index.ts
+2	turbo run build
+2	nx build web
+# ===== path spellings =====
+2	/usr/local/bin/bun test
+2	./node_modules/.bin/vitest run
+2	node_modules/.bin/tsc -p .
+2	/usr/bin/node build.js
+2	~/.bun/bin/bun test
+# ===== flags and env prefixes =====
+2	CI=1 bun test
+2	NODE_ENV=production npm run build
+2	FOO=1 BAR=2 yarn build
+2	NODE_OPTIONS=--max-old-space-size=2048 node build.js
+2	env CI=1 bun test
+2	/usr/bin/env bun test
+2	env -i bun test
+2	env -u FOO bun test
+2	env -C web bun test
+# ===== wrappers: sudo, timeout, nice, nohup, time, command, exec, stdbuf, ionice =====
+2	sudo bun test
+2	sudo -u ctown npm test
+2	sudo -n -E node build.js
+2	sudo -- yarn build
+2	timeout 600 bun test
+2	timeout 10m npm run build
+2	timeout -s KILL 30 bun test
+2	timeout -k 5 30 npm test
+2	timeout --foreground 30 npm test
+2	nice -n 10 bun test
+2	nice bun test
+2	ionice -c 3 bun test
+2	nohup bun run build
+2	time bun test
+2	time -p npm test
+2	command bun test
+2	exec node x.js
+2	stdbuf -oL bun test
+2	nice env CI=1 timeout 30 bun test
+2	sudo timeout 30 env CI=1 nice -n 5 npm run build
+# ===== lists, pipes, groups, redirects, background =====
+2	cd web && bun run build
+2	cd web; npm test
+2	true || yarn build
+2	bun test | tee out.log
+2	bun test 2>&1 | tail -20
+2	echo hi | bun test
+2	bun test &
+2	bun test>log
+2	bun test > out.log
+2	bun test 2>/dev/null
+2	npm test </dev/null
+2	(cd web && bun test)
+2	{ bun test; }
+2	ls && (npm run build)
+# ===== quoting =====
+2	"bun" test
+2	'npm' run build
+2	\bun test
+2	bun 'test'
+2	bun "run" build
+# ===== sh -c, bash -c and friends =====
+2	sh -c 'bun test'
+2	bash -c "npm run build"
+2	zsh -c 'yarn build'
+2	dash -c 'bun test'
+2	bash -lc 'bun test'
+2	sh -ec 'node x.js'
+2	bash -c 'cd web && bun test'
+2	bash -c 'echo hi | bun test'
+2	sh -c "sh -c 'bun test'"
+2	sudo bash -c 'bun test'
+2	env CI=1 sh -c 'npm test'
+2	timeout 30 bash -c 'bun run build'
+2	eval "bun test"
+2	eval bun test
+# ===== a remote run is not a local run: ssh, box-run, pct exec stay allowed =====
+0	ssh root@host bun test
+0	ssh root@host 'bun test'
+0	ssh root@host "npm run build"
+0	ssh -A ctown-admin@10.0.63.10 'cd x && npm run build'
+0	ssh host sh -c 'bun test'
+0	ssh host bash -lc 'node build.js'
+0	sudo ssh host bun test
+0	timeout 60 ssh host npm test
+0	env CI=1 ssh host yarn build
+0	ssh host 'bun test' | tee out.log
+0	ssh root@10.0.103.2 'pct exec 591 -- bun test'
+0	ssh root@10.0.103.2 'pct exec 591 -- cargo build --release'
+0	ssh host cargo build
+0	box-run bun test
+0	box-run npm run build
+0	box-run cargo test
+0	pct exec 591 -- bun test
+0	bash -c "ssh root@host 'bun test'"
+0	cd web && ssh host bun test
+# ===== help and version forms stay allowed =====
+0	bun --version
+0	bun -v
+0	bun --help
+0	bun -h
+0	npm --version
+0	npm -v
+0	npm --help
+0	npm -h
+0	pnpm --version
+0	pnpm -v
+0	pnpm --help
+0	pnpm -h
+0	yarn --version
+0	yarn -v
+0	yarn --help
+0	yarn -h
+0	node --version
+0	node -v
+0	node --help
+0	node -h
+0	deno --version
+0	deno -h
+0	tsc --version
+0	tsc -v
+0	tsc --help
+0	vitest --version
+0	jest --version
+0	eslint -v
+0	next --version
+0	vite -v
+0	webpack --version
+0	CI=1 bun --version
+0	sudo node -v
+0	time npm -v
+0	timeout 5 node --version
+0	bun --version | cat
+0	bash -c 'node --version'
+# ===== a help or version flag AFTER a script or subcommand is that script's argument: still refused =====
+2	node build.js -v
+2	node build.js --help
+2	node build.js --version
+2	bun run build -- --help
+2	bun run build --version
+2	bun test --help
+2	npm test -- --help
+2	npm run build -h
+2	yarn build --version
+2	pnpm build -v
+2	tsc -p . -v
+2	node --max-old-space-size=4096 build.js --help
+# ===== lookalikes and lookups that must not be refused =====
+0	echo bun test
+0	echo "run npm test later"
+0	printf 'node build.js'
+0	ls node_modules
+0	cat package.json
+0	grep -r "npm test" .
+0	which bun
+0	which node
+0	command -v node
+0	command -v bun
+0	type node
+0	git log --oneline
+0	git status
+0	git fetch
+0	gh api repos/a/b
+0	ls -la
+0	kill 123
+0	orca terminal list
+0	lane-status x
+0	rsync -a x host:/y
+0	scp x host:y
+# ===== already-refused families, every spelling (these were refused before item 220 and must stay refused) =====
+2	cargo
+2	cargo build
+2	cargo build --release
+2	cargo test -p telos-harness
+2	cargo check
+2	cargo +nightly build
+2	cargo vendor vendor
+2	cargo fetch
+2	cargo-slot build
+2	cargo-slot2 test
+2	cargo-nextest run
+2	rustc x.rs
+2	rustup update
+2	nix build .#x
+2	nix-build
+2	nix-shell -p git
+2	nix-env -i x
+2	docker run x
+2	podman ps
+2	docker-compose up
+2	wget https://example.org/x
+2	wget
+2	curl -o x https://example.org/x
+2	curl -O https://example.org/x
+2	curl --output x https://example.org/x
+2	curl --remote-name https://example.org/x
+2	curl -ox https://example.org/x
+2	curl -s -o x https://example.org/x
+2	curl -sSLo x https://example.org/x
+2	curl -sO https://example.org/x
+2	curl -fsSLO https://example.org/x
+2	curl --output=x https://example.org/x
+2	curl --remote-name-all https://example.org/a https://example.org/b
+2	git clone https://github.com/a/b
+2	git clone
+2	GIT_SSH_COMMAND=x git clone https://github.com/a/b
+2	gh repo clone a/b
+2	pip install x
+2	pip3 install x
+2	pipx install x
+2	uv add x
+2	uv pip install x
+2	uv sync
+2	uv tool install x
+2	npm install
+2	npm i x
+2	npm ci
+2	pnpm install
+2	pnpm i
+2	pnpm add x
+2	yarn add x
+2	yarn install
+2	bun install
+2	bun i
+2	bun add x
+2	npx vitest
+2	npx --yes x
+2	npx
+2	npx --version
+2	/usr/bin/cargo build
+2	CARGO_HOME=/x cargo build
+2	CARGO_HOME=/x nice cargo build
+2	sudo cargo build
+2	sudo -u ctown cargo build
+2	timeout 60 cargo test
+2	timeout -s KILL 30 cargo build
+2	env FOO=1 cargo build
+2	env -i cargo build
+2	env -u FOO cargo build
+2	nice -n 10 cargo build
+2	nohup cargo build &
+2	cd x && cargo check
+2	echo | cargo build
+2	cargo build | tail
+2	cargo build>log
+2	(cd x && cargo build)
+2	{ cargo build; }
+2	sh -c 'cargo build'
+2	bash -c "cargo test"
+2	bash -lc 'cargo build'
+2	sh -ec 'cargo build'
+2	sh -c "sh -c 'cargo build'"
+2	eval "cargo build"
+# ===== curl that is not a download stays allowed =====
+0	curl -s https://example.org/x
+0	curl -sSL https://example.org/x
+0	curl -I https://example.org/x
+0	curl -XPOST https://example.org/x
+0	curl -sH 'Accept: x' https://example.org/x
+0	curl -fsSL -H 'A: o' https://example.org/x
+0	curl -d 'a=o' https://example.org/x
+0	curl -X POST -d 'o=O' https://example.org/x
+0	ssh a 'tar -cf - src' | ssh b 'cat > f'

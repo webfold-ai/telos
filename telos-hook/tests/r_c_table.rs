@@ -1,0 +1,160 @@
+//! R-C regression table through the REAL `telos-hook` binary (Orca item 220).
+//!
+//! THE TABLE IS THE CONTROL: see the header of `telos-harness/tests/r_c_table.rs` (the rows are the same file,
+//! `telos-harness/tests/r_c_table.tsv`). Item 220 is the second time in one day that a rule covered one command family
+//! and not its siblings; the table lists every spelling and a rule change starts with a row that is red.
+//!
+//! Why a binary test as well as the in-process one: the in-crate tests of `owner_floor` call `check` with an INJECTED
+//! `Host`, while the live gate builds its host from the environment and then goes on to other layers (read floor,
+//! harness gate: "no harness for this key and `curl` is not read-only" exits 2 as well). Two probes that both exit 2 or
+//! both exit 0 proved nothing about which layer decided. So here:
+//!   * the environment is PINNED (env_clear, a fixture HOME, `TELOS_WORKSTATION=1`, `TELOS_HARNESS_GATE=off`, no lead or
+//!     session-cap variables), so only the always-on floors can decide, never a missing harness;
+//!   * a refusal must carry the `[owner-floor R-C]` tag, not just exit 2;
+//!   * the same row goes through `gate` (the Claude Code hook), `harness check --runtime pi` and the in-process
+//!     `owner_floor::check`, and the three must agree: a divergence test that fails if the harness and the live
+//!     classifier ever test different rules.
+//!
+//! `TELOS_HOOK_UNDER_TEST=/path/to/telos-hook` runs the table against another build; `RC_REPORT=1` prints one line per
+//! row (the re-probe receipt) and run with `--nocapture`.
+
+use serde_json::json;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use telos_harness::owner_floor::{check, Host};
+
+const TABLE: &str = include_str!("../../telos-harness/tests/r_c_table.tsv");
+
+fn rows() -> Vec<(i32, &'static str)> {
+    TABLE
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .map(|l| {
+            let (code, cmd) = l.split_once('\t').unwrap_or_else(|| panic!("row without a tab: {l:?}"));
+            (code.trim().parse().unwrap(), cmd)
+        })
+        .collect()
+}
+
+fn bin() -> PathBuf {
+    std::env::var_os("TELOS_HOOK_UNDER_TEST").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_telos-hook")))
+}
+
+fn fixture() -> PathBuf {
+    let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("r-c-table-home");
+    std::fs::create_dir_all(home.join("work")).unwrap();
+    home
+}
+
+struct Out {
+    code: i32,
+    text: String,
+}
+
+fn run(home: &Path, args: &[&str], stdin: Option<&str>, workstation: bool) -> Out {
+    let mut c = Command::new(bin());
+    c.args(args)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", home)
+        .env("TELOS_HARNESS_GATE", "off")
+        .current_dir(home.join("work"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if workstation {
+        c.env("TELOS_WORKSTATION", "1");
+    }
+    let mut child = c.spawn().expect("spawn telos-hook");
+    {
+        let mut si = child.stdin.take().unwrap();
+        let _ = si.write_all(stdin.unwrap_or("").as_bytes());
+    }
+    let o = child.wait_with_output().unwrap();
+    Out { code: o.status.code().unwrap_or(-1), text: format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)) }
+}
+
+fn via_gate(home: &Path, cmd: &str, workstation: bool) -> Out {
+    let payload = json!({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": home.join("work"), "session_id": "r-c-table"}).to_string();
+    run(home, &["gate"], Some(&payload), workstation)
+}
+
+fn via_pi(home: &Path, cmd: &str, workstation: bool) -> Out {
+    let input = json!({"command": cmd, "cwd": home.join("work")}).to_string();
+    run(home, &["harness", "check", "--runtime", "pi", "--tool", "bash", "--input", &input], None, workstation)
+}
+
+fn in_process(cmd: &str) -> i32 {
+    match check("Bash", &json!({ "command": cmd }), &Host { workstation: true, ..Host::default() }) {
+        Ok(()) => 0,
+        Err(_) => 2,
+    }
+}
+
+const TAG: &str = "[owner-floor R-C]";
+
+#[test]
+fn every_row_has_the_expected_exit_through_the_gate_binary_with_the_rc_tag() {
+    let home = fixture();
+    let report = std::env::var_os("RC_REPORT").is_some();
+    let mut bad = Vec::new();
+    for (want, cmd) in rows() {
+        let o = via_gate(&home, cmd, true);
+        let tagged = o.text.contains(TAG);
+        if report {
+            println!("gate exit={} want={} rc_tag={} :: {}", o.code, want, tagged, cmd);
+        }
+        let ok = o.code == want && (want == 0 || tagged);
+        if !ok {
+            bad.push(format!("want {want} got {} (R-C tag {tagged}) :: {cmd}   [{}]", o.code, o.text.lines().next().unwrap_or("").chars().take(110).collect::<String>()));
+        }
+    }
+    assert!(bad.is_empty(), "{} row(s) wrong through the gate binary:\n{}", bad.len(), bad.join("\n"));
+}
+
+#[test]
+fn gate_pi_and_in_process_check_agree_on_every_row() {
+    let home = fixture();
+    let mut bad = Vec::new();
+    for (_, cmd) in rows() {
+        let g = via_gate(&home, cmd, true).code;
+        let p = via_pi(&home, cmd, true).code;
+        let i = in_process(cmd);
+        if !(g == p && p == i) {
+            bad.push(format!("gate={g} pi={p} in-process={i} :: {cmd}"));
+        }
+    }
+    assert!(bad.is_empty(), "the entry points diverge on {} row(s):\n{}", bad.len(), bad.join("\n"));
+}
+
+#[test]
+fn off_the_workstation_every_row_exits_0_through_both_entry_points() {
+    let home = fixture();
+    let mut bad = Vec::new();
+    for (_, cmd) in rows() {
+        let g = via_gate(&home, cmd, false);
+        let p = via_pi(&home, cmd, false);
+        if g.code != 0 || p.code != 0 {
+            bad.push(format!("gate={} pi={} :: {cmd}   [{}]", g.code, p.code, g.text.lines().next().unwrap_or("")));
+        }
+    }
+    assert!(bad.is_empty(), "R-C must be inert off the workstation:\n{}", bad.join("\n"));
+}
+
+#[test]
+fn a_stateful_layer_cannot_masquerade_as_the_rule() {
+    // Without TELOS_HARNESS_GATE=off a key with no harness refuses `curl -s` (not read-only) with exit 2, the same exit
+    // an R-C refusal has. The tag is what tells the layers apart, and R-C itself allows `curl -s`.
+    let home = fixture();
+    let payload = json!({"tool_name": "Bash", "tool_input": {"command": "curl -s https://example.org/x"}, "cwd": home.join("work"), "session_id": "r-c-table-no-harness"}).to_string();
+    let mut c = Command::new(bin());
+    c.arg("gate").env_clear().env("PATH", "/usr/bin:/bin").env("HOME", &home).env("TELOS_WORKSTATION", "1").current_dir(home.join("work")).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = c.spawn().unwrap();
+    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
+    let o = child.wait_with_output().unwrap();
+    let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    assert_eq!(o.status.code(), Some(2), "{text}");
+    assert!(text.contains("[harness] blocked (no-harness)"), "{text}");
+    assert!(!text.contains(TAG), "an R-C tag on a command R-C allows: {text}");
+}
