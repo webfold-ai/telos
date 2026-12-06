@@ -705,3 +705,7 @@
 0	cat <<EOF\nprice is $5 and cargo build\nEOF
 0	cat <<EOF\n\$(cargo build)\nEOF
 0	cat <<EOF\n$(echo hi)\nEOF
+2	true |# <<EOF\ncargo build\nEOF
+2	true &# <<EOF\ncargo build\nEOF
+2	(# <<EOF\ncargo build\nEOF
+2	# <<EOF\ncargo build\nEOF

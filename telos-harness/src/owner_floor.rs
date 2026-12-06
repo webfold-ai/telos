@@ -329,10 +329,6 @@ pub fn split_segments(command: &str) -> Vec<(Vec<String>, char)> {
                             chars.next();
                             'o'
                         }
-                        '|' if chars.peek() == Some(&'&') => {
-                            chars.next();
-                            '|'
-                        }
                         '&' if chars.peek() == Some(&'&') => {
                             chars.next();
                             'a'
