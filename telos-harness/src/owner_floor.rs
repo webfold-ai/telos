@@ -34,7 +34,7 @@ pub enum Enforcement {
 pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-A", Enforcement::Mechanical, "Reporting: every undelivered part of a plan is stated with action, owner and an absolute-clock estimate; a slip is posted with its cause, next action and an absolute time BEFORE the target passes. Outbound reports that mention a slip without all three are refused. KNOWN LIMIT: a `--body-file` written earlier in the SAME shell command does not exist yet when the hook runs, so it is not linted then (it is linted when a later command names it). Reading status from the instruments before reporting is advisory."),
     ("R-B", Enforcement::Advisory, "No idle: a worker idle on an open task is woken, or its stall is named, in the same cycle. ADVISORY: no hook can observe idleness."),
-    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to CT591/CT597/the build box, box-run (runs on the box) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. So is every JavaScript runner (bun, bunx, npm, pnpm, yarn, corepack, node, deno, tsx, ts-node, vitest, jest, tsc, eslint, next, vite, webpack, rollup, esbuild and the other test, build and lint runners in JS_RUNNERS) whatever it is asked to do: test, check, build, lint, dev, `npm run <anything>`, `node file.js`, `bun file.ts`; only --help, -h, --version and -v given before any script or subcommand are allowed. A run on the cluster (`ssh host bun test`, box-run, pct exec) stays allowed. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts (a shell script that calls bun), `xargs`/`find -exec` launches, an `env -S` string, and any binary renamed or run through an interpreter other than sh/bash/zsh/dash/ksh/ash -c and eval. tests/r_c_table.tsv lists every spelling that is covered; a spelling that is not in the table is not known to be covered. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except ssh, scp, kill and the closing/inspecting orca subcommands (agent|terminal close, status, list, worktree ps, bot item|work|chats reads, orchestration check|reply and send --type status|reply), so a session can be closed but cannot launch more. MCP sidecars are thin bindings and are never run directly to probe them."),
+    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to CT591/CT597/the build box, box-run (runs on the box) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. So is every JavaScript runner (bun, bunx, npm, pnpm, yarn, corepack, node, deno, tsx, ts-node, vitest, jest, tsc, eslint, next, vite, webpack, rollup, esbuild and the other test, build and lint runners in JS_RUNNERS) whatever it is asked to do: test, check, build, lint, dev, `npm run <anything>`, `node file.js`, `bun file.ts`; only --help, -h, --version or -v as the ONLY argument is allowed. A run on the cluster (`ssh host bun test`, box-run, pct exec) stays allowed. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts (a shell script that calls bun), `xargs`/`find -exec` launches, an `env -S` string, and any binary renamed or run through an interpreter other than sh/bash/zsh/dash/ksh/ash -c and eval. tests/r_c_table.tsv lists every spelling that is covered; a spelling that is not in the table is not known to be covered. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except ssh, scp, kill and the closing/inspecting orca subcommands (agent|terminal close, status, list, worktree ps, bot item|work|chats reads, orchestration check|reply and send --type status|reply), so a session can be closed but cannot launch more. MCP sidecars are thin bindings and are never run directly to probe them."),
     ("R-D", Enforcement::Advisory, "Decide, do not ask routine questions; escalate only a missing owner-held secret, naming its exact slot. ADVISORY: no hook can judge a question's necessity."),
     ("R-E", Enforcement::Mechanical, "Every new CT or VM is created with CPU and memory limits: `pct|qm create|clone` must carry --cpuunits, --cpulimit and --memory (cgroup v2 default weight is 100; use cpuunits 20 and a cpulimit for build workloads)."),
     ("R-F", Enforcement::Mechanical, "No separate memory stores: memory, session and folder search are iotaDB + telos + webfold search + agentvfs with conduit. Writing an MCP server entry named memory* or memoryfold* into a harness config is refused; creating other stores is ADVISORY."),
@@ -338,7 +338,8 @@ const JS_RUNNERS: &[&str] = &[
     "bun", "bunx", "npm", "pnpm", "pnpx", "yarn", "yarnpkg", "corepack", "node", "nodejs", "deno", "tsx", "ts-node", "ts-node-esm", "vitest", "jest", "tsc",
     "tsc-watch", "eslint", "next", "nuxt", "nuxi", "vite", "webpack", "webpack-cli", "rollup", "esbuild", "parcel", "tsup", "turbo", "nx", "mocha", "ava",
     "playwright", "cypress", "prettier", "biome", "stylelint", "astro", "babel", "swc", "gulp", "grunt", "ng", "react-scripts", "gatsby", "storybook", "lerna",
-    "rspack", "remix", "svelte-kit",
+    "rspack", "remix", "svelte-kit", "svelte-check", "vue-tsc", "wrangler", "nodemon", "prisma", "drizzle-kit", "postcss", "tailwindcss", "sass", "pm2", "knip",
+    "vitepress", "docusaurus", "serve", "http-server", "concurrently", "npm-run-all", "tsserver",
 ];
 
 /// A word of a classified command without a trailing redirection (`test>log` is `test`) or a closing group (`)`).
@@ -346,26 +347,26 @@ fn js_arg(a: &str) -> &str {
     a.split(['>', '<']).next().unwrap_or("").trim_end_matches([')', '}'])
 }
 
-/// `--help`, `-h`, `--version` or `-v` given BEFORE any script, subcommand or `--`: only flags may precede it. A flag
-/// after a script (`node build.js -v`, `bun run build -- --help`) is that script's argument, and the script runs.
-fn js_help_or_version(args: &[String]) -> bool {
-    for raw in args {
+/// `--help`, `-h`, `--version` or `-v` as the ONLY argument (redirections do not count). Anything else is a run: a flag
+/// after a script (`node build.js -v`, `bun run build -- --help`) is that script's argument, and a flag before one
+/// (`grunt -v build`, `ava -v`, `npm -v test`) does not stop the tool from running the rest.
+fn js_help_or_version(name: &str, args: &[String]) -> bool {
+    let mut real = args.iter().filter(|raw| {
         let a = js_arg(raw);
-        if a != raw && (a.is_empty() || a.chars().all(|c| c.is_ascii_digit())) {
-            continue; // a redirection (`> out`, `2>/dev/null`) is not an argument
-        }
-        if matches!(a, "--help" | "-h" | "--version" | "-v") {
-            return true;
-        }
-        if a == "--" || !a.starts_with('-') {
-            return false;
-        }
+        !(a != raw.as_str() && (a.is_empty() || a.chars().all(|c| c.is_ascii_digit()))) // a redirection (`> out`, `2>/dev/null`)
+    });
+    match (real.next(), real.next()) {
+        (Some(only), None) => match js_arg(only) {
+            "--help" | "-h" | "--version" => true,
+            "-v" => !matches!(name, "ava" | "grunt"), // ava and grunt spell --verbose `-v`: that runs
+            _ => false,
+        },
+        _ => false,
     }
-    false
 }
 
 fn js_refusal(name: &str, args: &[String]) -> bool {
-    JS_RUNNERS.contains(&name) && !js_help_or_version(args)
+    JS_RUNNERS.contains(&name) && !js_help_or_version(name, args)
 }
 
 /// curl writes a file with `-o`, `-O`, `--output`, `--remote-name`, `--remote-name-all`, or either short flag inside a
@@ -418,7 +419,7 @@ fn workstation_refusal(cmd: &str, args: &[String]) -> Option<String> {
         };
     refused.then(|| {
         if js && !(matches!(name, "npm" | "pnpm" | "yarn" | "bun") && has_arg(args, &["install", "i", "add", "ci"])) {
-            format!("`{name}` runs JavaScript tooling (test, check, build, lint, dev, a package script, a bundle or a script file) ON the workstation, so it is refused like cargo: run it on the cluster (ssh to CT591/CT597/the build box, box-run, or pct exec over ssh). Only --help, -h, --version and -v before any script or subcommand are allowed here.")
+            format!("`{name}` runs JavaScript tooling (test, check, build, lint, dev, a package script, a bundle or a script file) ON the workstation, so it is refused like cargo: run it on the cluster (ssh to CT591/CT597/the build box, box-run, or pct exec over ssh). Only --help, -h, --version or -v as the only argument is allowed here.")
         } else if name.starts_with("cargo-slot") {
             format!("`{name}` builds ON the workstation (it only gates memory), so it is refused like cargo: run the build on the cluster (ssh to CT591/CT597/the build box, box-run, or pct exec over ssh).")
         } else {
@@ -1008,11 +1009,11 @@ mod tests {
     #[test]
     fn item_220_a_js_refusal_says_what_it_is_and_an_install_keeps_its_old_text() {
         let js = check("Bash", &bash("bun test"), &ws()).unwrap_err().message;
-        assert!(js.contains("JavaScript tooling") && js.contains("--help, -h, --version and -v"), "{js}");
+        assert!(js.contains("JavaScript tooling") && js.contains("as the only argument"), "{js}");
         let install = check("Bash", &bash("bun install"), &ws()).unwrap_err().message;
         assert!(install.contains("No cargo, rustc, nix, docker, package install"), "{install}");
         let text = RULES.iter().find(|r| r.0 == "R-C").unwrap().2;
-        assert!(text.contains("JS_RUNNERS") && text.contains("tests/r_c_table.tsv") && text.contains("--help, -h, --version and -v"), "{text}");
+        assert!(text.contains("JS_RUNNERS") && text.contains("tests/r_c_table.tsv") && text.contains("ONLY argument"), "{text}");
     }
 
     // ---- re-check residuals (#83 R1-R3) ----

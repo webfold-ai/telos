@@ -15,6 +15,11 @@
 //!     `owner_floor::check`, and the three must agree: a divergence test that fails if the harness and the live
 //!     classifier ever test different rules.
 //!
+//! CANARY (item 220 review): R-C is inert on a runtime that does not get `TELOS_WORKSTATION=1` (or a hostname listed in
+//! `TELOS_WORKSTATION_HOSTS`). `~/.claude/settings.json` sets the variable for Claude Code; the codex config, the pi
+//! settings and opencode were checked and set nothing, so those runtimes get no R-C unless the variable is exported to
+//! them. `unset_workstation_flag_is_a_canary` pins both facts so a change of behaviour is a red test, not a surprise.
+//!
 //! `TELOS_HOOK_UNDER_TEST=/path/to/telos-hook` runs the table against another build; `RC_REPORT=1` prints one line per
 //! row (the re-probe receipt) and run with `--nocapture`.
 
@@ -159,4 +164,26 @@ fn a_stateful_layer_cannot_masquerade_as_the_rule() {
     assert_eq!(o.status.code(), Some(2), "{text}");
     assert!(text.contains("[harness] blocked (no-harness)"), "{text}");
     assert!(!text.contains(TAG), "an R-C tag on a command R-C allows: {text}");
+}
+
+#[test]
+fn unset_workstation_flag_is_a_canary() {
+    let home = fixture();
+    // 1. no TELOS_WORKSTATION, no host list: `bun test` goes through. This is the known hole, pinned on purpose.
+    let g = via_gate(&home, "bun test", false);
+    assert_eq!(g.code, 0, "R-C was inert without the variable; if this now refuses, update the header note: {}", g.text);
+    // 2. the hostname route: TELOS_WORKSTATION_HOSTS naming this machine's /etc/hostname turns R-C on without the flag.
+    let host = std::fs::read_to_string("/etc/hostname").unwrap_or_default();
+    if host.trim().is_empty() {
+        return; // no /etc/hostname on this machine: nothing to pin
+    }
+    let payload = json!({"tool_name": "Bash", "tool_input": {"command": "bun test"}, "cwd": home.join("work"), "session_id": "r-c-table"}).to_string();
+    let mut c = Command::new(bin());
+    c.arg("gate").env_clear().env("PATH", "/usr/bin:/bin").env("HOME", &home).env("TELOS_HARNESS_GATE", "off").env("TELOS_WORKSTATION_HOSTS", host.trim()).current_dir(home.join("work")).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = c.spawn().unwrap();
+    let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
+    let o = child.wait_with_output().unwrap();
+    let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    assert_eq!(o.status.code(), Some(2), "{text}");
+    assert!(text.contains(TAG), "{text}");
 }

@@ -458,3 +458,90 @@
 2	stdbuf --input 4K bun test
 2	stdbuf -e L bun test
 2	stdbuf --error L bun test
+# ===== item 220 review: a help flag counts only as the ONLY argument =====
+2	grunt -v build
+2	npm -v test
+2	node -v build.js
+2	bun --version test
+2	tsc -v -p .
+2	vitest --help run
+2	pnpm -h build
+2	yarn --version build
+# ===== more JS tools: bare and a run are refused, help and version alone are allowed =====
+2	svelte-check
+2	svelte-check build
+0	svelte-check --version
+0	svelte-check -h
+2	vue-tsc
+2	vue-tsc build
+0	vue-tsc --version
+0	vue-tsc -h
+2	wrangler
+2	wrangler build
+0	wrangler --version
+0	wrangler -h
+2	nodemon
+2	nodemon build
+0	nodemon --version
+0	nodemon -h
+2	prisma
+2	prisma build
+0	prisma --version
+0	prisma -h
+2	drizzle-kit
+2	drizzle-kit build
+0	drizzle-kit --version
+0	drizzle-kit -h
+2	postcss
+2	postcss build
+0	postcss --version
+0	postcss -h
+2	tailwindcss
+2	tailwindcss build
+0	tailwindcss --version
+0	tailwindcss -h
+2	sass
+2	sass build
+0	sass --version
+0	sass -h
+2	pm2
+2	pm2 build
+0	pm2 --version
+0	pm2 -h
+2	knip
+2	knip build
+0	knip --version
+0	knip -h
+2	vitepress
+2	vitepress build
+0	vitepress --version
+0	vitepress -h
+2	docusaurus
+2	docusaurus build
+0	docusaurus --version
+0	docusaurus -h
+2	serve
+2	serve build
+0	serve --version
+0	serve -h
+2	http-server
+2	http-server build
+0	http-server --version
+0	http-server -h
+2	concurrently
+2	concurrently build
+0	concurrently --version
+0	concurrently -h
+2	npm-run-all
+2	npm-run-all build
+0	npm-run-all --version
+0	npm-run-all -h
+2	tsserver
+2	tsserver build
+0	tsserver --version
+0	tsserver -h
+2	ava -v
+2	grunt -v
+0	ava --version
+0	grunt --version
+0	ava -h
