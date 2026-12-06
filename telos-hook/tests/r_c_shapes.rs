@@ -45,7 +45,7 @@ fn every_shape_row_through_the_gate_binary_and_the_pi_seam() {
         }
         let v: Value = serde_json::from_str(payload).unwrap();
         if let (Some(tool), Some(input)) = (v.get("tool_name").and_then(Value::as_str), v.get("tool_input")) {
-            let input = if input.is_string() { serde_json::json!({ "command": input }).to_string() } else { input.to_string() };
+            let input = input.to_string();
             let (pcode, ptext) = run(&home, &["harness", "check", "--runtime", "pi", "--tool", tool, "--input", &input], "", true);
             if pcode != want {
                 bad.push(format!("pi seam: want {want} got {pcode} :: {name}   [{}]", ptext.chars().take(100).collect::<String>()));

@@ -94,3 +94,6 @@
 2	non-shell-tool-with-shell-command-key	{"tool_name":"mcp__x__run","tool_input":{"shell_command":"cargo build"}}	-
 2	unknown-shape-still-names-the-shape	{"tool_name":"shell","tool_input":{"weird":{"text":"cargo build"}}}	unrecognised payload shape
 0	workflow-script-key-on-a-shell-named-tool-is-a-command-but-this-is-not	{"tool_name":"Workflow","tool_input":{"script":"ls"}}	-
+2	non-shell-tool-with-command-line-key	{"tool_name":"mcp__x__run","tool_input":{"command_line":"cargo build"}}	-
+2	non-shell-tool-with-commandLine-key	{"tool_name":"mcp__x__run","tool_input":{"commandLine":"bun test"}}	-
+0	non-shell-tool-with-script-key-holding-a-build-line	{"tool_name":"mcp__x__run","tool_input":{"script":"cargo build"}}	-

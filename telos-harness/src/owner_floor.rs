@@ -286,7 +286,14 @@ impl Refusal {
 /// `ssh host 'cargo build'` is the words `ssh`, `host`, `cargo build`). Separators are `;`, `&`, `|` and newline outside
 /// quotes. This is a classifier, not a shell: `$(..)` and backticks are not expanded.
 pub fn segments(command: &str) -> Vec<Vec<String>> {
-    let mut out: Vec<Vec<String>> = Vec::new();
+    split_segments(command).into_iter().map(|(w, _)| w).collect()
+}
+
+/// [`segments`] plus the separator that FOLLOWS each segment: `|` (a pipe, also `|&`), `o` (`||`), `a` (`&&`), or the
+/// separator character itself (`;`, `&`, newline). A word-initial unquoted `#` starts a comment that runs to the end of the
+/// line, as in a shell: nothing in it is a command and a `<<` in it is not a heredoc.
+pub fn split_segments(command: &str) -> Vec<(Vec<String>, char)> {
+    let mut out: Vec<(Vec<String>, char)> = Vec::new();
     let mut words: Vec<String> = Vec::new();
     let mut cur = String::new();
     let mut have = false;
@@ -317,12 +324,33 @@ pub fn segments(command: &str) -> Vec<Vec<String>> {
                     }
                 }
                 ';' | '&' | '|' | '\n' => {
+                    let sep = match c {
+                        '|' if chars.peek() == Some(&'|') => {
+                            chars.next();
+                            'o'
+                        }
+                        '|' if chars.peek() == Some(&'&') => {
+                            chars.next();
+                            '|'
+                        }
+                        '&' if chars.peek() == Some(&'&') => {
+                            chars.next();
+                            'a'
+                        }
+                        other => other,
+                    };
                     if have {
                         words.push(std::mem::take(&mut cur));
                         have = false;
                     }
                     if !words.is_empty() {
-                        out.push(std::mem::take(&mut words));
+                        out.push((std::mem::take(&mut words), sep));
+                    }
+                }
+                '#' if !have => {
+                    // a comment: skip to the end of the line (the newline itself is still a separator)
+                    while chars.peek().map(|n| *n != '\n').unwrap_or(false) {
+                        chars.next();
                     }
                 }
                 c if c.is_whitespace() => {
@@ -342,7 +370,7 @@ pub fn segments(command: &str) -> Vec<Vec<String>> {
         words.push(cur);
     }
     if !words.is_empty() {
-        out.push(words);
+        out.push((words, ' '));
     }
     out
 }
@@ -816,7 +844,7 @@ pub fn check(tool: &str, input: &Value, host: &Host) -> Result<(), Refusal> {
 fn check_inner(tool: &str, input: &Value, host: &Host) -> Result<(), Refusal> {
     let name = tool.to_ascii_lowercase();
     let is_edit = matches!(name.as_str(), "edit" | "write" | "notebookedit" | "apply_patch" | "multiedit");
-    let command_text = find_command(input, 0);
+    let command_text = find_command(input, 0, shellish(&name));
     let command = command_text.as_deref().unwrap_or("");
     // A shell tool by name (Bash, shell, exec_command, local_shell, run_shell_command, an MCP shell tool, ...) or any
     // other tool that carries a command string.
@@ -858,13 +886,23 @@ fn check_inner(tool: &str, input: &Value, host: &Host) -> Result<(), Refusal> {
 /// removed (the `<<WORD` operator stays) and, per heredoc, the command line that carries it plus its body. Quote aware
 /// (`echo "<<EOF"` is not a heredoc), handles `<<-` and several heredocs on one line, and refuses to guess in two cases
 /// so nothing is hidden: `<<` inside `((...))` arithmetic, and a body that is never terminated (the text stays a command).
-pub fn split_heredocs(command: &str) -> (String, Vec<(String, String)>) {
+pub struct Heredoc {
+    /// The command line that carries the `<<` operator.
+    pub line: String,
+    pub body: String,
+    /// Which heredoc operator on that line this is (0 for the first).
+    pub ord: usize,
+    /// The delimiter was quoted or backslashed: the body is not expanded by the shell.
+    pub quoted: bool,
+}
+
+pub fn split_heredocs(command: &str) -> (String, Vec<Heredoc>) {
     let chars: Vec<char> = command.chars().collect();
     let n = chars.len();
     let mut out = String::new();
     let mut line_start = 0usize;
-    let mut docs: Vec<(String, String)> = Vec::new();
-    let mut pending: Vec<(String, bool)> = Vec::new();
+    let mut docs: Vec<Heredoc> = Vec::new();
+    let mut pending: Vec<(String, bool, bool)> = Vec::new();
     let mut quote: Option<char> = None;
     let mut i = 0;
     while i < n {
@@ -902,7 +940,7 @@ pub fn split_heredocs(command: &str) -> (String, Vec<(String, String)>) {
                     let mut rest = i;
                     let mut found: Vec<String> = Vec::new();
                     let mut ok = true;
-                    for (delim, strip) in &pending {
+                    for (delim, strip, _) in &pending {
                         let mut body = String::new();
                         let mut terminated = false;
                         while rest < n {
@@ -927,8 +965,8 @@ pub fn split_heredocs(command: &str) -> (String, Vec<(String, String)>) {
                         found.push(body);
                     }
                     if ok {
-                        for body in found {
-                            docs.push((line.clone(), body));
+                        for (ord, body) in found.into_iter().enumerate() {
+                            docs.push(Heredoc { line: line.clone(), body, ord, quoted: pending[ord].2 });
                         }
                         i = rest;
                     } // else: not a heredoc after all; the following text stays visible as commands
@@ -951,6 +989,7 @@ pub fn split_heredocs(command: &str) -> (String, Vec<(String, String)>) {
                 }
                 let mut d = String::new();
                 let mut q2: Option<char> = None;
+                let mut dquoted = false;
                 while i < n {
                     let ch = chars[i];
                     match q2 {
@@ -971,7 +1010,9 @@ pub fn split_heredocs(command: &str) -> (String, Vec<(String, String)>) {
                             i += 1;
                             if ch == '\'' || ch == '"' {
                                 q2 = Some(ch);
+                                dquoted = true;
                             } else if ch == '\\' {
+                                dquoted = true;
                                 if i < n {
                                     d.push(chars[i]);
                                     out.push(chars[i]);
@@ -986,7 +1027,14 @@ pub fn split_heredocs(command: &str) -> (String, Vec<(String, String)>) {
                 if d.is_empty() {
                     continue;
                 }
-                pending.push((d, strip));
+                pending.push((d, strip, dquoted));
+            }
+            '#' if out[line_start..].chars().last().map(|p| p.is_whitespace() || matches!(p, ';' | '|' | '&' | '(')).unwrap_or(true) => {
+                // a word-initial `#` is a comment to the end of the line: a `<<` in it is not a heredoc
+                while i < n && chars[i] != '\n' {
+                    out.push(chars[i]);
+                    i += 1;
+                }
             }
             _ => {
                 out.push(c);
@@ -1005,11 +1053,76 @@ fn arith_depth(line: &str) -> i32 {
 /// Is the process that reads this heredoc a LOCAL shell? `line` is the command line that carries the `<<`: the segment
 /// with the `<<` word reads it, or the next segment when it is piped into one (`cat <<EOF | bash`). `ssh box bash <<EOF`
 /// and `cat <<EOF | ssh box bash` are remote runs, so their bodies are data.
-fn heredoc_read_by_local_shell(line: &str) -> bool {
+fn heredoc_read_by_local_shell(line: &str, ord: usize) -> bool {
     let is_shell = |w: &[String]| command_of(w).map(|(c, _)| matches!(c, "sh" | "bash" | "zsh" | "dash" | "ksh" | "ash" | "source" | ".")).unwrap_or(false);
-    let segs = segments(line);
-    let Some(i) = segs.iter().position(|s| s.iter().any(|w| w.starts_with("<<"))) else { return true };
-    is_shell(&segs[i]) || segs.get(i + 1).map(|s| is_shell(s)).unwrap_or(false)
+    let segs = split_segments(line);
+    // This heredoc's own operator: the `ord`-th word that contains `<<` (`bash 3<<EOF` has the word `3<<EOF`).
+    let mut seen = 0;
+    let mut at = None;
+    'find: for (idx, (words, _)) in segs.iter().enumerate() {
+        for w in words {
+            if w.contains("<<") {
+                if seen == ord {
+                    at = Some(idx);
+                    break 'find;
+                }
+                seen += 1;
+            }
+        }
+    }
+    let Some(mut i) = at else { return true };
+    // Its consumer, then the rest of its pipeline: `cat <<EOF | tee x | bash` feeds the body to bash. `;`, `&&`, `||` and `&`
+    // end the pipeline.
+    loop {
+        if is_shell(&segs[i].0) {
+            return true;
+        }
+        if segs[i].1 == '|' && i + 1 < segs.len() {
+            i += 1;
+        } else {
+            return false;
+        }
+    }
+}
+
+/// The text of every `$(...)` and backtick command substitution in a heredoc body (nested parentheses balanced).
+fn command_substitutions(body: &str) -> Vec<String> {
+    let chars: Vec<char> = body.chars().collect();
+    let mut subs = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '\\' {
+            i += 2;
+            continue;
+        }
+        if chars[i] == '$' && chars.get(i + 1) == Some(&'(') && chars.get(i + 2) != Some(&'(') {
+            let mut depth = 1;
+            let mut j = i + 2;
+            while j < chars.len() && depth > 0 {
+                match chars[j] {
+                    '(' => depth += 1,
+                    ')' => depth -= 1,
+                    _ => {}
+                }
+                j += 1;
+            }
+            let end = if depth == 0 { j - 1 } else { j };
+            subs.push(chars[i + 2..end].iter().collect::<String>());
+            i += 2; // look inside as well: nested substitutions are scanned again by the recursion on the text
+            continue;
+        }
+        if chars[i] == '`' {
+            let mut j = i + 1;
+            while j < chars.len() && chars[j] != '`' {
+                j += 1;
+            }
+            subs.push(chars[i + 1..j.min(chars.len())].iter().collect::<String>());
+            i = j + 1;
+            continue;
+        }
+        i += 1;
+    }
+    subs
 }
 
 fn check_command(command: &str, host: &Host, depth: u8) -> Result<(), Refusal> {
@@ -1052,9 +1165,16 @@ fn check_command(command: &str, host: &Host, depth: u8) -> Result<(), Refusal> {
     }
     // A heredoc body is data, unless a local shell reads it: then it is a script and every line is a command.
     if host.workstation && depth < 4 {
-        for (line, body) in docs {
-            if heredoc_read_by_local_shell(&line) {
-                check_command(&body, host, depth + 1)?;
+        for doc in docs {
+            // An unquoted delimiter means the local shell expands the body BEFORE any consumer sees it, so a `$(cmd)` or
+            // backtick in it runs here whoever reads the body (`ssh box bash <<EOF` included).
+            if !doc.quoted {
+                for sub in command_substitutions(&doc.body) {
+                    check_command(&sub, host, depth + 1)?;
+                }
+            }
+            if heredoc_read_by_local_shell(&doc.line, doc.ord) {
+                check_command(&doc.body, host, depth + 1)?;
             }
         }
     }
@@ -1436,16 +1556,16 @@ mod heredoc_tests {
     fn split_heredocs_removes_bodies_and_keeps_everything_else() {
         let (out, docs) = split_heredocs("cat <<'EOF' > f\nprose\nmore\nEOF\nls");
         assert_eq!(out, "cat <<'EOF' > f\nls");
-        assert_eq!(docs, vec![("cat <<'EOF' > f".to_string(), "prose\nmore\n".to_string())]);
+        assert_eq!((docs[0].line.as_str(), docs[0].body.as_str(), docs[0].ord, docs[0].quoted), ("cat <<'EOF' > f", "prose\nmore\n", 0, true));
         let (out, docs) = split_heredocs("echo \"<<EOF\"\nls");
         assert_eq!(out, "echo \"<<EOF\"\nls");
         assert!(docs.is_empty());
         let (_, docs) = split_heredocs("cat <<-X\n\tbody\n\tX\n");
-        assert_eq!(docs[0].1, "\tbody\n");
+        assert_eq!(docs[0].body, "\tbody\n");
         let h = Host { workstation: true, ..Host::default() };
         assert!(check("Bash", &serde_json::json!({"command": "cat <<-EOF > n\n\tcargo build\n\tEOF"}), &h).is_ok());
         assert!(check("Bash", &serde_json::json!({"command": "bash <<-EOF\n\tcargo build\n\tEOF"}), &h).is_err());
-        assert_eq!(docs[0].1, "\tbody\n");
+        assert_eq!(docs[0].body, "\tbody\n");
     }
 }
 
@@ -1456,6 +1576,7 @@ fn shellish(name_lower: &str) -> bool {
 }
 
 const COMMAND_KEYS: &[&str] = &["command", "cmd", "script", "shell_command", "command_line", "commandLine"];
+const EXPLICIT_COMMAND_KEYS: &[&str] = &["command", "cmd", "shell_command", "command_line", "commandLine"];
 const INPUT_KEYS: &[&str] = &["tool_input", "toolInput", "input", "arguments", "args", "parameters", "params"];
 const TOOL_KEYS: &[&str] = &["tool_name", "toolName", "tool", "name"];
 
@@ -1477,29 +1598,34 @@ fn command_value(v: &Value) -> Option<String> {
     }
 }
 
-/// Find the command in a tool input by known keys: a string or an argv array under `command`, `cmd`, `script`, ...;
-/// a bare string input; a JSON string holding such an object; the same keys nested under `args`, `arguments`, `input`,
-/// `params` (two levels).
-fn find_command(input: &Value, depth: u8) -> Option<String> {
+/// Find the command in a tool input by known keys: a string or an argv array under `command`, `cmd`, `shell_command`,
+/// `command_line`, `commandLine` (explicit command keys, any tool) and, for a SHELL-LIKE tool only, also `script`, a bare
+/// string input, a JSON string holding such an object, and strings under `args`, `arguments`, `input`, `params`: those
+/// are prose for other tools (a Skill's `args`, a Workflow's `script`, an MCP tool's text). Objects are searched
+/// two levels down.
+fn find_command(input: &Value, depth: u8, shell: bool) -> Option<String> {
     match input {
         Value::String(s) => {
+            if !shell {
+                return None;
+            }
             let t = s.trim_start();
             if t.starts_with('{') {
                 if let Ok(v) = serde_json::from_str::<Value>(t) {
-                    return find_command(&v, depth + 1);
+                    return find_command(&v, depth + 1, shell);
                 }
             }
             Some(s.clone())
         }
         Value::Object(m) => {
-            for k in COMMAND_KEYS {
+            for k in if shell { COMMAND_KEYS } else { EXPLICIT_COMMAND_KEYS } {
                 if let Some(c) = m.get(*k).and_then(command_value) {
                     return Some(c);
                 }
             }
             if depth < 3 {
                 for k in INPUT_KEYS {
-                    if let Some(c) = m.get(*k).and_then(|v| find_command(v, depth + 1)) {
+                    if let Some(c) = m.get(*k).and_then(|v| find_command(v, depth + 1, shell)) {
                         return Some(c);
                     }
                 }
@@ -1541,7 +1667,7 @@ pub fn check_payload(v: &Value, host: &Host) -> Result<(), Refusal> {
     let input = INPUT_KEYS.iter().find_map(|k| v.get(*k)).unwrap_or(v);
     check(tool, input, host)?;
     let name = tool.to_ascii_lowercase();
-    let known = find_command(input, 0).is_some()
+    let known = find_command(input, 0, shellish(&name)).is_some()
         || matches!(name.as_str(), "edit" | "write" | "notebookedit" | "apply_patch" | "multiedit")
         || (!name.is_empty() && !shellish(&name));
     if known || !host.workstation {
