@@ -15,10 +15,13 @@
 //!     `owner_floor::check`, and the three must agree: a divergence test that fails if the harness and the live
 //!     classifier ever test different rules.
 //!
-//! CANARY (item 220 review): R-C is inert on a runtime that does not get `TELOS_WORKSTATION=1` (or a hostname listed in
+//! CANARY (item 220 review): R-C used to be inert on a runtime that did not get `TELOS_WORKSTATION=1`. It is now ON by
+//! default on a recognised desktop (`r_c_hosts.tsv`) and stays inert on a host with no display session. This canary pins
+//! the server-like case: unset, no display session, `bun test` is allowed, and a listed hostname turns it on (it was inert
+//! on a runtime that did not get `TELOS_WORKSTATION=1` or a hostname listed in
 //! `TELOS_WORKSTATION_HOSTS`). `~/.claude/settings.json` sets the variable for Claude Code; the codex config, the pi
-//! settings and opencode were checked and set nothing, so those runtimes get no R-C unless the variable is exported to
-//! them. `unset_workstation_flag_is_a_canary` pins both facts so a change of behaviour is a red test, not a surprise.
+//! settings and opencode were checked and set nothing, which is why the default recognition exists: those runtimes now
+//! get R-C when their session is a desktop one. `unset_workstation_flag_is_a_canary` pins the facts.
 //!
 //! `TELOS_HOOK_UNDER_TEST=/path/to/telos-hook` runs the table against another build; `RC_REPORT=1` prints one line per
 //! row (the re-probe receipt) and run with `--nocapture`.
@@ -171,7 +174,7 @@ fn unset_workstation_flag_is_a_canary() {
     let home = fixture();
     // 1. no TELOS_WORKSTATION, no host list: `bun test` goes through. This is the known hole, pinned on purpose.
     let g = via_gate(&home, "bun test", false);
-    assert_eq!(g.code, 0, "R-C was inert without the variable; if this now refuses, update the header note: {}", g.text);
+    assert_eq!(g.code, 0, "a host with no display session must stay allowed when the variable is unset: {}", g.text);
     // 2. the hostname route: TELOS_WORKSTATION_HOSTS naming this machine's /etc/hostname turns R-C on without the flag.
     let host = std::fs::read_to_string("/etc/hostname").unwrap_or_default();
     if host.trim().is_empty() {

@@ -34,7 +34,7 @@ pub enum Enforcement {
 pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-A", Enforcement::Mechanical, "Reporting: every undelivered part of a plan is stated with action, owner and an absolute-clock estimate; a slip is posted with its cause, next action and an absolute time BEFORE the target passes. Outbound reports that mention a slip without all three are refused. KNOWN LIMIT: a `--body-file` written earlier in the SAME shell command does not exist yet when the hook runs, so it is not linted then (it is linted when a later command names it). Reading status from the instruments before reporting is advisory."),
     ("R-B", Enforcement::Advisory, "No idle: a worker idle on an open task is woken, or its stall is named, in the same cycle. ADVISORY: no hook can observe idleness."),
-    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to CT591/CT597/the build box, box-run (runs on the box) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. So is every JavaScript runner (bun, bunx, npm, pnpm, yarn, corepack, node, deno, tsx, ts-node, vitest, jest, tsc, eslint, next, vite, webpack, rollup, esbuild and the other test, build and lint runners in JS_RUNNERS) whatever it is asked to do: test, check, build, lint, dev, `npm run <anything>`, `node file.js`, `bun file.ts`; only --help, -h, --version or -v as the ONLY argument is allowed. A run on the cluster (`ssh host bun test`, box-run, pct exec) stays allowed. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts (a shell script that calls bun), `xargs`/`find -exec` launches, an `env -S` string, and any binary renamed or run through an interpreter other than sh/bash/zsh/dash/ksh/ash -c and eval. tests/r_c_table.tsv lists every spelling that is covered; a spelling that is not in the table is not known to be covered. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except ssh, scp, kill and the closing/inspecting orca subcommands (agent|terminal close, status, list, worktree ps, bot item|work|chats reads, orchestration check|reply and send --type status|reply), so a session can be closed but cannot launch more. MCP sidecars are thin bindings and are never run directly to probe them."),
+    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to CT591/CT597/the build box, box-run (runs on the box) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. So is every JavaScript runner (bun, bunx, npm, pnpm, yarn, corepack, node, deno, tsx, ts-node, vitest, jest, tsc, eslint, next, vite, webpack, rollup, esbuild and the other test, build and lint runners in JS_RUNNERS) whatever it is asked to do: test, check, build, lint, dev, `npm run <anything>`, `node file.js`, `bun file.ts`; only --help, -h, --version or -v as the ONLY argument is allowed. A run on the cluster (`ssh host bun test`, box-run, pct exec) stays allowed. R-C is ON by default on a recognised owner workstation (a desktop session, WAYLAND_DISPLAY or XDG_SESSION_TYPE x11/wayland and not a bare Xvfb DISPLAY, not over ssh, on the owner home layout or inside the Orca desktop app) and OFF on hosts with no display session (build box, containers, VMs, headless orca serve); TELOS_WORKSTATION=1 forces it on, TELOS_WORKSTATION=0 opts out, TELOS_WORKSTATION_HOSTS lists hostnames; every R-C refusal says which one made it active. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts (a shell script that calls bun), `xargs`/`find -exec` launches, an `env -S` string, and any binary renamed or run through an interpreter other than sh/bash/zsh/dash/ksh/ash -c and eval. tests/r_c_table.tsv lists every spelling that is covered; a spelling that is not in the table is not known to be covered. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except ssh, scp, kill and the closing/inspecting orca subcommands (agent|terminal close, status, list, worktree ps, bot item|work|chats reads, orchestration check|reply and send --type status|reply), so a session can be closed but cannot launch more. MCP sidecars are thin bindings and are never run directly to probe them."),
     ("R-D", Enforcement::Advisory, "Decide, do not ask routine questions; escalate only a missing owner-held secret, naming its exact slot. ADVISORY: no hook can judge a question's necessity."),
     ("R-E", Enforcement::Mechanical, "Every new CT or VM is created with CPU and memory limits: `pct|qm create|clone` must carry --cpuunits, --cpulimit and --memory (cgroup v2 default weight is 100; use cpuunits 20 and a cpulimit for build workloads)."),
     ("R-F", Enforcement::Mechanical, "No separate memory stores: memory, session and folder search are iotaDB + telos + webfold search + agentvfs with conduit. Writing an MCP server entry named memory* or memoryfold* into a harness config is refused; creating other stores is ADVISORY."),
@@ -57,11 +57,95 @@ pub fn constraints() -> Vec<Constraint> {
         .collect()
 }
 
+/// The facts the gate has about the machine, with no config file: injected so every recognition signal is a table row.
+#[derive(Clone, Debug, Default)]
+pub struct Signals {
+    /// `TELOS_WORKSTATION` (non-empty): `1` forces R-C on, `0` opts out, anything else is "unset".
+    pub var: Option<String>,
+    /// The hostname is listed in `TELOS_WORKSTATION_HOSTS`.
+    pub host_listed: bool,
+    /// An interactive desktop session: `WAYLAND_DISPLAY` set, or `XDG_SESSION_TYPE` x11 or wayland. A bare `DISPLAY` is NOT
+    /// one: a headless `orca serve` runs under Xvfb (peregrine1, CT117: `DISPLAY=:100` and the owner home layout, no session type).
+    pub display: bool,
+    /// The session came in over ssh (`SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY`): a forwarded `DISPLAY` on a server is
+    /// not a desktop.
+    pub ssh: bool,
+    /// An ancestor process runs from an Orca desktop AppImage mount (`/.mount_orca`): the desktop app's session tree,
+    /// not a headless `orca serve`.
+    pub orca_desktop: bool,
+    /// The owner's home layout: `$HOME/orca/workspaces` is a directory.
+    pub owner_home: bool,
+}
+
+impl Signals {
+    /// Collect the signals. `env` reads a variable (empty counts as unset), `proc_root` is `/proc`, `home` the home
+    /// directory, `hostname` the machine's, `pid` the process whose ancestors are examined.
+    pub fn gather(env: &dyn Fn(&str) -> Option<String>, proc_root: &Path, home: Option<&Path>, hostname: &str, pid: u32) -> Signals {
+        let set = |k: &str| env(k).map(|v| !v.trim().is_empty()).unwrap_or(false);
+        Signals {
+            var: env("TELOS_WORKSTATION").map(|v| v.trim().to_string()),
+            host_listed: env("TELOS_WORKSTATION_HOSTS").map(|l| l.split(',').any(|h| h.trim() == hostname.trim() && !h.trim().is_empty())).unwrap_or(false),
+            display: set("WAYLAND_DISPLAY") || matches!(env("XDG_SESSION_TYPE").as_deref().map(str::trim), Some("x11" | "wayland")),
+            ssh: set("SSH_CONNECTION") || set("SSH_CLIENT") || set("SSH_TTY"),
+            orca_desktop: ancestor_matches(proc_root, pid, |dir| in_orca_mount(dir)),
+            owner_home: home.map(|h| h.join("orca/workspaces").is_dir()).unwrap_or(false),
+        }
+    }
+}
+
+/// Is the process at `dir` (a `/proc/<pid>`) running from an Orca desktop AppImage mount?
+fn in_orca_mount(dir: &Path) -> bool {
+    let exe = std::fs::read_link(dir.join("exe")).map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+    let argv0 = std::fs::read(dir.join("cmdline")).map(|b| String::from_utf8_lossy(b.split(|c| *c == 0).next().unwrap_or(&[])).into_owned()).unwrap_or_default();
+    exe.contains("/.mount_orca") || argv0.contains("/.mount_orca")
+}
+
+/// Does `start` or any ancestor (bounded depth) satisfy `pred`? Reads `status` PPid lines under `proc_root`.
+pub fn ancestor_matches(proc_root: &Path, start: u32, pred: impl Fn(&Path) -> bool) -> bool {
+    let mut pid = start;
+    for _ in 0..64 {
+        if pid <= 1 {
+            return false;
+        }
+        let dir = proc_root.join(pid.to_string());
+        if pred(&dir) {
+            return true;
+        }
+        let ppid = std::fs::read_to_string(dir.join("status")).ok().and_then(|s| s.lines().find_map(|l| l.strip_prefix("PPid:").and_then(|v| v.trim().parse::<u32>().ok())));
+        match ppid {
+            Some(p) => pid = p,
+            None => return false,
+        }
+    }
+    false
+}
+
+/// Is R-C on, and why. The reason is printed with every R-C refusal so an exit 2 is attributable.
+pub fn recognise(s: &Signals) -> (bool, &'static str) {
+    match s.var.as_deref() {
+        Some("1") => return (true, "TELOS_WORKSTATION=1 (forced on)"),
+        Some("0") => return (false, "TELOS_WORKSTATION=0 (opted out)"),
+        _ => {}
+    }
+    if s.host_listed {
+        return (true, "this hostname is listed in TELOS_WORKSTATION_HOSTS");
+    }
+    // The default: a desktop display session that did not come in over ssh, on the owner's home layout or inside the Orca
+    // desktop app's process tree. No display session (the build box, containers, VMs, a headless `orca serve`) is never
+    // a workstation, whatever else is true of it.
+    if s.display && !s.ssh && (s.owner_home || s.orca_desktop) {
+        return (true, "default: desktop session recognised as the owner's workstation");
+    }
+    (false, "not a recognised workstation")
+}
+
 /// What the rules need to know about the machine and the session. Injected so tests are deterministic.
 #[derive(Clone, Debug, Default)]
 pub struct Host {
     /// This machine is the owner's workstation (R-C applies).
     pub workstation: bool,
+    /// Why `workstation` is what it is (printed with every R-C refusal). Empty for an injected host.
+    pub workstation_why: &'static str,
     /// Live local agent sessions, this one included.
     pub local_sessions: usize,
     /// The cap; 0 means "use the default of 1".
@@ -73,7 +157,8 @@ pub struct Host {
 }
 
 impl Host {
-    /// From the environment: `TELOS_WORKSTATION=1` (or the hostname listed in `TELOS_WORKSTATION_HOSTS`),
+    /// From the environment: R-C is on when `TELOS_WORKSTATION=1`, when the hostname is listed in `TELOS_WORKSTATION_HOSTS`,
+    /// or by default on a recognised desktop (see [`recognise`]); `TELOS_WORKSTATION=0` opts out. Also
     /// `TELOS_LOCAL_SESSION_CAP`, and the lead: `TELOS_LEAD_SESSION=1`, or the marker file
     /// `$HOME/.local/state/telos/lead-session` holding the PID of the lead session. The marker only counts while that PID
     /// is alive (a stale marker designates nobody, so the cap refuses nobody), and this process is the lead when that
@@ -81,9 +166,9 @@ impl Host {
     pub fn from_env() -> Host {
         let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
         let hostname = std::fs::read_to_string("/etc/hostname").unwrap_or_default();
-        let listed = env("TELOS_WORKSTATION_HOSTS")
-            .map(|l| l.split(',').any(|h| h.trim() == hostname.trim()))
-            .unwrap_or(false);
+        let home = env("HOME");
+        let signals = Signals::gather(&env, Path::new("/proc"), home.as_deref().map(Path::new), &hostname, std::process::id());
+        let (workstation, workstation_why) = recognise(&signals);
         let proc = Path::new("/proc");
         let marker_pid = env("HOME")
             .and_then(|h| std::fs::read_to_string(Path::new(&h).join(".local/state/telos/lead-session")).ok())
@@ -91,7 +176,8 @@ impl Host {
         let env_lead = env("TELOS_LEAD_SESSION").map(|v| v == "1").unwrap_or(false);
         let is_lead = env_lead || marker_pid.map(|p| has_ancestor(proc, std::process::id(), p)).unwrap_or(false);
         Host {
-            workstation: env("TELOS_WORKSTATION").map(|v| v == "1").unwrap_or(false) || listed,
+            workstation,
+            workstation_why,
             local_sessions: count_sessions_in(proc),
             session_cap: env("TELOS_LOCAL_SESSION_CAP").and_then(|v| v.parse().ok()).unwrap_or(0),
             is_lead,
@@ -649,6 +735,16 @@ fn cap_exempt(command: &str) -> bool {
 
 /// The decision for one tool call. `tool` is the runtime's tool name (any case), `input` its arguments.
 pub fn check(tool: &str, input: &Value, host: &Host) -> Result<(), Refusal> {
+    check_inner(tool, input, host).map_err(|mut r| {
+        // One line says WHY R-C is active, so an exit 2 is attributable (recognised workstation vs the variable).
+        if r.rule == "R-C" && !host.workstation_why.is_empty() {
+            r.message.push_str(&format!(" [R-C is active here: {}; TELOS_WORKSTATION=0 opts out]", host.workstation_why));
+        }
+        r
+    })
+}
+
+fn check_inner(tool: &str, input: &Value, host: &Host) -> Result<(), Refusal> {
     let name = tool.to_ascii_lowercase();
     let is_shell = matches!(name.as_str(), "bash" | "shell" | "exec");
     let is_edit = matches!(name.as_str(), "edit" | "write" | "notebookedit" | "apply_patch" | "multiedit");
@@ -727,7 +823,7 @@ mod tests {
     use serde_json::json;
 
     fn ws() -> Host {
-        Host { workstation: true, local_sessions: 1, session_cap: 0, is_lead: false, lead_marked: false }
+        Host { workstation: true, workstation_why: "", local_sessions: 1, session_cap: 0, is_lead: false, lead_marked: false }
     }
     fn bash(c: &str) -> Value {
         json!({ "command": c })
