@@ -38,7 +38,7 @@ fn every_shape_row_through_the_gate_binary_and_the_pi_seam() {
         let floor = why.strip_prefix("floor:");
         let tagged = match floor {
             Some(x) => text.contains(x),
-            None => text.contains("[owner-floor R-C]") && (why == "-" || text.contains(why)),
+            None => text.contains("[owner-floor R-C]") && (if why == "-" { !text.contains("unrecognised payload shape") } else { text.contains(why) }),
         };
         if code != want || (want == 2 && !tagged) {
             bad.push(format!("gate: want {want} got {code} (tag+note {tagged}) :: {name}   [{}]", text.lines().next().unwrap_or("").chars().take(100).collect::<String>()));

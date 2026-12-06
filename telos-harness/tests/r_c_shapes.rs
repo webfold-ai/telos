@@ -26,7 +26,9 @@ fn every_shape_row_has_the_expected_verdict_in_process() {
         let r = check_payload(&payload, &host);
         let got = if r.is_ok() { 0 } else { 2 };
         let msg = r.err().map(|e| e.message).unwrap_or_default();
-        if got != want || (want == 2 && why != "-" && !why.starts_with("floor:") && !msg.contains(why)) {
+        let note = msg.contains("unrecognised payload shape");
+        let note_wrong = want == 2 && !why.starts_with("floor:") && (why == "-" && note || why != "-" && !msg.contains(why));
+        if got != want || note_wrong {
             bad.push(format!("want {want} got {got} :: {name}   [{}]", msg.chars().take(100).collect::<String>()));
         }
     }

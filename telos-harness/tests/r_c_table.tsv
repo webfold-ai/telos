@@ -660,3 +660,9 @@
 0	box-run env -i claude -p x
 0	pct exec 591 -- env -i claude -p x
 0	pct exec 591 -- cargo build
+2	SSH_CLIENT=1 claude -p hi
+2	SSH_TTY=/dev/pts/1 codex exec x
+2	env -uWAYLAND_DISPLAY claude -p hi
+2	env -uTELOS_WORKSTATION codex exec x
+0	stdbuf -i 4K claude -p x
+0	ionice -c idle claude -p x

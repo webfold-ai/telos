@@ -1,5 +1,5 @@
 # R-C payload shapes (Orca item 220 disposition 3). EXPECTED-EXIT TAB NAME TAB PAYLOAD (one line of JSON) TAB WHY.
-# WHY is a substring the refusal must contain, `-` for none; `floor:X` = the secrets floor (which runs before R-C and does not look
+# WHY is a substring the refusal must contain; `-` means a KNOWN shape: it must refuse WITHOUT the unrecognised-shape note, so the key lists are tested and not hidden by the fallback; `floor:X` = the secrets floor (which runs before R-C and does not look
 # at the workstation flag) already refuses this shape with X in its message, on and off the workstation; R-C must still refuse it in-process. Run with TELOS_WORKSTATION=1 through the real `telos-hook gate`
 # (when the payload has tool_name and tool_input also through `harness check --runtime pi`) and in-process `check_payload`.
 # SOURCE of each shape: the Claude Code and pi rows are the hook payloads those runtimes send; every other row is a shape NAMED in
@@ -69,3 +69,10 @@
 0	notebookedit-tool	{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"/x/a.ipynb","new_source":"bun test"}}	-
 0	non-shell-tool-with-no-command	{"tool_name":"WebFetch","tool_input":{"url":"https://example.org/next","prompt":"serve node"}}	-
 0	mcp-tool-without-a-shell-name	{"tool_name":"mcp__telos__memory_recall","tool_input":{"query":"cargo build bun test"}}	-
+2	run-bash-tool-with-an-unknown-key	{"tool_name":"run_bash","tool_input":{"line":"cargo build"}}	unrecognised payload shape
+0	array-argv-with-an-apostrophe-is-one-argument	{"tool_name":"shell","tool_input":{"command":["git","commit","-m","it's fine; cargo build"]}}	-
+# the tool name is found by every known key (a benign tool under each key must not fall into the unknown-shape scan)
+0	tool-key-toolName-camel-read	{"toolName":"Read","toolInput":{"file_path":"/x/next/serve"}}	-
+0	tool-key-tool-read	{"tool":"Read","input":{"file_path":"/x/next/serve"}}	-
+0	tool-key-name-read	{"name":"Read","input":{"file_path":"/x/next/serve"}}	-
+2	bare-string-input-on-shell	{"tool_name":"shell","tool_input":"cargo build"}	-
