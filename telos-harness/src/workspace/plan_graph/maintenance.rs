@@ -84,41 +84,72 @@ fn due(start: Option<u64>, delay: Option<u64>, now: u64) -> bool {
         .is_some_and(|(s, d)| now.saturating_sub(s) >= d && now >= s)
 }
 fn release(task: &mut Task) {
-    task.work.previous_owner = task.owner.take();
+    if task.owner.is_some() {
+        task.work.previous_owner = task.owner.take();
+    }
     task.work.phase = Phase::Open;
     task.work.heartbeat_ms = None;
     task.work.started_ms = None;
     task.work.claimed_ms = None;
 }
 fn lapse(task: &mut Task, reason: &str, now: u64) {
-    match task.spec.recovery.on_lease_lapse {
-        LeaseAction::Release => release(task),
-        LeaseAction::Fail => {
-            // The owner stays recorded so it may retry explicitly, as after `fail`.
-            task.work.phase = Phase::Failed;
-            task.work.failed_ms = Some(now);
-            task.work.failure = Some(reason.into());
-            task.work.heartbeat_ms = None;
-        }
+    // Only an attempt that started can fail, as with explicit `fail`; a claim
+    // that never started is released whatever the policy says.
+    let fail =
+        task.spec.recovery.on_lease_lapse == LeaseAction::Fail && task.work.phase == Phase::Running;
+    // The lapsed owner is dropped in both cases. Keeping it on a failed task
+    // would leave retry and cancel to an actor that stopped responding.
+    release(task);
+    if fail {
+        task.work.phase = Phase::Failed;
+        task.work.failed_ms = Some(now);
+        task.work.failure = Some(reason.into());
     }
     task.work.sweep_reason = Some(reason.into());
 }
 
-/// Apply at most one due transition to `task`.
-fn advance(task: &mut Task, now: u64) -> bool {
+fn expire(task: &mut Task, reason: &str) {
+    if task.owner.is_some() {
+        task.work.previous_owner = task.owner.take();
+    }
+    task.work.phase = Phase::Expired;
+    task.work.heartbeat_ms = None;
+    task.work.started_ms = None;
+    task.work.claimed_ms = None;
+    task.work.sweep_reason = Some(reason.into());
+}
+
+/// Whether any ancestor of `task` has expired.
+fn ancestor_expired(tasks: &Tasks, task: &Task) -> Result<bool> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut parent = task.parent.as_ref();
+    while let Some(id) = parent {
+        if !seen.insert(id) {
+            return Err(err("cycle in plan ancestry"));
+        }
+        let node = find(tasks, id)?;
+        if node.work.phase == Phase::Expired {
+            return Ok(true);
+        }
+        parent = node.parent.as_ref();
+    }
+    Ok(false)
+}
+
+/// Apply at most one due transition to `task`. A task under an expired
+/// ancestor expires too, so `go` and `next` stop handing out work whose
+/// result can never roll up.
+fn advance(task: &mut Task, now: u64, parent_expired: bool) -> bool {
     if task.completed || task.work.phase.retired() {
         return false;
     }
     let policy = task.spec.recovery.clone();
     if policy.expires_at_ms.is_some_and(|at| now >= at) {
-        if task.owner.is_some() {
-            task.work.previous_owner = task.owner.take();
-        }
-        task.work.phase = Phase::Expired;
-        task.work.heartbeat_ms = None;
-        task.work.started_ms = None;
-        task.work.claimed_ms = None;
-        task.work.sweep_reason = Some("expired".into());
+        expire(task, "expired");
+        return true;
+    }
+    if parent_expired {
+        expire(task, "parent_expired");
         return true;
     }
     let leased = task.owner.is_some() && matches!(task.work.phase, Phase::Open | Phase::Running);
@@ -180,15 +211,20 @@ pub(super) fn sweep(tasks: &mut Tasks, now: u64) -> Result<Vec<Task>> {
         return Ok(Vec::new());
     }
     let mut changed = Vec::new();
+    let mut settled = false;
     for _ in 0..MAX_PASSES {
         let mut pass = Vec::new();
         for (_, task) in tasks.iter() {
+            if task.completed || task.work.phase.retired() {
+                continue;
+            }
             let mut next = task.clone();
-            if advance(&mut next, now) {
+            if advance(&mut next, now, ancestor_expired(tasks, task)?) {
                 pass.push(next);
             }
         }
         if pass.is_empty() {
+            settled = true;
             break;
         }
         for task in &pass {
@@ -196,6 +232,8 @@ pub(super) fn sweep(tasks: &mut Tasks, now: u64) -> Result<Vec<Task>> {
         }
         changed.extend(pass);
     }
+    // A transition that cycles would break idempotency; make that loud in tests.
+    debug_assert!(settled, "plan sweep did not settle in {MAX_PASSES} passes");
     changed.extend(roll_up(tasks, now)?);
     Ok(changed)
 }
@@ -347,13 +385,13 @@ mod tests {
                     ..Default::default()
                 },
             };
-            assert!(!advance(&mut task, 100 + delay - 1));
-            assert!(advance(&mut task, 100 + delay));
+            assert!(!advance(&mut task, 100 + delay - 1, false));
+            assert!(advance(&mut task, 100 + delay, false));
             assert_eq!(task.work.retries, 2);
-            assert!(!advance(&mut task, 100 + delay));
+            assert!(!advance(&mut task, 100 + delay, false));
             task.work.phase = Phase::Failed;
             task.work.failed_ms = Some(200);
-            assert!(!advance(&mut task, 1000));
+            assert!(!advance(&mut task, 1000, false));
         }
     }
 }

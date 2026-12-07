@@ -65,7 +65,7 @@ pub struct WorkState {
     /// When the current claim was taken; the start of `claim_ttl_ms`.
     pub claimed_ms: Option<u64>,
     /// Why the sweeper last changed this task: `heartbeat_lapsed`,
-    /// `claim_expired`, `timeout`, `retry_due` or `expired`. Cleared by the
+    /// `claim_expired`, `timeout`, `retry_due`, `expired` or `parent_expired`. Cleared by the
     /// next claim; the journal frame keeps the history.
     pub sweep_reason: Option<String>,
 }
@@ -351,7 +351,11 @@ pub(super) fn apply(
             }
         }
         Retry { .. } => {
-            require_owner(&task, actor)?;
+            // A failed task whose lapsed owner was released may be retried by
+            // any actor; an owned one only by its owner.
+            if task.owner.is_some() {
+                require_owner(&task, actor)?;
+            }
             check_generation(&task, fence)?;
             if task.work.phase != Phase::Failed {
                 return Err(err("only a failed task may be retried"));
@@ -372,7 +376,9 @@ pub(super) fn apply(
                 .retries
                 .checked_add(1)
                 .ok_or_else(|| err("retry counter exhausted"))?;
-            task.work.previous_owner = task.owner.take();
+            if task.owner.is_some() {
+                task.work.previous_owner = task.owner.take();
+            }
             task.work.phase = Phase::Open;
             task.work.heartbeat_ms = None;
             task.work.claimed_ms = None;
@@ -380,6 +386,9 @@ pub(super) fn apply(
         Cancel { .. } => {
             if task.owner.is_some() {
                 require_owner(&task, actor)?;
+                check_generation(&task, fence)?;
+            } else if task.work.phase == Phase::Failed {
+                // A released failure (a lapse under `fail`) has no claimant left.
                 check_generation(&task, fence)?;
             } else if task.work.generation > 0 {
                 return Err(err("only the claimant may change this task"));

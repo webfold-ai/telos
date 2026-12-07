@@ -192,7 +192,27 @@ fn running_task_fails_on_lapse_by_policy() -> Outcome {
         view.task.work.failure.as_deref() == Some("heartbeat_lapsed"),
         "failure reason missing"
     );
-    ensure!(view.task.owner == Some(actor("alice")), "owner not kept");
+    ensure!(view.task.owner.is_none(), "lapsed owner kept");
+    ensure!(
+        view.task.work.previous_owner == Some(actor("alice")),
+        "previous owner not recorded"
+    );
+    // A claim that never started has no attempt to fail: it is released.
+    f.create(
+        task(
+            "claimed",
+            json!({"heartbeat_interval_ms":10,"on_lease_lapse":"fail"}),
+        ),
+        1030,
+    );
+    f.op("alice", json!({"action":"claim","id":"claimed"}), 1030)
+        .unwrap();
+    let claimed = f.get("claimed", 1060);
+    ensure!(
+        claimed.state == "ready",
+        "claimed task is {}",
+        claimed.state
+    );
     Ok(())
 }
 
@@ -486,7 +506,10 @@ fn lapsed_failure_is_not_stranded() -> Outcome {
         f
     };
     let f = lapsed();
-    ensure!(f.get("t", 1030).state == "failed", "task did not fail on lapse");
+    ensure!(
+        f.get("t", 1030).state == "failed",
+        "task did not fail on lapse"
+    );
     let retried = f.op(
         "bob",
         json!({"action":"retry","id":"t","generation":1}),
@@ -495,7 +518,8 @@ fn lapsed_failure_is_not_stranded() -> Outcome {
     ensure!(retried.is_ok(), "retry by another actor: {retried:?}");
     ensure!(f.get("t", 1031).state == "ready", "retry did not reopen");
     ensure!(
-        f.op("bob", json!({"action":"claim","id":"t"}), 1031).is_ok(),
+        f.op("bob", json!({"action":"claim","id":"t"}), 1031)
+            .is_ok(),
         "retried task not claimable"
     );
 
@@ -507,7 +531,10 @@ fn lapsed_failure_is_not_stranded() -> Outcome {
         1031,
     );
     ensure!(cancelled.is_ok(), "cancel by another actor: {cancelled:?}");
-    ensure!(f.get("t", 1031).state == "cancelled", "cancel did not apply");
+    ensure!(
+        f.get("t", 1031).state == "cancelled",
+        "cancel did not apply"
+    );
 
     let f = lapsed();
     f.get("t", 1030);
@@ -546,7 +573,10 @@ const SCENARIOS: [Scenario; 11] = [
     ),
     ("daemon", daemon_maintenance_applies_expiry),
     ("expired child", expired_child_fails_its_parent),
-    ("expired parent", expired_parent_retires_its_open_descendants),
+    (
+        "expired parent",
+        expired_parent_retires_its_open_descendants,
+    ),
     ("stranded failure", lapsed_failure_is_not_stranded),
 ];
 
