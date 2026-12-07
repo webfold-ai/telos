@@ -3,8 +3,8 @@
 //! **Honest status, 2026-09-21 (TIM-SPEC.md T9): this trait is a documented
 //! contract, not wired into syndesi in this pass.** MCP wire-protocol and
 //! upstream-federation mechanics (stdio JSON-RPC, catalog building) are
-//! already extracted — into `github.com/Ptyktos/conduit`
-//! (`client.rs`/`federation.rs`), landed and wired (`Ptyktos/syndesi#14`,
+//! already extracted — into `webfold-ai/conduit`
+//! (`client.rs`/`federation.rs`), landed and wired (syndesi pull request 14,
 //! merged) well before this task started. `conduit::federation` exposes
 //! concrete types (`Upstream`, `CatalogEntry`) and free functions
 //! (`build_catalog`, `spawn_upstreams`, `call_federated`), not a trait — so

@@ -2,7 +2,7 @@
 
 Generated 2026-11-29 from the resolved dependency graph of the root workspace with
 `cargo deny list -f tsv` (cargo-deny 0.19, run on the build box so private git dependencies resolve). Regenerate it
-whenever the graph changes; the root `Cargo.lock` is not committed, so resolve first.
+whenever the graph changes; resolve from the committed root `Cargo.lock`.
 
 ## Result
 
@@ -14,7 +14,7 @@ whenever the graph changes; the root `Cargo.lock` is not committed, so resolve f
   `r-efi` 5.3.0 and 6.0.0 (`MIT OR Apache-2.0 OR LGPL-2.1-or-later`) and `self_cell` 1.3.0 (`Apache-2.0 OR GPL-2.0-only`).
   No package is copyleft-only.
 - Not part of this graph: the nested `margin/` workspace and `headroom/` (own manifests; resolve and list them
-  separately), and the vendored trees under `vendor/` and `telos-agent/vendor/` (see `vendor/SOURCES.md`).
+  separately). `telos-agent/vendor/agent_loop` is in this graph as the `agent-loop` path dependency.
 
 The telos string adapter in `compat/smartstring` is original Apache-2.0 code that stands in for the upstream smartstring
 crate in the policy graph; no upstream smartstring source is included. Consumers through Git select the adapter at their

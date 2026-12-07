@@ -145,10 +145,10 @@ sed -i '/^\.harness\/$/d' .git/info/exclude
 ## PR and experiment completion (Orca 70)
 
 Operately task: `reconcile-closed-pull-and-GVer9eLuEoa1dSSTz7DRmQ`.
-Tracker adapter: [conduit PR #51](https://github.com/webfold-ai/conduit/pull/51),
-`completion/README.md` contains its binding and measured-artifact contracts.
-Measured test/live-replay results and outstanding installation are recorded in
-[HARNESS-COMPLETION-EVIDENCE.md](HARNESS-COMPLETION-EVIDENCE.md).
+Tracker adapter: [conduit PR #51](https://github.com/webfold-ai/conduit/pull/51) and
+[telos PR #52](https://github.com/webfold-ai/telos/pull/52); `completion/README.md` contains the binding and
+measured-artifact contracts. The measured test and live-replay results are on those two pull requests.
+Production installation of the hook is a separate operations step, not part of this repository.
 
 The existing key is reused: `KEY.log` has an independent `KEY.completion.log`
 sidecar. `harness completion bind --binding binding.json` binds task/PR identity

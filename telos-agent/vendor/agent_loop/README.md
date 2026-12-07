@@ -1,55 +1,44 @@
 # agent-loop
 
-The reusable core of a Rust agent's decision-and-execution loop — extracted
-2026-09-21 from `syndesi`'s real, production agent loop
-(TIM-SPEC.md T9, see `github.com/Webfold/conduit`'s `TIM-SPEC.md`).
+The reusable core of a Rust agent's decision-and-execution loop: the action vocabulary and its
+native executor, turn planning, the policy-gate seam and the tool-dispatch seam a host plugs its own
+enforcement and MCP federation into.
 
-This repo used to hold a different, unrelated experiment: a hand-written
-x86-64 ELF agent loop with no Rust and no `Cargo.toml`. That work is kept,
-unmodified, under `legacy/` — it has zero live dependents and is a completed
-experiment, not a foundation this crate builds on. See `legacy/SUPERSEDED.md`.
+## Provenance
+
+Extracted on 2026-09-21 from the owner's own `syndesi` agent loop (a private project of the same
+organisation and the same author as this repository), per part 4.6, task T9 of `conduit/TIM-SPEC.md`
+in this tree. It is the project's own code under this repository's licence (Apache-2.0, see the root
+`LICENSE`); it is not a third-party vendoring. `telos-agent` depends on it by path
+(`telos-agent/Cargo.toml`), which is why it sits under `telos-agent/vendor/` and is excluded from the
+workspace member list while still being compiled as a path dependency.
+
+The crate used to carry an unrelated earlier experiment under `legacy/` (a hand-written x86-64 ELF
+loop, its emitter and notes, with no live dependents). It was removed from the published tree on
+2026-12-08; the repository history keeps it.
 
 ## What's here
 
-- **`action`** — the `CodeAction` tool vocabulary (`Read`/`Write`/`Edit`/
-  `Glob`/`Grep`/`Bash`/`Think`), `ActionResult`, and `ToolRunner`, the native
-  executor that actually touches the filesystem/shell. Zero coupling to any
-  host's session/TUI state.
-- **`turn`** — `plan_turn`, a genuinely pure scheduling decision function
-  (repair > monitor > queue > quiet), plus the small value types it reads
-  (`RepairDecision`, `MonitorTick`, `AttentionQueue`, `PrimaryAction`).
-- **`gate`** — the `PolicyGate` trait and `dispatch_action`, the exact
-  local-check-then-full-check-then-run sequencing a host's enforcement stack
-  (AIM/ACL/guardrail/Telos in syndesi's case) plugs into.
-- **`tool_loop`** — the `ToolLoopHost` trait and `run_tool_batch`, sequential
-  one-at-a-time dispatch of a model's resolved tool calls, pausing for a
-  permission prompt when one is needed.
-- **`dispatch`** — `McpDispatch`, a documented (not-yet-wired) seam for
-  federated/MCP tool calls, shaped to match
-  `conduit::federation::call_federated`. See the module doc for why this one
-  isn't wired into syndesi yet — MCP federation is already conduit's job.
+- **`action`** — the `CodeAction` tool vocabulary (`Read`/`Write`/`Edit`/`Glob`/`Grep`/`Bash`/`Think`),
+  `ActionResult`, and `ToolRunner`, the native executor that touches the filesystem and shell. No
+  coupling to any host's session or TUI state.
+- **`turn`** — `plan_turn`, a pure scheduling decision function (repair > monitor > queue > quiet),
+  and the value types it reads.
+- **`gate`** — the `PolicyGate` trait and `dispatch_action`: the local-check, full-check, run
+  sequencing a host's enforcement stack plugs into.
+- **`tool_loop`** — the `ToolLoopHost` trait and `run_tool_batch`: sequential dispatch of a model's
+  resolved tool calls, pausing for a permission prompt when one is needed.
+- **`dispatch`** — `McpDispatch`, the documented seam for federated MCP tool calls, shaped to match
+  `conduit::federation` (see the module doc for its wiring status).
+- **`process_deadline`** — the deadline handling a host uses to bound a native tool process.
 
-## Who uses this
+## Local patches recorded against the syndesi original
 
-`syndesi` depends on this crate for its turn-planning and
-tool-dispatch orchestration (its `Gate`/`Guardrail`/Telos stack implements
-`PolicyGate`; its TUI `State` implements `ToolLoopHost` via a small adapter).
-T10 (a `telos`/`conduit`-native host) is the next intended consumer of the
-same two traits.
+1. **Trait futures carry `Send`** (`5f4cdae`, cherry-picked to syndesi `main` as `6c10f48`):
+   `McpDispatch::call` and `PolicyGate::check_full` return `impl Future<…> + Send` instead of using
+   `async fn` in the trait, so the workspace passes `clippy -D warnings` (`async_fn_in_trait`) and
+   callers can require `Send`. Behaviour-preserving.
+2. **`run_tool_batch` no longer panics** (`9d3afc4`): the two `expect(…)` sites are explicit
+   `match … None => return` branches; the single-threaded invariant returns instead of panicking.
 
-## Local patches (Intent)
-
-Intent vendors this crate with a small, listed divergence — kept minimal and
-recorded here for upstreaming (original authorship: Clay Townsend
-<owner>; see `CONTRIBUTORS.md` and `docs/LINEAGE.md`):
-
-1. **Trait futures carry `Send`** (`5f4cdae`, cherry-picked to `main` as
-   `6c10f48`): `McpDispatch::call` and `PolicyGate::check_full` return
-   `impl Future<…> + Send` instead of using `async fn` in the trait, so the
-   workspace passes `clippy -D warnings` (`async_fn_in_trait`) and callers can
-   require `Send`. Behaviour-preserving; upstream candidate.
-2. **`run_tool_batch` no longer panics** (`9d3afc4`, W01): the two `expect(…)`
-   sites became explicit `match … None => return` branches; the single-threaded
-   invariant returns instead of panicking. Upstream candidate.
-
-No other divergence as of the W01 closure.
+No other divergence from the syndesi original is recorded.
