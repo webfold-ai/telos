@@ -382,7 +382,35 @@ fn daemon_maintenance_applies_expiry() -> Outcome {
     Ok(())
 }
 
-const SCENARIOS: [Scenario; 8] = [
+fn expired_child_fails_its_parent() -> Outcome {
+    let f = Fixture::new();
+    f.create(task("parent", json!({})), 1000);
+    f.op(
+        "planner",
+        json!({"action":"decompose","parent":"parent","children":[
+            task("child", json!({"expires_at_ms":2000})),
+            {"id":"after","title":"after","depends_on":["child"]}
+        ]}),
+        1000,
+    )
+    .unwrap();
+    ensure!(
+        f.get("parent", 1999).state == "ready",
+        "parent changed early"
+    );
+    let parent = f.get("parent", 2000);
+    ensure!(parent.state == "failed", "parent is {}", parent.state);
+    ensure!(
+        parent.task.work.permanent_child_failure,
+        "parent failure not marked permanent"
+    );
+    // A dependant of an expired task stays blocked, as after a cancel.
+    let after = f.get("after", 2000);
+    ensure!(after.state == "blocked", "dependant is {}", after.state);
+    Ok(())
+}
+
+const SCENARIOS: [Scenario; 9] = [
     ("retry delay", retry_waits_for_its_delay),
     (
         "heartbeat lapse",
@@ -397,6 +425,7 @@ const SCENARIOS: [Scenario; 8] = [
         crash_before_the_sweep_frame_replays_identically,
     ),
     ("daemon", daemon_maintenance_applies_expiry),
+    ("expired child", expired_child_fails_its_parent),
 ];
 
 #[test]
@@ -432,6 +461,11 @@ fn second_sweep_at_the_same_clock_is_a_no_op() {
 #[test]
 fn crash_between_sweep_and_write_replays_to_the_same_journal() {
     crash_before_the_sweep_frame_replays_identically().unwrap();
+}
+
+#[test]
+fn expired_child_fails_its_parent_and_blocks_its_dependants() {
+    expired_child_fails_its_parent().unwrap();
 }
 
 #[test]

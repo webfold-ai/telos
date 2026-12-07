@@ -235,6 +235,9 @@ pub(super) fn roll_up(tasks: &mut Tasks, now: u64) -> Result<Vec<Task>> {
         if let Some(parent) = child.parent.as_ref().filter(|_| !child.work.superseded) {
             let entry = children.entry(parent.clone()).or_insert((true, false));
             entry.0 &= child.completed;
+            // An expired child can never complete, so its parent fails
+            // instead of waiting forever.
+            entry.1 |= child.work.phase == Phase::Expired;
             entry.1 |= child.work.phase == Phase::Failed
                 && (child.work.permanent_child_failure
                     || child
