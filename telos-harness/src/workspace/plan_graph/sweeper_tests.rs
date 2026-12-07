@@ -410,7 +410,127 @@ fn expired_child_fails_its_parent() -> Outcome {
     Ok(())
 }
 
-const SCENARIOS: [Scenario; 9] = [
+fn expired_parent_retires_its_open_descendants() -> Outcome {
+    let f = Fixture::new();
+    f.create(task("parent", json!({"expires_at_ms":2000})), 1000);
+    f.op(
+        "planner",
+        json!({"action":"decompose","parent":"parent","children":[
+            task("idle", json!({})), task("held", json!({})), task("done", json!({}))
+        ]}),
+        1000,
+    )
+    .unwrap();
+    f.op(
+        "planner",
+        json!({"action":"decompose","parent":"idle","children":[task("grandchild", json!({}))]}),
+        1000,
+    )
+    .unwrap();
+    f.op("alice", json!({"action":"claim","id":"held"}), 1000)
+        .unwrap();
+    f.op("carol", json!({"action":"claim","id":"done"}), 1000)
+        .unwrap();
+    f.op("carol", json!({"action":"complete","id":"done"}), 1000)
+        .unwrap();
+    ensure!(
+        f.get("grandchild", 1999).state == "ready",
+        "grandchild not ready before expiry"
+    );
+    let go = f.op("bob", json!({"action":"go"}), 2000).unwrap();
+    ensure!(
+        go.is_empty(),
+        "go handed out {:?} under an expired parent",
+        go.first().map(|t| &t.task.spec.id)
+    );
+    for id in ["idle", "held", "grandchild"] {
+        let view = f.get(id, 2000);
+        ensure!(view.state == "expired", "{id} is {}", view.state);
+        ensure!(view.task.owner.is_none(), "{id} kept its claim");
+        ensure!(
+            view.task.work.sweep_reason.as_deref() == Some("parent_expired"),
+            "{id} reason {:?}",
+            view.task.work.sweep_reason
+        );
+    }
+    ensure!(
+        f.get("done", 2000).state == "completed",
+        "a completed child was retired"
+    );
+    ensure!(
+        f.op("bob", json!({"action":"next","claim":true}), 2001)
+            .unwrap()
+            .is_empty(),
+        "next hands out a retired child"
+    );
+    Ok(())
+}
+
+/// `on_lease_lapse: fail` with no `max_retries` and no expiry: the lapsed
+/// owner is gone, so someone else must be able to retry, cancel or cascade.
+fn lapsed_failure_is_not_stranded() -> Outcome {
+    let lapsed = || {
+        let f = Fixture::new();
+        f.create(
+            task(
+                "t",
+                json!({"heartbeat_interval_ms":10,"on_lease_lapse":"fail"}),
+            ),
+            1000,
+        );
+        f.create(
+            json!({"id":"after","title":"after","depends_on":["t"]}),
+            1000,
+        );
+        f.op("alice", json!({"action":"go"}), 1000).unwrap();
+        f
+    };
+    let f = lapsed();
+    ensure!(f.get("t", 1030).state == "failed", "task did not fail on lapse");
+    let retried = f.op(
+        "bob",
+        json!({"action":"retry","id":"t","generation":1}),
+        1031,
+    );
+    ensure!(retried.is_ok(), "retry by another actor: {retried:?}");
+    ensure!(f.get("t", 1031).state == "ready", "retry did not reopen");
+    ensure!(
+        f.op("bob", json!({"action":"claim","id":"t"}), 1031).is_ok(),
+        "retried task not claimable"
+    );
+
+    let f = lapsed();
+    f.get("t", 1030);
+    let cancelled = f.op(
+        "bob",
+        json!({"action":"cancel","id":"t","generation":1}),
+        1031,
+    );
+    ensure!(cancelled.is_ok(), "cancel by another actor: {cancelled:?}");
+    ensure!(f.get("t", 1031).state == "cancelled", "cancel did not apply");
+
+    let f = lapsed();
+    f.get("t", 1030);
+    let cascade = f.coordinator.run_plan_at(
+        Some((
+            &actor("editor"),
+            serde_json::from_value(json!({"action":"cancel_cascade","id":"t"})).unwrap(),
+        )),
+        PlanAuthority::Editor,
+        false,
+        1031,
+    );
+    ensure!(cascade.is_ok(), "cascade: {:?}", cascade.err());
+    for id in ["t", "after"] {
+        ensure!(
+            f.get(id, 1031).state == "cancelled",
+            "{id} not cancelled by cascade"
+        );
+    }
+    Ok(())
+}
+
+const SCENARIOS: [Scenario; 11] = [
     ("retry delay", retry_waits_for_its_delay),
     (
         "heartbeat lapse",
@@ -426,7 +546,19 @@ const SCENARIOS: [Scenario; 9] = [
     ),
     ("daemon", daemon_maintenance_applies_expiry),
     ("expired child", expired_child_fails_its_parent),
+    ("expired parent", expired_parent_retires_its_open_descendants),
+    ("stranded failure", lapsed_failure_is_not_stranded),
 ];
+
+#[test]
+fn expired_parent_retires_its_open_descendants_so_go_skips_them() {
+    expired_parent_retires_its_open_descendants().unwrap();
+}
+
+#[test]
+fn lapsed_failure_without_retry_budget_stays_retryable_cancellable_and_cascadable() {
+    lapsed_failure_is_not_stranded().unwrap();
+}
 
 #[test]
 fn failed_task_with_retry_delay_becomes_ready_only_when_due() {
