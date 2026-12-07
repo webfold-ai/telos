@@ -351,8 +351,17 @@ pub(super) fn apply(
             }
         }
         Retry { .. } => {
-            require_owner(&task, actor)?;
-            check_generation(&task, fence)?;
+            if task.owner.is_some() {
+                require_owner(&task, actor)?;
+                check_generation(&task, fence)?;
+            } else if task.work.generation > 0 {
+                // A lapsed lease left no owner to ask, so the claim generation
+                // is the only fence left.
+                if fence.is_none() {
+                    return Err(err("only the claimant may change this task"));
+                }
+                check_generation(&task, fence)?;
+            }
             if task.work.phase != Phase::Failed {
                 return Err(err("only a failed task may be retried"));
             }
@@ -372,7 +381,7 @@ pub(super) fn apply(
                 .retries
                 .checked_add(1)
                 .ok_or_else(|| err("retry counter exhausted"))?;
-            task.work.previous_owner = task.owner.take();
+            task.work.previous_owner = task.owner.take().or(task.work.previous_owner);
             task.work.phase = Phase::Open;
             task.work.heartbeat_ms = None;
             task.work.claimed_ms = None;
@@ -382,7 +391,12 @@ pub(super) fn apply(
                 require_owner(&task, actor)?;
                 check_generation(&task, fence)?;
             } else if task.work.generation > 0 {
-                return Err(err("only the claimant may change this task"));
+                // A lapsed lease left no owner to ask, so the claim generation
+                // is the only fence left.
+                if fence.is_none() {
+                    return Err(err("only the claimant may change this task"));
+                }
+                check_generation(&task, fence)?;
             }
             if task.completed {
                 return Err(err("task is complete"));

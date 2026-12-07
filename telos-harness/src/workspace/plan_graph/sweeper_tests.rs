@@ -192,7 +192,11 @@ fn running_task_fails_on_lapse_by_policy() -> Outcome {
         view.task.work.failure.as_deref() == Some("heartbeat_lapsed"),
         "failure reason missing"
     );
-    ensure!(view.task.owner == Some(actor("alice")), "owner not kept");
+    ensure!(view.task.owner.is_none(), "lapsed owner kept the task");
+    ensure!(
+        view.task.work.previous_owner == Some(actor("alice")),
+        "lapsed owner not recorded"
+    );
     Ok(())
 }
 
