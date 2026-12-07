@@ -299,3 +299,27 @@ fn lost_selection_response_replays_after_restart_without_assigning_more_work() {
         "three"
     );
 }
+
+#[test]
+fn sweep_action_expires_due_work_through_the_adapter_clock() {
+    let d = tempfile::tempdir().unwrap();
+    let run = |actor, cmd| call(d.path(), "tenant", actor, cmd);
+    let past = json!({"id":"stale","title":"stale","recovery":{"expires_at_ms":1}});
+    assert_eq!(
+        run("admin", json!({"action":"create","task":past}))["ok"],
+        true
+    );
+    let swept = run("admin", json!({"action":"sweep"}));
+    assert_eq!(swept["result"][0]["task"]["spec"]["id"], "stale", "{swept}");
+    assert_eq!(swept["result"][0]["state"], "expired");
+    assert_eq!(
+        swept["result"][0]["task"]["work"]["sweep_reason"],
+        "expired"
+    );
+    assert_eq!(run("admin", json!({"action":"sweep"}))["result"], json!([]));
+    // The JSON adapter supplies the clock; a caller cannot pass one.
+    assert_eq!(
+        run("admin", json!({"action":"sweep","now_ms":9}))["ok"],
+        false
+    );
+}

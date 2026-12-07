@@ -1,4 +1,18 @@
-//! Time-based transitions for one locked plan graph.
+//! Time-based transitions for one locked plan graph: the sweeper.
+//!
+//! The sweep runs inside the coordinator's writer lock after the journal has
+//! been replayed and before the caller's operation is decided, so every read
+//! and write sees due transitions applied. Its result is one journal frame.
+//! Given the replayed graph and `now` it is deterministic, and a second sweep
+//! at the same `now` changes nothing: each pass applies at most one transition
+//! per task and passes repeat until none is due.
+//!
+//! The behaviour follows Agent-Field/PlanDB `src/db/sweeper.rs` at `ccc37155`
+//! (Apache-2.0): reclaim after three missed heartbeats, `timeout` failure,
+//! delayed retry with fixed, linear or exponential backoff, and composite
+//! roll-up. It is reimplemented here; no PlanDB code is copied. Claimed (not
+//! only running) leases, the fail-on-lapse policy, claim TTLs, task expiry and
+//! the recorded reasons are Telos additions with no PlanDB counterpart.
 use super::lifecycle::Phase;
 use super::{err, find, Change, Coordinator, Result, Task, Tasks};
 use serde::{Deserialize, Serialize};
@@ -14,20 +28,41 @@ pub enum Backoff {
     Exponential,
 }
 
+/// What the sweeper does to a claimed or running task whose lease lapsed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LeaseAction {
+    /// Release the claim so another actor can take the task.
+    #[default]
+    Release,
+    /// Fail the attempt; `max_retries` and `retry_delay_ms` then apply.
+    Fail,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct RecoveryPolicy {
+    /// The lease is three intervals since the last heartbeat or claim.
     pub heartbeat_interval_ms: Option<u64>,
     pub timeout_ms: Option<u64>,
     /// None retains the existing explicit-retry behavior.
     pub max_retries: Option<u32>,
     pub retry_delay_ms: u64,
     pub retry_backoff: Backoff,
+    /// Applied when the heartbeat lease or the claim TTL lapses.
+    pub on_lease_lapse: LeaseAction,
+    /// A claim older than this lapses even while heartbeats continue.
+    pub claim_ttl_ms: Option<u64>,
+    /// Absolute Unix milliseconds after which an unfinished task expires.
+    pub expires_at_ms: Option<u64>,
 }
 
 impl RecoveryPolicy {
     pub(super) fn validate(&self) -> Result<()> {
-        if self.heartbeat_interval_ms == Some(0) || self.timeout_ms == Some(0) {
+        if self.heartbeat_interval_ms == Some(0)
+            || self.timeout_ms == Some(0)
+            || self.claim_ttl_ms == Some(0)
+        {
             return Err(err("recovery intervals must be positive"));
         }
         Ok(())
@@ -53,30 +88,58 @@ fn release(task: &mut Task) {
     task.work.phase = Phase::Open;
     task.work.heartbeat_ms = None;
     task.work.started_ms = None;
+    task.work.claimed_ms = None;
 }
-fn advance(task: &mut Task, now: u64) -> bool {
-    if task.completed {
-        return false;
-    }
-    if task.work.phase == Phase::Running {
-        let heartbeat = task
-            .spec
-            .recovery
-            .heartbeat_interval_ms
-            .map(|n| n.saturating_mul(3));
-        if due(task.work.heartbeat_ms, heartbeat, now) {
-            release(task);
-            return true;
-        }
-        if due(task.work.started_ms, task.spec.recovery.timeout_ms, now) {
+fn lapse(task: &mut Task, reason: &str, now: u64) {
+    match task.spec.recovery.on_lease_lapse {
+        LeaseAction::Release => release(task),
+        LeaseAction::Fail => {
+            // The owner stays recorded so it may retry explicitly, as after `fail`.
             task.work.phase = Phase::Failed;
             task.work.failed_ms = Some(now);
-            task.work.failure = Some("timeout".into());
-            // Journal the timeout before any automatic retry.
+            task.work.failure = Some(reason.into());
+            task.work.heartbeat_ms = None;
+        }
+    }
+    task.work.sweep_reason = Some(reason.into());
+}
+
+/// Apply at most one due transition to `task`.
+fn advance(task: &mut Task, now: u64) -> bool {
+    if task.completed || task.work.phase.retired() {
+        return false;
+    }
+    let policy = task.spec.recovery.clone();
+    if policy.expires_at_ms.is_some_and(|at| now >= at) {
+        if task.owner.is_some() {
+            task.work.previous_owner = task.owner.take();
+        }
+        task.work.phase = Phase::Expired;
+        task.work.heartbeat_ms = None;
+        task.work.started_ms = None;
+        task.work.claimed_ms = None;
+        task.work.sweep_reason = Some("expired".into());
+        return true;
+    }
+    let leased = task.owner.is_some() && matches!(task.work.phase, Phase::Open | Phase::Running);
+    if leased {
+        let lease = policy.heartbeat_interval_ms.map(|n| n.saturating_mul(3));
+        if due(task.work.heartbeat_ms, lease, now) {
+            lapse(task, "heartbeat_lapsed", now);
+            return true;
+        }
+        if due(task.work.claimed_ms, policy.claim_ttl_ms, now) {
+            lapse(task, "claim_expired", now);
             return true;
         }
     }
-    let policy = &task.spec.recovery;
+    if task.work.phase == Phase::Running && due(task.work.started_ms, policy.timeout_ms, now) {
+        task.work.phase = Phase::Failed;
+        task.work.failed_ms = Some(now);
+        task.work.failure = Some("timeout".into());
+        task.work.sweep_reason = Some("timeout".into());
+        return true;
+    }
     if task.work.phase == Phase::Failed
         && !task.work.permanent_child_failure
         && policy
@@ -92,24 +155,46 @@ fn advance(task: &mut Task, now: u64) -> bool {
         task.work.failed_ms = None;
         task.work.failure = None;
         release(task);
+        task.work.sweep_reason = Some("retry_due".into());
         return true;
     }
     false
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Negative control: tests switch the sweeper off to show they need it.
+    pub(super) static SWEEP_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Every task moves through at most expiry, or lapse/timeout then retry; the
+/// bound only guards a future transition that could cycle.
+const MAX_PASSES: usize = 8;
+
+/// Apply every transition due at `now`, to a fixpoint. The returned tasks are
+/// the successive states in order; a task may appear once per pass, so the
+/// journal frame records, for example, a timeout before the retry it allows.
 pub(super) fn sweep(tasks: &mut Tasks, now: u64) -> Result<Vec<Task>> {
-    let mut changed = Vec::new();
-    for (_, task) in tasks.iter() {
-        if task.completed || !matches!(task.work.phase, Phase::Running | Phase::Failed) {
-            continue;
-        }
-        let mut next = task.clone();
-        if advance(&mut next, now) {
-            changed.push(next);
-        }
+    #[cfg(test)]
+    if SWEEP_OFF.with(std::cell::Cell::get) {
+        return Ok(Vec::new());
     }
-    for task in &changed {
-        tasks.insert(task.spec.id.clone(), task.clone());
+    let mut changed = Vec::new();
+    for _ in 0..MAX_PASSES {
+        let mut pass = Vec::new();
+        for (_, task) in tasks.iter() {
+            let mut next = task.clone();
+            if advance(&mut next, now) {
+                pass.push(next);
+            }
+        }
+        if pass.is_empty() {
+            break;
+        }
+        for task in &pass {
+            tasks.insert(task.spec.id.clone(), task.clone());
+        }
+        changed.extend(pass);
     }
     changed.extend(roll_up(tasks, now)?);
     Ok(changed)
@@ -150,6 +235,9 @@ pub(super) fn roll_up(tasks: &mut Tasks, now: u64) -> Result<Vec<Task>> {
         if let Some(parent) = child.parent.as_ref().filter(|_| !child.work.superseded) {
             let entry = children.entry(parent.clone()).or_insert((true, false));
             entry.0 &= child.completed;
+            // An expired child can never complete, so its parent fails
+            // instead of waiting forever.
+            entry.1 |= child.work.phase == Phase::Expired;
             entry.1 |= child.work.phase == Phase::Failed
                 && (child.work.permanent_child_failure
                     || child

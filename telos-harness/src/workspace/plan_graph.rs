@@ -183,6 +183,11 @@ pub enum PlanCommand {
     Get {
         id: String,
     },
+    /// Apply every retry delay, lease lapse and expiry due now, under the
+    /// writer lock, and return the tasks it changed. Every other operation
+    /// runs the same sweep first; this one only reports it. The adapter
+    /// supplies the clock; the request carries none.
+    Sweep {},
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -295,6 +300,10 @@ impl Selection {
     }
 }
 
+/// Journal schema written by this binary. Schema 8 adds the expired phase,
+/// claim time, sweep reason and lease policy; earlier binaries refuse it.
+pub(super) const SCHEMA: u32 = 8;
+
 #[derive(Serialize, Deserialize)]
 struct Change {
     schema: u32,
@@ -320,8 +329,10 @@ pub use edits::{Approval, Dependency, DependencyKind, PlanAuthority, TaskPatch};
 mod lifecycle;
 mod maintenance;
 mod operators;
+#[cfg(test)]
+mod sweeper_tests;
 pub use lifecycle::{ReadyFilter, WorkState};
-pub use maintenance::{Backoff, RecoveryPolicy};
+pub use maintenance::{Backoff, LeaseAction, RecoveryPolicy};
 pub use operators::{ArtifactFile, Completion};
 
 type Tasks = Table<String, Task>;
@@ -489,6 +500,17 @@ impl Coordinator {
         authority: PlanAuthority,
         report_files: bool,
     ) -> Result<(PlanGoView, Option<MutationEffect>)> {
+        self.run_plan_at(request, authority, report_files, lifecycle::now_ms()?)
+    }
+
+    /// One locked replay, sweep, decision and append at the clock `now`.
+    fn run_plan_at(
+        &self,
+        request: Option<(&Actor, PlanCommand)>,
+        authority: PlanAuthority,
+        report_files: bool,
+        now: u64,
+    ) -> Result<(PlanGoView, Option<MutationEffect>)> {
         let (_lock, mut log) = self.open_scoped_log("plan-graph-v1.log")?;
         let mut tasks = Tasks::new();
         let mut selection = request
@@ -529,8 +551,13 @@ impl Coordinator {
                 }
             }
         }
-        let now = lifecycle::now_ms()?;
         let due = maintenance::sweep(&mut tasks, now)?;
+        let mut swept = Vec::new();
+        for task in &due {
+            if !swept.contains(&task.spec.id) {
+                swept.push(task.spec.id.clone());
+            }
+        }
         if !due.is_empty() {
             self.append_plan(&mut log, due, None, Default::default())?;
         }
@@ -562,6 +589,13 @@ impl Coordinator {
                     selection_view(&tasks, vec![view(&tasks, &id)?], false),
                     None,
                 ))
+            }
+            PlanCommand::Sweep {} => {
+                let changed = swept
+                    .iter()
+                    .map(|id| view(&tasks, id))
+                    .collect::<Result<Vec<_>>>()?;
+                return Ok((selection_view(&tasks, changed, false), None));
             }
             PlanCommand::ImportTemplate { prefix, template } => {
                 let (ids, tasks, imported) =
@@ -622,7 +656,7 @@ impl Coordinator {
         Ok((selection_view(&tasks, result, report_files), effect))
     }
     fn apply_plan_frame(&self, tasks: &mut Tasks, change: &mut Change) -> Result<()> {
-        if !(1..=7).contains(&change.schema) || change.scope != self.scope {
+        if !(1..=SCHEMA).contains(&change.schema) || change.scope != self.scope {
             return Err(err("plan scope or schema mismatch"));
         }
         for mut t in change.tasks.drain(..) {
@@ -653,7 +687,7 @@ impl Coordinator {
         context: context::ContextDelta,
     ) -> Result<()> {
         let record = Change {
-            schema: 7,
+            schema: SCHEMA,
             scope: self.scope.clone(),
             tasks: changes,
             selection,

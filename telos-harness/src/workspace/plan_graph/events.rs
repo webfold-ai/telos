@@ -80,7 +80,7 @@ impl Coordinator {
                 break;
             };
             let row: Change = wirefold::serde_bridge::from_msgpack(&frame.payload).map_err(err)?;
-            if row.scope != self.scope || !(1..=7).contains(&row.schema) {
+            if row.scope != self.scope || !(1..=super::SCHEMA).contains(&row.schema) {
                 return Err(err("plan scope or schema mismatch"));
             }
             let cursor = format!("{scope_key}:{}", frame.offset);

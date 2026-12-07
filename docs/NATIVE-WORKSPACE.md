@@ -266,4 +266,27 @@ The shared graph also supports an agent work loop. The managed Peregrine service
 - The owner can start, heartbeat, update progress (0–100 and an optional note), or pause an active task. Pause preserves the handoff and releases the claim. A running task can fail with a reason. Its owner can explicitly retry it to release it for another assignment. Cancellation is terminal. An already owned task requires its owner to cancel it.
 - `complete_next` completes the owned task, evaluates newly satisfied dependencies and starts at most one matching successor in a single journal frame. Replaying completion returns the original successor without acquiring more tasks.
 
-Existing schema 1 records reopen with their original owners, dependencies and creation order. Lifecycle writes use schema 2. Earlier binaries refuse a newer journal. The comparison at Agent-Field/PlanDB revision `ccc37155` uses priority and creation order for selection, releases ownership on pause, and issues separate claim and start operations for go. Telos checks inherited blockers and ownership inside the locked mutation. This graph supports explicit retries. PlanDB also has a background sweeper for retry delays, heartbeats and expirations.
+Existing schema 1 records reopen with their original owners, dependencies and creation order. Current writes use schema 8. Earlier binaries refuse a newer journal. The comparison at Agent-Field/PlanDB revision `ccc37155` uses priority and creation order for selection, releases ownership on pause, and issues separate claim and start operations for go. Telos checks inherited blockers and ownership inside the locked mutation. Telos reimplements PlanDB’s sweeper behaviour (`src/db/sweeper.rs`, Apache-2.0). No PlanDB code is copied.
+
+### Sweeper: retry delays, leases and expiry
+
+Each task's `recovery` policy controls time-based transitions. A sweep applies every transition due at the current time. It runs inside the same writer lock and journal as every other operation. The coordinator replays the journal, sweeps, and only then decides the caller's operation, so no read or write sees overdue state. The changes a sweep makes are appended as one journal frame before the operation's own frame.
+
+| Policy field | What the sweep does when it is due | Recorded `work.sweep_reason` |
+| --- | --- | --- |
+| `max_retries`, `retry_delay_ms`, `retry_backoff` (`fixed`, `linear`, `exponential`) | A failed task with retries left becomes ready once the delay since failure has passed, and its retry count goes up by one. `max_retries` absent keeps explicit `retry` only. | `retry_due` |
+| `heartbeat_interval_ms` | A claimed or running task whose last heartbeat (or claim) is three intervals old has lapsed. | `heartbeat_lapsed` |
+| `claim_ttl_ms` | A claim older than the TTL lapses even if heartbeats continue. | `claim_expired` |
+| `on_lease_lapse` (`release`, default, or `fail`) | `release` frees the task for another actor and records `previous_owner`. `fail` fails the attempt with the reason as `failure`, keeps the owner, and lets the retry policy apply. Without `max_retries` the task stays failed until that owner retries it. | as above |
+| `timeout_ms` | A running task is failed with `timeout`. | `timeout` |
+| `expires_at_ms` (absolute Unix ms) | An unfinished task, including a failed one waiting to retry, enters the terminal `expired` state. Any claim is dropped. | `expired` |
+
+Expired tasks are collected but never deleted. The journal is append-only, and dependants, parents and replayed request IDs still refer to them. An expired task has no owner. It is excluded from `ready`, `next`, `go` and file-conflict reports, cannot be claimed or cancelled, and counts as retired in graph projections, like a cancelled task. Its parent can never complete, so roll-up fails the parent as a permanent child failure. Its dependants stay blocked, as after a cancel; `cancel_cascade` retires them. Bounded log compaction is still listed above as not done.
+
+A sweep makes at most one transition per task per pass and repeats passes until no transition is due. For example, a timeout and the zero-delay retry it allows land in the same frame, in that order. Given the replayed graph and the time, the result is deterministic, and a second sweep at the same time writes nothing. If a process crashes while appending the sweep frame, the torn tail is dropped on the next open. Replay then sweeps again at that time and appends the same frame.
+
+Upgrading to schema 8 changes one existing behaviour. Claims always recorded a heartbeat time, so a claimed but unstarted task with `heartbeat_interval_ms` that has not heartbeated within three intervals is released on the first sweep after the upgrade. Earlier sweeps only checked running tasks.
+
+Callers can sweep explicitly with `{"action":"sweep"}`, which returns the tasks it changed (or `[]`). The adapter supplies the clock, so a request cannot carry one. Every other operation runs the same sweep first. Graphs with no connected callers are advanced by `Coordinator::maintain_plan_graphs(root)`, which visits each scope under its writer lock. The managed Peregrine service calls it every 250 ms (`start_plan_maintenance` in `peregrine-agent-api`). The standalone `telos-workspace` CLI has no loop of its own: an operator who keeps a directory without that service schedules the sweep action.
+
+The comparison with PlanDB `ccc37155`: PlanDB's background sweeper runs every 10 s. It reclaims running tasks after three missed heartbeats, fails timed-out tasks, retries with the same three backoffs, and rolls up composites. Telos keeps those rules. It also adds claimed-task leases, the fail-on-lapse policy, claim TTLs, task expiry and the recorded reasons, none of which PlanDB has.

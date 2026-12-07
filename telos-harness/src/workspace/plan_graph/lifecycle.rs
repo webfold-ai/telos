@@ -15,6 +15,8 @@ pub enum Phase {
     Running,
     Failed,
     Cancelled,
+    /// Terminal: the task's `expires_at_ms` passed before it completed.
+    Expired,
 }
 impl Phase {
     pub(super) fn name(self) -> Option<&'static str> {
@@ -23,7 +25,12 @@ impl Phase {
             Self::Running => Some("running"),
             Self::Failed => Some("failed"),
             Self::Cancelled => Some("cancelled"),
+            Self::Expired => Some("expired"),
         }
+    }
+    /// Cancelled and expired tasks never run again.
+    pub(super) fn retired(self) -> bool {
+        matches!(self, Self::Cancelled | Self::Expired)
     }
 }
 
@@ -55,6 +62,12 @@ pub struct WorkState {
     pub retries: u32,
     pub previous_owner: Option<Actor>,
     pub successor: Option<String>,
+    /// When the current claim was taken; the start of `claim_ttl_ms`.
+    pub claimed_ms: Option<u64>,
+    /// Why the sweeper last changed this task: `heartbeat_lapsed`,
+    /// `claim_expired`, `timeout`, `retry_due` or `expired`. Cleared by the
+    /// next claim; the journal frame keeps the history.
+    pub sweep_reason: Option<String>,
 }
 
 type Changes = (Vec<String>, Vec<Task>);
@@ -97,6 +110,8 @@ fn assign(task: &mut Task, actor: &Actor, start: bool, now: u64) -> Result<()> {
     task.owner = Some(actor.clone());
     task.work.phase = if start { Phase::Running } else { Phase::Open };
     task.work.heartbeat_ms = Some(now);
+    task.work.claimed_ms = Some(now);
+    task.work.sweep_reason = None;
     Ok(())
 }
 
@@ -319,6 +334,7 @@ pub(super) fn apply(
                     task.work.previous_owner = task.owner.take();
                     task.work.phase = Phase::Open;
                     task.work.heartbeat_ms = None;
+                    task.work.claimed_ms = None;
                 }
                 Fail { reason, .. } => {
                     if task.work.phase != Phase::Running {
@@ -359,6 +375,7 @@ pub(super) fn apply(
             task.work.previous_owner = task.owner.take();
             task.work.phase = Phase::Open;
             task.work.heartbeat_ms = None;
+            task.work.claimed_ms = None;
         }
         Cancel { .. } => {
             if task.owner.is_some() {
@@ -372,6 +389,9 @@ pub(super) fn apply(
             }
             if task.work.phase == Phase::Cancelled {
                 return Ok((vec![id], vec![]));
+            }
+            if task.work.phase == Phase::Expired {
+                return Err(err("task has expired"));
             }
             task.work.phase = Phase::Cancelled;
         }
