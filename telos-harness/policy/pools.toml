@@ -1,0 +1,77 @@
+# The model-pool policy for the R-M owner floor (telos-harness/src/owner_floor.rs).
+#
+# THIS FILE IS THE ONLY WAY TO CHANGE A POOL'S STATE. It is compiled into telos-hook
+# (include_str!), so a change lands the way code lands: a commit, a review, a rebuild of
+# the hook from main. There is no environment variable, no flag and no runtime override,
+# because an override an agent can set is not a floor.
+#
+# Format (a tiny TOML subset; the hook is std-only and must not grow a parser dependency):
+#   [[pool]]   name = "<provider>"      state = "banned" | "exhausted" | "allowed"
+#              until = "<RFC3339>"      only for state = "exhausted"; absent means forever
+#   [[model]]  id = "<provider/model>"  state = "allowed"
+#
+# Resolution for a model operand `<provider>/<model>`:
+#   1. a provider named in BANNED_POOLS in the Rust source (kimi-coding, kimi, moonshotai)
+#      is refused absolutely: this file cannot un-ban it;
+#   2. an exact `[[model]]` id with state = "allowed" is allowed;
+#   3. a `[[pool]]` with state = "exhausted" is refused while `until` is in the future,
+#      and allowed once it has passed (the expiry is real; the state is not permanent);
+#   4. anything not named here is allowed. The floor refuses what the owner refused; it
+#      does not invent refusals for pools nobody has ruled on.
+#
+# version 1, written 2026-12-08 with the owner's pool states of that date.
+
+version = 1
+
+# --- banned absolutely (also hard-coded in BANNED_POOLS; listed here so the file reads whole) ---
+
+[[pool]]
+name = "kimi-coding"
+state = "banned"
+
+[[pool]]
+name = "kimi"
+state = "banned"
+
+[[pool]]
+name = "moonshotai"
+state = "banned"
+
+# --- exhausted until a stated time ---
+
+[[pool]]
+name = "openai-codex"
+state = "exhausted"
+until = "2026-12-11T13:00:00Z"
+
+[[pool]]
+name = "anthropic"
+state = "exhausted"
+until = "2026-12-11T13:00:00Z"
+
+[[pool]]
+name = "opencode-go"
+state = "exhausted"
+until = "2026-12-26T00:00:00Z"
+
+# --- allowed, by exact model id ---
+
+[[model]]
+id = "minimax/MiniMax-M4"
+state = "allowed"
+
+[[model]]
+id = "minimax/MiniMax-M3"
+state = "allowed"
+
+[[model]]
+id = "zai/glm-5.4"
+state = "allowed"
+
+[[model]]
+id = "zai/glm-5.3"
+state = "allowed"
+
+[[model]]
+id = "zai/glm-5.3-flash"
+state = "allowed"
