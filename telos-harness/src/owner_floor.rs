@@ -16,6 +16,11 @@
 //! * R-D decide             advisory
 //! * R-E CT/VM limits       mechanical: `pct|qm create|clone` without --cpuunits, --cpulimit and --memory
 //! * R-F no memory stores   mechanical for writing an MCP server entry named memory*; the rest is advisory
+//! * R-P placement          mechanical: a guest placement onto a forbidden segment (vmbr0, twnprod, a VLAN 63 bridge, 10.0.63.0/24, 10.0.103.0/24), and any write into a deployment tree whose new text carries one
+//! * R-M model pool         mechanical: starting or configuring an agent worker on a forbidden model pool (kimi-coding, kimi, moonshotai absolutely; the pools policy for the rest)
+//!
+//! R-P and R-M are ALWAYS on: unlike R-C they do not depend on recognising a workstation, because the segment a guest
+//! lands on and the pool an agent runs on are the owner's decisions wherever the command is typed. Both are rank 0.
 
 use std::path::Path;
 
@@ -38,6 +43,8 @@ pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-D", Enforcement::Advisory, "Decide, do not ask routine questions; escalate only a missing owner-held secret, naming its exact slot. ADVISORY: no hook can judge a question's necessity."),
     ("R-E", Enforcement::Mechanical, "Every new CT or VM is created with CPU and memory limits: `pct|qm create|clone` must carry --cpuunits, --cpulimit and --memory (cgroup v2 default weight is 100; use cpuunits 20 and a cpulimit for build workloads)."),
     ("R-F", Enforcement::Mechanical, "No separate memory stores: memory, session and folder search are iotaDB + telos + webfold search + agentvfs with conduit. Writing an MCP server entry named memory* or memoryfold* into a harness config is refused; creating other stores is ADVISORY."),
+    ("R-P", Enforcement::Mechanical, "Placement: no Webfold guest is placed on a forbidden segment. A command that carries a --net<N> operand (pct set|create|restore|clone|move, qm set|create|clone, pvesh create .../lxc|qemu, or a bare --net<N>) is refused when the operand names bridge=vmbr0, bridge=twnprod, any bridge carrying VLAN 63 (vlan63, vmbr63, tag=63), or an ip=/gw= inside 10.0.63.0/24 or 10.0.103.0/24, and the target is a Webfold guest (hostname wf-*, webfold-*, openlane-*, lorelake-*, or containing freighter, nexus, agents-api). A placement that names NO hostname cannot be told apart from a Webfold guest, so it is REFUSED BY DEFAULT; it is allowed only with the explicit marker --webfold-segment=staging|production AND every bridge and address on the line inside that segment (staging = the VLAN 746 bridges and 10.7.46.0/24, production = the VLAN 747 bridges and 10.7.47.0/24). A write into a deployment tree (any path with a deploy/ segment: deploy/**, *.yml, *.yaml, *.vars, *.env, *.env.*, *.toml and the README files under deploy/) is refused when its new text carries a literal address in 10.0.63.0/24 or 10.0.103.0/24, or the literals bridge=vmbr0, bridge=twnprod or vlan63 - through the write/edit tool payload and through the shell forms sed -i, tee, cat >, printf >, echo >>, cp onto, mv onto, git apply and patch. Exception: a repo may carry .telos/placement-allow (one `path OR line-matcher # reason` per line) so a README can say an address is forbidden; that file is SHRINK-ONLY (a write that adds an entry is refused unless the file does not grow), and shell writes to it are refused outright because their new text cannot be read exactly. Reads stay allowed: pct config|list|status, ssh host ip addr, pings, the router's own 10.0.63.1 as a target of a read, 10.7.46.0/24 and 10.7.47.0/24, and non-Webfold guests (an explicit non-Webfold hostname, CT 117 peregrine1, CT 592 concierge). The floor judges the LOCAL command line whatever the remote end is, so `ssh host 'pct set ...'` is read too. NOT covered: a file written by an interpreter (python -c, node -e), a variable or $(...) that builds the operand, and a bridge named in a way this classifier cannot read; tests/r_p_table.tsv lists every spelling that is covered."),
+    ("R-M", Enforcement::Mechanical, "Model pools: no agent worker is started or configured on a forbidden pool. A --model, -m or --agent operand, or a `model = \"...\"` / `model: \"...\"` configuration line, naming kimi-coding/*, kimi/* or moonshotai/* is refused absolutely (the owner banned them; no override exists, not even in the policy file). Every other pool is governed by the versioned policy telos-harness/policy/pools.toml, compiled into the hook: a pool with state = \"exhausted\" and until = <RFC3339> is refused until that time passes (openai-codex and anthropic until 2026-12-11T13:00:00Z, opencode-go until 2026-12-26T00:00:00Z); a [[model]] with state = \"allowed\" is allowed (minimax/MiniMax-M4, minimax/MiniMax-M3, zai/glm-5.4, zai/glm-5.3, zai/glm-5.3-flash); a pool nobody has ruled on is allowed. The policy file is the ONLY way to change a pool's state and it changes the way code changes: a commit, a review, a rebuild from main. Bare `pi` with no model is allowed - the session's configured model governs. tests/r_m_table.tsv lists every spelling that is covered."),
 ];
 
 /// The rules as harness constraints. Mechanical ones are rank 0 with a `check`; advisory ones are rank 1 with none.
@@ -826,9 +833,1360 @@ fn cap_exempt(command: &str) -> bool {
         })
 }
 
+// ---------------------------------------------------------------------------
+// R-P: the placement floor, and R-M: the model-pool floor
+// ---------------------------------------------------------------------------
+
+/// The sentence every R-P refusal carries, in the owner's words.
+pub const PLACEMENT_REMEDY: &str = "place Webfold guests on VLAN 746 (staging) or 747 (production); 10.0.63.0/24 and the hypervisor management network 10.0.103.0/24 are forbidden";
+/// The sentence every R-M refusal carries, in the owner's words.
+pub const POOL_REMEDY: &str = "use a pool listed allowed in the pools policy (telos-harness/policy/pools.toml)";
+/// The policy file, named in every R-M refusal.
+pub const POLICY_FILE: &str = "telos-harness/policy/pools.toml";
+
+/// The forbidden networks: VLAN 63 and the Proxmox lab/management network.
+pub const FORBIDDEN_NETS: &[([u8; 4], u8)] = &[([10, 0, 63, 0], 24), ([10, 0, 103, 0], 24)];
+const STAGING_NET: ([u8; 4], u8) = ([10, 7, 46, 0], 24);
+const PRODUCTION_NET: ([u8; 4], u8) = ([10, 7, 47, 0], 24);
+const STAGING_VLAN: u16 = 746;
+const PRODUCTION_VLAN: u16 = 747;
+const FORBIDDEN_VLAN: u16 = 63;
+
+/// Guests the owner named as NOT Webfold's. A placement on one of these ids that carries no hostname is not refused
+/// for want of a hostname; anything else without a hostname is refused by default.
+pub const KNOWN_NON_WEBFOLD_VMIDS: &[&str] = &["117", "592"];
+
+/// The pools the owner banned absolutely. The policy file cannot un-ban these.
+pub const BANNED_POOLS: &[&str] = &["kimi-coding", "kimi", "moonshotai"];
+
+/// The versioned pool policy, compiled in: the only way to change a pool's state.
+pub const POOLS_POLICY: &str = include_str!("../policy/pools.toml");
+
+/// Unix seconds now. Every time-dependent rule takes the clock as an argument so a test can pin it.
+pub fn now_unix() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// `a.b.c.d` as octets.
+pub fn ipv4(s: &str) -> Option<[u8; 4]> {
+    let mut out = [0u8; 4];
+    let mut n = 0;
+    for part in s.split('.') {
+        if n == 4 || part.is_empty() || part.len() > 3 || !part.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        out[n] = part.parse().ok()?;
+        n += 1;
+    }
+    (n == 4).then_some(out)
+}
+
+/// Is `ip` inside `net/prefix`?
+pub fn in_net(ip: [u8; 4], net: ([u8; 4], u8)) -> bool {
+    let bits = net.1 as u32;
+    let mask: u32 = if bits == 0 { 0 } else { u32::MAX << (32 - bits) };
+    (u32::from_be_bytes(ip) & mask) == (u32::from_be_bytes(net.0) & mask)
+}
+
+/// Every dotted-quad literal in `text`, boundary aware (`10.0.63.5/24` yields `10.0.63.5`; `1.2.3.4.5` yields nothing).
+pub fn ipv4_literals(text: &str) -> Vec<String> {
+    let b = text.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if !b[i].is_ascii_digit() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        let mut j = i;
+        let mut dots = 0;
+        while j < b.len() && (b[j].is_ascii_digit() || b[j] == b'.') {
+            if b[j] == b'.' {
+                dots += 1;
+            }
+            j += 1;
+        }
+        if dots == 3 {
+            let cand = &text[start..j];
+            let before_ok = start == 0 || !(b[start - 1].is_ascii_digit() || b[start - 1] == b'.');
+            let after_ok = j == b.len() || !(b[j].is_ascii_digit() || b[j] == b'.');
+            if before_ok && after_ok && ipv4(cand).is_some() {
+                out.push(cand.to_string());
+            }
+        }
+        i = if j > i { j } else { i + 1 };
+    }
+    out
+}
+
+/// The literals in `text` that lie in a forbidden network (VLAN 63 or the hypervisor management net).
+pub fn forbidden_addresses(text: &str) -> Vec<String> {
+    ipv4_literals(text)
+        .into_iter()
+        .filter(|l| ipv4(l).map(|ip| FORBIDDEN_NETS.iter().any(|n| in_net(ip, *n))).unwrap_or(false))
+        .collect()
+}
+
+/// Does a bridge name carry this VLAN? `vmbr746`, `vlan746`, `br746`, `vmbr0.746` all do; `vmbr1746` does not.
+pub fn bridge_carries_vlan(name: &str, vlan: u16) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    let v = vlan.to_string();
+    lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|t| t == v || t == format!("vlan{v}") || t == format!("vmbr{v}") || t == format!("br{v}"))
+}
+
+/// Is this bridge forbidden outright (vmbr0, twnprod) or does it carry VLAN 63?
+pub fn bridge_forbidden(name: &str) -> bool {
+    let n = name.trim().to_ascii_lowercase();
+    n == "vmbr0" || n == "twnprod" || bridge_carries_vlan(&n, FORBIDDEN_VLAN)
+}
+
+/// One `--net<N>` operand, parsed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NetOperand {
+    pub raw: String,
+    pub bridge: Option<String>,
+    pub ip: Option<String>,
+    pub gw: Option<String>,
+    pub tag: Option<u16>,
+}
+
+fn parse_net_operand(raw: &str) -> NetOperand {
+    let mut op = NetOperand { raw: raw.to_string(), ..NetOperand::default() };
+    for part in raw.split(',') {
+        let Some((k, v)) = part.trim().split_once('=') else { continue };
+        let v = v.trim().trim_matches(|c| c == '\'' || c == '"').to_string();
+        match k.trim().to_ascii_lowercase().as_str() {
+            "bridge" => op.bridge = Some(v),
+            "ip" => op.ip = Some(v),
+            "gw" => op.gw = Some(v),
+            "tag" => op.tag = v.parse().ok(),
+            _ => {}
+        }
+    }
+    op
+}
+
+/// Every `--net<N>` operand in the text, with its value (`--net0 bridge=vmbr0`, `--net0=virtio,bridge=vmbr0`).
+pub fn net_operands(text: &str) -> Vec<NetOperand> {
+    let b = text.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 5 <= b.len() {
+        if &b[i..i + 5] == b"--net" {
+            let mut j = i + 5;
+            let ds = j;
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j > ds {
+                let mut k = j;
+                if b.get(k) == Some(&b'=') {
+                    k += 1;
+                } else {
+                    while k < b.len() && (b[k] == b' ' || b[k] == b'\t') {
+                        k += 1;
+                    }
+                }
+                let start = k;
+                while k < b.len() && !b[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+                let raw = String::from_utf8_lossy(&b[start..k]).trim_matches(|c| c == '\'' || c == '"').to_string();
+                out.push(parse_net_operand(&raw));
+                i = k;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// What makes this operand forbidden, if anything.
+pub fn operand_forbidden(op: &NetOperand) -> Option<String> {
+    if let Some(b) = &op.bridge {
+        if bridge_forbidden(b) {
+            return Some(format!("bridge={b}"));
+        }
+    }
+    if op.tag == Some(FORBIDDEN_VLAN) {
+        return Some("tag=63".into());
+    }
+    for (k, v) in [("ip", &op.ip), ("gw", &op.gw)] {
+        if let Some(v) = v {
+            if let Some(lit) = ipv4_literals(v).into_iter().find(|l| ipv4(l).map(|ip| FORBIDDEN_NETS.iter().any(|n| in_net(ip, *n))).unwrap_or(false)) {
+                return Some(format!("{k}={lit}"));
+            }
+        }
+    }
+    None
+}
+
+/// Is every bridge, address and tag of this operand inside the named allowed segment? An operand that names neither a
+/// bridge nor an address cannot be shown to be inside it, so it is not.
+pub fn operand_in_segment(op: &NetOperand, vlan: u16, net: ([u8; 4], u8)) -> bool {
+    if op.bridge.is_none() && op.ip.is_none() && op.gw.is_none() {
+        return false;
+    }
+    if let Some(b) = &op.bridge {
+        if bridge_forbidden(b) || !bridge_carries_vlan(b, vlan) {
+            return false;
+        }
+    }
+    if let Some(t) = op.tag {
+        if t != vlan {
+            return false;
+        }
+    }
+    for v in [&op.ip, &op.gw].into_iter().flatten() {
+        let lits = ipv4_literals(v);
+        if lits.is_empty() || !lits.iter().all(|l| ipv4(l).map(|ip| in_net(ip, net)).unwrap_or(false)) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Words of a command with the quotes removed: a quoted string becomes its own words, so the remote command inside
+/// `ssh host 'pct set 5465 --hostname wf-api --net0 bridge=vmbr0'` is read. This is a classifier, not a shell: a
+/// quoted argument that merely LOOKS like a placement is judged the same way the CT/VM limit rule judges a quoted
+/// remote command.
+pub fn loose_words(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    for c in text.chars() {
+        match c {
+            '\'' | '"' => {}
+            c if c.is_whitespace() || matches!(c, ';' | '|' | '&' | '(' | ')' | '{' | '}') => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            c => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+/// Is this a guest-placement command form? `pct set|create|restore|clone|move`, `qm set|create|clone`,
+/// `pvesh create .../lxc|qemu`.
+pub fn placement_form(words: &[String]) -> bool {
+    for (i, w) in words.iter().enumerate() {
+        match base(w) {
+            "pct" | "qm" => {
+                if words.get(i + 1).is_some_and(|sub| matches!(sub.as_str(), "set" | "create" | "restore" | "clone" | "move")) {
+                    return true;
+                }
+            }
+            "pvesh" if words.get(i + 1).map(String::as_str) == Some("create") && words[i..].iter().any(|t| t.contains("/lxc") || t.contains("/qemu")) => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The hostname a placement names, lowercased.
+pub fn hostname_on_line(words: &[String]) -> Option<String> {
+    for (i, w) in words.iter().enumerate() {
+        let l = w.to_ascii_lowercase();
+        if let Some(v) = l.strip_prefix("--hostname=").or_else(|| l.strip_prefix("hostname=")) {
+            return Some(v.to_string());
+        }
+        if l == "--hostname" {
+            if let Some(v) = words.get(i + 1) {
+                return Some(v.to_ascii_lowercase());
+            }
+        }
+    }
+    None
+}
+
+/// Is this hostname a Webfold guest's? Prefixes wf-, webfold-, openlane-, lorelake-; names containing freighter, nexus
+/// or agents-api.
+pub fn webfold_guest(name: &str) -> bool {
+    let n = name.trim().to_ascii_lowercase();
+    if n.is_empty() {
+        return false;
+    }
+    ["wf-", "webfold-", "openlane-", "lorelake-"].iter().any(|p| n.starts_with(p))
+        || ["freighter", "nexus", "agents-api"].iter().any(|x| n.contains(x))
+}
+
+/// The guest id of a `pct|qm <sub> <vmid>` form.
+pub fn vmid_on_line(words: &[String]) -> Option<String> {
+    for (i, w) in words.iter().enumerate() {
+        if matches!(base(w), "pct" | "qm") {
+            if let Some(v) = words.get(i + 2) {
+                if !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()) {
+                    return Some(v.clone());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Whose guest is this placement for?
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Webfold,
+    NonWebfold,
+    Unknown,
+}
+
+/// The explicit segment marker: `--webfold-segment=staging|production` (or the space form). Anything else is `invalid`.
+pub fn segment_marker(words: &[String]) -> Option<&'static str> {
+    for (i, w) in words.iter().enumerate() {
+        let l = w.to_ascii_lowercase();
+        let v = l.strip_prefix("--webfold-segment=").map(str::to_string).or_else(|| {
+            (l == "--webfold-segment").then(|| words.get(i + 1).map(|x| x.to_ascii_lowercase()).unwrap_or_default())
+        });
+        if let Some(v) = v {
+            return Some(match v.as_str() {
+                "staging" => "staging",
+                "production" => "production",
+                _ => "invalid",
+            });
+        }
+    }
+    None
+}
+
+/// R-P part 1: a guest placement onto a forbidden segment. `None` = allowed.
+pub fn placement_refusal(text: &str) -> Option<String> {
+    let words = loose_words(text);
+    let ops = net_operands(text);
+    if ops.is_empty() {
+        return None; // no network placement in this command
+    }
+    let form = placement_form(&words);
+    let target = match hostname_on_line(&words) {
+        Some(h) if webfold_guest(&h) => Target::Webfold,
+        Some(_) => Target::NonWebfold,
+        None => match vmid_on_line(&words) {
+            Some(v) if KNOWN_NON_WEBFOLD_VMIDS.contains(&v.as_str()) => Target::NonWebfold,
+            _ => Target::Unknown,
+        },
+    };
+    if target == Target::NonWebfold {
+        return None;
+    }
+    let marker = segment_marker(&words);
+    let what = ops.iter().find_map(operand_forbidden);
+    let shape = if form { "this command places a guest" } else { "this command carries a --net operand" };
+    if target == Target::Unknown && marker.is_none() {
+        return Some(format!(
+            "{shape} but names no hostname, so the floor cannot tell whether it is a Webfold guest: REFUSED BY DEFAULT. Add --hostname <name>, or the explicit marker --webfold-segment=staging|production when every bridge and address on the line is inside that segment. {PLACEMENT_REMEDY}."
+        ));
+    }
+    if let Some(what) = what {
+        return Some(format!("{shape} on a forbidden segment ({what}). {PLACEMENT_REMEDY}."));
+    }
+    match marker {
+        Some("staging") | Some("production") => {
+            let (vlan, net, name) = if marker == Some("staging") { (STAGING_VLAN, STAGING_NET, "staging") } else { (PRODUCTION_VLAN, PRODUCTION_NET, "production") };
+            let outside = ops.iter().find(|op| !operand_in_segment(op, vlan, net));
+            outside.map(|op| {
+                format!(
+                    "the marker --webfold-segment={name} is only honoured when every bridge and address on the line is inside {name} (VLAN {vlan} bridges, {}.{}.{}.0/{}), and `{}` is not. {PLACEMENT_REMEDY}.",
+                    net.0[0], net.0[1], net.0[2], net.1, op.raw
+                )
+            })
+        }
+        Some(_) => Some(format!("--webfold-segment must be staging or production. {PLACEMENT_REMEDY}.")),
+        None => None,
+    }
+}
+
+/// Is this path inside a deployment tree? Any path with a `deploy` directory segment.
+pub fn deploy_path(path: &str) -> bool {
+    let p = path.to_ascii_lowercase().replace('\\', "/");
+    p.split('/').any(|seg| seg == "deploy")
+}
+
+/// The allow-list file, relative to a repository root.
+pub const PLACEMENT_ALLOW: &str = ".telos/placement-allow";
+
+fn is_placement_allow(path: &str) -> bool {
+    path.to_ascii_lowercase().replace('\\', "/").ends_with(PLACEMENT_ALLOW)
+}
+
+/// `needle` in `lower`, not followed by an alphanumeric (so `vlan63` does not fire on `vlan630`).
+fn contains_token(lower: &str, needle: &str) -> bool {
+    let mut from = 0;
+    while let Some(i) = lower[from..].find(needle) {
+        let at = from + i;
+        let after = lower[at + needle.len()..].chars().next();
+        if !after.map(|c| c.is_ascii_alphanumeric()).unwrap_or(false) {
+            return true;
+        }
+        from = at + needle.len();
+    }
+    false
+}
+
+/// The forbidden literal in `text`, if any: an address in 10.0.63.0/24 or 10.0.103.0/24, or a bridge assignment naming
+/// vmbr0, twnprod or a VLAN 63 bridge (`bridge=vmbr0` and the YAML `bridge: vmbr0` are the same assignment), or the
+/// bare `vlan63`.
+pub fn forbidden_literal(text: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    for lit in ["bridge=vmbr0", "bridge=twnprod", "vlan63"] {
+        if contains_token(&lower, lit) {
+            return Some(lit.to_string());
+        }
+    }
+    if let Some(b) = bridge_assignment(&lower) {
+        return Some(format!("bridge={b}"));
+    }
+    forbidden_addresses(text).first().cloned()
+}
+
+/// The value of a `bridge = x` / `bridge: x` assignment in already-lowercased text, when that bridge is forbidden.
+fn bridge_assignment(lower: &str) -> Option<String> {
+    let b: Vec<char> = lower.chars().collect();
+    let mut i = 0;
+    while i + 6 <= b.len() {
+        let word: String = b[i..i + 6].iter().collect();
+        if word == "bridge" {
+            let before_ok = i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == '_');
+            let mut j = i + 6;
+            while j < b.len() && (b[j] == ' ' || b[j] == '\t') {
+                j += 1;
+            }
+            let assign = matches!(b.get(j), Some('=') | Some(':'));
+            if before_ok && assign {
+                j += 1;
+                while j < b.len() && (b[j] == ' ' || b[j] == '\t') {
+                    j += 1;
+                }
+                if matches!(b.get(j), Some('"') | Some('\'')) {
+                    j += 1;
+                }
+                let start = j;
+                while j < b.len() && !b[j].is_whitespace() && !matches!(b[j], ',' | '}' | ']' | '"' | '\'') {
+                    j += 1;
+                }
+                let value: String = b[start..j].iter().collect();
+                if bridge_forbidden(&value) {
+                    return Some(value);
+                }
+                i = j;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// A write this command performs: the paths it writes and the text it writes.
+#[derive(Clone, Debug, Default)]
+pub struct WriteCandidate {
+    pub paths: Vec<String>,
+    pub text: String,
+    /// The new text could not be read exactly (a shell write to the allow-list file).
+    pub opaque: bool,
+}
+
+/// Tokens of a command with quoting preserved: `(word, was_quoted)`. `>` and `<` are their own tokens.
+fn shell_words(text: &str) -> Vec<(String, bool, bool)> {
+    // (word, quoted, separator-before)
+    let mut out: Vec<(String, bool, bool)> = Vec::new();
+    let mut cur = String::new();
+    let mut quoted = false;
+    let mut have = false;
+    let mut sep = true;
+    let mut q: Option<char> = None;
+    let push = |out: &mut Vec<(String, bool, bool)>, cur: &mut String, quoted: &mut bool, have: &mut bool, sep: &mut bool| {
+        if *have {
+            out.push((std::mem::take(cur), std::mem::replace(quoted, false), *sep));
+            *have = false;
+        }
+        *sep = false;
+    };
+    for c in text.chars() {
+        match q {
+            Some(open) => {
+                if c == open {
+                    q = None;
+                } else {
+                    cur.push(c);
+                    have = true;
+                }
+            }
+            None => match c {
+                '\'' | '"' => {
+                    q = Some(c);
+                    quoted = true;
+                    have = true;
+                }
+                '>' | '<' => {
+                    push(&mut out, &mut cur, &mut quoted, &mut have, &mut sep);
+                    out.push((c.to_string(), false, sep));
+                    sep = false;
+                }
+                c if c.is_whitespace() => {
+                    push(&mut out, &mut cur, &mut quoted, &mut have, &mut sep);
+                    sep = true;
+                }
+                ';' | '|' | '&' | '(' | ')' | '{' | '}' => {
+                    push(&mut out, &mut cur, &mut quoted, &mut have, &mut sep);
+                    out.push((c.to_string(), false, sep));
+                    sep = true;
+                }
+                c => {
+                    cur.push(c);
+                    have = true;
+                }
+            },
+        }
+    }
+    push(&mut out, &mut cur, &mut quoted, &mut have, &mut sep);
+    out
+}
+
+/// Split tokens into segments on the separator tokens.
+fn word_segments(tokens: &[(String, bool, bool)]) -> Vec<Vec<(String, bool)>> {
+    let mut out = Vec::new();
+    let mut cur: Vec<(String, bool)> = Vec::new();
+    for (w, q, _) in tokens {
+        if matches!(w.as_str(), ";" | "|" | "&" | "(" | ")" | "{" | "}") && !*q {
+            if !cur.is_empty() {
+                out.push(std::mem::take(&mut cur));
+            }
+        } else {
+            cur.push((w.clone(), *q));
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+/// The command with the PATTERN side of every `s/pat/repl/` expression removed (`s/model = .*/model = "x"/` becomes
+/// `s//model = "x"/`): a pattern is what the command matches, not what it writes, so a `model = .*` pattern must not
+/// be read as a model operand.
+pub fn strip_sed_patterns(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let starts = i == 0 || matches!(chars[i - 1], ' ' | '\t' | '\'' | '"' | ';' | '\n' | '=');
+        if chars[i] == 's' && starts {
+            if let Some(&d) = chars.get(i + 1) {
+                if !d.is_alphanumeric() && d != '\\' {
+                    let mut j = i + 2;
+                    let mut seen = 0;
+                    let mut repl_start = j;
+                    let mut done = false;
+                    while j < chars.len() {
+                        if chars[j] == '\\' {
+                            j += 2;
+                            continue;
+                        }
+                        if chars[j] == d {
+                            seen += 1;
+                            if seen == 1 {
+                                repl_start = j + 1;
+                            } else if seen == 2 {
+                                out.push('s');
+                                out.push(d);
+                                out.push(d);
+                                out.extend(chars[repl_start..j].iter());
+                                out.push(d);
+                                i = j + 1;
+                                done = true;
+                                break;
+                            }
+                        }
+                        j += 1;
+                    }
+                    if done {
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+/// The replacement side of every `s/pat/repl/` expression in a sed or perl argument list. A substitution that REMOVES
+/// a forbidden address is remediation, so the pattern is not judged: only what the command writes is.
+pub fn sed_replacements(args: &[String]) -> String {
+    let mut out = String::new();
+    for a in args.iter().filter(|a| !a.starts_with('-')) {
+        let chars: Vec<char> = a.chars().collect();
+        let mut i = 0;
+        while i < chars.len() {
+            let starts_expr = i == 0 || matches!(chars[i - 1], ';' | '\n' | ' ');
+            if chars[i] == 's' && starts_expr {
+                if let Some(&d) = chars.get(i + 1) {
+                    if !d.is_alphanumeric() {
+                        let mut j = i + 2;
+                        let mut seen = 0;
+                        let mut seg_start = j;
+                        while j < chars.len() {
+                            if chars[j] == '\\' {
+                                j += 2;
+                                continue;
+                            }
+                            if chars[j] == d {
+                                seen += 1;
+                                if seen == 2 {
+                                    out.push_str(&chars[seg_start..j].iter().collect::<String>());
+                                    out.push('\n');
+                                    while j < chars.len() && !matches!(chars[j], ';' | '\n') {
+                                        j += 1;
+                                    }
+                                    break;
+                                }
+                                seg_start = j + 1;
+                            }
+                            j += 1;
+                        }
+                        i = j;
+                        continue;
+                    }
+                }
+            }
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Bounded content of the file operands a command reads (at most 8 files, 64 KiB each), so a copy, a pipe into `tee`
+/// or a redirect can be judged on what it actually writes.
+fn operand_file_text(command: &str, targets: &[String]) -> String {
+    let (stripped, _) = split_heredocs(command);
+    let mut out = String::new();
+    let mut read = 0;
+    for (w, quoted, _) in shell_words(&stripped) {
+        if quoted || targets.contains(&w) || w.starts_with('-') || w.is_empty() || read >= 8 {
+            continue;
+        }
+        if !(w.contains('/') || w.contains('.')) {
+            continue;
+        }
+        if let Some(text) = read_bounded(&w) {
+            out.push_str(&text);
+            out.push('\n');
+            read += 1;
+        }
+    }
+    out
+}
+
+/// Every write this command performs: redirects, `tee`, `sed -i`, `cp`/`mv`/`install` onto, `dd of=`, and the patch
+/// forms `git apply` and `patch`. A quoted token that holds a command is analysed as a command of its own, so a write
+/// inside `ssh host '...'` is seen.
+pub fn write_candidates(command: &str) -> Vec<WriteCandidate> {
+    let (stripped, docs) = split_heredocs(command);
+    let bodies: String = docs.iter().map(|d| d.body.as_str()).collect::<Vec<_>>().join("\n");
+    let mut out = Vec::new();
+    for seg in word_segments(&shell_words(&stripped)) {
+        // a quoted token holding whitespace is a command of its own
+        for (w, quoted) in &seg {
+            if *quoted && w.contains(' ') {
+                out.extend(write_candidates(w));
+            }
+        }
+        let words: Vec<String> = seg.iter().map(|(w, _)| w.clone()).collect();
+        let Some((cmd, args)) = command_of(&words) else { continue };
+        let args: Vec<String> = args.to_vec();
+        let mut targets: Vec<String> = Vec::new();
+        let mut text = String::new();
+        let opaque = false;
+        // redirections
+        for (i, (w, quoted)) in seg.iter().enumerate() {
+            if !*quoted && w == ">" {
+                let mut j = i + 1;
+                while j < seg.len() && seg[j].0 == ">" {
+                    j += 1;
+                }
+                if let Some((t, _)) = seg.get(j) {
+                    if t != "&" && !t.is_empty() {
+                        targets.push(t.clone());
+                    }
+                }
+            }
+        }
+        let in_place = matches!(cmd, "sed" | "perl") && args.iter().any(|a| a == "--in-place" || (a.starts_with('-') && !a.starts_with("--") && a.contains('i')));
+        let script_only = matches!(cmd, "sed" | "perl");
+        match cmd {
+            "tee" => targets.extend(args.iter().filter(|a| !a.starts_with('-')).cloned()),
+            "sed" | "perl" => {
+                if in_place {
+                    targets.extend(args.iter().filter(|a| !a.starts_with('-')).cloned());
+                }
+                text.push_str(&sed_replacements(&args));
+            }
+            "cp" | "mv" | "install" => {
+                let files: Vec<&String> = args.iter().filter(|a| !a.starts_with('-')).collect();
+                if let Some(last) = files.last() {
+                    targets.push((*last).clone());
+                }
+                text.push_str(&args.join(" "));
+            }
+            "dd" => {
+                for a in &args {
+                    if let Some(v) = a.strip_prefix("of=") {
+                        targets.push(v.to_string());
+                    }
+                }
+            }
+            "git" if args.first().map(String::as_str) == Some("apply") => {
+                out.extend(patch_candidates(&args, &bodies));
+                continue;
+            }
+            "patch" => {
+                out.extend(patch_candidates(&args, &bodies));
+                continue;
+            }
+            _ => {}
+        }
+        if targets.is_empty() {
+            continue;
+        }
+        // the new text: everything the segment carries except the target paths themselves, plus what the command
+        // reads (a sed/perl substitution is judged on its replacement, so a forbidden address can still be removed)
+        if !script_only {
+            // one token per LINE: a quoted argument IS the line it writes, so `echo '# 10.0.63.0/24 is forbidden'`
+            // is a comment line in the file and a comment is not a placement
+            for (w, quoted) in &seg {
+                if *quoted || !targets.contains(w) {
+                    text.push('\n');
+                    text.push_str(w);
+                }
+            }
+            text.push('\n');
+            text.push_str(&operand_file_text(command, &targets));
+        }
+        text.push('\n');
+        text.push_str(&bodies);
+        // printf-style escapes become the lines they write
+        let text = text.replace("\\n", "\n");
+        out.push(WriteCandidate { paths: targets, text, opaque });
+    }
+    out
+}
+
+/// `git apply` / `patch`: the paths come from the `+++ ` headers and the new text from the added lines.
+fn patch_candidates(args: &[String], bodies: &str) -> Vec<WriteCandidate> {
+    let mut text = String::new();
+    for a in args {
+        if !a.starts_with('-') {
+            text.push_str(&read_bounded(a).unwrap_or_default());
+        }
+    }
+    text.push_str(bodies);
+    let extra: Vec<String> = shell_words(&text).into_iter().map(|(w, _, _)| w).collect();
+    for w in extra {
+        text.push(' ');
+        text.push_str(&w);
+    }
+    let mut paths = Vec::new();
+    let mut added = String::new();
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("+++ ") {
+            paths.push(rest.trim().trim_start_matches("b/").to_string());
+        } else if line.starts_with('+') && !line.starts_with("+++") {
+            added.push_str(line);
+            added.push('\n');
+        }
+    }
+    if paths.is_empty() {
+        return Vec::new();
+    }
+    vec![WriteCandidate { paths, text: added, opaque: false }]
+}
+
+/// The repository root that owns `path`: the nearest ancestor holding `.telos` or `.git`.
+fn repo_root_of(path: &str) -> Option<std::path::PathBuf> {
+    let p = std::path::Path::new(path);
+    let abs = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        std::env::current_dir().ok()?.join(p)
+    };
+    let mut dir = abs.parent()?.to_path_buf();
+    for _ in 0..16 {
+        if dir.join(".telos").is_dir() || dir.join(".git").exists() {
+            return Some(dir);
+        }
+        if !dir.pop() {
+            break;
+        }
+    }
+    None
+}
+
+/// The entries of a `.telos/placement-allow` file: the matcher before ` # reason`.
+pub fn allow_entries(text: &str) -> Vec<String> {
+    text.lines()
+        .map(|l| l.split(" #").next().unwrap_or("").trim().to_string())
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect()
+}
+
+/// `*` matches any run of characters that does not cross `/`; `**` crosses it. Everything else is literal. The hook is
+/// std-only, so a matcher is a glob, not a regular expression.
+pub fn glob_match(pattern: &str, text: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let t: Vec<char> = text.chars().collect();
+    fn go(p: &[char], t: &[char]) -> bool {
+        if p.is_empty() {
+            return t.is_empty();
+        }
+        if p.len() >= 2 && p[0] == '*' && p[1] == '*' {
+            return (0..=t.len()).any(|i| go(&p[2..], &t[i..]));
+        }
+        if p[0] == '*' {
+            return (0..=t.len()).filter(|i| !t[..*i].contains(&'/')).any(|i| go(&p[1..], &t[i..]));
+        }
+        !t.is_empty() && p[0] == t[0] && go(&p[1..], &t[1..])
+    }
+    go(&p, &t)
+}
+
+/// Is this write covered by an allow-list entry? Every entry is tried BOTH ways, because a matcher that names a path
+/// and a matcher that names a line cannot be told apart by their shape (an address contains a `/`): an entry that
+/// matches the path covers the whole file, and otherwise every line carrying a forbidden literal must be covered by
+/// some entry.
+pub fn allowed_by(entries: &[String], path: &str, text: &str) -> bool {
+    if entries.is_empty() {
+        return false;
+    }
+    let norm = path.to_ascii_lowercase().replace('\\', "/");
+    let covers_path = entries.iter().any(|e| {
+        let e = e.to_ascii_lowercase();
+        glob_match(&e, &norm) || norm.ends_with(e.trim_start_matches('/'))
+    });
+    if covers_path {
+        return true;
+    }
+    let offending: Vec<&str> = text.lines().filter(|l| !is_comment_line(l) && forbidden_literal(l).is_some()).collect();
+    !offending.is_empty()
+        && offending.iter().all(|l| {
+            let lower = l.trim().to_ascii_lowercase();
+            entries.iter().any(|e| glob_match(&e.to_ascii_lowercase(), &lower))
+        })
+}
+
+/// The allow-list entries that govern `path`.
+pub fn allow_list_for(path: &str) -> Vec<String> {
+    repo_root_of(path)
+        .and_then(|root| std::fs::read_to_string(root.join(PLACEMENT_ALLOW)).ok())
+        .map(|t| allow_entries(&t))
+        .unwrap_or_default()
+}
+
+/// Shrink-only: may `new` replace the on-disk allow-list? A write that adds an entry is refused unless the file does
+/// not grow. An unreadable file is refused (fail closed).
+pub fn allow_list_shrink_ok(old: Option<&str>, new: &str) -> bool {
+    let Some(old) = old else {
+        return allow_entries(new).is_empty();
+    };
+    let old_entries = allow_entries(old);
+    let new_entries = allow_entries(new);
+    let added = new_entries.iter().any(|e| !old_entries.contains(e));
+    if !added {
+        return true;
+    }
+    new.len() <= old.len() && new_entries.len() <= old_entries.len()
+}
+
+/// R-P part 2: a write into a deployment tree whose new text carries a forbidden literal.
+pub fn write_refusal(paths: &[String], text: &str, opaque: bool) -> Option<String> {
+    for path in paths {
+        if is_placement_allow(path) {
+            if opaque {
+                return Some(format!(
+                    "`{path}` may only be shrunk through the write/edit tool, whose new text can be read exactly; this shell write is refused. {PLACEMENT_REMEDY}."
+                ));
+            }
+            let old = repo_root_of(path).and_then(|root| std::fs::read_to_string(root.join(PLACEMENT_ALLOW)).ok());
+            if !allow_list_shrink_ok(old.as_deref(), text) {
+                return Some(format!(
+                    "`{path}` is shrink-only: this write adds an entry (or grows the file), and an allow-list may only lose entries or replace one by a shorter one. {PLACEMENT_REMEDY}."
+                ));
+            }
+            continue;
+        }
+        if !deploy_path(path) {
+            continue;
+        }
+        let Some(lit) = forbidden_literal_in_write(text) else { continue };
+        if allowed_by(&allow_list_for(path), path, text) {
+            continue;
+        }
+        return Some(format!(
+            "this writes `{lit}` into the deployment tree (`{path}`). {PLACEMENT_REMEDY}. If a README must say an address is forbidden, list the path or the line in {PLACEMENT_ALLOW} (shrink-only)."
+        ));
+    }
+    None
+}
+
+/// A `-m` operand is only read as a model when it has the shape `provider/model`: `git commit -m 'fix the kimi/k2 bug'`
+/// is a commit message, not a model.
+pub fn looks_like_model_id(s: &str) -> bool {
+    let mut it = s.splitn(2, '/');
+    let (a, b) = (it.next().unwrap_or(""), it.next().unwrap_or(""));
+    !a.is_empty()
+        && !b.is_empty()
+        && a.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+        && b.bytes().all(|c| c.is_ascii_alphanumeric() || b"._:-".contains(&c))
+}
+
+/// The model operands a command or a configuration payload names: `--model X`, `--model=X`, `-m X`, `-mX`, `--agent X`,
+/// `--agent=X`, and `model = "X"` / `model: "X"` / `"model": "X"` / `model=X` lines.
+///
+/// `-m` is read as a model only in a text that names an agent runtime: `git commit -m "kimi/k2"` is a commit message,
+/// and with unlisted models refused a floor that read every `-m` would refuse ordinary work.
+pub fn model_operands(text: &str) -> Vec<String> {
+    let words = loose_words(text);
+    let lower_text = text.to_ascii_lowercase();
+    let launcher = ["pi", "claude", "codex", "opencode", "orca", "orca-ide"].iter().any(|l| {
+        words.iter().any(|w| base(w) == *l) || lower_text.contains(&format!("{l} ")) || lower_text.contains(&format!("{l}\n"))
+    });
+    let mut out = Vec::new();
+    for (i, w) in words.iter().enumerate() {
+        let l = w.to_ascii_lowercase();
+        // `--agent claude` names an agent, not a model: it is read as a model only when it has the shape
+        // provider/model. `--model` always names a model.
+        for flag in ["--model", "--agent"] {
+            let raw = if let Some(v) = l.strip_prefix(&format!("{flag}=")) {
+                Some(v.to_string())
+            } else if l == flag {
+                words.get(i + 1).map(|v| v.to_ascii_lowercase())
+            } else {
+                None
+            };
+            if let Some(v) = raw {
+                if flag == "--model" || looks_like_model_id(&v) {
+                    out.push(v);
+                }
+            }
+        }
+        if !launcher {
+            continue;
+        }
+        if l == "-m" {
+            if let Some(v) = words.get(i + 1).map(|v| v.to_ascii_lowercase()) {
+                if looks_like_model_id(&v) {
+                    out.push(v);
+                }
+            }
+        } else if let Some(v) = l.strip_prefix("-m") {
+            if looks_like_model_id(v) {
+                out.push(v.to_string());
+            }
+        }
+    }
+    // configuration lines
+    let b: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i + 5 <= b.len() {
+        let word: String = b[i..i + 5].iter().collect();
+        if word.eq_ignore_ascii_case("model") {
+            let before_ok = i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == '_' || b[i - 1] == '-');
+            let mut j = i + 5;
+            let after_word = b.get(i + 5).map(|c| !c.is_ascii_alphanumeric() && *c != '_' && *c != '-').unwrap_or(false);
+            if matches!(b.get(j), Some('"') | Some('\'')) {
+                j += 1;
+            }
+            while j < b.len() && (b[j] == ' ' || b[j] == '\t') {
+                j += 1;
+            }
+            let after_ok = b.get(j).map(|c| *c == '=' || *c == ':').unwrap_or(false);
+            if before_ok && after_ok && after_word {
+                j += 1;
+                while j < b.len() && (b[j] == ' ' || b[j] == '\t') {
+                    j += 1;
+                }
+                let quoted = matches!(b.get(j), Some('\'') | Some('"'));
+                if quoted {
+                    j += 1;
+                }
+                let start = j;
+                while j < b.len() && !(b[j].is_whitespace() || b[j] == '\'' || b[j] == '"' || b[j] == ',' || b[j] == '}') {
+                    j += 1;
+                }
+                let v: String = b[start..j].iter().collect::<String>().to_ascii_lowercase();
+                if !v.is_empty() {
+                    out.push(v);
+                }
+                // advance by ONE, not past the value: a `model` word inside the value (`s/model = .*/model = "x"/`)
+                // is itself an assignment and must still be read
+                i += 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out.retain(|o| !o.is_empty());
+    out
+}
+
+/// One entry of the policy: a provider-wide `[[pool]]` or a per-model `[[model]]`. Both carry the same fields; a
+/// `[[model]]` entry is looked up BEFORE the pool of its provider, so a provider's exhaustion never refuses a model
+/// that has an entry of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pool {
+    pub name: String,
+    pub state: String,
+    pub until: Option<String>,
+    /// `reset = "daily"`: the entry lapses at the next 00:00 UTC (a per-day quota, not a fixed date).
+    pub reset: Option<String>,
+    pub lanes: Option<String>,
+    pub reason: Option<String>,
+}
+
+impl Pool {
+    fn blank() -> Pool {
+        Pool { name: String::new(), state: String::new(), until: None, reset: None, lanes: None, reason: None }
+    }
+    /// The policy line that decides this entry, quoted in a refusal.
+    pub fn line(&self) -> String {
+        let head = if self.name.contains('/') { format!("[[model]] id = \"{}\"", self.name) } else { format!("[[pool]] name = \"{}\"", self.name) };
+        let mut s = format!("{head} state = \"{}\"", self.state);
+        if let Some(u) = &self.until {
+            s.push_str(&format!(" until = \"{u}\""));
+        }
+        if let Some(r) = &self.reset {
+            s.push_str(&format!(" reset = \"{r}\""));
+        }
+        s
+    }
+    /// When this entry stops refusing, as unix seconds: an explicit `until`, or the next 00:00 UTC for `reset = "daily"`.
+    pub fn lapses_at(&self, now: i64) -> Option<i64> {
+        if let Some(u) = self.until.as_deref().and_then(rfc3339_to_unix) {
+            return Some(u);
+        }
+        match self.reset.as_deref() {
+            Some("daily") => Some((now / 86400 + 1) * 86400),
+            _ => None,
+        }
+    }
+}
+
+/// The parsed policy: every entry, in file order.
+pub fn parse_pools(toml: &str) -> (Vec<Pool>, Vec<Pool>) {
+    let mut pools = Vec::new();
+    let mut models = Vec::new();
+    let mut cur_pool: Option<Pool> = None;
+    let mut cur_model: Option<Pool> = None;
+    let unquote = |v: &str| v.trim().trim_matches(|c| c == '"' || c == '\'').to_string();
+    for line in toml.lines() {
+        let line = line.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        match line {
+            "[[pool]]" => {
+                if let Some(p) = cur_pool.take() {
+                    pools.push(p);
+                }
+                // an open [[model]] block ends here too: dropping it would silently lose an entry
+                if let Some(m) = cur_model.take() {
+                    models.push(m);
+                }
+                cur_pool = Some(Pool::blank());
+                continue;
+            }
+            "[[model]]" => {
+                if let Some(p) = cur_pool.take() {
+                    pools.push(p);
+                }
+                if let Some(m) = cur_model.take() {
+                    models.push(m);
+                }
+                cur_model = Some(Pool::blank());
+                continue;
+            }
+            _ => {}
+        }
+        let Some((k, v)) = line.split_once('=') else { continue };
+        let (k, v) = (k.trim(), unquote(v));
+        let slot = cur_pool.as_mut().or(cur_model.as_mut());
+        let Some(e) = slot else { continue };
+        match k {
+            "name" => e.name = v.to_ascii_lowercase(),
+            "id" => e.name = v.to_ascii_lowercase(),
+            "state" => e.state = v.to_ascii_lowercase(),
+            "until" => e.until = Some(v),
+            "reset" => e.reset = Some(v.to_ascii_lowercase()),
+            "lanes" => e.lanes = Some(v),
+            "reason" => e.reason = Some(v),
+            _ => {}
+        }
+    }
+    if let Some(p) = cur_pool.take() {
+        pools.push(p);
+    }
+    if let Some(m) = cur_model.take() {
+        models.push(m);
+    }
+    (pools, models)
+}
+
+/// The allowed model ids of the policy (the entries with `state = "allowed"`).
+pub fn allowed_models(toml: &str) -> Vec<String> {
+    parse_pools(toml).1.into_iter().filter(|m| m.state == "allowed").map(|m| m.name).collect()
+}
+
+/// `2026-12-11T13:00:00Z` (or with an offset) as unix seconds.
+pub fn rfc3339_to_unix(s: &str) -> Option<i64> {
+    let t = s.trim();
+    let b = t.as_bytes();
+    if b.len() < 20 || b[4] != b'-' || b[7] != b'-' || (b[10] != b'T' && b[10] != b' ') || b[13] != b':' || b[16] != b':' {
+        return None;
+    }
+    let num = |r: std::ops::Range<usize>| t.get(r)?.parse::<i64>().ok();
+    let (y, mo, d) = (num(0..4)?, num(5..7)?, num(8..10)?);
+    let (h, mi, sec) = (num(11..13)?, num(14..16)?, num(17..19)?);
+    if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || sec > 60 {
+        return None;
+    }
+    // days from civil (Howard Hinnant's algorithm)
+    let y2 = if mo <= 2 { y - 1 } else { y };
+    let era = if y2 >= 0 { y2 } else { y2 - 399 } / 400;
+    let yoe = y2 - era * 400;
+    let doy = (153 * (if mo > 2 { mo - 3 } else { mo + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    let mut ts = days * 86400 + h * 3600 + mi * 60 + sec;
+    let tail = &t[19..];
+    let tail = tail.trim_start_matches(|c: char| c == '.' || c.is_ascii_digit());
+    if let Some(rest) = tail.strip_prefix('+').or_else(|| tail.strip_prefix('-')) {
+        let sign = if tail.starts_with('-') { -1 } else { 1 };
+        let (oh, om) = (rest.get(0..2)?.parse::<i64>().ok()?, rest.get(3..5).or_else(|| rest.get(2..4))?.parse::<i64>().ok()?);
+        ts -= sign * (oh * 3600 + om * 60);
+    } else if !tail.is_empty() && !tail.eq_ignore_ascii_case("z") {
+        return None;
+    }
+    Some(ts)
+}
+
+/// R-M: does this text start or configure an agent worker on a forbidden model? `now` is unix seconds.
+///
+/// Resolution, in order: the hard-coded absolute bans; the model's own `[[model]]` entry; the `[[pool]]` entry of its
+/// provider; and otherwise REFUSED, because a floor that allows whatever is new is not a floor. Every refusal names
+/// the MODEL and the policy line that decided it.
+pub fn model_pool_refusal(text: &str, now: i64) -> Option<String> {
+    let (pools, models) = parse_pools(POOLS_POLICY);
+    for op in model_operands(text) {
+        // a sed replacement escapes the delimiter (`kimi-coding\/k3.1-pro`); the model id is the unescaped text
+        let op = op.trim().trim_matches(|c| c == '\'' || c == '"').replace("\\/", "/").to_ascii_lowercase();
+        if op.is_empty() {
+            continue;
+        }
+        if let Some(banned) = BANNED_POOLS.iter().find(|b| op == **b || op.starts_with(&format!("{b}/"))) {
+            return Some(format!(
+                "the model `{op}` is in the pool `{banned}`, which the owner banned absolutely: no override exists, not even in the policy file. {POOL_REMEDY}."
+            ));
+        }
+        // the model's own entry wins over its provider's
+        let entry = models.iter().find(|m| m.name == op).or_else(|| {
+            let pool = op.split('/').next().unwrap_or(&op);
+            pools.iter().find(|p| p.name == pool)
+        });
+        let Some(e) = entry else {
+            return Some(format!(
+                "the model `{op}` is not listed in {POLICY_FILE}, and an unlisted model is refused. To allow it, add this line to the policy (and rebuild the hook from main):\n[[model]]\nid = \"{op}\"\nstate = \"allowed\""
+            ));
+        };
+        match e.state.as_str() {
+            "allowed" => continue,
+            "banned" => {
+                return Some(format!(
+                    "the model `{op}` is banned by the owner ({POLICY_FILE}: {}). {POOL_REMEDY}.",
+                    e.line()
+                ));
+            }
+            "exhausted" => match e.lapses_at(now) {
+                Some(until) if now < until => {
+                    return Some(format!(
+                        "the model `{op}` is exhausted until {} ({POLICY_FILE}: {}{}). {POOL_REMEDY}.",
+                        e.until.clone().unwrap_or_else(|| format!("the next daily reset ({})", e.reset.clone().unwrap_or_default())),
+                        e.line(),
+                        e.reason.as_ref().map(|r| format!("; {r}")).unwrap_or_default()
+                    ));
+                }
+                Some(_) => continue, // the exhaustion has lapsed: the route answers again
+                None => {
+                    return Some(format!(
+                        "the model `{op}` is exhausted with no end date ({POLICY_FILE}: {}{}). {POOL_REMEDY}.",
+                        e.line(),
+                        e.reason.as_ref().map(|r| format!("; {r}")).unwrap_or_default()
+                    ));
+                }
+            },
+            _ => continue,
+        }
+    }
+    None
+}
+
+/// The text an edit/write payload carries as its new content.
+fn edit_text(input: &Value) -> String {
+    ["new_string", "content", "new_str", "patch", "input", "text"]
+        .iter()
+        .filter_map(|k| input.get(*k).and_then(Value::as_str))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The path an edit/write payload targets.
+fn edit_path(input: &Value) -> String {
+    ["file_path", "path", "notebook_path"]
+        .iter()
+        .find_map(|k| input.get(*k).and_then(Value::as_str))
+        .unwrap_or("")
+        .to_string()
+}
+
+/// The flags whose VALUE is prose: a commit message, a PR or issue comment, an Operately comment, a report. A forbidden
+/// address quoted in a message is history, not a placement, so the value is not judged. `-m` is in the list only for
+/// R-P: for R-M `-m` is also how an agent is told which model to run.
+const MESSAGE_FLAGS: &[&str] = &["--message", "--body", "--text", "--title", "--subject", "--question", "--description", "--body-file", "--text-file", "--question-file"];
+
+/// The command with two kinds of prose removed: a word-initial unquoted `#` comment to the end of its line, and the
+/// value of a message flag. Quoting is preserved so an inner remote command is still read.
+///
+/// `strip_comments` must be FALSE when the text has already been flattened (the write candidate's own text, where the
+/// quotes are gone and a quoted `#` would look like a comment): there, comment LINES are recognised by
+/// [`is_comment_line`] instead.
+pub fn judged_text(command: &str, short_m_is_a_message: bool) -> String {
+    judged(command, short_m_is_a_message, true)
+}
+
+pub fn judged(command: &str, short_m_is_a_message: bool, strip_comments: bool) -> String {
+    let mut out = String::new();
+    for line in command.split('\n') {
+        let chars: Vec<char> = line.chars().collect();
+        let mut kept: Vec<String> = Vec::new();
+        let mut cur = String::new();
+        let mut quoted = false;
+        let mut have = false;
+        let mut q: Option<char> = None;
+        let mut drop_next = false;
+        let mut i = 0;
+        while i < chars.len() {
+            let c = chars[i];
+            match q {
+                Some(open) => {
+                    if c == open {
+                        q = None;
+                    } else {
+                        cur.push(c);
+                    }
+                    have = true;
+                }
+                None => match c {
+                    '\'' | '"' => {
+                        q = Some(c);
+                        quoted = true;
+                        have = true;
+                    }
+                    '#' if strip_comments && !have && (i == 0 || chars[i - 1].is_whitespace() || matches!(chars[i - 1], ';' | '|' | '&' | '(')) => {
+                        break; // a comment: the rest of the line is prose
+                    }
+                    c if c.is_whitespace() => {
+                        if have {
+                            let w = std::mem::take(&mut cur);
+                            let was_quoted = std::mem::replace(&mut quoted, false);
+                            have = false;
+                            if !std::mem::take(&mut drop_next) {
+                                let is_flag = MESSAGE_FLAGS.contains(&w.as_str()) || (short_m_is_a_message && w == "-m");
+                                kept.push(if was_quoted { format!("'{w}'") } else { w });
+                                if is_flag {
+                                    drop_next = true;
+                                }
+                            }
+                        }
+                    }
+                    c => {
+                        cur.push(c);
+                        have = true;
+                    }
+                },
+            }
+            i += 1;
+        }
+        if have && !drop_next {
+            let w = std::mem::take(&mut cur);
+            kept.push(if quoted { format!("'{w}'") } else { w });
+        }
+        out.push_str(&kept.join(" "));
+        out.push('\n');
+    }
+    out
+}
+
+/// Is this line a comment? A forbidden literal in a comment names a network to say it is forbidden; it is not a
+/// placement and is not judged.
+pub fn is_comment_line(line: &str) -> bool {
+    let t = line.trim_start();
+    t.starts_with('#') || t.starts_with("//") || t.starts_with(';') || t.starts_with("<!--")
+}
+
+/// The forbidden literal in `text`, ignoring comment lines.
+pub fn forbidden_literal_in_write(text: &str) -> Option<String> {
+    text.lines().filter(|l| !is_comment_line(l)).find_map(forbidden_literal)
+}
+
+/// R-P and R-M over one tool call, whatever it is. `None` = allowed.
+fn floors_refusal(_tool: &str, input: &Value, command: &str, is_edit: bool, now: i64) -> Option<Refusal> {
+    // R-M reads `-m` as a model; R-P reads it as a message. Both ignore comments.
+    if let Some(m) = model_pool_refusal(&strip_sed_patterns(&judged_text(command, false)), now) {
+        return Some(Refusal::new("R-M", m));
+    }
+    if is_edit {
+        let path = edit_path(input);
+        let text = edit_text(input);
+        let uncommented = text.lines().filter(|l| !is_comment_line(l)).collect::<Vec<_>>().join("\n");
+        if let Some(m) = model_pool_refusal(&uncommented, now) {
+            return Some(Refusal::new("R-M", m));
+        }
+        return write_refusal(&[path], &text, false).map(|m| Refusal::new("R-P", m));
+    }
+    let placement_view = judged_text(command, true);
+    if let Some(m) = placement_refusal(&placement_view) {
+        return Some(Refusal::new("R-P", m));
+    }
+    for cand in write_candidates(command) {
+        // the candidate's text is already flattened, so only message values are removed here; a comment LINE is
+        // recognised by is_comment_line inside write_refusal
+        let text = judged(&cand.text, true, false);
+        if let Some(m) = write_refusal(&cand.paths, &text, cand.opaque) {
+            return Some(Refusal::new("R-P", m));
+        }
+    }
+    None
+}
+
 /// The decision for one tool call. `tool` is the runtime's tool name (any case), `input` its arguments.
 pub fn check(tool: &str, input: &Value, host: &Host) -> Result<(), Refusal> {
-    check_inner(tool, input, host).map_err(|mut r| {
+    check_at(tool, input, host, now_unix())
+}
+
+/// [`check`] with a pinned clock (unix seconds), so the time-dependent pools policy is testable.
+pub fn check_at(tool: &str, input: &Value, host: &Host, now: i64) -> Result<(), Refusal> {
+    check_inner(tool, input, host, now).map_err(|mut r| {
         // One line says WHY R-C is active, so an exit 2 is attributable (recognised workstation vs the variable).
         if r.rule == "R-C" && !host.workstation_why.is_empty() {
             r.message.push_str(&format!(" [R-C is active here: {}]", host.workstation_why));
@@ -837,7 +2195,7 @@ pub fn check(tool: &str, input: &Value, host: &Host) -> Result<(), Refusal> {
     })
 }
 
-fn check_inner(tool: &str, input: &Value, host: &Host) -> Result<(), Refusal> {
+fn check_inner(tool: &str, input: &Value, host: &Host, now: i64) -> Result<(), Refusal> {
     let name = tool.to_ascii_lowercase();
     let is_edit = matches!(name.as_str(), "edit" | "write" | "notebookedit" | "apply_patch" | "multiedit");
     let command_text = find_command(input, 0, shellish(&name));
@@ -845,6 +2203,13 @@ fn check_inner(tool: &str, input: &Value, host: &Host) -> Result<(), Refusal> {
     // A shell tool by name (Bash, shell, exec_command, local_shell, run_shell_command, an MCP shell tool, ...) or any
     // other tool that carries a command string.
     let is_shell = shellish(&name) || (!is_edit && !command.is_empty());
+
+    // R-P and R-M are rank 0 and always on: they do not depend on recognising a workstation, a task key or a harness.
+    if is_edit || is_shell {
+        if let Some(r) = floors_refusal(tool, input, command, is_edit, now) {
+            return Err(r);
+        }
+    }
 
     // R-C session cap: tools only. The lead is exempt; with no live lead designated the cap refuses nobody; orca, ssh,
     // scp and kill always run so an over-cap session can be closed.
@@ -1291,14 +2656,14 @@ mod tests {
     #[test]
     fn the_rules_are_delivered_as_constraints_and_say_which_are_advisory() {
         let c = constraints();
-        assert_eq!(c.len(), 6);
+        assert_eq!(c.len(), 8);
         for id in ["R-B", "R-D"] {
             let r = c.iter().find(|x| x.id == id).unwrap();
             assert_eq!(r.rank, 1);
             assert!(r.check.is_none());
             assert!(r.text.contains("[advisory]"), "{}", r.text);
         }
-        for id in ["R-A", "R-C", "R-E", "R-F"] {
+        for id in ["R-A", "R-C", "R-E", "R-F", "R-P", "R-M"] {
             let r = c.iter().find(|x| x.id == id).unwrap();
             assert_eq!(r.rank, 0);
             assert_eq!(r.check.as_deref(), Some(format!("owner:{id}").as_str()));
@@ -1659,9 +3024,14 @@ fn string_leaves<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
 /// or a shell-like tool with no command key) every string in the raw payload is checked as a command, with the heredoc and
 /// quoted-prose exclusions of any command, and a refusal names the shape so a fixture is added.
 pub fn check_payload(v: &Value, host: &Host) -> Result<(), Refusal> {
+    check_payload_at(v, host, now_unix())
+}
+
+/// [`check_payload`] with a pinned clock.
+pub fn check_payload_at(v: &Value, host: &Host, now: i64) -> Result<(), Refusal> {
     let tool = TOOL_KEYS.iter().find_map(|k| v.get(*k).and_then(Value::as_str)).unwrap_or("");
     let input = INPUT_KEYS.iter().find_map(|k| v.get(*k)).unwrap_or(v);
-    check(tool, input, host)?;
+    check_at(tool, input, host, now)?;
     let name = tool.to_ascii_lowercase();
     let known = find_command(input, 0, shellish(&name)).is_some()
         || matches!(name.as_str(), "edit" | "write" | "notebookedit" | "apply_patch" | "multiedit")
@@ -1678,4 +3048,255 @@ pub fn check_payload(v: &Value, host: &Host) -> Result<(), Refusal> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod floors_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn rule(cmd: &str) -> Option<&'static str> {
+        check("Bash", &json!({ "command": cmd }), &Host::default()).err().map(|r| r.rule)
+    }
+
+    fn rule_at(cmd: &str, now: i64) -> Option<&'static str> {
+        check_at("Bash", &json!({ "command": cmd }), &Host::default(), now).err().map(|r| r.rule)
+    }
+
+    #[test]
+    fn the_address_and_bridge_classifiers_read_exactly_what_they_should() {
+        assert_eq!(ipv4("10.0.63.5"), Some([10, 0, 63, 5]));
+        assert_eq!(ipv4("10.0.63"), None);
+        assert_eq!(ipv4("10.0.63.256"), None);
+        assert!(in_net([10, 0, 63, 255], ([10, 0, 63, 0], 24)));
+        assert!(!in_net([10, 0, 64, 1], ([10, 0, 63, 0], 24)));
+        assert!(in_net([10, 0, 103, 7], ([10, 0, 103, 0], 24)));
+        assert_eq!(forbidden_addresses("ip=10.0.63.5/24 gw=10.7.46.1"), vec!["10.0.63.5".to_string()]);
+        assert_eq!(forbidden_addresses("10.0.103.9 and 1.2.3.4.5"), vec!["10.0.103.9".to_string()]);
+        assert!(forbidden_addresses("10.7.46.26 10.7.47.1 10.0.6.3").is_empty());
+        assert!(bridge_forbidden("vmbr0") && bridge_forbidden("twnprod") && bridge_forbidden("vlan63") && bridge_forbidden("vmbr0.63"));
+        assert!(!bridge_forbidden("vmbr746") && !bridge_forbidden("vlan747") && !bridge_forbidden("vmbr1630"));
+        assert!(bridge_carries_vlan("vmbr746", 746) && bridge_carries_vlan("vlan747", 747) && bridge_carries_vlan("br746", 746));
+    }
+
+    #[test]
+    fn a_net_operand_is_parsed_and_judged() {
+        let ops = net_operands("pct set 5465 --net0 bridge=vmbr0,ip=10.0.63.5/24,gw=10.0.63.1,tag=63");
+        assert_eq!(ops.len(), 1);
+        assert_eq!(ops[0].bridge.as_deref(), Some("vmbr0"));
+        assert_eq!(ops[0].tag, Some(63));
+        assert_eq!(operand_forbidden(&ops[0]).as_deref(), Some("bridge=vmbr0"));
+        let ok = net_operands("pct set 5465 --net0=virtio,bridge=vmbr746,ip=10.7.46.26/24");
+        assert_eq!(ok[0].bridge.as_deref(), Some("vmbr746"));
+        assert_eq!(operand_forbidden(&ok[0]), None);
+        assert!(operand_in_segment(&ok[0], STAGING_VLAN, STAGING_NET));
+        assert!(!operand_in_segment(&ok[0], PRODUCTION_VLAN, PRODUCTION_NET));
+        assert!(!operand_in_segment(&parse_net_operand("virtio"), STAGING_VLAN, STAGING_NET));
+    }
+
+    #[test]
+    fn a_webfold_guest_on_a_forbidden_segment_is_refused_and_ordinary_work_is_not() {
+        for bad in [
+            "pct set 5465 --hostname webfold-api --net0 bridge=vmbr0",
+            "pct set 5465 --hostname wf-aigw --net0 bridge=twnprod,ip=10.0.63.23/24",
+            "qm set 800 --hostname openlane-1 --net0 virtio,bridge=vlan63",
+            "pct create 700 t --hostname lorelake-a --net0 bridge=vmbr0.63",
+            "pvesh create /nodes/mini/lxc --hostname agents-api --net0 bridge=vmbr0",
+            "pct restore 700 backup --hostname nexus --net0 bridge=vmbr0",
+            "ssh root@mini 'pct set 5465 --hostname freighter --net0 bridge=vmbr0'",
+        ] {
+            assert_eq!(rule(bad), Some("R-P"), "{bad}");
+        }
+        for ok in [
+            "pct config 5465", "pct list", "pct status 5465", "ssh root@10.0.63.1 'ip addr'",
+            "ping -c 1 10.0.63.1", "pct set 5465 --hostname webfold-api --net0 bridge=vmbr746,ip=10.7.46.26/24",
+            "pct set 117 --net0 bridge=vmbr0", "pct set 592 --net0 bridge=vmbr0", "pct set 900 --hostname peregrine1 --net0 bridge=vmbr0",
+            "pct set 5465 --memory 4096", "qm set 800 --hostname wf-x --net0 virtio,bridge=vmbr746",
+        ] {
+            assert_eq!(rule(ok), None, "{ok}");
+        }
+    }
+
+    #[test]
+    fn a_placement_without_a_hostname_is_refused_by_default_until_the_marker_says_which_segment() {
+        assert_eq!(rule("pct set 5465 --net0 bridge=vmbr746,ip=10.7.46.26/24"), Some("R-P"));
+        assert_eq!(rule("pct set 5465 --net0 bridge=vmbr746,ip=10.7.46.26/24 --webfold-segment=staging"), None);
+        assert_eq!(rule("pct set 5465 --net0 bridge=vmbr747,ip=10.7.47.5/24 --webfold-segment production"), None);
+        assert_eq!(rule("pct set 5465 --net0 bridge=vmbr0 --webfold-segment=staging"), Some("R-P"));
+        assert_eq!(rule("pct set 5465 --net0 bridge=vmbr1,ip=10.5.0.5/24 --webfold-segment=staging"), Some("R-P"));
+        assert_eq!(rule("pct set 5465 --net0 bridge=vmbr746,ip=10.7.46.5/24 --webfold-segment=production"), Some("R-P"));
+        assert_eq!(rule("pct set 5465 --net0 bridge=vmbr746 --webfold-segment=dev"), Some("R-P"));
+    }
+
+    #[test]
+    fn a_write_into_a_deployment_tree_carrying_a_forbidden_literal_is_refused() {
+        for bad in [
+            "echo 'bridge=vmbr0' > deploy/net/guest.yml",
+            "printf 'ip: 10.0.63.23\\n' >> deploy/guests.yml",
+            "sed -i 's/x/10.0.103.7/' deploy/net/vars.env",
+            "tee deploy/README.md <<'EOF'\n10.0.63.0/24 is forbidden\nEOF",
+            "ssh root@mini 'echo vlan63 > deploy/net/x.yml'",
+        ] {
+            assert_eq!(rule(bad), Some("R-P"), "{bad}");
+        }
+        for ok in [
+            "grep -n 10.0.63.5 deploy/net/guest.yml",
+            "cat deploy/net/guest.yml",
+            "echo 'bridge=vmbr746' > deploy/net/guest.yml",
+            "sed -i 's/10.0.63.5/10.7.46.26/' deploy/net/guest.yml",
+            "echo '10.0.63.5' > docs/notes.md",
+            "echo '10.7.46.26' >> deploy/net/guest.yml",
+        ] {
+            assert_eq!(rule(ok), None, "{ok}");
+        }
+        let w = json!({"file_path": "/repo/deploy/net/guest.yml", "content": "bridge: vmbr0\n"});
+        assert_eq!(check("Write", &w, &Host::default()).err().map(|r| r.rule), Some("R-P"));
+        let fine = json!({"file_path": "/repo/deploy/net/guest.yml", "content": "bridge: vmbr746\n"});
+        assert!(check("Write", &fine, &Host::default()).is_ok());
+    }
+
+    #[test]
+    fn the_allow_list_is_shrink_only_and_a_line_matcher_is_a_glob() {
+        assert!(deploy_path("deploy/x.yml") && deploy_path("/a/b/deploy/net/x.env") && !deploy_path("docs/deploy-notes.md"));
+        assert_eq!(forbidden_literal("vlan630 is fine, vlan63 is not").as_deref(), Some("vlan63"));
+        assert_eq!(forbidden_literal("bridge=vmbr01").as_deref(), None);
+        assert!(allow_list_shrink_ok(Some("deploy/a.yml # why\n"), ""));
+        assert!(allow_list_shrink_ok(Some("deploy/a.yml # why\ndeploy/b.yml # why\n"), "deploy/a.yml # why\n"));
+        assert!(!allow_list_shrink_ok(Some("deploy/a.yml # why\n"), "deploy/a.yml # why\ndeploy/b.yml # why\n"));
+        assert!(!allow_list_shrink_ok(None, "deploy/a.yml # why\n"));
+        assert!(glob_match("deploy/*.yml", "deploy/a.yml"));
+        assert!(!glob_match("deploy/*.yml", "deploy/net/a.yml"));
+        let entries = allow_entries("deploy/README.md # says it is forbidden\n10.0.63.0/24 is forbidden # the point\n# a comment\n");
+        assert_eq!(entries.len(), 2);
+        assert!(allowed_by(&entries, "deploy/README.md", "10.0.63.0/24 is forbidden"));
+        assert!(!allowed_by(&entries, "deploy/net/guest.yml", "ip: 10.0.63.5"));
+    }
+
+    #[test]
+    fn the_model_pool_floor_refuses_the_banned_pools_and_the_exhausted_ones() {
+        let before = rfc3339_to_unix("2026-12-08T00:00:00Z").unwrap();
+        let after = rfc3339_to_unix("2026-12-12T00:00:00Z").unwrap();
+        assert!(before < after);
+        for bad in [
+            "orca orchestration worker-start --model kimi-coding/k3.1-pro",
+            "pi -p x --model kimi/k2",
+            "orca agent launch --agent moonshotai/moon-1",
+            "pi --model=kimi-coding/k3.1-pro",
+        ] {
+            assert_eq!(rule_at(bad, before), Some("R-M"), "{bad}");
+        }
+        let codex = "orca orchestration worker-start --model openai-codex/gpt-6.1-sol";
+        assert_eq!(rule_at(codex, before), Some("R-M"), "{codex}");
+        assert_eq!(rule_at(codex, after), Some("R-M"), "{codex} has no date: exhausted until the owner's reset");
+        let sonnet = "pi -p x --model anthropic/claude-sonnet-5-5";
+        assert_eq!(rule_at(sonnet, before), Some("R-M"), "{sonnet}");
+        assert_eq!(rule_at(sonnet, after), None, "{sonnet} after its until time");
+        // an UNLISTED model is refused: a floor that allows whatever is new is not a floor
+        let unlisted = check_at("Bash", &json!({ "command": "pi --model some/unlisted-model" }), &Host::default(), before).unwrap_err().message;
+        assert!(unlisted.contains("some/unlisted-model") && unlisted.contains("[[model]]"), "{unlisted}");
+        // opencode-go is MODEL-granular: the free route is allowed, the paid models are exhausted
+        let free = "orca orchestration worker-start --model opencode-go/subq-savant-1.4-free";
+        assert_eq!(rule_at(free, before), None, "{free}");
+        let paid = "orca orchestration worker-start --model opencode-go/subq-savant-1.4";
+        assert_eq!(rule_at(paid, before), Some("R-M"), "{paid}");
+        let later = rfc3339_to_unix("2026-12-27T00:00:00Z").unwrap();
+        assert_eq!(rule_at(paid, later), None, "{paid} after its until time");
+        // a model of that provider that the policy does not name is refused as UNLISTED, at every clock
+        let go = "orca agent launch --model opencode-go/go-1";
+        assert_eq!(rule_at(go, before), Some("R-M"), "{go}");
+        assert_eq!(rule_at(go, after), Some("R-M"), "{go}");
+        assert_eq!(rule_at(go, later), Some("R-M"), "{go}");
+        // the opencode CLI's spelling is NOT an allowance the owner granted: refused as unlisted
+        let alias = "pi --model opencode/subq-savant-1.4-free";
+        assert_eq!(rule_at(alias, before), Some("R-M"), "{alias}");
+        let alias_msg = check_at("Bash", &json!({ "command": alias }), &Host::default(), before).unwrap_err().message;
+        assert!(alias_msg.contains("opencode/subq-savant-1.4-free") && alias_msg.contains(POLICY_FILE) && alias_msg.contains("[[model]]"), "{alias_msg}");
+        for ok in [
+            "orca orchestration worker-start --model minimax/MiniMax-M4",
+            "pi -p x --model zai/glm-5.4",
+            "pi",
+            "pi -p 'do the thing'",
+            "git commit -m 'kimi-coding is banned'",
+            "git commit -m 'kimi/k2'",
+        ] {
+            assert_eq!(rule_at(ok, before), None, "{ok}");
+        }
+        // the refusal names the MODEL and the policy line that decided it
+        let m = check_at("Bash", &json!({ "command": "pi --model anthropic/claude-sonnet-5-5" }), &Host::default(), before).unwrap_err().message;
+        assert!(m.contains("anthropic/claude-sonnet-5-5") && m.contains("2026-12-11T13:00:00Z") && m.contains("[[pool]]"), "{m}");
+        let c = check_at("Bash", &json!({ "command": "pi --model openai-codex/gpt-6.1-sol" }), &Host::default(), before).unwrap_err().message;
+        assert!(c.contains("openai-codex/gpt-6.1-sol") && c.contains("owner's reset"), "{c}");
+        let cfg = json!({"file_path": "/home/u/.codex/config.toml", "content": "model = \"kimi-coding/k3.1-pro\"\n"});
+        assert_eq!(check("Write", &cfg, &Host::default()).err().map(|r| r.rule), Some("R-M"));
+        let good = json!({"file_path": "/home/u/.codex/config.toml", "content": "model = \"zai/glm-5.4\"\n"});
+        assert!(check("Write", &good, &Host::default()).is_ok());
+    }
+
+    #[test]
+    fn a_file_that_carries_a_forbidden_literal_is_refused_when_it_is_copied_or_piped_into_a_deployment_tree() {
+        let d = tempfile::tempdir().unwrap();
+        let bad = d.path().join("new.yml");
+        std::fs::write(&bad, "net0: bridge=vmbr0\nip: 10.0.63.23/24\n").unwrap();
+        let good = d.path().join("ok.yml");
+        std::fs::write(&good, "net0: bridge=vmbr746\nip: 10.7.46.26/24\n").unwrap();
+        let src = bad.display().to_string();
+        let oksrc = good.display().to_string();
+        assert_eq!(rule(&format!("cp {src} deploy/net/guest.yml")), Some("R-P"));
+        assert_eq!(rule(&format!("cat {src} | tee deploy/net/guest.yml")), Some("R-P"));
+        assert_eq!(rule(&format!("cat {src} > deploy/net/guest.yml")), Some("R-P"));
+        assert_eq!(rule(&format!("cp {oksrc} deploy/net/guest.yml")), None);
+        assert_eq!(rule(&format!("cp {src} docs/notes.yml")), None);
+    }
+
+    #[test]
+    fn a_forbidden_literal_in_a_message_or_a_comment_is_not_a_placement() {
+        for ok in [
+            "git commit -m \"moved the guest off 10.0.63.23\"",
+            "git commit -m 'the router is 10.0.63.1'",
+            "gh pr comment 89 --body \"the old bridge was bridge=vmbr0\"",
+            "gh issue comment 12 --body '10.0.103.7 is the hypervisor'",
+            "orca bot item comment 286 --text 'we left vlan63 behind'",
+            "orca orchestration send --type status --body 'guest moved off 10.0.63.23'",
+            "echo '# 10.0.63.0/24 is forbidden' > deploy/net/SEGMENTS.md",
+            "tee deploy/net/SEGMENTS.md <<'EOF'\n# 10.0.63.0/24 and 10.0.103.0/24 are forbidden\n// bridge=vmbr0 is forbidden\nEOF",
+        ] {
+            assert_eq!(rule(ok), None, "{ok}");
+        }
+        // a real placement in the same command is still refused, and so is a non-comment line in the same file
+        assert_eq!(rule("pct set 5465 --hostname wf-api --net0 bridge=vmbr0 # moved off 10.0.63.23"), Some("R-P"));
+        assert_eq!(rule("printf '# note\\nbridge=vmbr0\\n' > deploy/net/guest.yml"), Some("R-P"));
+        assert_eq!(rule("printf '# note\nbridge=vmbr0\n' > deploy/net/guest.yml"), Some("R-P"));
+    }
+
+    #[test]
+    fn the_policy_file_parses_and_names_what_the_owner_named() {
+        let (pools, models) = parse_pools(POOLS_POLICY);
+        let names: Vec<&str> = pools.iter().map(|p| p.name.as_str()).collect();
+        for n in ["kimi-coding", "kimi", "moonshotai", "openai-codex", "anthropic"] {
+            assert!(names.contains(&n), "{n} missing from the policy");
+        }
+        // opencode-go is per model and NEVER provider-wide: a provider entry would refuse the free route
+        assert!(!names.contains(&"opencode-go"), "opencode-go must have no [[pool]] entry");
+        let ids: Vec<&str> = models.iter().map(|m| m.name.as_str()).collect();
+        for m in [
+            "minimax/minimax-m4", "minimax/minimax-m3", "zai/glm-5.4", "zai/glm-5.3", "zai/glm-5.3-flash",
+            "opencode-go/subq-savant-1.4-free", "opencode-go/subq-savant-1.4", "opencode-go/gpt-5.6-luna",
+        ] {
+            assert!(ids.contains(&m), "{m} missing from the model entries");
+        }
+        // exactly ONE allowed entry for opencode-go, and it is the route the owner named
+        let go_allowed: Vec<&str> = models.iter().filter(|m| m.state == "allowed" && m.name.starts_with("opencode")).map(|m| m.name.as_str()).collect();
+        assert_eq!(go_allowed, vec!["opencode-go/subq-savant-1.4-free"], "{go_allowed:?}");
+        assert!(!ids.contains(&"opencode/subq-savant-1.4-free"), "the alias is not an allowance the owner granted");
+        // a [[model]] block that is followed by a [[pool]] block is not lost
+        let (p2, m2) = parse_pools("[[model]]\nid = \"a/b\"\nstate = \"allowed\"\n\n[[pool]]\nname = \"c\"\nstate = \"banned\"\n");
+        assert_eq!(m2.len(), 1, "{m2:?}");
+        assert_eq!(p2.len(), 1, "{p2:?}");
+        let codex = pools.iter().find(|p| p.name == "openai-codex").unwrap();
+        assert!(codex.until.is_none(), "openai-codex is exhausted until the owner's reset, not a date");
+        assert!(codex.reason.as_deref().unwrap_or("").contains("owner's reset"));
+        let free = models.iter().find(|m| m.name == "opencode-go/subq-savant-1.4-free").unwrap();
+        assert_eq!(free.state, "allowed");
+        assert_eq!(free.lanes.as_deref(), Some("2"));
+    }
 }
