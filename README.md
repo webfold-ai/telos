@@ -34,16 +34,17 @@ Prior work this builds on is accounted for in [`docs/LINEAGE.md`](docs/LINEAGE.m
 ## Build
 
 ```sh
-cargo build --release          # workspace members only; vendored trees are excluded
+cargo build --release          # workspace members only
 ```
 
-There is no committed root `Cargo.lock`. Several crates depend on git repositories, including `webfold-ai/iotadb`,
-`webfold-ai/conduit` and `webfold-ai/servelet` among others; some of them (`iotadb`, `modelfold`) are not public yet, so an outside
-build fails until they are. Dependency licences: see
-[`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md).
+The root `Cargo.lock` is committed. Several crates depend on git repositories under `webfold-ai` (`iotadb`, `servelet`,
+`apeiron`, `transport`, `wirefold`, `talon`, `agentvfs`, `worktrunk`, `verdict`, and `peregrine-harness` for the optional
+`telos-shell` session). Two of them were not public on 2026-12-08 (`iotadb`, `peregrine-harness`), so an outside build
+fails until they are. Dependency licences: see [`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md).
 
 ## Licence, attribution, security
 
-Apache-2.0, see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). Third-party code vendored under `telos-policy/vendor/`
-and `telos-agent/vendor/` keeps its own licence; see [`ATTRIBUTION.md`](ATTRIBUTION.md) and `vendor/SOURCES.md`.
+Apache-2.0, see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). Third-party code in the tree keeps its notices; what was
+taken from where, and under what licence, is listed in [`ATTRIBUTION.md`](ATTRIBUTION.md) (dependencies under `conduit/`
+carry that directory's own `NOTICE`).
 Security reports: [`SECURITY.md`](SECURITY.md). Contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md).

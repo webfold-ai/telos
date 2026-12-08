@@ -9,8 +9,6 @@ references/solvent-agent/
 run/*
 !run/receipts/
 !run/dogfood/
-!run/SUBMISSION.md
-!run/BLOCKED.md
 !run/README.md
 
 # build artifacts
