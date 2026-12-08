@@ -84,7 +84,9 @@ fn due(start: Option<u64>, delay: Option<u64>, now: u64) -> bool {
         .is_some_and(|(s, d)| now.saturating_sub(s) >= d && now >= s)
 }
 fn release(task: &mut Task) {
-    task.work.previous_owner = task.owner.take();
+    if task.owner.is_some() {
+        task.work.previous_owner = task.owner.take();
+    }
     task.work.phase = Phase::Open;
     task.work.heartbeat_ms = None;
     task.work.started_ms = None;
@@ -94,11 +96,20 @@ fn lapse(task: &mut Task, reason: &str, now: u64) {
     match task.spec.recovery.on_lease_lapse {
         LeaseAction::Release => release(task),
         LeaseAction::Fail => {
-            // The owner stays recorded so it may retry explicitly, as after `fail`.
+            // The lease is over, so the owner that stopped heartbeating loses
+            // its hold exactly as under `release`, and as PlanDB's reclaim
+            // does. The attempt is failed; with no owner left to ask, the
+            // claim generation is the fence for a retry or a cancel, and an
+            // editor can cascade the task.
+            if task.owner.is_some() {
+                task.work.previous_owner = task.owner.take();
+            }
             task.work.phase = Phase::Failed;
             task.work.failed_ms = Some(now);
             task.work.failure = Some(reason.into());
             task.work.heartbeat_ms = None;
+            task.work.started_ms = None;
+            task.work.claimed_ms = None;
         }
     }
     task.work.sweep_reason = Some(reason.into());
@@ -196,7 +207,46 @@ pub(super) fn sweep(tasks: &mut Tasks, now: u64) -> Result<Vec<Task>> {
         }
         changed.extend(pass);
     }
+    changed.extend(retire_below_expired(tasks)?);
     changed.extend(roll_up(tasks, now)?);
+    Ok(changed)
+}
+
+/// Expiry is inherited: an expired composite parent retires every unfinished
+/// descendant in the same sweep, with `parent_expired` as the reason, so
+/// nothing beneath it is handed out again. Parents precede their children in
+/// durable creation order, so one ascending pass reaches the whole subtree,
+/// including a child decomposed after the parent expired.
+fn retire_below_expired(tasks: &mut Tasks) -> Result<Vec<Task>> {
+    let mut nodes: Vec<_> = tasks
+        .iter()
+        .map(|(id, t)| (t.work.order, id.clone()))
+        .collect();
+    nodes.sort_unstable();
+    let mut changed = Vec::new();
+    for (_, id) in nodes {
+        let task = find(tasks, &id)?.clone();
+        let Some(parent) = task.parent.as_ref() else {
+            continue;
+        };
+        if find(tasks, parent)?.work.phase != Phase::Expired
+            || task.completed
+            || task.work.phase.retired()
+        {
+            continue;
+        }
+        let mut updated = task;
+        if updated.owner.is_some() {
+            updated.work.previous_owner = updated.owner.take();
+        }
+        updated.work.phase = Phase::Expired;
+        updated.work.heartbeat_ms = None;
+        updated.work.started_ms = None;
+        updated.work.claimed_ms = None;
+        updated.work.sweep_reason = Some("parent_expired".into());
+        tasks.insert(id, updated.clone());
+        changed.push(updated);
+    }
     Ok(changed)
 }
 

@@ -192,7 +192,11 @@ fn running_task_fails_on_lapse_by_policy() -> Outcome {
         view.task.work.failure.as_deref() == Some("heartbeat_lapsed"),
         "failure reason missing"
     );
-    ensure!(view.task.owner == Some(actor("alice")), "owner not kept");
+    ensure!(view.task.owner.is_none(), "lapsed owner kept the task");
+    ensure!(
+        view.task.work.previous_owner == Some(actor("alice")),
+        "lapsed owner not recorded"
+    );
     Ok(())
 }
 
@@ -410,7 +414,274 @@ fn expired_child_fails_its_parent() -> Outcome {
     Ok(())
 }
 
-const SCENARIOS: [Scenario; 9] = [
+/// Expiry is inherited: when a composite parent expires, every unfinished
+/// descendant retires in the same sweep, so `go`, `next` and `ready` hand out
+/// nothing beneath it and a completed child keeps its result.
+fn expired_parent_retires_its_open_descendants() -> Outcome {
+    let f = Fixture::new();
+    f.create(task("parent", json!({"expires_at_ms":2000})), 1000);
+    let mut held = task("held", json!({}));
+    held["files"] = json!(["src/held.rs"]);
+    f.op(
+        "planner",
+        json!({"action":"decompose","parent":"parent","children":[
+            {"id":"finished","title":"finished"},
+            task("open", json!({})),
+            held
+        ]}),
+        1000,
+    )
+    .unwrap();
+    f.op(
+        "planner",
+        json!({"action":"decompose","parent":"held","children":[task("nested", json!({}))]}),
+        1000,
+    )
+    .unwrap();
+    f.op("alice", json!({"action":"claim","id":"finished"}), 1000)
+        .unwrap();
+    f.op("alice", json!({"action":"complete","id":"finished"}), 1000)
+        .unwrap();
+    f.op("bob", json!({"action":"claim","id":"held"}), 1000)
+        .unwrap();
+    for id in ["parent", "open", "nested"] {
+        ensure!(
+            f.get(id, 1999).state == "ready",
+            "{id} changed before the parent expired"
+        );
+    }
+    let swept = f.sweep(2000);
+    let mut ids: Vec<_> = swept.iter().map(|t| t.task.spec.id.as_str()).collect();
+    ids.sort_unstable();
+    ensure!(
+        ids == ["held", "nested", "open", "parent"],
+        "one sweep changed {ids:?}"
+    );
+    for (id, reason) in [
+        ("parent", "expired"),
+        ("open", "parent_expired"),
+        ("held", "parent_expired"),
+        ("nested", "parent_expired"),
+    ] {
+        let view = f.get(id, 2000);
+        ensure!(view.state == "expired", "{id} is {}", view.state);
+        ensure!(view.task.owner.is_none(), "{id} kept its claim");
+        ensure!(
+            view.task.work.sweep_reason.as_deref() == Some(reason),
+            "{id} records {:?}",
+            view.task.work.sweep_reason
+        );
+    }
+    let held = f.get("held", 2000);
+    ensure!(
+        held.task.work.previous_owner == Some(actor("bob")),
+        "retired claim not recorded as the previous owner"
+    );
+    let finished = f.get("finished", 2000);
+    ensure!(
+        finished.state == "completed",
+        "completed child is {}",
+        finished.state
+    );
+    let go = |now: u64| {
+        f.coordinator
+            .run_plan_at(
+                Some((
+                    &actor("carol"),
+                    PlanCommand::Go {
+                        request_id: None,
+                        filter: ReadyFilter::default(),
+                    },
+                )),
+                PlanAuthority::Agent,
+                true,
+                now,
+            )
+            .unwrap()
+            .0
+    };
+    let selected = go(2000);
+    ensure!(
+        selected.tasks.is_empty(),
+        "go selected {:?} under the expired parent",
+        selected
+            .tasks
+            .iter()
+            .map(|t| &t.task.spec.id)
+            .collect::<Vec<_>>()
+    );
+    ensure!(
+        selected.file_conflicts.is_empty(),
+        "a retired claim still reports its files"
+    );
+    ensure!(f.ready(2000).is_empty(), "ready listed retired work");
+    ensure!(
+        f.op("carol", json!({"action":"claim","id":"open"}), 2000)
+            .is_err(),
+        "retired child is claimable"
+    );
+    ensure!(
+        f.op(
+            "bob",
+            json!({"action":"heartbeat","id":"held","generation":1}),
+            2000
+        )
+        .is_err(),
+        "the owner of a retired child still heartbeats"
+    );
+    // A child decomposed under the expired parent afterwards is retired by the
+    // next sweep, before any selection can hand it out.
+    f.op(
+        "planner",
+        json!({"action":"decompose","parent":"parent","children":[task("late", json!({}))]}),
+        2001,
+    )
+    .unwrap();
+    let selected = go(2001);
+    ensure!(
+        selected.tasks.is_empty(),
+        "go selected {:?} including a late child",
+        selected
+            .tasks
+            .iter()
+            .map(|t| &t.task.spec.id)
+            .collect::<Vec<_>>()
+    );
+    let late = f.get("late", 2001);
+    ensure!(late.state == "expired", "late child is {}", late.state);
+    ensure!(
+        late.task.work.sweep_reason.as_deref() == Some("parent_expired"),
+        "late child records {:?}",
+        late.task.work.sweep_reason
+    );
+    let before = f.frames().len();
+    ensure!(f.sweep(2002).is_empty(), "second sweep changed tasks");
+    ensure!(f.frames().len() == before, "second sweep wrote a frame");
+    Ok(())
+}
+
+/// A lease that lapses under `on_lease_lapse: fail` ends the lapsed owner's
+/// hold on the task, as a lapse under `release` does. Without `max_retries` or
+/// `expires_at_ms` the task still has a way out: another actor can retry or
+/// cancel it with its generation, and an editor can cascade it.
+fn lapsed_failure_without_retries_is_not_stranded() -> Outcome {
+    let f = Fixture::new();
+    let policy = json!({"heartbeat_interval_ms":10,"on_lease_lapse":"fail"});
+    for id in ["running", "claimed", "blocked"] {
+        f.create(task(id, policy.clone()), 1000);
+    }
+    f.create(
+        json!({"id":"after","title":"after","depends_on":["blocked"]}),
+        1000,
+    );
+    f.op("alice", json!({"action":"go"}), 1000).unwrap();
+    f.op("alice", json!({"action":"claim","id":"claimed"}), 1000)
+        .unwrap();
+    f.op("alice", json!({"action":"claim","id":"blocked"}), 1000)
+        .unwrap();
+    for (id, state) in [("running", "running"), ("claimed", "claimed")] {
+        let view = f.get(id, 1029);
+        ensure!(view.state == state, "{id} lapsed early: {}", view.state);
+    }
+    let view = f.get("running", 1030);
+    ensure!(view.state == "failed", "state {} after lapse", view.state);
+    ensure!(
+        view.task.work.failure.as_deref() == Some("heartbeat_lapsed"),
+        "failure reason missing"
+    );
+    ensure!(
+        view.task.owner.is_none(),
+        "the owner that stopped heartbeating still holds the failed task"
+    );
+    ensure!(
+        view.task.work.previous_owner == Some(actor("alice")),
+        "lapsed owner not recorded"
+    );
+    ensure!(
+        f.op(
+            "alice",
+            json!({"action":"heartbeat","id":"running","generation":1}),
+            1030
+        )
+        .is_err(),
+        "lapsed owner still heartbeats"
+    );
+    ensure!(
+        f.op(
+            "bob",
+            json!({"action":"retry","id":"running","generation":7}),
+            1031
+        )
+        .is_err(),
+        "retry accepted a stale generation"
+    );
+    f.op(
+        "bob",
+        json!({"action":"retry","id":"running","generation":1}),
+        1031,
+    )
+    .map_err(|e| format!("another actor's retry was refused: {e}"))?;
+    let view = f.get("running", 1031);
+    ensure!(
+        view.state == "ready",
+        "state {} after another actor's retry",
+        view.state
+    );
+    ensure!(view.task.work.retries == 1, "retry not counted");
+    ensure!(
+        view.task.work.previous_owner == Some(actor("alice")),
+        "retry lost the lapsed owner"
+    );
+    ensure!(
+        f.op("carol", json!({"action":"claim","id":"running"}), 1031)
+            .is_ok(),
+        "retried task not claimable by a third actor"
+    );
+    f.op(
+        "bob",
+        json!({"action":"cancel","id":"claimed","generation":1}),
+        1031,
+    )
+    .map_err(|e| format!("another actor's cancel was refused: {e}"))?;
+    let claimed = f.get("claimed", 1031);
+    ensure!(
+        claimed.state == "cancelled",
+        "cancel left {}",
+        claimed.state
+    );
+    ensure!(
+        f.get("after", 1030).state == "blocked",
+        "dependant not blocked by the lapsed task"
+    );
+    let cascade = |now: u64| {
+        f.coordinator
+            .run_plan_at(
+                Some((
+                    &actor("editor"),
+                    PlanCommand::CancelCascade {
+                        id: "blocked".into(),
+                    },
+                )),
+                PlanAuthority::Editor,
+                false,
+                now,
+            )
+            .map(|(view, _)| view.tasks)
+    };
+    let cascaded = cascade(1032).map_err(|e| format!("cascade refused: {e}"))?;
+    let mut states: Vec<_> = cascaded
+        .iter()
+        .map(|t| (t.task.spec.id.as_str(), t.state))
+        .collect();
+    states.sort_unstable();
+    ensure!(
+        states == [("after", "cancelled"), ("blocked", "cancelled")],
+        "cascade produced {states:?}"
+    );
+    Ok(())
+}
+
+const SCENARIOS: [Scenario; 11] = [
     ("retry delay", retry_waits_for_its_delay),
     (
         "heartbeat lapse",
@@ -426,6 +697,14 @@ const SCENARIOS: [Scenario; 9] = [
     ),
     ("daemon", daemon_maintenance_applies_expiry),
     ("expired child", expired_child_fails_its_parent),
+    (
+        "expired parent",
+        expired_parent_retires_its_open_descendants,
+    ),
+    (
+        "lapsed failure",
+        lapsed_failure_without_retries_is_not_stranded,
+    ),
 ];
 
 #[test]
@@ -471,6 +750,16 @@ fn expired_child_fails_its_parent_and_blocks_its_dependants() {
 #[test]
 fn service_maintenance_loop_runs_the_sweep() {
     daemon_maintenance_applies_expiry().unwrap();
+}
+
+#[test]
+fn expired_parent_retires_its_open_descendants_so_go_hands_out_none() {
+    expired_parent_retires_its_open_descendants().unwrap();
+}
+
+#[test]
+fn lapsed_fail_policy_task_without_retries_or_expiry_is_not_stranded() {
+    lapsed_failure_without_retries_is_not_stranded().unwrap();
 }
 
 #[test]
