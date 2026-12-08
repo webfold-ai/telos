@@ -41,15 +41,15 @@
 2	Write	{"file_path": "/repo/config.toml", "content": "model = \"opencode-go/gpt-5.6-luna\"\n"}	2026-12-08T00:00:00Z
 0	Write	{"file_path": "/repo/config.toml", "content": "model = \"opencode-go/gpt-5.6-luna\"\n"}	2027-01-01T00:00:00Z
 2	Bash	pi --model opencode-go/go-1	2026-12-08T00:00:00Z
-0	Bash	pi --model opencode-go/go-1	2027-01-01T00:00:00Z
+2	Bash	pi --model opencode-go/go-1	2027-01-01T00:00:00Z
 2	Bash	pi --model=opencode-go/go-1	2026-12-08T00:00:00Z
-0	Bash	pi --model=opencode-go/go-1	2027-01-01T00:00:00Z
+2	Bash	pi --model=opencode-go/go-1	2027-01-01T00:00:00Z
 2	Bash	pi -m opencode-go/go-1	2026-12-08T00:00:00Z
-0	Bash	pi -m opencode-go/go-1	2027-01-01T00:00:00Z
+2	Bash	pi -m opencode-go/go-1	2027-01-01T00:00:00Z
 2	Bash	pi --agent opencode-go/go-1	2026-12-08T00:00:00Z
-0	Bash	pi --agent opencode-go/go-1	2027-01-01T00:00:00Z
+2	Bash	pi --agent opencode-go/go-1	2027-01-01T00:00:00Z
 2	Write	{"file_path": "/repo/config.toml", "content": "model = \"opencode-go/go-1\"\n"}	2026-12-08T00:00:00Z
-0	Write	{"file_path": "/repo/config.toml", "content": "model = \"opencode-go/go-1\"\n"}	2027-01-01T00:00:00Z
+2	Write	{"file_path": "/repo/config.toml", "content": "model = \"opencode-go/go-1\"\n"}	2027-01-01T00:00:00Z
 2	Bash	pi --model openai-codex/gpt-6.1-sol	2026-12-08T00:00:00Z
 2	Bash	pi --model openai-codex/gpt-6.1	2026-12-08T00:00:00Z
 2	Bash	pi --model openai-codex/gpt-6.1-sol	2027-01-01T00:00:00Z
@@ -67,6 +67,4 @@
 2	Bash	pi --agent openai-codex/gpt-6.1-sol	2027-01-01T00:00:00Z
 2	Bash	pi --agent openai-codex/gpt-6.1	2027-01-01T00:00:00Z
 0	Bash	pi --model opencode-go/subq-savant-1.4-free	2026-12-08T00:00:00Z
-0	Bash	pi --model opencode/subq-savant-1.4-free	2026-12-08T00:00:00Z
 0	Bash	pi --model opencode-go/subq-savant-1.4-free	2027-01-01T00:00:00Z
-0	Bash	pi --model opencode/subq-savant-1.4-free	2027-01-01T00:00:00Z

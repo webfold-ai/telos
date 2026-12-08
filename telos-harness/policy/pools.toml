@@ -23,9 +23,15 @@
 #   4. otherwise the model is REFUSED: an unlisted model is not allowed. A floor that
 #      allows whatever is new is not a floor.
 #
+# R-M is MODEL-granular: an entry refuses the model it names, and a provider's exhaustion
+# does not refuse that provider's other models. A provider-wide [[pool]] is therefore only
+# for a provider with NO model of its own to allow or to time separately.
+#
 # version 2, 2026-12-08: entries are per MODEL, and unlisted models are refused.
+# version 3, 2026-12-08: opencode-go has no provider-wide entry (the free route answers
+#           while the paid plan is exhausted); exactly ONE allowed entry for that provider.
 
-version = 2
+version = 3
 
 # --- banned absolutely (also hard-coded in BANNED_POOLS; listed here so the file reads whole) ---
 
@@ -41,7 +47,7 @@ state = "banned"
 name = "moonshotai"
 state = "banned"
 
-# --- provider-wide exhaustion ---
+# --- provider-wide exhaustion (a provider with no model of its own to allow) ---
 
 [[pool]]
 name = "openai-codex"
@@ -54,14 +60,13 @@ state = "exhausted"
 until = "2026-12-11T13:00:00Z"
 reason = "the provider's plan is exhausted until the reset"
 
-# opencode-go: the PAID plan is exhausted; one free route inside the provider still answers.
-# The provider entry refuses every paid model that has no entry of its own; the per-model
-# entries below name the paid models and the one free route explicitly.
-[[pool]]
-name = "opencode-go"
-state = "exhausted"
-until = "2026-12-26T00:00:00Z"
-reason = "the provider's paid plan is exhausted"
+# --- opencode-go: per MODEL, never provider-wide ---
+#
+# The paid plan is exhausted until 2026-12-26T00:00:00Z, and one FREE route inside the same
+# provider still answers. A provider-wide entry would refuse that route, so opencode-go has
+# no [[pool]] entry at all: each paid model is named, and the free route is the one allowed
+# entry. A paid model of this provider that is NOT named here is refused by the unlisted
+# rule, and the refusal prints the line that would allow it.
 
 [[model]]
 id = "opencode-go/subq-savant-1.4"
@@ -81,13 +86,10 @@ state = "allowed"
 lanes = 2
 reason = "free route inside the opencode-go provider; the provider's paid plan is exhausted; this route answers (probe ok 2026-12-08); width-limited"
 
-# The same route as the opencode CLI spells it (its provider id is `opencode`, the auth
-# entry is `opencode-go`), so a lane that names it either way is not refused.
-[[model]]
-id = "opencode/subq-savant-1.4-free"
-state = "allowed"
-lanes = 2
-reason = "the opencode CLI's spelling of opencode-go/subq-savant-1.4-free"
+# `opencode/subq-savant-1.4-free` (the same route under the opencode CLI's provider id) is
+# deliberately NOT allowed: the owner named one route, `opencode-go/subq-savant-1.4-free`,
+# and an alias nobody asked for is an allowance nobody granted. It is refused as an unlisted
+# model; the refusal prints the [[model]] line that would allow it.
 
 # --- allowed, by exact model id ---
 

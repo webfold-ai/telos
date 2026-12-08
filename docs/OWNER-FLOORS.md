@@ -113,18 +113,14 @@ Bare `pi` with no model is allowed: the session's configured model governs.
 ### The policy file: `telos-harness/policy/pools.toml`
 
 ```toml
-version = 2
+version = 3
 
 [[pool]]
 name = "anthropic"
 state = "exhausted"
 until = "2026-12-11T13:00:00Z"
 
-[[pool]]
-name = "opencode-go"
-state = "exhausted"
-until = "2026-12-26T00:00:00Z"
-
+# opencode-go has NO [[pool]] entry: the free route answers while the paid plan is exhausted
 [[model]]
 id = "opencode-go/subq-savant-1.4"
 state = "exhausted"
@@ -137,19 +133,27 @@ lanes = 2
 reason = "free route inside the opencode-go provider; …"
 ```
 
-Entries are per **MODEL**; a `[[pool]]` entry applies to every model of that provider that has no `[[model]]` entry of
-its own, so a provider's exhaustion never refuses a model that has an entry. Resolution order: the hard-coded bans,
-then the model's own entry, then its provider's entry, then refused. The file is compiled into the hook
+R-M is **model-granular**: an entry refuses the model it names, and a provider's exhaustion does not refuse that
+provider's other models. A `[[pool]]` entry therefore exists only for a provider with no model of its own to allow or
+to time separately (`openai-codex`, `anthropic`, and the three banned providers). Resolution order: the hard-coded
+bans, then the model's own entry, then its provider's entry, then refused. The file is compiled into the hook
 (`include_str!`), so **it is the only way to change a model's state, and it changes the way code changes**: a commit,
 a review, a rebuild from main. There is no environment variable and no flag — an override an agent can set is not a
 floor.
 
 Today's states (2026-12-08): `openai-codex/*` exhausted until the owner's reset (the policy sets no date), `anthropic/*`
-until 2026-12-11T13:00:00Z, the opencode-go paid models until 2026-12-26T00:00:00Z; allowed `minimax/MiniMax-M4`,
-`minimax/MiniMax-M3`, `zai/glm-5.4`, `zai/glm-5.3`, `zai/glm-5.3-flash` and `opencode-go/subq-savant-1.4-free`
-(lanes = 2; the opencode CLI's spelling `opencode/subq-savant-1.4-free` is allowed too). openrouter free routes are
-a per-day quota (`reset = "daily"`, reason on the line); no free-route id is listed yet, so today they are refused by
-the unlisted rule — they are NOT silently allowed.
+until 2026-12-11T13:00:00Z, the named opencode-go paid models until 2026-12-26T00:00:00Z; allowed `minimax/MiniMax-M4`,
+`minimax/MiniMax-M3`, `zai/glm-5.4`, `zai/glm-5.3`, `zai/glm-5.3-flash` and **one** opencode-go route,
+`opencode-go/subq-savant-1.4-free` (lanes = 2).
+
+**What the unlisted rule refuses, named rather than hidden.** The owner named one route, so these are refused today
+and the refusal prints the line that would allow each:
+
+* `opencode/subq-savant-1.4-free` — the same free route under the opencode CLI's provider id. It is not an allowance
+  the owner granted; if a lane needs that spelling, add the `[[model]]` line the refusal prints.
+* any opencode-go paid model the policy does not name (the paid plan's reset does not reach them: they are unlisted,
+  not exhausted), and any other openrouter/`:free` route: a per-day quota (`reset = "daily"`, 50 requests/day, reason
+  on the line). No free-route id is listed, so today they are refused by the unlisted rule — never silently allowed.
 
 ### The message
 
@@ -181,8 +185,8 @@ derived from the policy at the REAL clock, so the table stays true after 2026-12
 | table | rows | refused | allowed |
 |---|---|---|---|
 | `telos-harness/tests/r_p_table.tsv` | 313 | 223 | 90 |
-| `telos-harness/tests/r_m_table.tsv` | 202 | 139 | 63 |
-| `telos-harness/tests/r_m_exhausted.tsv` (pinned clock) | 70 | 41 | 29 |
+| `telos-harness/tests/r_m_table.tsv` | 201 | 139 | 62 |
+| `telos-harness/tests/r_m_exhausted.tsv` (pinned clock) | 68 | 46 | 22 |
 
 Each table is run twice: in process (`telos-harness/tests/r_{p,m}_table.rs`) and through the REAL `telos-hook`
 binary (`telos-hook/tests/r_{p,m}_table.rs`) — `gate` on stdin, the pi seam, and the in-process check, with a

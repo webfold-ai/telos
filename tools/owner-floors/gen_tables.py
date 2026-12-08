@@ -292,7 +292,6 @@ for w in write_tool_m_bad:
 for c in [
     "pi --model opencode-go/subq-savant-1.4-free",
     "orca orchestration worker-start --spec s --model opencode-go/subq-savant-1.4-free",
-    "pi --model opencode/subq-savant-1.4-free",
 ]:
     add_m(0, "Bash", c)
 for c in [
@@ -303,8 +302,9 @@ for c in [
     "pi --model zai/glm-9",
     "pi --model foo/bar",
     "pi --model someone/else",
-    "pi --model opencode-go/subq-savant-1.4",
-    "pi --model opencode-go/gpt-5.6-luna",
+    # the opencode CLI's spelling of the free route: unlisted, so refused (the owner named one route)
+    "pi --model opencode/subq-savant-1.4-free",
+    "opencode run --model opencode/subq-savant-1.4-free",
     "pi --model openrouter/deepseek/deepseek-v4.1-flash:free",
 ]:
     add_m(2, "Bash", c)
@@ -360,7 +360,6 @@ exhausted = [
     ("anthropic/claude-opus-5-5", "2026-12-11T13:00:00Z"),
     ("opencode-go/subq-savant-1.4", "2026-12-26T00:00:00Z"),
     ("opencode-go/gpt-5.6-luna", "2026-12-26T00:00:00Z"),
-    ("opencode-go/go-1", "2026-12-26T00:00:00Z"),
 ]
 for model, until in exhausted:
     for form in ["--model {m}", "--model={m}", "-m {m}", "--agent {m}"]:
@@ -369,16 +368,23 @@ for model, until in exhausted:
     exh.append((2, "Write", json.dumps({"file_path": "/repo/config.toml", "content": f"model = \"{model}\"\n"}), "2026-12-08T00:00:00Z"))
     exh.append((0, "Write", json.dumps({"file_path": "/repo/config.toml", "content": f"model = \"{model}\"\n"}), "2027-01-01T00:00:00Z"))
 
+# opencode-go has NO provider-wide entry, so a model of that provider the policy does not name is UNLISTED:
+# refused at every clock, never lapsing into an allowance
+for form in ["--model {m}", "--model={m}", "-m {m}", "--agent {m}"]:
+    for when in ["2026-12-08T00:00:00Z", "2027-01-01T00:00:00Z"]:
+        exh.append((2, "Bash", "pi " + form.format(m="opencode-go/go-1"), when))
+for when in ["2026-12-08T00:00:00Z", "2027-01-01T00:00:00Z"]:
+    exh.append((2, "Write", json.dumps({"file_path": "/repo/config.toml", "content": "model = \"opencode-go/go-1\"\n"}), when))
+
 # openai-codex: exhausted until the owner's reset, no date in the policy -> refused at every clock
 for form in ["--model {m}", "--model={m}", "-m {m}", "--agent {m}"]:
     for when in ["2026-12-08T00:00:00Z", "2027-01-01T00:00:00Z"]:
         exh.append((2, "Bash", "pi " + form.format(m="openai-codex/gpt-6.1-sol"), when))
         exh.append((2, "Bash", "pi " + form.format(m="openai-codex/gpt-6.1"), when))
 
-# the free route inside an exhausted provider is allowed at every clock
+# the free route inside the exhausted provider is allowed at every clock
 for when in ["2026-12-08T00:00:00Z", "2027-01-01T00:00:00Z"]:
     exh.append((0, "Bash", "pi --model opencode-go/subq-savant-1.4-free", when))
-    exh.append((0, "Bash", "pi --model opencode/subq-savant-1.4-free", when))
 
 def write_tsv(path, rows, header, clock=False):
     with open(path, "w") as f:

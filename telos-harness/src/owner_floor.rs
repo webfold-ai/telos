@@ -1900,7 +1900,10 @@ pub fn parse_pools(toml: &str) -> (Vec<Pool>, Vec<Pool>) {
                 if let Some(p) = cur_pool.take() {
                     pools.push(p);
                 }
-                cur_model = None;
+                // an open [[model]] block ends here too: dropping it would silently lose an entry
+                if let Some(m) = cur_model.take() {
+                    models.push(m);
+                }
                 cur_pool = Some(Pool::blank());
                 continue;
             }
@@ -3191,19 +3194,23 @@ mod floors_tests {
         // an UNLISTED model is refused: a floor that allows whatever is new is not a floor
         let unlisted = check_at("Bash", &json!({ "command": "pi --model some/unlisted-model" }), &Host::default(), before).unwrap_err().message;
         assert!(unlisted.contains("some/unlisted-model") && unlisted.contains("[[model]]"), "{unlisted}");
-        // a provider's exhaustion does not refuse a model with an entry of its own
+        // opencode-go is MODEL-granular: the free route is allowed, the paid models are exhausted
         let free = "orca orchestration worker-start --model opencode-go/subq-savant-1.4-free";
         assert_eq!(rule_at(free, before), None, "{free}");
-        assert_eq!(rule_at("pi --model opencode/subq-savant-1.4-free", before), None, "the opencode CLI spelling");
         let paid = "orca orchestration worker-start --model opencode-go/subq-savant-1.4";
         assert_eq!(rule_at(paid, before), Some("R-M"), "{paid}");
         let later = rfc3339_to_unix("2026-12-27T00:00:00Z").unwrap();
         assert_eq!(rule_at(paid, later), None, "{paid} after its until time");
-        // an unlisted model of an exhausted provider keeps that provider's reset time in the message
+        // a model of that provider that the policy does not name is refused as UNLISTED, at every clock
         let go = "orca agent launch --model opencode-go/go-1";
         assert_eq!(rule_at(go, before), Some("R-M"), "{go}");
-        assert_eq!(rule_at(go, after), Some("R-M"), "{go} is exhausted until 2026-12-26");
-        assert_eq!(rule_at(go, later), None, "{go} after its until time");
+        assert_eq!(rule_at(go, after), Some("R-M"), "{go}");
+        assert_eq!(rule_at(go, later), Some("R-M"), "{go}");
+        // the opencode CLI's spelling is NOT an allowance the owner granted: refused as unlisted
+        let alias = "pi --model opencode/subq-savant-1.4-free";
+        assert_eq!(rule_at(alias, before), Some("R-M"), "{alias}");
+        let alias_msg = check_at("Bash", &json!({ "command": alias }), &Host::default(), before).unwrap_err().message;
+        assert!(alias_msg.contains("opencode/subq-savant-1.4-free") && alias_msg.contains(POLICY_FILE) && alias_msg.contains("[[model]]"), "{alias_msg}");
         for ok in [
             "orca orchestration worker-start --model minimax/MiniMax-M4",
             "pi -p x --model zai/glm-5.4",
@@ -3265,17 +3272,26 @@ mod floors_tests {
     fn the_policy_file_parses_and_names_what_the_owner_named() {
         let (pools, models) = parse_pools(POOLS_POLICY);
         let names: Vec<&str> = pools.iter().map(|p| p.name.as_str()).collect();
-        for n in ["kimi-coding", "kimi", "moonshotai", "openai-codex", "anthropic", "opencode-go"] {
+        for n in ["kimi-coding", "kimi", "moonshotai", "openai-codex", "anthropic"] {
             assert!(names.contains(&n), "{n} missing from the policy");
         }
+        // opencode-go is per model and NEVER provider-wide: a provider entry would refuse the free route
+        assert!(!names.contains(&"opencode-go"), "opencode-go must have no [[pool]] entry");
         let ids: Vec<&str> = models.iter().map(|m| m.name.as_str()).collect();
         for m in [
             "minimax/minimax-m4", "minimax/minimax-m3", "zai/glm-5.4", "zai/glm-5.3", "zai/glm-5.3-flash",
-            "opencode-go/subq-savant-1.4-free", "opencode/subq-savant-1.4-free", "opencode-go/subq-savant-1.4",
-            "opencode-go/gpt-5.6-luna",
+            "opencode-go/subq-savant-1.4-free", "opencode-go/subq-savant-1.4", "opencode-go/gpt-5.6-luna",
         ] {
             assert!(ids.contains(&m), "{m} missing from the model entries");
         }
+        // exactly ONE allowed entry for opencode-go, and it is the route the owner named
+        let go_allowed: Vec<&str> = models.iter().filter(|m| m.state == "allowed" && m.name.starts_with("opencode")).map(|m| m.name.as_str()).collect();
+        assert_eq!(go_allowed, vec!["opencode-go/subq-savant-1.4-free"], "{go_allowed:?}");
+        assert!(!ids.contains(&"opencode/subq-savant-1.4-free"), "the alias is not an allowance the owner granted");
+        // a [[model]] block that is followed by a [[pool]] block is not lost
+        let (p2, m2) = parse_pools("[[model]]\nid = \"a/b\"\nstate = \"allowed\"\n\n[[pool]]\nname = \"c\"\nstate = \"banned\"\n");
+        assert_eq!(m2.len(), 1, "{m2:?}");
+        assert_eq!(p2.len(), 1, "{p2:?}");
         let codex = pools.iter().find(|p| p.name == "openai-codex").unwrap();
         assert!(codex.until.is_none(), "openai-codex is exhausted until the owner's reset, not a date");
         assert!(codex.reason.as_deref().unwrap_or("").contains("owner's reset"));

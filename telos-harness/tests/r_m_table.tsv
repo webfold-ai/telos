@@ -134,7 +134,6 @@
 2	Write	{"path": "/repo/config.toml", "content": "model: kimi/k2\n"}
 0	Bash	pi --model opencode-go/subq-savant-1.4-free
 0	Bash	orca orchestration worker-start --spec s --model opencode-go/subq-savant-1.4-free
-0	Bash	pi --model opencode/subq-savant-1.4-free
 2	Bash	pi --model openai-codex/gpt-6.1-sol
 2	Bash	orca orchestration worker-start --spec s --model openai-codex/gpt-6.1-sol
 2	Bash	pi --model some/unlisted-model
@@ -142,8 +141,8 @@
 2	Bash	pi --model zai/glm-9
 2	Bash	pi --model foo/bar
 2	Bash	pi --model someone/else
-2	Bash	pi --model opencode-go/subq-savant-1.4
-2	Bash	pi --model opencode-go/gpt-5.6-luna
+2	Bash	pi --model opencode/subq-savant-1.4-free
+2	Bash	opencode run --model opencode/subq-savant-1.4-free
 2	Bash	pi --model openrouter/deepseek/deepseek-v4.1-flash:free
 0	Bash	pi
 0	Bash	pi -p 'do the thing'
