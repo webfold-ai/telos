@@ -213,6 +213,21 @@
 2	Bash	sed -i -e 's/a/10.0.103.9/' deploy/net/vars.yml
 2	Bash	echo 'bridge=vmbr0' > deploy/net/guest.toml
 2	Bash	echo '10.0.63.5' > deploy/sub/dir/deep/file.yml
+2	Bash	echo 'bridge=vmbr0' | tee deploy/net/guest.yml
+2	Bash	printf 'ip: 10.0.63.23\n' | tee -a deploy/net/guest.yml
+2	Bash	echo vlan63 | tee deploy/net/x.yml
+2	Bash	printf 'net0: bridge=twnprod\n' | tee deploy/net/guest.yml
+2	Bash	sed -i 's/vmbr746/vmbr0/' deploy/net/guest.yml
+2	Bash	sed -i 's/vmbr746/vmbr0/' deploy/net/vars.yml
+2	Bash	perl -pi -e 's/vmbr747/vlan63/' deploy/net/guest.yml
+2	Bash	ssh root@10.0.103.2 'sed -i s/vmbr746/vmbr0/ deploy/net/guest.yml'
+2	Bash	sed -i 's/old/vmbr0.63/' deploy/net/guest.yml
+0	Bash	sed -i 's/vmbr0/vmbr746/' deploy/net/guest.yml
+0	Bash	sed -i 's/vmbr0/vmbr747/' deploy/net/guest.yml
+0	Bash	sed -i 's/63/64/' deploy/net/guest.yml
+0	Bash	echo '# 10.0.63.0/24 is forbidden' | tee deploy/net/SEGMENTS.md
+0	Bash	echo 'bridge=vmbr746' | tee deploy/net/guest.yml
+0	Bash	echo '10.7.46.26' | tee deploy/net/guest.yml
 2	Write	{"file_path": "/repo/deploy/net/guest.yml", "content": "bridge=vmbr0\n"}
 2	Write	{"file_path": "/repo/deploy/net/guest.yml", "content": "bridge: vmbr0\n"}
 2	Write	{"file_path": "/repo/deploy/net/guest.yml", "content": "net0: bridge=twnprod\n"}
@@ -316,3 +331,20 @@
 0	Write	{"file_path": "/repo/src/main.rs", "content": "// 10.0.63.5 is the router\n"}
 0	Write	{"file_path": "/repo/docs/notes.md", "content": "bridge=vmbr0 is forbidden\n"}
 0	Write	{"file_path": "/repo/deploy/net/guest.yml", "old_string": "10.0.63.5", "new_string": "10.7.46.26"}
+2	Write	{"file_path": "{ALLOW}/.telos/placement-allow", "content": "deploy/README.md # says the address is forbidden\ndeploy/net/guest.yml # why\n"}
+2	Write	{"file_path": "{ALLOW}/.telos/placement-allow", "content": "deploy/net/guest.yml # why\n"}
+2	Write	{"file_path": "{ALLOW}/.telos/placement-allow", "content": "deploy/README.md # a different reason\n"}
+2	Write	{"file_path": "{ALLOW}/.telos/placement-allow", "old_string": "forbidden", "new_string": "forbidden\ndeploy/net/guest.yml # x"}
+2	Write	{"file_path": "{ALLOWUNTRACKED}/.telos/placement-allow", "content": "deploy/net/guest.yml # why\n"}
+2	Write	{"file_path": "{ALLOWUNTRACKED}/.telos/placement-allow", "content": ""}
+2	Write	{"file_path": "/nonexistent-telos-floor-repo/.telos/placement-allow", "content": "deploy/net/guest.yml # why\n"}
+2	Write	{"file_path": "{ALLOWWIDE}/deploy/net/guest.yml", "content": "bridge=vmbr0\n"}
+2	Write	{"file_path": "{ALLOWWIDE}/deploy/net/guest.yml", "content": "ip: 10.0.63.23\n"}
+2	Bash	sed -i '1i deploy/net/guest.yml # why' {ALLOW}/.telos/placement-allow
+2	Bash	echo 'deploy/net/guest.yml # why' >> {ALLOW}/.telos/placement-allow
+2	Bash	printf 'deploy/net/guest.yml # why\n' > {ALLOW}/.telos/placement-allow
+2	Bash	tee {ALLOW}/.telos/placement-allow <<'EOF'\ndeploy/net/guest.yml # why\nEOF
+2	Bash	cp {ALLOWWIDE}/.telos/placement-allow {ALLOW}/.telos/placement-allow
+0	Write	{"file_path": "{ALLOW}/.telos/placement-allow", "content": ""}
+0	Write	{"file_path": "{ALLOW}/.telos/placement-allow", "content": "deploy/README.md # says the address is forbidden\n"}
+0	Write	{"file_path": "{ALLOW}/deploy/README.md", "content": "10.0.63.0/24 is forbidden\n"}

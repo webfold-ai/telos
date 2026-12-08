@@ -43,8 +43,8 @@ pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-D", Enforcement::Advisory, "Decide, do not ask routine questions; escalate only a missing owner-held secret, naming its exact slot. ADVISORY: no hook can judge a question's necessity."),
     ("R-E", Enforcement::Mechanical, "Every new CT or VM is created with CPU and memory limits: `pct|qm create|clone` must carry --cpuunits, --cpulimit and --memory (cgroup v2 default weight is 100; use cpuunits 20 and a cpulimit for build workloads)."),
     ("R-F", Enforcement::Mechanical, "No separate memory stores: memory, session and folder search are iotaDB + telos + webfold search + agentvfs with conduit. Writing an MCP server entry named memory* or memoryfold* into a harness config is refused; creating other stores is ADVISORY."),
-    ("R-P", Enforcement::Mechanical, "Placement: no Webfold guest is placed on a forbidden segment. A command that carries a --net<N> operand (pct set|create|restore|clone|move, qm set|create|clone, pvesh create .../lxc|qemu, or a bare --net<N>) is refused when the operand names bridge=vmbr0, bridge=twnprod, any bridge carrying VLAN 63 (vlan63, vmbr63, tag=63), or an ip=/gw= inside 10.0.63.0/24 or 10.0.103.0/24, and the target is a Webfold guest (hostname wf-*, webfold-*, openlane-*, lorelake-*, or containing freighter, nexus, agents-api). A placement that names NO hostname cannot be told apart from a Webfold guest, so it is REFUSED BY DEFAULT; it is allowed only with the explicit marker --webfold-segment=staging|production AND every bridge and address on the line inside that segment (staging = the VLAN 746 bridges and 10.7.46.0/24, production = the VLAN 747 bridges and 10.7.47.0/24). A write into a deployment tree (any path with a deploy/ segment: deploy/**, *.yml, *.yaml, *.vars, *.env, *.env.*, *.toml and the README files under deploy/) is refused when its new text carries a literal address in 10.0.63.0/24 or 10.0.103.0/24, or the literals bridge=vmbr0, bridge=twnprod or vlan63 - through the write/edit tool payload and through the shell forms sed -i, tee, cat >, printf >, echo >>, cp onto, mv onto, git apply and patch. Exception: a repo may carry .telos/placement-allow (one `path OR line-matcher # reason` per line) so a README can say an address is forbidden; that file is SHRINK-ONLY (a write that adds an entry is refused unless the file does not grow), and shell writes to it are refused outright because their new text cannot be read exactly. Reads stay allowed: pct config|list|status, ssh host ip addr, pings, the router's own 10.0.63.1 as a target of a read, 10.7.46.0/24 and 10.7.47.0/24, and non-Webfold guests (an explicit non-Webfold hostname, CT 117 peregrine1, CT 592 concierge). The floor judges the LOCAL command line whatever the remote end is, so `ssh host 'pct set ...'` is read too. NOT covered: a file written by an interpreter (python -c, node -e), a variable or $(...) that builds the operand, and a bridge named in a way this classifier cannot read; tests/r_p_table.tsv lists every spelling that is covered."),
-    ("R-M", Enforcement::Mechanical, "Model pools: no agent worker is started or configured on a forbidden pool. A --model, -m or --agent operand, or a `model = \"...\"` / `model: \"...\"` configuration line, naming kimi-coding/*, kimi/* or moonshotai/* is refused absolutely (the owner banned them; no override exists, not even in the policy file). Every other pool is governed by the versioned policy telos-harness/policy/pools.toml, compiled into the hook: a pool with state = \"exhausted\" and until = <RFC3339> is refused until that time passes (openai-codex and anthropic until 2026-12-11T13:00:00Z, opencode-go until 2026-12-26T00:00:00Z); a [[model]] with state = \"allowed\" is allowed (minimax/MiniMax-M4, minimax/MiniMax-M3, zai/glm-5.4, zai/glm-5.3, zai/glm-5.3-flash); a pool nobody has ruled on is allowed. The policy file is the ONLY way to change a pool's state and it changes the way code changes: a commit, a review, a rebuild from main. Bare `pi` with no model is allowed - the session's configured model governs. tests/r_m_table.tsv lists every spelling that is covered."),
+    ("R-P", Enforcement::Mechanical, "Placement: no Webfold guest is placed on a forbidden segment. A command that carries a --net<N> operand (pct set|create|restore|clone|move, qm set|create|clone, pvesh create .../lxc|qemu, or a bare --net<N>) is refused when the operand names bridge=vmbr0, bridge=twnprod, any bridge carrying VLAN 63 (vlan63, vmbr63, tag=63), or an ip=/gw= inside 10.0.63.0/24 or 10.0.103.0/24, and the target is a Webfold guest (hostname wf-*, webfold-*, openlane-*, lorelake-*, or containing freighter, nexus, agents-api). A placement that names NO hostname cannot be told apart from a Webfold guest, so it is REFUSED BY DEFAULT; it is allowed only with the explicit marker --webfold-segment=staging|production AND every bridge and address on the line inside that segment (staging = the VLAN 746 bridges and 10.7.46.0/24, production = the VLAN 747 bridges and 10.7.47.0/24). A write into a deployment tree (any path with a deploy/ segment: deploy/**, *.yml, *.yaml, *.vars, *.env, *.env.*, *.toml and the README files under deploy/) is refused when its new text carries a literal address in 10.0.63.0/24 or 10.0.103.0/24, or the literals bridge=vmbr0, bridge=twnprod or vlan63 - through the write/edit tool payload and through the shell forms sed -i, tee (including a producer piped into it), cat >, printf >, echo >>, cp onto, mv onto, dd of= (reading if=), git apply and patch; a sed/perl substitution is judged on its replacement, and a BARE forbidden bridge in that replacement (s/vmbr746/vmbr0/) counts as the assignment. Exception: a repo may carry .telos/placement-allow (one `path OR line-matcher # reason` per line) so a README can say an address is forbidden; that file is read from the COMMITTED version only (git show HEAD:.telos/placement-allow) and it may only LOSE lines - a write whose new content carries a line that is not in the committed version is refused, a write that deletes lines is allowed, and if git is unavailable, the file is untracked or the comparison cannot be made the write is REFUSED (fail closed). Shell writes to it are refused outright because their new text cannot be read exactly. Reads stay allowed: pct config|list|status, ssh host ip addr, pings, the router's own 10.0.63.1 as a target of a read, 10.7.46.0/24 and 10.7.47.0/24, and non-Webfold guests (an explicit non-Webfold hostname, CT 117 peregrine1, CT 592 concierge). The floor judges the LOCAL command line whatever the remote end is, so `ssh host 'pct set ...'` is read too. NOT covered: a file written by an interpreter (python -c, node -e), a variable or $(...) that builds the operand, and a bridge named in a way this classifier cannot read; tests/r_p_table.tsv lists every spelling that is covered."),
+    ("R-M", Enforcement::Mechanical, "Model pools: no agent worker is started or configured on a forbidden model pool. The floor triggers on exactly two things: (1) a COMMAND LINE that launches or configures an agent with a model operand - --model <id> (or --model=<id>, --agent <provider/model>) on ANY command, and -m <id> / -m<id> on a segment that launches a known agent runtime (pi, claude, claude-agent-teams, codex, opencode, orca, orca-ide, codebuddy, antigravity, goose, droid) - and (2) a WRITE (the write/edit payload, or a shell write form) whose new text carries a `model = \"...\"` / `model: \"...\"` configuration line. Everything else PASSES: cat, grep, rg, git log, git show, git blame, echo, printf to stdout, sed without -i, a read of the policy file, and a commit message or a comment that quotes a model. Naming kimi-coding/*, kimi/* or moonshotai/* is refused absolutely (the owner banned them; no override exists, not even in the policy file). Every other pool is governed by the versioned policy telos-harness/policy/pools.toml, compiled into the hook: a pool with state = \"exhausted\" and until = <RFC3339> is refused until that time passes (openai-codex and anthropic until 2026-12-11T13:00:00Z, opencode-go until 2026-12-26T00:00:00Z); a [[model]] with state = \"allowed\" is allowed (minimax/MiniMax-M4, minimax/MiniMax-M3, zai/glm-5.4, zai/glm-5.3, zai/glm-5.3-flash); a pool nobody has ruled on is REFUSED (unlisted). The policy file is the ONLY way to change a pool's state and it changes the way code changes: a commit, a review, a rebuild from main. Bare `pi` with no model is allowed - the session's configured model governs. tests/r_m_table.tsv lists every spelling that is covered."),
 ];
 
 /// The rules as harness constraints. Mechanical ones are rank 0 with a `check`; advisory ones are rank 1 with none.
@@ -1354,23 +1354,39 @@ fn shell_words(text: &str) -> Vec<(String, bool, bool)> {
     out
 }
 
-/// Split tokens into segments on the separator tokens.
-fn word_segments(tokens: &[(String, bool, bool)]) -> Vec<Vec<(String, bool)>> {
+/// Split tokens into segments on the separator tokens, keeping the separator that ENDED each segment: `|` (a pipe),
+/// `;`, `&`, or a space for the last segment.
+fn word_segments(tokens: &[(String, bool, bool)]) -> Vec<(Vec<(String, bool)>, char)> {
     let mut out = Vec::new();
     let mut cur: Vec<(String, bool)> = Vec::new();
     for (w, q, _) in tokens {
         if matches!(w.as_str(), ";" | "|" | "&" | "(" | ")" | "{" | "}") && !*q {
             if !cur.is_empty() {
-                out.push(std::mem::take(&mut cur));
+                out.push((std::mem::take(&mut cur), w.chars().next().unwrap_or(' ')));
             }
         } else {
             cur.push((w.clone(), *q));
         }
     }
     if !cur.is_empty() {
-        out.push(cur);
+        out.push((cur, ' '));
     }
     out
+}
+
+/// A BARE forbidden bridge name in the replacement of a substitution (`sed -i 's/vmbr746/vmbr0/'`): the write
+/// classifier knows `bridge=vmbr0` and `bridge: vmbr0`, and a substitution can write the bridge without the keyword.
+/// Only bridge-SHAPED tokens are judged (`vmbr0`, `vlan63`, `br63`, `vmbr0.63`, `twnprod`), so a bare `63` or a path
+/// segment is not.
+pub fn bare_forbidden_bridge(text: &str) -> Option<String> {
+    for tok in text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')) {
+        let t = tok.trim().to_ascii_lowercase();
+        let bridge_shaped = (t.starts_with("vmbr") || t.starts_with("vlan") || t.starts_with("br")) && t.len() > 2;
+        if (bridge_shaped || t == "twnprod") && bridge_forbidden(&t) {
+            return Some(t);
+        }
+    }
+    None
 }
 
 /// The command with the PATTERN side of every `s/pat/repl/` expression removed (`s/model = .*/model = "x"/` becomes
@@ -1492,94 +1508,124 @@ fn operand_file_text(command: &str, targets: &[String]) -> String {
 
 /// Every write this command performs: redirects, `tee`, `sed -i`, `cp`/`mv`/`install` onto, `dd of=`, and the patch
 /// forms `git apply` and `patch`. A quoted token that holds a command is analysed as a command of its own, so a write
-/// inside `ssh host '...'` is seen.
+/// inside `ssh host '...'` is seen. A producer piped INTO `tee` (`echo 'bridge=vmbr0' | tee deploy/net/guest.yml`) is
+/// part of what `tee` writes.
 pub fn write_candidates(command: &str) -> Vec<WriteCandidate> {
     let (stripped, docs) = split_heredocs(command);
     let bodies: String = docs.iter().map(|d| d.body.as_str()).collect::<Vec<_>>().join("\n");
     let mut out = Vec::new();
-    for seg in word_segments(&shell_words(&stripped)) {
-        // a quoted token holding whitespace is a command of its own
-        for (w, quoted) in &seg {
-            if *quoted && w.contains(' ') {
-                out.extend(write_candidates(w));
-            }
-        }
-        let words: Vec<String> = seg.iter().map(|(w, _)| w.clone()).collect();
-        let Some((cmd, args)) = command_of(&words) else { continue };
-        let args: Vec<String> = args.to_vec();
-        let mut targets: Vec<String> = Vec::new();
-        let mut text = String::new();
-        let opaque = false;
-        // redirections
-        for (i, (w, quoted)) in seg.iter().enumerate() {
-            if !*quoted && w == ">" {
-                let mut j = i + 1;
-                while j < seg.len() && seg[j].0 == ">" {
-                    j += 1;
-                }
-                if let Some((t, _)) = seg.get(j) {
-                    if t != "&" && !t.is_empty() {
-                        targets.push(t.clone());
-                    }
-                }
-            }
-        }
-        let in_place = matches!(cmd, "sed" | "perl") && args.iter().any(|a| a == "--in-place" || (a.starts_with('-') && !a.starts_with("--") && a.contains('i')));
-        let script_only = matches!(cmd, "sed" | "perl");
-        match cmd {
-            "tee" => targets.extend(args.iter().filter(|a| !a.starts_with('-')).cloned()),
-            "sed" | "perl" => {
-                if in_place {
-                    targets.extend(args.iter().filter(|a| !a.starts_with('-')).cloned());
-                }
-                text.push_str(&sed_replacements(&args));
-            }
-            "cp" | "mv" | "install" => {
-                let files: Vec<&String> = args.iter().filter(|a| !a.starts_with('-')).collect();
-                if let Some(last) = files.last() {
-                    targets.push((*last).clone());
-                }
-                text.push_str(&args.join(" "));
-            }
-            "dd" => {
-                for a in &args {
-                    if let Some(v) = a.strip_prefix("of=") {
-                        targets.push(v.to_string());
-                    }
-                }
-            }
-            "git" if args.first().map(String::as_str) == Some("apply") => {
-                out.extend(patch_candidates(&args, &bodies));
-                continue;
-            }
-            "patch" => {
-                out.extend(patch_candidates(&args, &bodies));
-                continue;
-            }
-            _ => {}
-        }
-        if targets.is_empty() {
-            continue;
-        }
-        // the new text: everything the segment carries except the target paths themselves, plus what the command
-        // reads (a sed/perl substitution is judged on its replacement, so a forbidden address can still be removed)
-        if !script_only {
-            // one token per LINE: a quoted argument IS the line it writes, so `echo '# 10.0.63.0/24 is forbidden'`
-            // is a comment line in the file and a comment is not a placement
+    // the tokens of the segments that feed this one through a pipe: `echo X | tee f` writes X into f
+    let mut upstream = String::new();
+    for (seg, sep) in word_segments(&shell_words(&stripped)) {
+        let seg_text: String = seg.iter().map(|(w, _)| w.as_str()).collect::<Vec<_>>().join("\n");
+        'segment: {
+            // a quoted token holding whitespace is a command of its own
             for (w, quoted) in &seg {
-                if *quoted || !targets.contains(w) {
-                    text.push('\n');
-                    text.push_str(w);
+                if *quoted && w.contains(' ') {
+                    out.extend(write_candidates(w));
                 }
+            }
+            let words: Vec<String> = seg.iter().map(|(w, _)| w.clone()).collect();
+            let Some((cmd, args)) = command_of(&words) else { break 'segment };
+            let args: Vec<String> = args.to_vec();
+            let mut targets: Vec<String> = Vec::new();
+            let mut text = String::new();
+            // redirections
+            for (i, (w, quoted)) in seg.iter().enumerate() {
+                if !*quoted && w == ">" {
+                    let mut j = i + 1;
+                    while j < seg.len() && seg[j].0 == ">" {
+                        j += 1;
+                    }
+                    if let Some((t, _)) = seg.get(j) {
+                        if t != "&" && !t.is_empty() {
+                            targets.push(t.clone());
+                        }
+                    }
+                }
+            }
+            let in_place = matches!(cmd, "sed" | "perl") && args.iter().any(|a| a == "--in-place" || (a.starts_with('-') && !a.starts_with("--") && a.contains('i')));
+            let script_only = matches!(cmd, "sed" | "perl");
+            match cmd {
+                "tee" => targets.extend(args.iter().filter(|a| !a.starts_with('-')).cloned()),
+                "sed" | "perl" => {
+                    if in_place {
+                        targets.extend(args.iter().filter(|a| !a.starts_with('-')).cloned());
+                    }
+                    let repl = sed_replacements(&args);
+                    // a substitution can write a BARE bridge name (`s/vmbr746/vmbr0/`), which the assignment
+                    // classifier cannot see: judge it as the assignment it stands for
+                    if in_place {
+                        if let Some(b) = bare_forbidden_bridge(&repl) {
+                            text.push_str(&format!("\nbridge={b}\n"));
+                        }
+                    }
+                    text.push_str(&repl);
+                }
+                "cp" | "mv" | "install" => {
+                    let files: Vec<&String> = args.iter().filter(|a| !a.starts_with('-')).collect();
+                    if let Some(last) = files.last() {
+                        targets.push((*last).clone());
+                    }
+                    text.push_str(&args.join(" "));
+                }
+                "dd" => {
+                    for a in &args {
+                        if let Some(v) = a.strip_prefix("of=") {
+                            targets.push(v.to_string());
+                        }
+                        // `dd if=bad.yml of=deploy/net/guest.yml` copies what `if=` names
+                        if let Some(v) = a.strip_prefix("if=") {
+                            text.push('\n');
+                            text.push_str(&read_bounded(v).unwrap_or_default());
+                        }
+                    }
+                }
+                "git" if args.first().map(String::as_str) == Some("apply") => {
+                    out.extend(patch_candidates(&args, &bodies));
+                    break 'segment;
+                }
+                "patch" => {
+                    out.extend(patch_candidates(&args, &bodies));
+                    break 'segment;
+                }
+                _ => {}
+            }
+            if targets.is_empty() {
+                break 'segment;
+            }
+            // the new text: everything the segment carries except the target paths themselves, plus what the command
+            // reads (a sed/perl substitution is judged on its replacement, so a forbidden address can still be removed)
+            if !script_only {
+                // one token per LINE: a quoted argument IS the line it writes, so `echo '# 10.0.63.0/24 is forbidden'`
+                // is a comment line in the file and a comment is not a placement
+                for (w, quoted) in &seg {
+                    if *quoted || !targets.contains(w) {
+                        text.push('\n');
+                        text.push_str(w);
+                    }
+                }
+                text.push('\n');
+                text.push_str(&operand_file_text(command, &targets));
+            }
+            if cmd == "tee" {
+                text.push('\n');
+                text.push_str(&upstream);
             }
             text.push('\n');
-            text.push_str(&operand_file_text(command, &targets));
+            text.push_str(&bodies);
+            // printf-style escapes become the lines they write
+            let text = text.replace("\\n", "\n");
+            // a shell write to the allow-list cannot be read exactly, so it is opaque: `write_refusal` refuses it
+            let opaque = targets.iter().any(|t| is_placement_allow(t));
+            out.push(WriteCandidate { paths: targets, text, opaque });
         }
-        text.push('\n');
-        text.push_str(&bodies);
-        // printf-style escapes become the lines they write
-        let text = text.replace("\\n", "\n");
-        out.push(WriteCandidate { paths: targets, text, opaque });
+        if sep == '|' {
+            upstream.push('\n');
+            upstream.push_str(&seg_text);
+        } else {
+            upstream.clear();
+        }
     }
     out
 }
@@ -1614,8 +1660,9 @@ fn patch_candidates(args: &[String], bodies: &str) -> Vec<WriteCandidate> {
     vec![WriteCandidate { paths, text: added, opaque: false }]
 }
 
-/// The repository root that owns `path`: the nearest ancestor holding `.telos` or `.git`.
-fn repo_root_of(path: &str) -> Option<std::path::PathBuf> {
+/// The nearest ancestor of `path` that is a GIT repository (`.git` present). The committed baseline of the allow-list
+/// can only be read from one of these.
+fn git_root_of(path: &str) -> Option<std::path::PathBuf> {
     let p = std::path::Path::new(path);
     let abs = if p.is_absolute() {
         p.to_path_buf()
@@ -1624,7 +1671,7 @@ fn repo_root_of(path: &str) -> Option<std::path::PathBuf> {
     };
     let mut dir = abs.parent()?.to_path_buf();
     for _ in 0..16 {
-        if dir.join(".telos").is_dir() || dir.join(".git").exists() {
+        if dir.join(".git").exists() {
             return Some(dir);
         }
         if !dir.pop() {
@@ -1632,6 +1679,30 @@ fn repo_root_of(path: &str) -> Option<std::path::PathBuf> {
         }
     }
     None
+}
+
+/// The COMMITTED text of the allow-list that governs `path`: `git show HEAD:.telos/placement-allow`.
+///
+/// `None` when git is unavailable, `path` is not in a git repository, the file is untracked, or the comparison cannot
+/// be made for any other reason. Every caller then FAILS CLOSED: no coverage is granted from a file that cannot be
+/// compared with a commit, and no write to the allow-list is allowed.
+///
+/// The working tree is deliberately NOT read: an allow-list an agent can widen in place is not an allow-list, it is a
+/// switch (review of item 286, finding F1).
+pub fn committed_allow_text(path: &str) -> Option<String> {
+    let root = git_root_of(path)?;
+    let out = std::process::Command::new("git")
+        .arg("--no-pager")
+        .arg("-C")
+        .arg(&root)
+        .arg("show")
+        .arg(format!("HEAD:{PLACEMENT_ALLOW}"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .output()
+        .ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// The entries of a `.telos/placement-allow` file: the matcher before ` # reason`.
@@ -1686,27 +1757,34 @@ pub fn allowed_by(entries: &[String], path: &str, text: &str) -> bool {
         })
 }
 
-/// The allow-list entries that govern `path`.
+/// The allow-list entries that govern `path`, read from the COMMITTED version only. A baseline that cannot be read
+/// grants nothing (fail closed).
 pub fn allow_list_for(path: &str) -> Vec<String> {
-    repo_root_of(path)
-        .and_then(|root| std::fs::read_to_string(root.join(PLACEMENT_ALLOW)).ok())
-        .map(|t| allow_entries(&t))
-        .unwrap_or_default()
+    committed_allow_text(path).map(|t| allow_entries(&t)).unwrap_or_default()
 }
 
-/// Shrink-only: may `new` replace the on-disk allow-list? A write that adds an entry is refused unless the file does
-/// not grow. An unreadable file is refused (fail closed).
-pub fn allow_list_shrink_ok(old: Option<&str>, new: &str) -> bool {
-    let Some(old) = old else {
-        return allow_entries(new).is_empty();
+/// May `new` replace the allow-list at `path`? Every line of the new content must already be a line of the COMMITTED
+/// version, so deleting lines is allowed and adding or editing one is refused. `baseline` is `None` when the committed
+/// version could not be read: then the write is refused (fail closed).
+///
+/// The refusal names the committed baseline, because the only way to widen the list is a commit.
+pub fn allow_write_refusal(path: &str, baseline: Option<&str>, new: &str) -> Option<String> {
+    let Some(base) = baseline else {
+        return Some(format!(
+            "the committed version of `{path}` could not be read (git is unavailable, the file is untracked, or the repository cannot be compared), so this write is REFUSED: the allow-list fails closed. Widen it the way code changes: a commit, a review, a rebuild from main. {PLACEMENT_REMEDY}."
+        ));
     };
-    let old_entries = allow_entries(old);
-    let new_entries = allow_entries(new);
-    let added = new_entries.iter().any(|e| !old_entries.contains(e));
-    if !added {
-        return true;
+    let old: Vec<&str> = base.lines().collect();
+    let added: Vec<&str> = new.lines().filter(|l| !old.contains(l)).collect();
+    if added.is_empty() {
+        return None;
     }
-    new.len() <= old.len() && new_entries.len() <= old_entries.len()
+    let shown: String = base.lines().map(|l| format!("\n  {l}")).collect::<String>();
+    Some(format!(
+        "`{path}` may only LOSE lines: this write adds or edits {} line(s) that are not in the committed version ({}). The committed baseline is:{shown}\nThe allow-list is the owner's and it changes the way code changes: a commit, a review, a rebuild from main. {PLACEMENT_REMEDY}.",
+        added.len(),
+        added.iter().map(|l| format!("`{}`", l.chars().take(80).collect::<String>())).collect::<Vec<_>>().join(", ")
+    ))
 }
 
 /// R-P part 2: a write into a deployment tree whose new text carries a forbidden literal.
@@ -1715,14 +1793,12 @@ pub fn write_refusal(paths: &[String], text: &str, opaque: bool) -> Option<Strin
         if is_placement_allow(path) {
             if opaque {
                 return Some(format!(
-                    "`{path}` may only be shrunk through the write/edit tool, whose new text can be read exactly; this shell write is refused. {PLACEMENT_REMEDY}."
+                    "`{path}` may only be changed through the write/edit tool, whose new text can be read exactly and compared with the committed version; this shell write is refused. {PLACEMENT_REMEDY}."
                 ));
             }
-            let old = repo_root_of(path).and_then(|root| std::fs::read_to_string(root.join(PLACEMENT_ALLOW)).ok());
-            if !allow_list_shrink_ok(old.as_deref(), text) {
-                return Some(format!(
-                    "`{path}` is shrink-only: this write adds an entry (or grows the file), and an allow-list may only lose entries or replace one by a shorter one. {PLACEMENT_REMEDY}."
-                ));
+            let baseline = committed_allow_text(path);
+            if let Some(m) = allow_write_refusal(path, baseline.as_deref(), text) {
+                return Some(m);
             }
             continue;
         }
@@ -1734,7 +1810,7 @@ pub fn write_refusal(paths: &[String], text: &str, opaque: bool) -> Option<Strin
             continue;
         }
         return Some(format!(
-            "this writes `{lit}` into the deployment tree (`{path}`). {PLACEMENT_REMEDY}. If a README must say an address is forbidden, list the path or the line in {PLACEMENT_ALLOW} (shrink-only)."
+            "this writes `{lit}` into the deployment tree (`{path}`). {PLACEMENT_REMEDY}. If a README must say an address is forbidden, list the path or the line in {PLACEMENT_ALLOW}; that file is read from its COMMITTED version and may only lose lines."
         ));
     }
     None
@@ -1751,52 +1827,101 @@ pub fn looks_like_model_id(s: &str) -> bool {
         && b.bytes().all(|c| c.is_ascii_alphanumeric() || b"._:-".contains(&c))
 }
 
-/// The model operands a command or a configuration payload names: `--model X`, `--model=X`, `-m X`, `-mX`, `--agent X`,
-/// `--agent=X`, and `model = "X"` / `model: "X"` / `"model": "X"` / `model=X` lines.
+/// The agent CLIs the fleet launches (`orca agent installed` on the owner's host): `-m` is read as a model only in a
+/// segment that LAUNCHES one of these. A new runtime is outside the floor until it is added here; `--model` needs no
+/// entry, because it is read on any command.
+pub const MODEL_LAUNCHERS: &[&str] = &[
+    "pi", "claude", "claude-agent-teams", "codex", "opencode", "orca", "orca-ide", "codebuddy", "antigravity", "goose", "droid",
+];
+
+/// Commands that run another command: an argument of one of these is read as a command of its own, so
+/// `ssh host 'pi -m x'` and `bash -c "pi -m x"` launch an agent.
+const INNER_RUNNERS: &[&str] = &[
+    "ssh", "scp", "bash", "sh", "zsh", "dash", "ksh", "ash", "eval", "xargs", "box-run", "pct", "qm", "env", "nice", "time", "timeout",
+    "sudo", "nohup", "stdbuf", "command", "exec",
+];
+
+/// Does this segment LAUNCH an agent runtime? The command word is examined, and the arguments of a command that runs
+/// another command (`ssh`, `bash -c`, `pct exec`, ...) are read as commands of their own. An unrelated path that merely
+/// contains `pi` (`git commit -m 'kimi/k2' -- src/api/pi`) is not a launch.
+pub fn launches_agent(words: &[String], depth: u8) -> bool {
+    if depth > 4 {
+        return false;
+    }
+    let Some((cmd, args)) = command_of(words) else { return false };
+    if MODEL_LAUNCHERS.contains(&cmd) {
+        return true;
+    }
+    if !INNER_RUNNERS.contains(&cmd) {
+        return false;
+    }
+    args.iter().any(|a| {
+        if !a.contains(char::is_whitespace) {
+            return MODEL_LAUNCHERS.contains(&base(a));
+        }
+        let sub: Vec<String> = a.split_whitespace().map(str::to_string).collect();
+        launches_agent(&sub, depth + 1)
+    })
+}
+
+/// The model operands a COMMAND LINE names: `--model X` / `--model=X` and `--agent X` / `--agent=X` on ANY command
+/// (a command that configures an agent with a model operand), and `-m X` / `-mX` in a segment that launches an agent
+/// runtime.
 ///
-/// `-m` is read as a model only in a text that names an agent runtime: `git commit -m "kimi/k2"` is a commit message,
-/// and with unlisted models refused a floor that read every `-m` would refuse ordinary work.
-pub fn model_operands(text: &str) -> Vec<String> {
-    let words = loose_words(text);
-    let lower_text = text.to_ascii_lowercase();
-    let launcher = ["pi", "claude", "codex", "opencode", "orca", "orca-ide"].iter().any(|l| {
-        words.iter().any(|w| base(w) == *l) || lower_text.contains(&format!("{l} ")) || lower_text.contains(&format!("{l}\n"))
-    });
+/// This is the whole of R-M's command half (review of item 286, finding F2): a READ whose text happens to carry a
+/// `model = "..."` assignment - `grep -n 'model = "foo/bar"' agent.toml`, `sed -n '/model =/p'`, `git log -S`,
+/// `echo`, a commit message - is not a model operand and is never refused. Only a WRITE of such a line is
+/// ([`model_config_lines`] over the new text).
+pub fn model_flag_operands(text: &str) -> Vec<String> {
     let mut out = Vec::new();
-    for (i, w) in words.iter().enumerate() {
-        let l = w.to_ascii_lowercase();
-        // `--agent claude` names an agent, not a model: it is read as a model only when it has the shape
-        // provider/model. `--model` always names a model.
-        for flag in ["--model", "--agent"] {
-            let raw = if let Some(v) = l.strip_prefix(&format!("{flag}=")) {
-                Some(v.to_string())
-            } else if l == flag {
-                words.get(i + 1).map(|v| v.to_ascii_lowercase())
-            } else {
-                None
-            };
-            if let Some(v) = raw {
-                if flag == "--model" || looks_like_model_id(&v) {
-                    out.push(v);
+    for (words, _) in split_segments(text) {
+        let launches = launches_agent(&words, 0);
+        // a quoted inner command is one word here: flatten it so its flags are read too
+        let flat: Vec<String> = words.iter().flat_map(|w| w.split_whitespace().map(str::to_string)).collect();
+        for (i, w) in flat.iter().enumerate() {
+            let l = w.to_ascii_lowercase();
+            // `--agent claude` names an agent, not a model: it is read as a model only when it has the shape
+            // provider/model. `--model` always names a model.
+            for flag in ["--model", "--agent"] {
+                let raw = if let Some(v) = l.strip_prefix(&format!("{flag}=")) {
+                    Some(v.to_string())
+                } else if l == flag {
+                    flat.get(i + 1).map(|v| v.to_ascii_lowercase())
+                } else {
+                    None
+                };
+                if let Some(v) = raw {
+                    if flag == "--model" || looks_like_model_id(&v) {
+                        out.push(v);
+                    }
                 }
             }
-        }
-        if !launcher {
-            continue;
-        }
-        if l == "-m" {
-            if let Some(v) = words.get(i + 1).map(|v| v.to_ascii_lowercase()) {
-                if looks_like_model_id(&v) {
-                    out.push(v);
-                }
+            if !launches {
+                continue;
             }
-        } else if let Some(v) = l.strip_prefix("-m") {
-            if looks_like_model_id(v) {
-                out.push(v.to_string());
+            if l == "-m" {
+                if let Some(v) = flat.get(i + 1).map(|v| v.to_ascii_lowercase()) {
+                    if looks_like_model_id(&v) {
+                        out.push(v);
+                    }
+                }
+            } else if let Some(v) = l.strip_prefix("-m") {
+                if looks_like_model_id(v) {
+                    out.push(v.to_string());
+                }
             }
         }
     }
-    // configuration lines
+    out.retain(|o| !o.is_empty());
+    out
+}
+
+/// The models named by a `model = "X"` / `model: "X"` / `"model": "X"` / `model=X` CONFIGURATION LINE in `text`.
+///
+/// This is judged only over text that is WRITTEN (a write/edit payload, or the new text of a shell write), never over
+/// a command that merely reads or quotes one.
+pub fn model_config_lines(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
     let b: Vec<char> = text.chars().collect();
     let mut i = 0;
     while i + 5 <= b.len() {
@@ -1808,13 +1933,15 @@ pub fn model_operands(text: &str) -> Vec<String> {
             if matches!(b.get(j), Some('"') | Some('\'')) {
                 j += 1;
             }
-            while j < b.len() && (b[j] == ' ' || b[j] == '\t') {
+            // any whitespace separates the word from its separator: a shell write's text is flattened one token per
+            // LINE, so `echo 'model = "kimi/k2"' > config.toml` reaches here as `model` / `=` / `kimi/k2`
+            while j < b.len() && b[j].is_whitespace() {
                 j += 1;
             }
             let after_ok = b.get(j).map(|c| *c == '=' || *c == ':').unwrap_or(false);
             if before_ok && after_ok && after_word {
                 j += 1;
-                while j < b.len() && (b[j] == ' ' || b[j] == '\t') {
+                while j < b.len() && b[j].is_whitespace() {
                     j += 1;
                 }
                 let quoted = matches!(b.get(j), Some('\'') | Some('"'));
@@ -1837,6 +1964,15 @@ pub fn model_operands(text: &str) -> Vec<String> {
         }
         i += 1;
     }
+    out.retain(|o| !o.is_empty());
+    out
+}
+
+/// Every model operand `text` names, both halves: the flags of a command line and the configuration lines. Used by
+/// the table harnesses to derive an expectation; the floor itself judges the two halves separately.
+pub fn model_operands(text: &str) -> Vec<String> {
+    let mut out = model_flag_operands(text);
+    out.extend(model_config_lines(text));
     out.retain(|o| !o.is_empty());
     out
 }
@@ -1981,14 +2117,14 @@ pub fn rfc3339_to_unix(s: &str) -> Option<i64> {
     Some(ts)
 }
 
-/// R-M: does this text start or configure an agent worker on a forbidden model? `now` is unix seconds.
+/// R-M over a list of model operands: is any of them forbidden? `now` is unix seconds.
 ///
 /// Resolution, in order: the hard-coded absolute bans; the model's own `[[model]]` entry; the `[[pool]]` entry of its
 /// provider; and otherwise REFUSED, because a floor that allows whatever is new is not a floor. Every refusal names
 /// the MODEL and the policy line that decided it.
-pub fn model_pool_refusal(text: &str, now: i64) -> Option<String> {
+pub fn refuse_model_operands(operands: Vec<String>, now: i64) -> Option<String> {
     let (pools, models) = parse_pools(POOLS_POLICY);
-    for op in model_operands(text) {
+    for op in operands {
         // a sed replacement escapes the delimiter (`kimi-coding\/k3.1-pro`); the model id is the unescaped text
         let op = op.trim().trim_matches(|c| c == '\'' || c == '"').replace("\\/", "/").to_ascii_lowercase();
         if op.is_empty() {
@@ -2039,6 +2175,23 @@ pub fn model_pool_refusal(text: &str, now: i64) -> Option<String> {
         }
     }
     None
+}
+
+/// R-M over a COMMAND LINE: only a command that launches or configures an agent with a model operand
+/// ([`model_flag_operands`]). A read whose text carries a `model = "..."` assignment is not a model operand.
+pub fn model_launch_refusal(command: &str, now: i64) -> Option<String> {
+    refuse_model_operands(model_flag_operands(command), now)
+}
+
+/// R-M over text that is WRITTEN: a `model = "X"` / `model: "X"` configuration line in the new content
+/// ([`model_config_lines`]).
+pub fn model_write_refusal(new_text: &str, now: i64) -> Option<String> {
+    refuse_model_operands(model_config_lines(new_text), now)
+}
+
+/// R-M over both halves at once (the table harnesses derive an expectation from this).
+pub fn model_pool_refusal(text: &str, now: i64) -> Option<String> {
+    refuse_model_operands(model_operands(text), now)
 }
 
 /// The text an edit/write payload carries as its new content.
@@ -2151,15 +2304,18 @@ pub fn forbidden_literal_in_write(text: &str) -> Option<String> {
 
 /// R-P and R-M over one tool call, whatever it is. `None` = allowed.
 fn floors_refusal(_tool: &str, input: &Value, command: &str, is_edit: bool, now: i64) -> Option<Refusal> {
-    // R-M reads `-m` as a model; R-P reads it as a message. Both ignore comments.
-    if let Some(m) = model_pool_refusal(&strip_sed_patterns(&judged_text(command, false)), now) {
+    // R-M over a command line: a command that LAUNCHES or CONFIGURES an agent with a model operand (`--model` on any
+    // command, `-m` on a launcher). A read that merely carries a `model = "..."` assignment is not one. `-m` is read
+    // as a model here and as a message by R-P; both ignore comments.
+    if let Some(m) = model_launch_refusal(&strip_sed_patterns(&judged_text(command, false)), now) {
         return Some(Refusal::new("R-M", m));
     }
     if is_edit {
         let path = edit_path(input);
         let text = edit_text(input);
         let uncommented = text.lines().filter(|l| !is_comment_line(l)).collect::<Vec<_>>().join("\n");
-        if let Some(m) = model_pool_refusal(&uncommented, now) {
+        // a WRITE of a `model = "X"` line is the other half of R-M
+        if let Some(m) = model_write_refusal(&uncommented, now) {
             return Some(Refusal::new("R-M", m));
         }
         return write_refusal(&[path], &text, false).map(|m| Refusal::new("R-P", m));
@@ -2172,6 +2328,10 @@ fn floors_refusal(_tool: &str, input: &Value, command: &str, is_edit: bool, now:
         // the candidate's text is already flattened, so only message values are removed here; a comment LINE is
         // recognised by is_comment_line inside write_refusal
         let text = judged(&cand.text, true, false);
+        // a shell WRITE of a `model = "X"` line: `echo 'model = "kimi/k2"' > config.toml`, `sed -i`, `cp` onto
+        if let Some(m) = model_write_refusal(&text, now) {
+            return Some(Refusal::new("R-M", m));
+        }
         if let Some(m) = write_refusal(&cand.paths, &text, cand.opaque) {
             return Some(Refusal::new("R-P", m));
         }
@@ -3156,20 +3316,93 @@ mod floors_tests {
     }
 
     #[test]
-    fn the_allow_list_is_shrink_only_and_a_line_matcher_is_a_glob() {
+    fn the_allow_list_may_only_lose_lines_and_a_line_matcher_is_a_glob() {
         assert!(deploy_path("deploy/x.yml") && deploy_path("/a/b/deploy/net/x.env") && !deploy_path("docs/deploy-notes.md"));
         assert_eq!(forbidden_literal("vlan630 is fine, vlan63 is not").as_deref(), Some("vlan63"));
         assert_eq!(forbidden_literal("bridge=vmbr01").as_deref(), None);
-        assert!(allow_list_shrink_ok(Some("deploy/a.yml # why\n"), ""));
-        assert!(allow_list_shrink_ok(Some("deploy/a.yml # why\ndeploy/b.yml # why\n"), "deploy/a.yml # why\n"));
-        assert!(!allow_list_shrink_ok(Some("deploy/a.yml # why\n"), "deploy/a.yml # why\ndeploy/b.yml # why\n"));
-        assert!(!allow_list_shrink_ok(None, "deploy/a.yml # why\n"));
+        let base = "deploy/a.yml # why\ndeploy/b.yml # why\n";
+        // deleting a line is allowed; adding one or editing one is refused, and the refusal names the baseline
+        assert!(allow_write_refusal(".telos/placement-allow", Some(base), "").is_none());
+        assert!(allow_write_refusal(".telos/placement-allow", Some(base), "deploy/a.yml # why\n").is_none());
+        assert!(allow_write_refusal(".telos/placement-allow", Some(base), base).is_none());
+        let added = allow_write_refusal(".telos/placement-allow", Some(base), "deploy/a.yml # why\ndeploy/c.yml # why\n").unwrap();
+        assert!(added.contains("deploy/c.yml # why") && added.contains("committed baseline") && added.contains("deploy/b.yml # why"), "{added}");
+        let edited = allow_write_refusal(".telos/placement-allow", Some(base), "deploy/a.yml # why\ndeploy/b.yml # changed\n").unwrap();
+        assert!(edited.contains("deploy/b.yml # changed"), "{edited}");
+        // no baseline (git unavailable, untracked, no repository): fail closed
+        let closed = allow_write_refusal(".telos/placement-allow", None, "").unwrap();
+        assert!(closed.contains("could not be read") && closed.contains("fails closed"), "{closed}");
         assert!(glob_match("deploy/*.yml", "deploy/a.yml"));
         assert!(!glob_match("deploy/*.yml", "deploy/net/a.yml"));
         let entries = allow_entries("deploy/README.md # says it is forbidden\n10.0.63.0/24 is forbidden # the point\n# a comment\n");
         assert_eq!(entries.len(), 2);
         assert!(allowed_by(&entries, "deploy/README.md", "10.0.63.0/24 is forbidden"));
         assert!(!allowed_by(&entries, "deploy/net/guest.yml", "ip: 10.0.63.5"));
+    }
+
+    #[test]
+    fn the_write_floor_closes_the_evasions_the_review_named() {
+        // a producer piped into tee is part of what tee writes
+        assert_eq!(rule("echo 'bridge=vmbr0' | tee deploy/net/guest.yml"), Some("R-P"));
+        assert_eq!(rule("printf 'ip: 10.0.63.23\\n' | tee -a deploy/net/guest.yml"), Some("R-P"));
+        assert_eq!(rule("echo '# 10.0.63.0/24 is forbidden' | tee deploy/net/SEGMENTS.md"), None, "a comment line stays prose");
+        assert_eq!(rule("echo 'bridge=vmbr746' | tee deploy/net/guest.yml"), None);
+        // dd reads its if= operand
+        let d = tempfile::tempdir().unwrap();
+        let bad = d.path().join("bad.yml");
+        std::fs::write(&bad, "net0: bridge=vmbr0\n").unwrap();
+        assert_eq!(rule(&format!("dd if={} of=deploy/net/guest.yml", bad.display())), Some("R-P"));
+        // a bare bridge name inside a substitution replacement
+        assert_eq!(rule("sed -i 's/vmbr746/vmbr0/' deploy/net/guest.yml"), Some("R-P"));
+        assert_eq!(rule("ssh root@10.0.103.2 'sed -i s/vmbr746/vmbr0/ deploy/net/guest.yml'"), Some("R-P"));
+        assert_eq!(rule("sed -i 's/vmbr0/vmbr746/' deploy/net/guest.yml"), None, "remediation is judged on the replacement");
+        assert_eq!(bare_forbidden_bridge("vmbr0").as_deref(), Some("vmbr0"));
+        assert_eq!(bare_forbidden_bridge("bridge=vmbr746"), None);
+        assert_eq!(bare_forbidden_bridge("63"), None, "a bare number is not a bridge name");
+    }
+
+    #[test]
+    fn a_read_that_names_a_model_is_never_a_model_operand() {
+        // finding F2 of the review: ordinary reads whose text carries a `model = "..."` assignment
+        for ok in [
+            "sed -n '/model =/p' agent.toml",
+            "sed -n '/model: /p' agent.toml",
+            "grep -n 'model = \"foo/bar\"' agent.toml",
+            "awk '/model = \"kimi\\/k2\"/' agent.toml",
+            "git log -S 'model = \"foo/bar\"'",
+            "git commit -m 'model = \"foo/bar\"'",
+            "echo 'model = \"foo/bar\"'",
+            "cat agent.toml",
+            "jq .model agent.json",
+            "grep -n 'model' agent.toml",
+            "git blame agent.toml",
+            "tail -f agent.toml",
+            "head -5 agent.toml",
+            "awk -F: '/^model/{print $2}' agent.toml",
+            "pct exec 591 -- cat /etc/agent.toml",
+            "ssh root@mini 'grep -n model agent.toml'",
+            "rg 'model = ' .",
+            "git show HEAD:telos-harness/policy/pools.toml",
+            "printf 'model = \"foo/bar\"\\n'",
+        ] {
+            assert_eq!(rule(ok), None, "{ok}");
+        }
+        // the floor still bites on a real launch and on a real write of such a line
+        assert_eq!(rule("pi --model kimi/k2"), Some("R-M"));
+        assert_eq!(rule("echo 'model = \"kimi/k2\"' > config.toml"), Some("R-M"));
+        assert_eq!(rule("sed -i 's/model = .*/model = \"kimi\\/k2\"/' config.toml"), Some("R-M"));
+        // -m is read only where an agent is launched
+        assert_eq!(rule("pi -m kimi/k2"), Some("R-M"));
+        assert_eq!(rule("ssh root@mini 'pi -m kimi/k2'"), Some("R-M"));
+        assert_eq!(rule("bash -c \"pi -m kimi/k2\""), Some("R-M"));
+        assert_eq!(rule("git commit -m 'kimi/k2' -- src/api/pi"), None, "a path that contains pi is not a launch");
+        assert_eq!(rule("git commit -m 'kimi/k2'"), None);
+        assert_eq!(rule("my-tool -m kimi/k2"), None, "an unknown runtime is outside the -m list");
+        assert_eq!(rule("my-tool --model kimi/k2"), Some("R-M"), "--model is read on any command");
+        assert_eq!(rule("aider --model kimi/k2"), Some("R-M"));
+        for l in ["goose", "droid", "antigravity", "codebuddy", "claude-agent-teams"] {
+            assert_eq!(rule(&format!("{l} -m kimi/k2")), Some("R-M"), "{l}");
+        }
     }
 
     #[test]

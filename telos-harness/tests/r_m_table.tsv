@@ -144,6 +144,36 @@
 2	Bash	pi --model opencode/subq-savant-1.4-free
 2	Bash	opencode run --model opencode/subq-savant-1.4-free
 2	Bash	pi --model openrouter/deepseek/deepseek-v4.1-flash:free
+0	Bash	sed -n '/model =/p' agent.toml
+0	Bash	sed -n '/model: /p' agent.toml
+0	Bash	grep -n 'model = "foo/bar"' agent.toml
+0	Bash	awk '/model = "kimi\/k2"/' agent.toml
+0	Bash	git log -S 'model = "foo/bar"'
+0	Bash	git commit -m 'model = "foo/bar"'
+0	Bash	echo 'model = "foo/bar"'
+0	Bash	cat agent.toml
+0	Bash	jq .model agent.json
+0	Bash	grep -n 'model' agent.toml
+0	Bash	git blame agent.toml
+0	Bash	tail -f agent.toml
+0	Bash	head -5 agent.toml
+0	Bash	awk -F: '/^model/{print $2}' agent.toml
+0	Bash	pct exec 591 -- cat /etc/agent.toml
+0	Bash	ssh root@mini 'grep -n model agent.toml'
+0	Bash	rg 'model = ' .
+0	Bash	git show HEAD:telos-harness/policy/pools.toml
+0	Bash	cat telos-harness/policy/pools.toml
+0	Bash	git commit -m 'kimi/k2' -- src/api/pi
+0	Bash	git commit -m 'kimi/k2' -- docs/pi.md
+0	Bash	my-tool -m kimi/k2
+0	Bash	cursor -m kimi/k2
+2	Bash	my-tool --model kimi/k2
+2	Bash	aider --model kimi/k2
+2	Bash	goose -m kimi/k2
+2	Bash	droid -m kimi/k2
+2	Bash	antigravity -m kimi/k2
+2	Bash	codebuddy -m kimi/k2
+2	Bash	claude-agent-teams -m kimi/k2
 0	Bash	pi
 0	Bash	pi -p 'do the thing'
 0	Bash	pi --help

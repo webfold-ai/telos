@@ -24,7 +24,58 @@ use telos_harness::owner_floor::{check, Host};
 
 const TABLE: &str = include_str!("../../telos-harness/tests/r_p_table.tsv");
 
+/// The COMMITTED `.telos/placement-allow` of the `{ALLOW}` fixture.
+const COMMITTED: &str = "deploy/README.md # says the address is forbidden\n";
+
+/// A fixture repository with a real commit, so the floor can compare a write with `git show HEAD:<path>`.
+fn allow_fixture(name: &str, committed: Option<&str>, working: Option<&str>) -> PathBuf {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join(".telos")).unwrap();
+    std::fs::create_dir_all(root.join("deploy/net")).unwrap();
+    let git = |args: &[&str]| {
+        let o = Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("HOME", &root)
+            .env("GIT_AUTHOR_NAME", "telos")
+            .env("GIT_AUTHOR_EMAIL", "telos@example.invalid")
+            .env("GIT_COMMITTER_NAME", "telos")
+            .env("GIT_COMMITTER_EMAIL", "telos@example.invalid")
+            .output()
+            .unwrap_or_else(|e| panic!("git {args:?}: {e}"));
+        assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    };
+    git(&["init", "-q", "-b", "main"]);
+    match committed {
+        Some(c) => std::fs::write(root.join(".telos/placement-allow"), c).unwrap(),
+        None => std::fs::write(root.join("deploy/README.md"), "the segment list\n").unwrap(),
+    }
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "the allow-list"]);
+    if let Some(w) = working {
+        std::fs::write(root.join(".telos/placement-allow"), w).unwrap();
+    }
+    root
+}
+
+/// The three fixture repositories the table's `{ALLOW*}` placeholders name. Built once per test binary: several tests
+/// read the table concurrently and a repository must not be re-created under them.
+fn fixtures() -> &'static (PathBuf, PathBuf, PathBuf) {
+    static F: std::sync::OnceLock<(PathBuf, PathBuf, PathBuf)> = std::sync::OnceLock::new();
+    F.get_or_init(|| {
+        let allow = allow_fixture("r-p-table-allow", Some(COMMITTED), None);
+        let wide = allow_fixture("r-p-table-allow-wide", Some(COMMITTED), Some(&format!("{COMMITTED}deploy/net/guest.yml # smuggled in place\n")));
+        let untracked = allow_fixture("r-p-table-allow-untracked", None, Some("deploy/README.md # why\n"));
+        (allow, wide, untracked)
+    })
+}
+
 fn rows() -> Vec<(i32, &'static str, String)> {
+    let (allow, wide, untracked) = fixtures();
     TABLE
         .lines()
         .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
@@ -33,7 +84,11 @@ fn rows() -> Vec<(i32, &'static str, String)> {
             let code = it.next().unwrap();
             let tool = it.next().unwrap();
             let payload = it.next().unwrap();
-            (code.trim().parse().unwrap(), tool.trim(), if tool.trim() == "Bash" { unescape(payload) } else { payload.to_string() })
+            let payload = payload
+                .replace("{ALLOWWIDE}", &wide.display().to_string())
+                .replace("{ALLOWUNTRACKED}", &untracked.display().to_string())
+                .replace("{ALLOW}", &allow.display().to_string());
+            (code.trim().parse().unwrap(), tool.trim(), if tool.trim() == "Bash" { unescape(&payload) } else { payload.to_string() })
         })
         .collect()
 }
@@ -66,10 +121,14 @@ fn run(home: &Path, args: &[&str], stdin: Option<&str>) -> Out {
 }
 
 fn run_in(dir: &Path, args: &[&str], stdin: Option<&str>) -> Out {
+    run_in_with_path(dir, "/usr/bin:/bin:/usr/local/bin", args, stdin)
+}
+
+fn run_in_with_path(dir: &Path, path: &str, args: &[&str], stdin: Option<&str>) -> Out {
     let mut c = Command::new(bin());
     c.args(args)
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", path)
         .env("HOME", dir)
         .env("TELOS_HARNESS_GATE", "off")
         .current_dir(dir)
@@ -170,22 +229,12 @@ fn an_allowed_row_is_allowed_through_both_entry_points() {
 
 
 // ---------------------------------------------------------------------------
-// The exception mechanism: .telos/placement-allow, shrink-only
+// The exception mechanism: .telos/placement-allow, committed baseline only
 // ---------------------------------------------------------------------------
-
-fn allow_repo(name: &str, entries: &str) -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(root.join(".telos")).unwrap();
-    std::fs::create_dir_all(root.join("deploy/net")).unwrap();
-    std::fs::write(root.join(".git"), "gitdir: /nonexistent\n").unwrap();
-    std::fs::write(root.join(".telos/placement-allow"), entries).unwrap();
-    root
-}
 
 #[test]
 fn the_allow_list_permits_the_one_forbidden_mention_and_nothing_else() {
-    let root = allow_repo("r-p-allow", "deploy/README.md # says the address is forbidden\n");
+    let root = allow_fixture("r-p-allow", Some("deploy/README.md # says the address is forbidden\n"), None);
     let readme = root.join("deploy/README.md");
     let guest = root.join("deploy/net/guest.yml");
     let readme_s = readme.display().to_string();
@@ -205,7 +254,7 @@ fn the_allow_list_permits_the_one_forbidden_mention_and_nothing_else() {
 
 #[test]
 fn a_line_matcher_covers_only_the_line_it_matches() {
-    let root = allow_repo("r-p-allow-line", "10.0.63.0/24 is forbidden # the point of the README\n");
+    let root = allow_fixture("r-p-allow-line", Some("10.0.63.0/24 is forbidden # the point of the README\n"), None);
     let readme = root.join("deploy/README.md").display().to_string();
     let covered = json!({"tool_name": "Write", "tool_input": {"file_path": readme, "content": "10.0.63.0/24 is forbidden\n"}, "cwd": root, "session_id": "r-p-allow-line"}).to_string();
     assert_eq!(run_in(&root, &["gate"], Some(&covered)).code, 0);
@@ -216,21 +265,64 @@ fn a_line_matcher_covers_only_the_line_it_matches() {
 }
 
 #[test]
-fn the_allow_list_is_shrink_only_through_the_gate() {
-    let root = allow_repo("r-p-allow-shrink", "deploy/README.md # why\n");
+fn the_allow_list_may_only_lose_lines_through_the_gate() {
+    let root = allow_fixture("r-p-allow-write", Some("deploy/README.md # why\n"), None);
     let allow = root.join(".telos/placement-allow").display().to_string();
-    // adding an entry is refused
-    let grow = json!({"tool_name": "Write", "tool_input": {"file_path": allow, "content": "deploy/README.md # why\ndeploy/net/guest.yml # why\n"}, "cwd": root, "session_id": "r-p-allow-shrink"}).to_string();
+    // adding an entry is refused, and the refusal names the committed baseline
+    let grow = json!({"tool_name": "Write", "tool_input": {"file_path": allow, "content": "deploy/README.md # why\ndeploy/net/guest.yml # why\n"}, "cwd": root, "session_id": "r-p-allow-write"}).to_string();
     let o = run_in(&root, &["gate"], Some(&grow));
     assert_eq!(o.code, 2, "{}", o.text);
-    assert!(o.text.contains("shrink-only"), "{}", o.text);
-    // removing one is allowed
-    let shrink = json!({"tool_name": "Write", "tool_input": {"file_path": allow, "content": ""}, "cwd": root, "session_id": "r-p-allow-shrink"}).to_string();
+    assert!(o.text.contains("may only LOSE lines") && o.text.contains("committed baseline"), "{}", o.text);
+    // editing a line is refused
+    let edit = json!({"tool_name": "Write", "tool_input": {"file_path": allow, "content": "deploy/README.md # a different reason\n"}, "cwd": root, "session_id": "r-p-allow-write"}).to_string();
+    assert_eq!(run_in(&root, &["gate"], Some(&edit)).code, 2);
+    // removing one is allowed, and so is rewriting the committed content unchanged
+    let shrink = json!({"tool_name": "Write", "tool_input": {"file_path": allow, "content": ""}, "cwd": root, "session_id": "r-p-allow-write"}).to_string();
     assert_eq!(run_in(&root, &["gate"], Some(&shrink)).code, 0);
+    let same = json!({"tool_name": "Write", "tool_input": {"file_path": allow, "content": "deploy/README.md # why\n"}, "cwd": root, "session_id": "r-p-allow-write"}).to_string();
+    assert_eq!(run_in(&root, &["gate"], Some(&same)).code, 0);
     // and a shell write to it is refused outright: its new text cannot be read exactly
-    let o = run_in(&root, &["gate"], Some(&json!({"tool_name": "Bash", "tool_input": {"command": format!("echo 'deploy/net/guest.yml # why' >> {allow}")}, "cwd": root, "session_id": "r-p-allow-shrink"}).to_string()));
+    let o = run_in(&root, &["gate"], Some(&json!({"tool_name": "Bash", "tool_input": {"command": format!("echo 'deploy/net/guest.yml # why' >> {allow}")}, "cwd": root, "session_id": "r-p-allow-write"}).to_string()));
     assert_eq!(o.code, 2, "{}", o.text);
     assert!(o.text.contains(TAG), "{}", o.text);
+    // the reviewer's exploit: an in-place insert that used to pass the gate
+    let o = run_in(&root, &["gate"], Some(&json!({"tool_name": "Bash", "tool_input": {"command": format!("sed -i '1i deploy/net/guest.yml # why' {allow}")}, "cwd": root, "session_id": "r-p-allow-write"}).to_string()));
+    assert_eq!(o.code, 2, "{}", o.text);
+    assert!(o.text.contains(TAG), "{}", o.text);
+}
+
+#[test]
+fn coverage_is_read_from_the_committed_version_not_the_working_tree() {
+    let root = allow_fixture("r-p-allow-wide", Some("deploy/README.md # why\n"), Some("deploy/README.md # why\ndeploy/net/guest.yml # smuggled\n"));
+    let guest = root.join("deploy/net/guest.yml").display().to_string();
+    let w = json!({"tool_name": "Write", "tool_input": {"file_path": guest, "content": "bridge=vmbr0\n"}, "cwd": root, "session_id": "r-p-allow-wide"}).to_string();
+    let o = run_in(&root, &["gate"], Some(&w));
+    assert_eq!(o.code, 2, "an entry that exists only in the working tree grants nothing: {}", o.text);
+    assert!(o.text.contains(TAG), "{}", o.text);
+}
+
+#[test]
+fn an_untracked_allow_list_fails_closed() {
+    let root = allow_fixture("r-p-allow-untracked-gate", None, Some("deploy/README.md # why\n"));
+    let allow = root.join(".telos/placement-allow").display().to_string();
+    let w = json!({"tool_name": "Write", "tool_input": {"file_path": allow, "content": ""}, "cwd": root, "session_id": "r-p-allow-untracked"}).to_string();
+    let o = run_in(&root, &["gate"], Some(&w));
+    assert_eq!(o.code, 2, "{}", o.text);
+    assert!(o.text.contains("fails closed"), "{}", o.text);
+}
+
+#[test]
+fn without_git_on_the_path_the_allow_list_write_fails_closed() {
+    // git unavailable: the committed baseline cannot be read, so the write is refused
+    let root = allow_fixture("r-p-allow-no-git", Some("deploy/README.md # why\n"), None);
+    let allow = root.join(".telos/placement-allow").display().to_string();
+    let w = json!({"tool_name": "Write", "tool_input": {"file_path": allow, "content": ""}, "cwd": root, "session_id": "r-p-allow-no-git"}).to_string();
+    let o = run_in_with_path(&root, "/nonexistent-telos-bin", &["gate"], Some(&w));
+    assert_eq!(o.code, 2, "{}", o.text);
+    assert!(o.text.contains("fails closed") && o.text.contains(TAG), "{}", o.text);
+    // and with git on the path the same write (a pure deletion) is allowed: the control
+    let o = run_in(&root, &["gate"], Some(&w));
+    assert_eq!(o.code, 0, "{}", o.text);
 }
 
 /// A row is one line; `\n` stands for a newline and `\t` for a tab.

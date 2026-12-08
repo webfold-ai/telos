@@ -39,7 +39,10 @@ owner's decision wherever the command is typed).
    files under `deploy/`). The forbidden literals are an address in 10.0.63.0/24 or 10.0.103.0/24, and a bridge
    assignment naming vmbr0, twnprod or a VLAN 63 bridge — `bridge=vmbr0`, `bridge=twnprod`, `bridge: vmbr0` (the YAML
    form is the same assignment) and the bare `vlan63`. This is judged on the write/edit tool payload and on the shell
-   forms `sed -i`, `tee`, `cat >`, `printf >`, `echo >>`, `cp` onto, `mv` onto, `dd of=`, `git apply` and `patch`.
+   forms `sed -i`, `tee` (including a producer piped into it, `echo 'bridge=vmbr0' | tee file`), `cat >`, `printf >`,
+   `echo >>`, `cp` onto, `mv` onto, `dd of=` (reading what its `if=` names), `git apply` and `patch`. A `sed`/`perl`
+   substitution is judged on its replacement, and a BARE forbidden bridge name there (`s/vmbr746/vmbr0/`) counts as
+   the assignment it stands for.
 
 The floor judges the LOCAL command line whatever the remote end is: `ssh host 'pct set …'` is read as written.
 
@@ -76,9 +79,14 @@ line of the new text) — the hook is std-only, so a matcher is a glob and not a
 tried both ways: an entry that matches the path covers the whole file, and otherwise every line carrying a forbidden
 literal must be covered by some entry. ` # reason` after the matcher is free text.
 
-The file is **shrink-only**: a write that adds an entry is refused unless the file does not grow (an entry may be
-removed, or replaced by a shorter one). Shell writes to it are refused outright, because the new text of a shell
-write cannot be read exactly; it may only be shrunk through the write/edit tool.
+The file is read from its **COMMITTED version only** (`git show HEAD:.telos/placement-allow`): an entry that exists
+only in the working tree grants nothing, because an allow-list an agent can widen in place is a switch, not an
+exception. A write to it (the write/edit payload, or any shell write form) is refused unless **every line of the new
+content is already a line of the committed version** — deleting lines is allowed, adding or editing one is refused
+with a message that prints the committed baseline. If git is unavailable, the file is untracked, or the comparison
+cannot be made for any other reason, the write is refused (fail closed). Widen it the way code changes: a commit, a
+review, a rebuild from main. Shell writes are refused outright as well, because the new text of a shell write cannot
+be read exactly.
 
 ### Known limits (stated, not hidden)
 
@@ -86,6 +94,8 @@ write cannot be read exactly; it may only be shrunk through the write/edit tool.
   named in a way this classifier cannot read are not covered.
 * A `sed`/`perl` substitution is judged on its REPLACEMENT only: a redirect of a file whose forbidden address the
   substitution does not match is not caught.
+* The producer piped into `tee`, a `dd if=` operand and a bare bridge name in a substitution replacement ARE covered
+  now (they were the review's named evasions); the remaining boundary is the one above, a classifier and not a shell.
 * In the live gate the secrets floor refuses an environment file (`.env`, `.env.*`) BEFORE R-P runs, so a
   deployment-tree `.env` write is refused with the `[secrets-floor]` tag rather than `[owner-floor R-P]`. Both are
   rank 0; the table does not carry `.env` rows for that reason.
@@ -97,10 +107,21 @@ write cannot be read exactly; it may only be shrunk through the write/edit tool.
 
 ### What it refuses
 
-Any command that starts or configures an agent worker on a forbidden model: a `--model`, `-m` (in a command that
-names an agent runtime, so `git commit -m "kimi/k2"` stays a commit message) or `--agent` operand — `--agent` only
-when it has the shape `provider/model`, because `--agent claude` names an agent — and a `model = "…"` / `model: "…"`
-/ `"model": "…"` configuration line.
+Exactly two shapes:
+
+1. **A command line that launches or configures an agent with a model operand**: `--model <id>` (or `--model=<id>`)
+   on ANY command, `--agent <id>` when the id has the shape `provider/model`, and `-m <id>` / `-m<id>` on a segment
+   that launches a known agent runtime. The launcher list is `MODEL_LAUNCHERS` in the source: `pi`, `claude`,
+   `claude-agent-teams`, `codex`, `opencode`, `orca`, `orca-ide`, `codebuddy`, `antigravity`, `goose`, `droid`.
+   `-m` inside a runner (`ssh host 'pi -m x'`, `bash -c "pi -m x"`) is read as the agent's, and a path that merely
+   contains a launcher name (`git commit -m 'kimi/k2' -- src/api/pi`) is not a launch. A new runtime launched with
+   `-m` is outside the floor until it is added to that list; `--model` needs no entry.
+2. **A WRITE of a `model = "…"` / `model: "…"` / `"model": "…"` configuration line** into a file: the write/edit
+   payload, or the new text of a shell write (`echo 'model = "kimi/k2"' > config.toml`, `sed -i`, `cp` onto).
+
+Everything else PASSES: `cat`, `grep`, `rg`, `git log`/`show`/`blame`, `git log -S`, `echo`, `printf` to stdout, `sed`
+without `-i`, a read of the policy file, and a commit message or a comment that quotes a model. A read whose TEXT
+happens to carry a `model = "…"` assignment is not a model operand and is never refused.
 
 * `kimi-coding/*`, `kimi/*`, `moonshotai/*` — **banned absolutely** by the owner; no override exists, not even in the
   policy file.
@@ -184,8 +205,8 @@ derived from the policy at the REAL clock, so the table stays true after 2026-12
 
 | table | rows | refused | allowed |
 |---|---|---|---|
-| `telos-harness/tests/r_p_table.tsv` | 313 | 223 | 90 |
-| `telos-harness/tests/r_m_table.tsv` | 201 | 139 | 62 |
+| `telos-harness/tests/r_p_table.tsv` | 345 | 246 | 99 |
+| `telos-harness/tests/r_m_table.tsv` | 231 | 146 | 85 |
 | `telos-harness/tests/r_m_exhausted.tsv` (pinned clock) | 68 | 46 | 22 |
 
 Each table is run twice: in process (`telos-harness/tests/r_{p,m}_table.rs`) and through the REAL `telos-hook`

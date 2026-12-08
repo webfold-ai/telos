@@ -111,8 +111,8 @@ MUTATIONS = [
      '            let raw = if let Some(v) = l.strip_prefix(&format!("{flag}=")) {',
      '            let raw = if let Some(v) = l.strip_prefix(&format!("{flag}=")).filter(|_| false) {'),
     ("R-M 10 the configuration line is not read", "config line",
-     "    // configuration lines\n",
-     "    // configuration lines\n    return out;\n"),
+     "pub fn model_config_lines(text: &str) -> Vec<String> {\n    let mut out = Vec::new();",
+     "pub fn model_config_lines(text: &str) -> Vec<String> {\n    let mut out = Vec::new();\n    return out;"),
     ("R-M 11 the case is not normalised (operand and pool)", "case",
      [('.replace("\\\\/", "/").to_ascii_lowercase();', '.replace("\\\\/", "/");'),
       ('let v: String = b[start..j].iter().collect::<String>().to_ascii_lowercase();', 'let v: String = b[start..j].iter().collect::<String>();')],
@@ -127,7 +127,7 @@ MUTATIONS = [
      'pub const POOLS_POLICY: &str = include_str!("../policy/pools.toml");',
      'pub const POOLS_POLICY: &str = "";'),
     ("R-M 15 skip the model check on a write payload", "write payload",
-     "        if let Some(m) = model_pool_refusal(&uncommented, now) {\n            return Some(Refusal::new(\"R-M\", m));\n        }",
+     "        if let Some(m) = model_write_refusal(&uncommented, now) {\n            return Some(Refusal::new(\"R-M\", m));\n        }",
      "        let _ = &uncommented;"),
     ("R-M 16 an unlisted model is allowed", "unlisted default",
      '        let Some(e) = entry else {',
@@ -144,6 +144,16 @@ MUTATIONS = [
     ("R-P 20 a comment line is judged", "comment line",
      "    t.starts_with('#') || t.starts_with(\"//\") || t.starts_with(';') || t.starts_with(\"<!--\")",
      "    let _ = t;\n    false"),
+    # the allow-list's committed baseline (item 286 review, finding F1): with the baseline taken from the NEW
+    # content every write compares equal to itself, so an agent could widen the list in place
+    ("R-P 21 the allow-list baseline is the new content (the comparison is dropped)", "allow baseline",
+     "    let old: Vec<&str> = base.lines().collect();",
+     "    let old: Vec<&str> = new.lines().collect();"),
+    # a READ whose text carries a `model = "..."` line is not a model operand (item 286 review, finding F2):
+    # judging the command's configuration lines again refuses grep/sed/git log/echo
+    ("R-M 19 a read is judged as a model operand again", "read is not an operand",
+     "if let Some(m) = model_launch_refusal(&strip_sed_patterns(&judged_text(command, false)), now) {",
+     "if let Some(m) = model_pool_refusal(&strip_sed_patterns(&judged_text(command, false)), now) {"),
 ]
 
 
