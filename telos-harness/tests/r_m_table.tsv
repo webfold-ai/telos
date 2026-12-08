@@ -132,6 +132,19 @@
 2	Write	{"file_path": "/repo/settings.json", "content": "{\"model\": \"kimi-coding/k3.1-pro\"}\n"}
 2	Write	{"file_path": "/repo/config.toml", "old_string": "model = \"x\"", "new_string": "model = \"kimi/k2\""}
 2	Write	{"path": "/repo/config.toml", "content": "model: kimi/k2\n"}
+0	Bash	pi --model opencode-go/subq-savant-1.4-free
+0	Bash	orca orchestration worker-start --spec s --model opencode-go/subq-savant-1.4-free
+0	Bash	pi --model opencode/subq-savant-1.4-free
+2	Bash	pi --model openai-codex/gpt-6.1-sol
+2	Bash	orca orchestration worker-start --spec s --model openai-codex/gpt-6.1-sol
+2	Bash	pi --model some/unlisted-model
+2	Bash	orca orchestration worker-start --spec s --model some/unlisted-model
+2	Bash	pi --model zai/glm-9
+2	Bash	pi --model foo/bar
+2	Bash	pi --model someone/else
+2	Bash	pi --model opencode-go/subq-savant-1.4
+2	Bash	pi --model opencode-go/gpt-5.6-luna
+2	Bash	pi --model openrouter/deepseek/deepseek-v4.1-flash:free
 0	Bash	pi
 0	Bash	pi -p 'do the thing'
 0	Bash	pi --help
@@ -149,13 +162,11 @@
 0	Bash	orca agent launch --agent pi
 0	Bash	orca agent launch --agent codex
 0	Bash	orca-ide agent launch --agent opencode
-0	Bash	pi --model someone/else
-0	Bash	pi --model foo/bar
-0	Bash	pi --model zai/glm-9
 0	Bash	ssh root@mini 'pi --model zai/glm-5.4'
 0	Bash	bash -c "pi --model minimax/MiniMax-M4"
 0	Bash	git commit -m 'kimi-coding is banned'
 0	Bash	git commit -m 'fix the kimi/k2 bug'
+0	Bash	git commit -m 'kimi/k2'
 0	Bash	git commit -m 'wip'
 0	Bash	ls -m
 0	Bash	tar -m -cf x.tar y
@@ -193,5 +204,4 @@
 0	Write	{"file_path": "/repo/config.toml", "content": "model = \"zai/glm-5.4\"\n"}
 0	Write	{"file_path": "/repo/config.toml", "content": "model = \"minimax/MiniMax-M4\"\n"}
 0	Write	{"file_path": "/repo/settings.json", "content": "{\"model\": \"zai/glm-5.3-flash\"}\n"}
-0	Write	{"file_path": "/repo/config.toml", "content": "model = \"someone/else\"\n"}
 0	Write	{"file_path": "/repo/README.md", "content": "the kimi-coding pool is banned\n"}

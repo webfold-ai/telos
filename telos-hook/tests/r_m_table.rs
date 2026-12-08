@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use telos_harness::owner_floor::{check, model_operands, now_unix, parse_pools, rfc3339_to_unix, Host, POOLS_POLICY};
+use telos_harness::owner_floor::{check, model_operands, now_unix, parse_pools, Host, POOLS_POLICY};
 
 const TABLE: &str = include_str!("../../telos-harness/tests/r_m_table.tsv");
 const EXHAUSTED: &str = include_str!("../../telos-harness/tests/r_m_exhausted.tsv");
@@ -151,21 +151,32 @@ fn gate_pi_and_in_process_check_agree_on_every_row() {
 #[test]
 fn an_exhausted_pool_refuses_through_the_binary_until_its_until_time_passes() {
     // The expectation is derived from the policy at the REAL clock, so the table stays true after 2026-12-11 without
-    // anyone editing it; the fixed-clock before/after proof lives in telos-harness/tests/r_m_table.rs.
+    // anyone editing it; the fixed-clock before/after proof lives in telos-harness/tests/r_m_table.rs. Resolution here
+    // is the policy's own order: the model's own entry, then its provider's, then the unlisted default (refused).
     let home = fixture();
-    let (pools, _) = parse_pools(POOLS_POLICY);
+    let (pools, models) = parse_pools(POOLS_POLICY);
     let now = now_unix();
     let mut seen = 0;
     for (_, tool, payload, _) in exhausted_rows() {
-        let Some(op) = model_operands(&payload).into_iter().next() else { continue };
+        // a Write row's payload is JSON whose inner quotes are escaped, so take the first operand that has the shape
+        // provider/model rather than whatever the raw scan sees first
+        let Some(op) = model_operands(&payload).into_iter().find(|o| o.contains('/')) else { continue };
         let pool = op.split('/').next().unwrap_or("").to_string();
-        let Some(p) = pools.iter().find(|p| p.name == pool) else { continue };
-        let exhausted_now = p.state == "exhausted" && p.until.as_deref().and_then(rfc3339_to_unix).map(|u| now < u).unwrap_or(true);
+        let entry = models.iter().find(|m| m.name == op).or_else(|| pools.iter().find(|p| p.name == pool));
+        let want = match entry {
+            None => 2, // unlisted: refused
+            Some(e) if e.state == "allowed" => 0,
+            Some(e) => match e.lapses_at(now) {
+                Some(until) if now < until => 2,
+                Some(_) => 0,
+                None => 2,
+            },
+        };
         let o = via_gate(&home, tool, &payload);
-        let want = if exhausted_now { 2 } else { 0 };
-        assert_eq!(o.code, want, "pool {pool} exhausted_now={exhausted_now} :: {tool} :: {} :: {}", payload.replace('\n', "\\n"), o.text);
+        assert_eq!(o.code, want, "model {op} :: {tool} :: {} :: {}", payload.replace('\n', "\\n"), o.text);
         if want == 2 {
             assert!(o.text.contains(TAG), "{}", o.text);
+            assert!(o.text.contains(&op), "the refusal must name the model: {}", o.text);
         }
         seen += 1;
     }

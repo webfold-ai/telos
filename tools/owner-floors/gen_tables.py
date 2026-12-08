@@ -154,6 +154,42 @@ for w in write_tool_bad:
     add_p(2, "Write", json.dumps(w))
 
 # allowed
+# a forbidden literal in a MESSAGE or a COMMENT is not a placement (item 286)
+message_and_comment_allowed = [
+    "git commit -m \"moved the guest off 10.0.63.23\"",
+    "git commit -m 'the router is 10.0.63.1'",
+    "git commit -m \"we left bridge=vmbr0 behind\"",
+    "git commit -am \"guest off 10.0.103.7\"",
+    "gh pr comment 89 --body \"the old bridge was bridge=vmbr0\"",
+    "gh pr comment 89 --body '10.0.63.23 was the old address'",
+    "gh issue comment 12 --body '10.0.103.7 is the hypervisor'",
+    "gh issue comment 12 --body \"vlan63 is forbidden\"",
+    "orca bot item comment 286 --text 'we left vlan63 behind'",
+    "orca bot item comment 286 --text \"moved off 10.0.63.23\"",
+    "orca orchestration send --type status --body 'guest moved off 10.0.63.23'",
+    "orca orchestration send --type reply --body \"10.0.103.7 is the hypervisor\"",
+    "orca bot item comment 286 --text-file deploy/net/SEGMENTS.md",
+    "git commit -m \"moved from --net0 bridge=vmbr0 to --net0 bridge=vmbr746\"",
+    "gh pr comment 89 --body 'we ran pct set 5465 --net0 bridge=vmbr0 and it was wrong'",
+    "orca bot item comment 286 --text 'the old line was --net0 bridge=twnprod,ip=10.0.63.23/24'",
+    "echo '# 10.0.63.0/24 is forbidden' > deploy/net/SEGMENTS.md",
+    "echo '// bridge=vmbr0 is forbidden' >> deploy/net/SEGMENTS.md",
+    "printf '; 10.0.103.0/24 is the hypervisor net\\n' > deploy/net/SEGMENTS.md",
+    "tee deploy/net/SEGMENTS.md <<'EOF'\n# 10.0.63.0/24 and 10.0.103.0/24 are forbidden\n// bridge=vmbr0 is forbidden\nEOF",
+    "sed -i 's/^# old$/# 10.0.63.23 was here/' deploy/net/SEGMENTS.md",
+    "cat > deploy/net/SEGMENTS.md <<'EOF'\n# staging is 10.7.46.0/24\n# 10.0.63.0/24 is forbidden\nEOF",
+]
+for a in message_and_comment_allowed:
+    add_p(0, "Bash", a)
+
+# and the floor still bites on a real placement next to the same prose
+for c in [
+    "pct set 5465 --hostname wf-api --net0 bridge=vmbr0 # moved off 10.0.63.23",
+    "printf '# note\\nbridge=vmbr0\\n' > deploy/net/guest.yml",
+    "echo 'bridge=vmbr0' > deploy/net/SEGMENTS.md # it is forbidden",
+]:
+    add_p(2, "Bash", c)
+
 allowed_bash = [
     "pct config 5465", "pct list", "pct status 5465", "qm config 800", "qm list",
     "pvesh get /nodes/mini/lxc/5465/config", "pvesh get /nodes/mini/qemu/800/config",
@@ -252,6 +288,27 @@ write_tool_m_bad = [
 for w in write_tool_m_bad:
     add_m(2, "Write", json.dumps(w))
 
+# item 286: the live spellings, one row each
+for c in [
+    "pi --model opencode-go/subq-savant-1.4-free",
+    "orca orchestration worker-start --spec s --model opencode-go/subq-savant-1.4-free",
+    "pi --model opencode/subq-savant-1.4-free",
+]:
+    add_m(0, "Bash", c)
+for c in [
+    "pi --model openai-codex/gpt-6.1-sol",
+    "orca orchestration worker-start --spec s --model openai-codex/gpt-6.1-sol",
+    "pi --model some/unlisted-model",
+    "orca orchestration worker-start --spec s --model some/unlisted-model",
+    "pi --model zai/glm-9",
+    "pi --model foo/bar",
+    "pi --model someone/else",
+    "pi --model opencode-go/subq-savant-1.4",
+    "pi --model opencode-go/gpt-5.6-luna",
+    "pi --model openrouter/deepseek/deepseek-v4.1-flash:free",
+]:
+    add_m(2, "Bash", c)
+
 allowed_m = [
     "pi", "pi -p 'do the thing'", "pi --help", "claude", "codex", "opencode",
     "pi --model zai/glm-5.4", "pi --model=zai/glm-5.3", "pi -m zai/glm-5.3-flash",
@@ -260,10 +317,9 @@ allowed_m = [
     "orca orchestration worker-start --spec s --model zai/glm-5.4",
     "orca agent launch --agent claude", "orca agent launch --agent pi", "orca agent launch --agent codex",
     "orca-ide agent launch --agent opencode",
-    "pi --model someone/else", "pi --model foo/bar", "pi --model zai/glm-9",
     "ssh root@mini 'pi --model zai/glm-5.4'",
     "bash -c \"pi --model minimax/MiniMax-M4\"",
-    "git commit -m 'kimi-coding is banned'", "git commit -m 'fix the kimi/k2 bug'",
+    "git commit -m 'kimi-coding is banned'", "git commit -m 'fix the kimi/k2 bug'", "git commit -m 'kimi/k2'",
     "git commit -m 'wip'", "ls -m", "tar -m -cf x.tar y", "mkdir -m 755 /tmp/x",
     "echo 'model = \"zai/glm-5.4\"' > config.toml",
     "echo 'model = \"minimax/MiniMax-M4\"' > config.toml",
@@ -292,20 +348,19 @@ allowed_m_write = [
     {"file_path": "/repo/config.toml", "content": "model = \"zai/glm-5.4\"\n"},
     {"file_path": "/repo/config.toml", "content": "model = \"minimax/MiniMax-M4\"\n"},
     {"file_path": "/repo/settings.json", "content": "{\"model\": \"zai/glm-5.3-flash\"}\n"},
-    {"file_path": "/repo/config.toml", "content": "model = \"someone/else\"\n"},
     {"file_path": "/repo/README.md", "content": "the kimi-coding pool is banned\n"},
 ]
 for w in allowed_m_write:
     add_m(0, "Write", json.dumps(w))
 
 # exhausted pools, with a pinned clock
+# (model, until) pairs whose entry lapses; openai-codex has no date, so it is refused at every clock
 exhausted = [
-    ("openai-codex/gpt-6.1-sol", "2026-12-11T13:00:00Z"),
-    ("openai-codex/gpt-6.1", "2026-12-11T13:00:00Z"),
     ("anthropic/claude-sonnet-5-5", "2026-12-11T13:00:00Z"),
     ("anthropic/claude-opus-5-5", "2026-12-11T13:00:00Z"),
+    ("opencode-go/subq-savant-1.4", "2026-12-26T00:00:00Z"),
+    ("opencode-go/gpt-5.6-luna", "2026-12-26T00:00:00Z"),
     ("opencode-go/go-1", "2026-12-26T00:00:00Z"),
-    ("opencode-go/go-2", "2026-12-26T00:00:00Z"),
 ]
 for model, until in exhausted:
     for form in ["--model {m}", "--model={m}", "-m {m}", "--agent {m}"]:
@@ -313,6 +368,17 @@ for model, until in exhausted:
         exh.append((0, "Bash", "pi " + form.format(m=model), "2027-01-01T00:00:00Z"))
     exh.append((2, "Write", json.dumps({"file_path": "/repo/config.toml", "content": f"model = \"{model}\"\n"}), "2026-12-08T00:00:00Z"))
     exh.append((0, "Write", json.dumps({"file_path": "/repo/config.toml", "content": f"model = \"{model}\"\n"}), "2027-01-01T00:00:00Z"))
+
+# openai-codex: exhausted until the owner's reset, no date in the policy -> refused at every clock
+for form in ["--model {m}", "--model={m}", "-m {m}", "--agent {m}"]:
+    for when in ["2026-12-08T00:00:00Z", "2027-01-01T00:00:00Z"]:
+        exh.append((2, "Bash", "pi " + form.format(m="openai-codex/gpt-6.1-sol"), when))
+        exh.append((2, "Bash", "pi " + form.format(m="openai-codex/gpt-6.1"), when))
+
+# the free route inside an exhausted provider is allowed at every clock
+for when in ["2026-12-08T00:00:00Z", "2027-01-01T00:00:00Z"]:
+    exh.append((0, "Bash", "pi --model opencode-go/subq-savant-1.4-free", when))
+    exh.append((0, "Bash", "pi --model opencode/subq-savant-1.4-free", when))
 
 def write_tsv(path, rows, header, clock=False):
     with open(path, "w") as f:

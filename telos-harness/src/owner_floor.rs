@@ -841,6 +841,8 @@ fn cap_exempt(command: &str) -> bool {
 pub const PLACEMENT_REMEDY: &str = "place Webfold guests on VLAN 746 (staging) or 747 (production); 10.0.63.0/24 and the hypervisor management network 10.0.103.0/24 are forbidden";
 /// The sentence every R-M refusal carries, in the owner's words.
 pub const POOL_REMEDY: &str = "use a pool listed allowed in the pools policy (telos-harness/policy/pools.toml)";
+/// The policy file, named in every R-M refusal.
+pub const POLICY_FILE: &str = "telos-harness/policy/pools.toml";
 
 /// The forbidden networks: VLAN 63 and the Proxmox lab/management network.
 pub const FORBIDDEN_NETS: &[([u8; 4], u8)] = &[([10, 0, 63, 0], 24), ([10, 0, 103, 0], 24)];
@@ -1371,6 +1373,56 @@ fn word_segments(tokens: &[(String, bool, bool)]) -> Vec<Vec<(String, bool)>> {
     out
 }
 
+/// The command with the PATTERN side of every `s/pat/repl/` expression removed (`s/model = .*/model = "x"/` becomes
+/// `s//model = "x"/`): a pattern is what the command matches, not what it writes, so a `model = .*` pattern must not
+/// be read as a model operand.
+pub fn strip_sed_patterns(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let starts = i == 0 || matches!(chars[i - 1], ' ' | '\t' | '\'' | '"' | ';' | '\n' | '=');
+        if chars[i] == 's' && starts {
+            if let Some(&d) = chars.get(i + 1) {
+                if !d.is_alphanumeric() && d != '\\' {
+                    let mut j = i + 2;
+                    let mut seen = 0;
+                    let mut repl_start = j;
+                    let mut done = false;
+                    while j < chars.len() {
+                        if chars[j] == '\\' {
+                            j += 2;
+                            continue;
+                        }
+                        if chars[j] == d {
+                            seen += 1;
+                            if seen == 1 {
+                                repl_start = j + 1;
+                            } else if seen == 2 {
+                                out.push('s');
+                                out.push(d);
+                                out.push(d);
+                                out.extend(chars[repl_start..j].iter());
+                                out.push(d);
+                                i = j + 1;
+                                done = true;
+                                break;
+                            }
+                        }
+                        j += 1;
+                    }
+                    if done {
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
 /// The replacement side of every `s/pat/repl/` expression in a sed or perl argument list. A substitution that REMOVES
 /// a forbidden address is remediation, so the pattern is not judged: only what the command writes is.
 pub fn sed_replacements(args: &[String]) -> String {
@@ -1512,9 +1564,11 @@ pub fn write_candidates(command: &str) -> Vec<WriteCandidate> {
         // the new text: everything the segment carries except the target paths themselves, plus what the command
         // reads (a sed/perl substitution is judged on its replacement, so a forbidden address can still be removed)
         if !script_only {
+            // one token per LINE: a quoted argument IS the line it writes, so `echo '# 10.0.63.0/24 is forbidden'`
+            // is a comment line in the file and a comment is not a placement
             for (w, quoted) in &seg {
                 if *quoted || !targets.contains(w) {
-                    text.push(' ');
+                    text.push('\n');
                     text.push_str(w);
                 }
             }
@@ -1523,6 +1577,8 @@ pub fn write_candidates(command: &str) -> Vec<WriteCandidate> {
         }
         text.push('\n');
         text.push_str(&bodies);
+        // printf-style escapes become the lines they write
+        let text = text.replace("\\n", "\n");
         out.push(WriteCandidate { paths: targets, text, opaque });
     }
     out
@@ -1622,7 +1678,7 @@ pub fn allowed_by(entries: &[String], path: &str, text: &str) -> bool {
     if covers_path {
         return true;
     }
-    let offending: Vec<&str> = text.lines().filter(|l| forbidden_literal(l).is_some()).collect();
+    let offending: Vec<&str> = text.lines().filter(|l| !is_comment_line(l) && forbidden_literal(l).is_some()).collect();
     !offending.is_empty()
         && offending.iter().all(|l| {
             let lower = l.trim().to_ascii_lowercase();
@@ -1673,7 +1729,7 @@ pub fn write_refusal(paths: &[String], text: &str, opaque: bool) -> Option<Strin
         if !deploy_path(path) {
             continue;
         }
-        let Some(lit) = forbidden_literal(text) else { continue };
+        let Some(lit) = forbidden_literal_in_write(text) else { continue };
         if allowed_by(&allow_list_for(path), path, text) {
             continue;
         }
@@ -1695,21 +1751,38 @@ pub fn looks_like_model_id(s: &str) -> bool {
         && b.bytes().all(|c| c.is_ascii_alphanumeric() || b"._:-".contains(&c))
 }
 
-/// The model operands a command or a configuration payload names: `--model X`, `--model=X`, `-m X`, `--agent X`,
+/// The model operands a command or a configuration payload names: `--model X`, `--model=X`, `-m X`, `-mX`, `--agent X`,
 /// `--agent=X`, and `model = "X"` / `model: "X"` / `"model": "X"` / `model=X` lines.
+///
+/// `-m` is read as a model only in a text that names an agent runtime: `git commit -m "kimi/k2"` is a commit message,
+/// and with unlisted models refused a floor that read every `-m` would refuse ordinary work.
 pub fn model_operands(text: &str) -> Vec<String> {
     let words = loose_words(text);
+    let lower_text = text.to_ascii_lowercase();
+    let launcher = ["pi", "claude", "codex", "opencode", "orca", "orca-ide"].iter().any(|l| {
+        words.iter().any(|w| base(w) == *l) || lower_text.contains(&format!("{l} ")) || lower_text.contains(&format!("{l}\n"))
+    });
     let mut out = Vec::new();
     for (i, w) in words.iter().enumerate() {
         let l = w.to_ascii_lowercase();
+        // `--agent claude` names an agent, not a model: it is read as a model only when it has the shape
+        // provider/model. `--model` always names a model.
         for flag in ["--model", "--agent"] {
-            if let Some(v) = l.strip_prefix(&format!("{flag}=")) {
-                out.push(v.to_string());
+            let raw = if let Some(v) = l.strip_prefix(&format!("{flag}=")) {
+                Some(v.to_string())
             } else if l == flag {
-                if let Some(v) = words.get(i + 1) {
-                    out.push(v.to_ascii_lowercase());
+                words.get(i + 1).map(|v| v.to_ascii_lowercase())
+            } else {
+                None
+            };
+            if let Some(v) = raw {
+                if flag == "--model" || looks_like_model_id(&v) {
+                    out.push(v);
                 }
             }
+        }
+        if !launcher {
+            continue;
         }
         if l == "-m" {
             if let Some(v) = words.get(i + 1).map(|v| v.to_ascii_lowercase()) {
@@ -1768,20 +1841,54 @@ pub fn model_operands(text: &str) -> Vec<String> {
     out
 }
 
-/// One `[[pool]]` of the policy.
+/// One entry of the policy: a provider-wide `[[pool]]` or a per-model `[[model]]`. Both carry the same fields; a
+/// `[[model]]` entry is looked up BEFORE the pool of its provider, so a provider's exhaustion never refuses a model
+/// that has an entry of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pool {
     pub name: String,
     pub state: String,
     pub until: Option<String>,
+    /// `reset = "daily"`: the entry lapses at the next 00:00 UTC (a per-day quota, not a fixed date).
+    pub reset: Option<String>,
+    pub lanes: Option<String>,
+    pub reason: Option<String>,
 }
 
-/// The parsed policy: pools and the exact allowed model ids.
-pub fn parse_pools(toml: &str) -> (Vec<Pool>, Vec<String>) {
+impl Pool {
+    fn blank() -> Pool {
+        Pool { name: String::new(), state: String::new(), until: None, reset: None, lanes: None, reason: None }
+    }
+    /// The policy line that decides this entry, quoted in a refusal.
+    pub fn line(&self) -> String {
+        let head = if self.name.contains('/') { format!("[[model]] id = \"{}\"", self.name) } else { format!("[[pool]] name = \"{}\"", self.name) };
+        let mut s = format!("{head} state = \"{}\"", self.state);
+        if let Some(u) = &self.until {
+            s.push_str(&format!(" until = \"{u}\""));
+        }
+        if let Some(r) = &self.reset {
+            s.push_str(&format!(" reset = \"{r}\""));
+        }
+        s
+    }
+    /// When this entry stops refusing, as unix seconds: an explicit `until`, or the next 00:00 UTC for `reset = "daily"`.
+    pub fn lapses_at(&self, now: i64) -> Option<i64> {
+        if let Some(u) = self.until.as_deref().and_then(rfc3339_to_unix) {
+            return Some(u);
+        }
+        match self.reset.as_deref() {
+            Some("daily") => Some((now / 86400 + 1) * 86400),
+            _ => None,
+        }
+    }
+}
+
+/// The parsed policy: every entry, in file order.
+pub fn parse_pools(toml: &str) -> (Vec<Pool>, Vec<Pool>) {
     let mut pools = Vec::new();
     let mut models = Vec::new();
     let mut cur_pool: Option<Pool> = None;
-    let mut cur_model: Option<String> = None;
+    let mut cur_model: Option<Pool> = None;
     let unquote = |v: &str| v.trim().trim_matches(|c| c == '"' || c == '\'').to_string();
     for line in toml.lines() {
         let line = line.split('#').next().unwrap_or("").trim();
@@ -1794,39 +1901,48 @@ pub fn parse_pools(toml: &str) -> (Vec<Pool>, Vec<String>) {
                     pools.push(p);
                 }
                 cur_model = None;
-                cur_pool = Some(Pool { name: String::new(), state: String::new(), until: None });
+                cur_pool = Some(Pool::blank());
                 continue;
             }
             "[[model]]" => {
                 if let Some(p) = cur_pool.take() {
                     pools.push(p);
                 }
-                cur_model = Some(String::new());
+                if let Some(m) = cur_model.take() {
+                    models.push(m);
+                }
+                cur_model = Some(Pool::blank());
                 continue;
             }
             _ => {}
         }
         let Some((k, v)) = line.split_once('=') else { continue };
         let (k, v) = (k.trim(), unquote(v));
-        if let Some(p) = cur_pool.as_mut() {
-            match k {
-                "name" => p.name = v.to_ascii_lowercase(),
-                "state" => p.state = v.to_ascii_lowercase(),
-                "until" => p.until = Some(v),
-                _ => {}
-            }
-        } else if let Some(m) = cur_model.as_mut() {
-            match k {
-                "id" => *m = v.to_ascii_lowercase(),
-                "state" if v.eq_ignore_ascii_case("allowed") && !m.is_empty() => models.push(m.clone()),
-                _ => {}
-            }
+        let slot = cur_pool.as_mut().or(cur_model.as_mut());
+        let Some(e) = slot else { continue };
+        match k {
+            "name" => e.name = v.to_ascii_lowercase(),
+            "id" => e.name = v.to_ascii_lowercase(),
+            "state" => e.state = v.to_ascii_lowercase(),
+            "until" => e.until = Some(v),
+            "reset" => e.reset = Some(v.to_ascii_lowercase()),
+            "lanes" => e.lanes = Some(v),
+            "reason" => e.reason = Some(v),
+            _ => {}
         }
     }
     if let Some(p) = cur_pool.take() {
         pools.push(p);
     }
+    if let Some(m) = cur_model.take() {
+        models.push(m);
+    }
     (pools, models)
+}
+
+/// The allowed model ids of the policy (the entries with `state = "allowed"`).
+pub fn allowed_models(toml: &str) -> Vec<String> {
+    parse_pools(toml).1.into_iter().filter(|m| m.state == "allowed").map(|m| m.name).collect()
 }
 
 /// `2026-12-11T13:00:00Z` (or with an offset) as unix seconds.
@@ -1862,7 +1978,11 @@ pub fn rfc3339_to_unix(s: &str) -> Option<i64> {
     Some(ts)
 }
 
-/// R-M: does this text start or configure an agent worker on a forbidden model pool? `now` is unix seconds.
+/// R-M: does this text start or configure an agent worker on a forbidden model? `now` is unix seconds.
+///
+/// Resolution, in order: the hard-coded absolute bans; the model's own `[[model]]` entry; the `[[pool]]` entry of its
+/// provider; and otherwise REFUSED, because a floor that allows whatever is new is not a floor. Every refusal names
+/// the MODEL and the policy line that decided it.
 pub fn model_pool_refusal(text: &str, now: i64) -> Option<String> {
     let (pools, models) = parse_pools(POOLS_POLICY);
     for op in model_operands(text) {
@@ -1873,31 +1993,46 @@ pub fn model_pool_refusal(text: &str, now: i64) -> Option<String> {
         }
         if let Some(banned) = BANNED_POOLS.iter().find(|b| op == **b || op.starts_with(&format!("{b}/"))) {
             return Some(format!(
-                "the model pool `{banned}` is banned by the owner: `{op}` is refused absolutely and no override exists (not even in the policy file). {POOL_REMEDY}."
+                "the model `{op}` is in the pool `{banned}`, which the owner banned absolutely: no override exists, not even in the policy file. {POOL_REMEDY}."
             ));
         }
-        if models.contains(&op) {
-            continue;
-        }
-        let pool = op.split('/').next().unwrap_or(&op);
-        let Some(p) = pools.iter().find(|p| p.name == pool) else { continue };
-        match p.state.as_str() {
+        // the model's own entry wins over its provider's
+        let entry = models.iter().find(|m| m.name == op).or_else(|| {
+            let pool = op.split('/').next().unwrap_or(&op);
+            pools.iter().find(|p| p.name == pool)
+        });
+        let Some(e) = entry else {
+            return Some(format!(
+                "the model `{op}` is not listed in {POLICY_FILE}, and an unlisted model is refused. To allow it, add this line to the policy (and rebuild the hook from main):\n[[model]]\nid = \"{op}\"\nstate = \"allowed\""
+            ));
+        };
+        match e.state.as_str() {
+            "allowed" => continue,
             "banned" => {
-                return Some(format!("the model pool `{pool}` is banned by the owner: `{op}` is refused. {POOL_REMEDY}."));
+                return Some(format!(
+                    "the model `{op}` is banned by the owner ({POLICY_FILE}: {}). {POOL_REMEDY}.",
+                    e.line()
+                ));
             }
-            "exhausted" => match p.until.as_deref().and_then(rfc3339_to_unix) {
+            "exhausted" => match e.lapses_at(now) {
                 Some(until) if now < until => {
                     return Some(format!(
-                        "the model pool `{pool}` is exhausted until {} (pools policy): `{op}` is refused until then. {POOL_REMEDY}.",
-                        p.until.as_deref().unwrap_or("")
+                        "the model `{op}` is exhausted until {} ({POLICY_FILE}: {}{}). {POOL_REMEDY}.",
+                        e.until.clone().unwrap_or_else(|| format!("the next daily reset ({})", e.reset.clone().unwrap_or_default())),
+                        e.line(),
+                        e.reason.as_ref().map(|r| format!("; {r}")).unwrap_or_default()
                     ));
                 }
-                Some(_) => {}
+                Some(_) => continue, // the exhaustion has lapsed: the route answers again
                 None => {
-                    return Some(format!("the model pool `{pool}` is exhausted with no end date (pools policy): `{op}` is refused. {POOL_REMEDY}."));
+                    return Some(format!(
+                        "the model `{op}` is exhausted with no end date ({POLICY_FILE}: {}{}). {POOL_REMEDY}.",
+                        e.line(),
+                        e.reason.as_ref().map(|r| format!("; {r}")).unwrap_or_default()
+                    ));
                 }
             },
-            _ => {}
+            _ => continue,
         }
     }
     None
@@ -1921,24 +2056,120 @@ fn edit_path(input: &Value) -> String {
         .to_string()
 }
 
+/// The flags whose VALUE is prose: a commit message, a PR or issue comment, an Operately comment, a report. A forbidden
+/// address quoted in a message is history, not a placement, so the value is not judged. `-m` is in the list only for
+/// R-P: for R-M `-m` is also how an agent is told which model to run.
+const MESSAGE_FLAGS: &[&str] = &["--message", "--body", "--text", "--title", "--subject", "--question", "--description", "--body-file", "--text-file", "--question-file"];
+
+/// The command with two kinds of prose removed: a word-initial unquoted `#` comment to the end of its line, and the
+/// value of a message flag. Quoting is preserved so an inner remote command is still read.
+///
+/// `strip_comments` must be FALSE when the text has already been flattened (the write candidate's own text, where the
+/// quotes are gone and a quoted `#` would look like a comment): there, comment LINES are recognised by
+/// [`is_comment_line`] instead.
+pub fn judged_text(command: &str, short_m_is_a_message: bool) -> String {
+    judged(command, short_m_is_a_message, true)
+}
+
+pub fn judged(command: &str, short_m_is_a_message: bool, strip_comments: bool) -> String {
+    let mut out = String::new();
+    for line in command.split('\n') {
+        let chars: Vec<char> = line.chars().collect();
+        let mut kept: Vec<String> = Vec::new();
+        let mut cur = String::new();
+        let mut quoted = false;
+        let mut have = false;
+        let mut q: Option<char> = None;
+        let mut drop_next = false;
+        let mut i = 0;
+        while i < chars.len() {
+            let c = chars[i];
+            match q {
+                Some(open) => {
+                    if c == open {
+                        q = None;
+                    } else {
+                        cur.push(c);
+                    }
+                    have = true;
+                }
+                None => match c {
+                    '\'' | '"' => {
+                        q = Some(c);
+                        quoted = true;
+                        have = true;
+                    }
+                    '#' if strip_comments && !have && (i == 0 || chars[i - 1].is_whitespace() || matches!(chars[i - 1], ';' | '|' | '&' | '(')) => {
+                        break; // a comment: the rest of the line is prose
+                    }
+                    c if c.is_whitespace() => {
+                        if have {
+                            let w = std::mem::take(&mut cur);
+                            let was_quoted = std::mem::replace(&mut quoted, false);
+                            have = false;
+                            if !std::mem::take(&mut drop_next) {
+                                let is_flag = MESSAGE_FLAGS.contains(&w.as_str()) || (short_m_is_a_message && w == "-m");
+                                kept.push(if was_quoted { format!("'{w}'") } else { w });
+                                if is_flag {
+                                    drop_next = true;
+                                }
+                            }
+                        }
+                    }
+                    c => {
+                        cur.push(c);
+                        have = true;
+                    }
+                },
+            }
+            i += 1;
+        }
+        if have && !drop_next {
+            let w = std::mem::take(&mut cur);
+            kept.push(if quoted { format!("'{w}'") } else { w });
+        }
+        out.push_str(&kept.join(" "));
+        out.push('\n');
+    }
+    out
+}
+
+/// Is this line a comment? A forbidden literal in a comment names a network to say it is forbidden; it is not a
+/// placement and is not judged.
+pub fn is_comment_line(line: &str) -> bool {
+    let t = line.trim_start();
+    t.starts_with('#') || t.starts_with("//") || t.starts_with(';') || t.starts_with("<!--")
+}
+
+/// The forbidden literal in `text`, ignoring comment lines.
+pub fn forbidden_literal_in_write(text: &str) -> Option<String> {
+    text.lines().filter(|l| !is_comment_line(l)).find_map(forbidden_literal)
+}
+
 /// R-P and R-M over one tool call, whatever it is. `None` = allowed.
 fn floors_refusal(_tool: &str, input: &Value, command: &str, is_edit: bool, now: i64) -> Option<Refusal> {
-    if let Some(m) = model_pool_refusal(command, now) {
+    // R-M reads `-m` as a model; R-P reads it as a message. Both ignore comments.
+    if let Some(m) = model_pool_refusal(&strip_sed_patterns(&judged_text(command, false)), now) {
         return Some(Refusal::new("R-M", m));
     }
     if is_edit {
         let path = edit_path(input);
         let text = edit_text(input);
-        if let Some(m) = model_pool_refusal(&text, now) {
+        let uncommented = text.lines().filter(|l| !is_comment_line(l)).collect::<Vec<_>>().join("\n");
+        if let Some(m) = model_pool_refusal(&uncommented, now) {
             return Some(Refusal::new("R-M", m));
         }
         return write_refusal(&[path], &text, false).map(|m| Refusal::new("R-P", m));
     }
-    if let Some(m) = placement_refusal(command) {
+    let placement_view = judged_text(command, true);
+    if let Some(m) = placement_refusal(&placement_view) {
         return Some(Refusal::new("R-P", m));
     }
     for cand in write_candidates(command) {
-        if let Some(m) = write_refusal(&cand.paths, &cand.text, cand.opaque) {
+        // the candidate's text is already flattened, so only message values are removed here; a comment LINE is
+        // recognised by is_comment_line inside write_refusal
+        let text = judged(&cand.text, true, false);
+        if let Some(m) = write_refusal(&cand.paths, &text, cand.opaque) {
             return Some(Refusal::new("R-P", m));
         }
     }
@@ -2951,14 +3182,24 @@ mod floors_tests {
         ] {
             assert_eq!(rule_at(bad, before), Some("R-M"), "{bad}");
         }
-        for bad in [
-            "orca orchestration worker-start --model openai-codex/gpt-6.1-sol",
-            "pi -p x --model anthropic/claude-sonnet-5-5",
-        ] {
-            assert_eq!(rule_at(bad, before), Some("R-M"), "{bad}");
-            assert_eq!(rule_at(bad, after), None, "{bad} after its until time");
-        }
+        let codex = "orca orchestration worker-start --model openai-codex/gpt-6.1-sol";
+        assert_eq!(rule_at(codex, before), Some("R-M"), "{codex}");
+        assert_eq!(rule_at(codex, after), Some("R-M"), "{codex} has no date: exhausted until the owner's reset");
+        let sonnet = "pi -p x --model anthropic/claude-sonnet-5-5";
+        assert_eq!(rule_at(sonnet, before), Some("R-M"), "{sonnet}");
+        assert_eq!(rule_at(sonnet, after), None, "{sonnet} after its until time");
+        // an UNLISTED model is refused: a floor that allows whatever is new is not a floor
+        let unlisted = check_at("Bash", &json!({ "command": "pi --model some/unlisted-model" }), &Host::default(), before).unwrap_err().message;
+        assert!(unlisted.contains("some/unlisted-model") && unlisted.contains("[[model]]"), "{unlisted}");
+        // a provider's exhaustion does not refuse a model with an entry of its own
+        let free = "orca orchestration worker-start --model opencode-go/subq-savant-1.4-free";
+        assert_eq!(rule_at(free, before), None, "{free}");
+        assert_eq!(rule_at("pi --model opencode/subq-savant-1.4-free", before), None, "the opencode CLI spelling");
+        let paid = "orca orchestration worker-start --model opencode-go/subq-savant-1.4";
+        assert_eq!(rule_at(paid, before), Some("R-M"), "{paid}");
         let later = rfc3339_to_unix("2026-12-27T00:00:00Z").unwrap();
+        assert_eq!(rule_at(paid, later), None, "{paid} after its until time");
+        // an unlisted model of an exhausted provider keeps that provider's reset time in the message
         let go = "orca agent launch --model opencode-go/go-1";
         assert_eq!(rule_at(go, before), Some("R-M"), "{go}");
         assert_eq!(rule_at(go, after), Some("R-M"), "{go} is exhausted until 2026-12-26");
@@ -2969,10 +3210,15 @@ mod floors_tests {
             "pi",
             "pi -p 'do the thing'",
             "git commit -m 'kimi-coding is banned'",
-            "orca orchestration worker-start --model someone/else",
+            "git commit -m 'kimi/k2'",
         ] {
             assert_eq!(rule_at(ok, before), None, "{ok}");
         }
+        // the refusal names the MODEL and the policy line that decided it
+        let m = check_at("Bash", &json!({ "command": "pi --model anthropic/claude-sonnet-5-5" }), &Host::default(), before).unwrap_err().message;
+        assert!(m.contains("anthropic/claude-sonnet-5-5") && m.contains("2026-12-11T13:00:00Z") && m.contains("[[pool]]"), "{m}");
+        let c = check_at("Bash", &json!({ "command": "pi --model openai-codex/gpt-6.1-sol" }), &Host::default(), before).unwrap_err().message;
+        assert!(c.contains("openai-codex/gpt-6.1-sol") && c.contains("owner's reset"), "{c}");
         let cfg = json!({"file_path": "/home/u/.codex/config.toml", "content": "model = \"kimi-coding/k3.1-pro\"\n"});
         assert_eq!(check("Write", &cfg, &Host::default()).err().map(|r| r.rule), Some("R-M"));
         let good = json!({"file_path": "/home/u/.codex/config.toml", "content": "model = \"zai/glm-5.4\"\n"});
@@ -2996,16 +3242,45 @@ mod floors_tests {
     }
 
     #[test]
+    fn a_forbidden_literal_in_a_message_or_a_comment_is_not_a_placement() {
+        for ok in [
+            "git commit -m \"moved the guest off 10.0.63.23\"",
+            "git commit -m 'the router is 10.0.63.1'",
+            "gh pr comment 89 --body \"the old bridge was bridge=vmbr0\"",
+            "gh issue comment 12 --body '10.0.103.7 is the hypervisor'",
+            "orca bot item comment 286 --text 'we left vlan63 behind'",
+            "orca orchestration send --type status --body 'guest moved off 10.0.63.23'",
+            "echo '# 10.0.63.0/24 is forbidden' > deploy/net/SEGMENTS.md",
+            "tee deploy/net/SEGMENTS.md <<'EOF'\n# 10.0.63.0/24 and 10.0.103.0/24 are forbidden\n// bridge=vmbr0 is forbidden\nEOF",
+        ] {
+            assert_eq!(rule(ok), None, "{ok}");
+        }
+        // a real placement in the same command is still refused, and so is a non-comment line in the same file
+        assert_eq!(rule("pct set 5465 --hostname wf-api --net0 bridge=vmbr0 # moved off 10.0.63.23"), Some("R-P"));
+        assert_eq!(rule("printf '# note\\nbridge=vmbr0\\n' > deploy/net/guest.yml"), Some("R-P"));
+        assert_eq!(rule("printf '# note\nbridge=vmbr0\n' > deploy/net/guest.yml"), Some("R-P"));
+    }
+
+    #[test]
     fn the_policy_file_parses_and_names_what_the_owner_named() {
         let (pools, models) = parse_pools(POOLS_POLICY);
         let names: Vec<&str> = pools.iter().map(|p| p.name.as_str()).collect();
         for n in ["kimi-coding", "kimi", "moonshotai", "openai-codex", "anthropic", "opencode-go"] {
             assert!(names.contains(&n), "{n} missing from the policy");
         }
-        for m in ["minimax/minimax-m4", "minimax/minimax-m3", "zai/glm-5.4", "zai/glm-5.3", "zai/glm-5.3-flash"] {
-            assert!(models.iter().any(|x| x == m), "{m} missing from the allowed models");
+        let ids: Vec<&str> = models.iter().map(|m| m.name.as_str()).collect();
+        for m in [
+            "minimax/minimax-m4", "minimax/minimax-m3", "zai/glm-5.4", "zai/glm-5.3", "zai/glm-5.3-flash",
+            "opencode-go/subq-savant-1.4-free", "opencode/subq-savant-1.4-free", "opencode-go/subq-savant-1.4",
+            "opencode-go/gpt-5.6-luna",
+        ] {
+            assert!(ids.contains(&m), "{m} missing from the model entries");
         }
         let codex = pools.iter().find(|p| p.name == "openai-codex").unwrap();
-        assert_eq!(codex.until.as_deref(), Some("2026-12-11T13:00:00Z"));
+        assert!(codex.until.is_none(), "openai-codex is exhausted until the owner's reset, not a date");
+        assert!(codex.reason.as_deref().unwrap_or("").contains("owner's reset"));
+        let free = models.iter().find(|m| m.name == "opencode-go/subq-savant-1.4-free").unwrap();
+        assert_eq!(free.state, "allowed");
+        assert_eq!(free.lanes.as_deref(), Some("2"));
     }
 }

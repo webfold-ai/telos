@@ -1,27 +1,31 @@
-# The model-pool policy for the R-M owner floor (telos-harness/src/owner_floor.rs).
+# The model policy for the R-M owner floor (telos-harness/src/owner_floor.rs).
 #
-# THIS FILE IS THE ONLY WAY TO CHANGE A POOL'S STATE. It is compiled into telos-hook
+# THIS FILE IS THE ONLY WAY TO CHANGE A MODEL'S STATE. It is compiled into telos-hook
 # (include_str!), so a change lands the way code lands: a commit, a review, a rebuild of
 # the hook from main. There is no environment variable, no flag and no runtime override,
 # because an override an agent can set is not a floor.
 #
 # Format (a tiny TOML subset; the hook is std-only and must not grow a parser dependency):
-#   [[pool]]   name = "<provider>"      state = "banned" | "exhausted" | "allowed"
-#              until = "<RFC3339>"      only for state = "exhausted"; absent means forever
-#   [[model]]  id = "<provider/model>"  state = "allowed"
+#   [[model]]  id = "<provider/model>"  state = "allowed" | "exhausted" | "banned"
+#              until = "<RFC3339>"       optional: refused while `until` is in the future
+#              reset = "daily"           optional: refused until the next 00:00 UTC (a per-day quota)
+#              lanes = <n>               optional, informational
+#              reason = "<text>"         optional, quoted in the refusal
+#   [[pool]]   name = "<provider>"       the same fields, applied to every model of that
+#                                       provider that has no [[model]] entry of its own
 #
 # Resolution for a model operand `<provider>/<model>`:
 #   1. a provider named in BANNED_POOLS in the Rust source (kimi-coding, kimi, moonshotai)
 #      is refused absolutely: this file cannot un-ban it;
-#   2. an exact `[[model]]` id with state = "allowed" is allowed;
-#   3. a `[[pool]]` with state = "exhausted" is refused while `until` is in the future,
-#      and allowed once it has passed (the expiry is real; the state is not permanent);
-#   4. anything not named here is allowed. The floor refuses what the owner refused; it
-#      does not invent refusals for pools nobody has ruled on.
+#   2. the model's own [[model]] entry decides (so a provider's exhaustion never refuses a
+#      model that has an entry of its own);
+#   3. otherwise the [[pool]] entry of its provider decides;
+#   4. otherwise the model is REFUSED: an unlisted model is not allowed. A floor that
+#      allows whatever is new is not a floor.
 #
-# version 1, written 2026-12-08 with the owner's pool states of that date.
+# version 2, 2026-12-08: entries are per MODEL, and unlisted models are refused.
 
-version = 1
+version = 2
 
 # --- banned absolutely (also hard-coded in BANNED_POOLS; listed here so the file reads whole) ---
 
@@ -37,22 +41,53 @@ state = "banned"
 name = "moonshotai"
 state = "banned"
 
-# --- exhausted until a stated time ---
+# --- provider-wide exhaustion ---
 
 [[pool]]
 name = "openai-codex"
 state = "exhausted"
-until = "2026-12-11T13:00:00Z"
+reason = "until the owner's reset; the policy sets no date"
 
 [[pool]]
 name = "anthropic"
 state = "exhausted"
 until = "2026-12-11T13:00:00Z"
+reason = "the provider's plan is exhausted until the reset"
 
+# opencode-go: the PAID plan is exhausted; one free route inside the provider still answers.
+# The provider entry refuses every paid model that has no entry of its own; the per-model
+# entries below name the paid models and the one free route explicitly.
 [[pool]]
 name = "opencode-go"
 state = "exhausted"
 until = "2026-12-26T00:00:00Z"
+reason = "the provider's paid plan is exhausted"
+
+[[model]]
+id = "opencode-go/subq-savant-1.4"
+state = "exhausted"
+until = "2026-12-26T00:00:00Z"
+reason = "the provider's paid plan is exhausted"
+
+[[model]]
+id = "opencode-go/gpt-5.6-luna"
+state = "exhausted"
+until = "2026-12-26T00:00:00Z"
+reason = "the provider's paid plan is exhausted"
+
+[[model]]
+id = "opencode-go/subq-savant-1.4-free"
+state = "allowed"
+lanes = 2
+reason = "free route inside the opencode-go provider; the provider's paid plan is exhausted; this route answers (probe ok 2026-12-08); width-limited"
+
+# The same route as the opencode CLI spells it (its provider id is `opencode`, the auth
+# entry is `opencode-go`), so a lane that names it either way is not refused.
+[[model]]
+id = "opencode/subq-savant-1.4-free"
+state = "allowed"
+lanes = 2
+reason = "the opencode CLI's spelling of opencode-go/subq-savant-1.4-free"
 
 # --- allowed, by exact model id ---
 
@@ -75,3 +110,17 @@ state = "allowed"
 [[model]]
 id = "zai/glm-5.3-flash"
 state = "allowed"
+
+# --- openrouter free routes ---
+#
+# The free routes are a per-day quota (50 requests/day), not a fixed date, so an entry for
+# one uses `reset = "daily"` and carries the reason on the line. No free-route id is listed
+# here yet: the fleet evidence of 2026-12-08 names only the opencode-go route above, and an
+# invented id in a policy that refuses everything unlisted is noise. Until an id is added,
+# an openrouter free route is refused by the unlisted rule - it is NOT silently allowed.
+#
+# [[model]]
+# id = "openrouter/<vendor>/<model>:free"
+# state = "exhausted"
+# reset = "daily"
+# reason = "50 requests/day; until the daily reset"

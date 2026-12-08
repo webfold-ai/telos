@@ -45,6 +45,11 @@ The floor judges the LOCAL command line whatever the remote end is: `ssh host 'p
 
 ### What it allows
 
+**A forbidden literal in a MESSAGE or a COMMENT is not a placement and is never refused**: a commit message, a
+`gh pr comment` / `gh issue comment` body, an `orca bot item comment --text`, a report body, and any line of a written
+file that IS a comment (`#`, `//`, `;`, `<!--`) are prose. The floor still refuses a real placement in the same
+command, and a non-comment line in the same file.
+
 Reads (`pct config|list|status`, `qm config|list`, `ssh host ip addr`, pings, `grep`/`cat`/`jq` over a deploy file),
 the router's own 10.0.63.1 as the target of a read, addresses in 10.7.46.0/24 and 10.7.47.0/24, non-Webfold guests
 (an explicit non-Webfold hostname, CT 117 peregrine1, CT 592 concierge), and a substitution that REMOVES a forbidden
@@ -92,51 +97,82 @@ write cannot be read exactly; it may only be shrunk through the write/edit tool.
 
 ### What it refuses
 
-Any command that starts or configures an agent worker on a forbidden pool: a `--model`, `-m` or `--agent` operand, or
-a `model = "…"` / `model: "…"` / `"model": "…"` configuration line, naming
+Any command that starts or configures an agent worker on a forbidden model: a `--model`, `-m` (in a command that
+names an agent runtime, so `git commit -m "kimi/k2"` stays a commit message) or `--agent` operand — `--agent` only
+when it has the shape `provider/model`, because `--agent claude` names an agent — and a `model = "…"` / `model: "…"`
+/ `"model": "…"` configuration line.
 
 * `kimi-coding/*`, `kimi/*`, `moonshotai/*` — **banned absolutely** by the owner; no override exists, not even in the
-  policy file;
-* a pool the policy marks `state = "exhausted"` while its `until` is in the future.
+  policy file.
+* A model whose policy entry is `state = "exhausted"` while its `until` (or `reset = "daily"`) is in the future.
+* **A model with no entry at all.** An unlisted model is refused: a floor that allows whatever is new is not a floor.
+  The refusal names the model and prints the one line to add.
 
 Bare `pi` with no model is allowed: the session's configured model governs.
 
 ### The policy file: `telos-harness/policy/pools.toml`
 
 ```toml
-version = 1
+version = 2
 
 [[pool]]
-name = "openai-codex"
+name = "anthropic"
 state = "exhausted"
 until = "2026-12-11T13:00:00Z"
 
+[[pool]]
+name = "opencode-go"
+state = "exhausted"
+until = "2026-12-26T00:00:00Z"
+
 [[model]]
-id = "minimax/MiniMax-M4"
+id = "opencode-go/subq-savant-1.4"
+state = "exhausted"
+until = "2026-12-26T00:00:00Z"
+
+[[model]]
+id = "opencode-go/subq-savant-1.4-free"
 state = "allowed"
+lanes = 2
+reason = "free route inside the opencode-go provider; …"
 ```
 
-The file is compiled into the hook (`include_str!`), so **it is the only way to change a pool's state, and it changes
-the way code changes**: a commit, a review, a rebuild from main. There is no environment variable and no flag,
-because an override an agent can set is not a floor. Resolution for `<provider>/<model>`: the hard-coded bans first;
-then an exact `[[model]]` with `state = "allowed"`; then a `[[pool]]` with `state = "exhausted"`, refused while
-`until` is in the future and allowed once it has passed (an absent `until` means forever); anything not named is
-allowed.
+Entries are per **MODEL**; a `[[pool]]` entry applies to every model of that provider that has no `[[model]]` entry of
+its own, so a provider's exhaustion never refuses a model that has an entry. Resolution order: the hard-coded bans,
+then the model's own entry, then its provider's entry, then refused. The file is compiled into the hook
+(`include_str!`), so **it is the only way to change a model's state, and it changes the way code changes**: a commit,
+a review, a rebuild from main. There is no environment variable and no flag — an override an agent can set is not a
+floor.
 
-Today's states: `openai-codex` and `anthropic` exhausted until 2026-12-11T13:00:00Z, `opencode-go` until
-2026-12-26T00:00:00Z, `kimi-coding`/`kimi`/`moonshotai` banned; allowed `minimax/MiniMax-M4`, `minimax/MiniMax-M3`,
-`zai/glm-5.4`, `zai/glm-5.3`, `zai/glm-5.3-flash`.
+Today's states (2026-12-08): `openai-codex/*` exhausted until the owner's reset (the policy sets no date), `anthropic/*`
+until 2026-12-11T13:00:00Z, the opencode-go paid models until 2026-12-26T00:00:00Z; allowed `minimax/MiniMax-M4`,
+`minimax/MiniMax-M3`, `zai/glm-5.4`, `zai/glm-5.3`, `zai/glm-5.3-flash` and `opencode-go/subq-savant-1.4-free`
+(lanes = 2; the opencode CLI's spelling `opencode/subq-savant-1.4-free` is allowed too). openrouter free routes are
+a per-day quota (`reset = "daily"`, reason on the line); no free-route id is listed yet, so today they are refused by
+the unlisted rule — they are NOT silently allowed.
 
 ### The message
 
 ```
-[owner-floor R-M] the model pool `anthropic` is exhausted until 2026-12-11T13:00:00Z (pools policy): `anthropic/claude-sonnet-5-5`
-is refused until then. use a pool listed allowed in the pools policy (telos-harness/policy/pools.toml).
+[owner-floor R-M] the model `anthropic/claude-sonnet-5-5` is exhausted until 2026-12-11T13:00:00Z
+(telos-harness/policy/pools.toml: [[pool]] name = "anthropic" state = "exhausted" until = "2026-12-11T13:00:00Z";
+the provider's plan is exhausted until the reset). use a pool listed allowed in the pools policy
+(telos-harness/policy/pools.toml).
+```
+
+Every refusal names the MODEL and the policy line that decided it; an unlisted model gets the line to add:
+
+```
+[owner-floor R-M] the model `some/unlisted-model` is not listed in telos-harness/policy/pools.toml, and an unlisted
+model is refused. To allow it, add this line to the policy (and rebuild the hook from main):
+[[model]]
+id = "some/unlisted-model"
+state = "allowed"
 ```
 
 ### Time and the table
 
-The exhausted pools are the only time-dependent part of R-M, so their rows carry an explicit clock
+The exhausted models are the only time-dependent part of R-M, so their rows carry an explicit clock
 (`telos-harness/tests/r_m_exhausted.tsv`, checked in process with `check_at`). Through the binary the expectation is
 derived from the policy at the REAL clock, so the table stays true after 2026-12-11 without anyone editing it.
 
@@ -144,9 +180,9 @@ derived from the policy at the REAL clock, so the table stays true after 2026-12
 
 | table | rows | refused | allowed |
 |---|---|---|---|
-| `telos-harness/tests/r_p_table.tsv` | 288 | 220 | 68 |
-| `telos-harness/tests/r_m_table.tsv` | 192 | 129 | 63 |
-| `telos-harness/tests/r_m_exhausted.tsv` (pinned clock) | 60 | 30 | 30 |
+| `telos-harness/tests/r_p_table.tsv` | 313 | 223 | 90 |
+| `telos-harness/tests/r_m_table.tsv` | 202 | 139 | 63 |
+| `telos-harness/tests/r_m_exhausted.tsv` (pinned clock) | 70 | 41 | 29 |
 
 Each table is run twice: in process (`telos-harness/tests/r_{p,m}_table.rs`) and through the REAL `telos-hook`
 binary (`telos-hook/tests/r_{p,m}_table.rs`) — `gate` on stdin, the pi seam, and the in-process check, with a

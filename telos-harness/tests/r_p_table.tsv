@@ -223,6 +223,31 @@
 2	Write	{"path": "/repo/deploy/net/guest.yml", "content": "bridge=vmbr0\n"}
 2	Write	{"file_path": "/repo/deploy/net/guest.yml", "old_string": "a", "new_string": "ip: 10.0.63.23\n"}
 2	Write	{"notebook_path": "/repo/deploy/net/guest.yml", "new_string": "bridge=vmbr0\n"}
+0	Bash	git commit -m "moved the guest off 10.0.63.23"
+0	Bash	git commit -m 'the router is 10.0.63.1'
+0	Bash	git commit -m "we left bridge=vmbr0 behind"
+0	Bash	git commit -am "guest off 10.0.103.7"
+0	Bash	gh pr comment 89 --body "the old bridge was bridge=vmbr0"
+0	Bash	gh pr comment 89 --body '10.0.63.23 was the old address'
+0	Bash	gh issue comment 12 --body '10.0.103.7 is the hypervisor'
+0	Bash	gh issue comment 12 --body "vlan63 is forbidden"
+0	Bash	orca bot item comment 286 --text 'we left vlan63 behind'
+0	Bash	orca bot item comment 286 --text "moved off 10.0.63.23"
+0	Bash	orca orchestration send --type status --body 'guest moved off 10.0.63.23'
+0	Bash	orca orchestration send --type reply --body "10.0.103.7 is the hypervisor"
+0	Bash	orca bot item comment 286 --text-file deploy/net/SEGMENTS.md
+0	Bash	git commit -m "moved from --net0 bridge=vmbr0 to --net0 bridge=vmbr746"
+0	Bash	gh pr comment 89 --body 'we ran pct set 5465 --net0 bridge=vmbr0 and it was wrong'
+0	Bash	orca bot item comment 286 --text 'the old line was --net0 bridge=twnprod,ip=10.0.63.23/24'
+0	Bash	echo '# 10.0.63.0/24 is forbidden' > deploy/net/SEGMENTS.md
+0	Bash	echo '// bridge=vmbr0 is forbidden' >> deploy/net/SEGMENTS.md
+0	Bash	printf '; 10.0.103.0/24 is the hypervisor net\n' > deploy/net/SEGMENTS.md
+0	Bash	tee deploy/net/SEGMENTS.md <<'EOF'\n# 10.0.63.0/24 and 10.0.103.0/24 are forbidden\n// bridge=vmbr0 is forbidden\nEOF
+0	Bash	sed -i 's/^# old$/# 10.0.63.23 was here/' deploy/net/SEGMENTS.md
+0	Bash	cat > deploy/net/SEGMENTS.md <<'EOF'\n# staging is 10.7.46.0/24\n# 10.0.63.0/24 is forbidden\nEOF
+2	Bash	pct set 5465 --hostname wf-api --net0 bridge=vmbr0 # moved off 10.0.63.23
+2	Bash	printf '# note\nbridge=vmbr0\n' > deploy/net/guest.yml
+2	Bash	echo 'bridge=vmbr0' > deploy/net/SEGMENTS.md # it is forbidden
 0	Bash	pct config 5465
 0	Bash	pct list
 0	Bash	pct status 5465

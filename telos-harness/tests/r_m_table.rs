@@ -89,7 +89,7 @@ fn every_refused_row_carries_the_r_m_tag_and_names_the_remedy() {
     let mut bad = Vec::new();
     for (want, tool, payload) in rows().into_iter().filter(|(w, _, _)| *w == 2) {
         match check(tool, &input_of(tool, &payload), &Host::default()) {
-            Err(r) if r.rule == "R-M" && r.message.contains("[owner-floor R-M]") && r.message.contains("pools policy") => {}
+            Err(r) if r.rule == "R-M" && r.message.contains("[owner-floor R-M]") && r.message.contains("telos-harness/policy/pools.toml") => {}
             Err(r) => bad.push(format!("wrong rule or message ({}) :: {tool} :: {payload}", r.rule)),
             Ok(()) => bad.push(format!("allowed :: {tool} :: {payload}")),
         }
@@ -97,7 +97,7 @@ fn every_refused_row_carries_the_r_m_tag_and_names_the_remedy() {
     }
     for (want, tool, payload, when) in exhausted_rows().into_iter().filter(|(w, _, _, _)| *w == 2) {
         match check_at(tool, &input_of(tool, &payload), &Host::default(), when) {
-            Err(r) if r.rule == "R-M" && r.message.contains("[owner-floor R-M]") && r.message.contains("pools policy") => {}
+            Err(r) if r.rule == "R-M" && r.message.contains("[owner-floor R-M]") && r.message.contains("telos-harness/policy/pools.toml") => {}
             Err(r) => bad.push(format!("wrong rule or message ({}) :: {tool} :: {payload}", r.rule)),
             Ok(()) => bad.push(format!("allowed :: {tool} :: {payload}")),
         }
