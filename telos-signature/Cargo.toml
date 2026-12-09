@@ -1,0 +1,11 @@
+[package]
+publish = false
+name = "telos-signature"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "YARA-class signature scanning over agent-bound command/file/URL text, via sangsec's SecRule engine and rules ported from Webfold/sondera-coding-agent-hooks. Produces the context.signature.categories/severity signal telos-policy's ported Cedar rules (see default-permit.cedar) check."
+
+[dependencies]
+# talon (the renamed sangsec); its package is still named `sangsec`.
+sangsec = { git = "https://github.com/webfold-ai/talon", rev = "fad2caebd1d0babc93ed4e301f82a58ac81a06aa" }

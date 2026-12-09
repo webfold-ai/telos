@@ -1,0 +1,147 @@
+[package]
+name = "conduit"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Agent resource middleware: MCP federation, searchable HTTP tool registry, skill adapters, hooks, code mode, and context aggregation"
+
+[lib]
+name = "conduit"
+path = "src/lib.rs"
+
+[dependencies]
+percent-encoding = "2"
+serde_urlencoded = "0.7"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io-util", "sync", "net", "time", "signal"] }
+axum = { version = "0.8", features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+futures-util = "0.3"
+thiserror = "2"
+regex = "1"
+chrono = { version = "0.4", features = ["clock"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+ring = "0.17"
+# Operately is the first real task_bus provider; the crate is generated at
+# build time from Operately's own api-catalog.json (see operately-sdk's own
+# doc comment) so this pin tracks that catalog snapshot, not hand-written code.
+# Pinned to fix/enum-forward-compat, not master: three real decode bugs (an
+# unrecognized enum value, and two fields the catalog mis-typed as plain
+# strings) surfaced testing against a live deployment and are fixed there —
+# see github.com/TWN-Systems/operately-rs/pull/1. rev = the tip of that branch
+# (67becec); move this to a rev on master once that merges.
+operately-sdk = { git = "https://github.com/TWN-Systems/operately-rs", rev = "67becec9e13439863af4ab00f66fc7018b6e6835" }
+base64 = "0.22"
+transport = { git = "https://github.com/webfold-ai/transport", rev = "e240207d5665626b0e30820f7a9588f227b62dbe", features = ["native"] }
+# hashtrinity is no longer a repository: it lives inside apeiron (apeiron::map::hashtrinity) and wirefold re-exports it
+# next to its Error. The dependency key stays `hashtrinity` so the sources keep their `use hashtrinity::...` lines.
+hashtrinity = { package = "wirefold", git = "https://github.com/webfold-ai/wirefold", rev = "b45e85f210b6ee22bb61ec700f3c8ad62431c40d", features = ["syntax", "error", "validate", "derive", "codec"] }
+# Artifact storage — kleis .kvlog AOF, byte-identical to the iotadb spec. Also
+# the reader for the one-time import of a pre-taskq hcom ledger (hcom.kvlog).
+# rev a696e1d is kleis's own tip (the commit that moved its deps to GitHub) and
+# the rev memoryfold pins.
+# kleis lives in the one iotadb repo now (auth/kleis); Webfold/kleis is archived.
+kleis = { git = "https://github.com/webfold-ai/iotadb", tag = "v0.1.0", package = "kleis" }
+
+# Caretaker-evidence — ED25519-signed audit trail for every artifact publish.
+# Records who/what/where — never the artifact body (the sha256 in
+# ArtifactPublishedEvent is the content-addressed handle, the actual
+# bytes live in the kleis::kvlog blob store). webfold-ai/caretaker@e99755f; the
+# crate depends on crates.io only (its workspace-level private-mirror hashtrinity entry
+# is not used by this member, so it is never fetched).
+caretaker-evidence = { git = "https://github.com/webfold-ai/caretaker", rev = "04b9da5abbedf50635c9ba5d2822fb62f9367a92" }
+
+# ptyktos-redact — PII span detection/redaction behind `conduit::privacy`, which
+# `tool_registry` uses to screen caller arguments before they egress to a
+# provider. Lives in the webfold-ai/aim workspace; rev is aim's tip (1ab27ad) at
+# the time of pinning, and the crate has no path or private-mirror deps of its own.
+ptyktos-redact = { git = "https://github.com/webfold-ai/aim", rev = "1ab27ad9bfe8b25d95beec8a11da32813e6a709f" }
+
+# ed25519-compact — used by catalog_server.rs to construct the ED25519
+# signer from a user-provided 32-byte seed (CONDUIT_EVIDENCE_KEY_HEX).
+ed25519-compact = "2.1"
+
+# codemode.rs: sandboxed execution of agent-written TypeScript against the
+# federated catalog (ported from assimelha/cmcp, MIT licensed).
+rquickjs = { version = "0.11", features = ["full-async", "parallel"] }
+oxc = { version = "0.114", features = ["semantic", "transformer", "codegen"] }
+# agent_loop_dispatch.rs: this crate's real (first) implementation of
+# agent_loop::dispatch::McpDispatch (TIM-SPEC.md T10), a thin wrapper over
+# federation::call_federated. The retired Webfold/agent-loop repo no longer exists; its core
+# (action/turn/gate/tool_loop/dispatch) was absorbed into the intent repo, which now lives in
+# webfold-ai/webfold-coding-agent as crates/intent/crates/intent-agent/vendor/agent_loop. The
+# `agent-loop` package there is the leaf crate (serde_json only), so this takes it directly rather
+# than through `intent-agent`, which would pull ureq, tiktoken-rs and the archived memoryfold into
+# conduit's graph. Pinned to a full-sha tip of that repo's default branch.
+agent-loop = { git = "https://github.com/webfold-ai/webfold-coding-agent", rev = "2823699e8348516c1964c8be45ea53a4d1930709", package = "agent-loop" }
+# A2A (Agent-to-Agent) protocol v1.0 — canonical Linux Foundation / Google /
+# Cisco interop surface. Lifted from Nasiko-Labs/nasiko into conduit::a2a.
+a2a-protocol-types = "0.14"
+
+# taskbus-outbox — the pure, std-only core of an idempotent Operately
+# mirror (token-embedded, lookup-before-create, replay-safe outbox).
+# Lives in its own crate with its own `[workspace]` table so it can be tested on
+# its own. The async adapter at
+# src/task_bus_outbox.rs drives this core over TaskProvider from a durable
+# iotadb-log outbox; its fault-injection tests are in
+# src/task_bus_outbox/tests.rs.
+taskbus-outbox = { path = "./taskbus-outbox" }
+
+# conduit-mcp - the one MCP server protocol core (own workspace, serde_json only). The sessions server
+# supplies tools and nothing else.
+conduit-mcp = { path = "./mcp" }
+# conduit-redact - secret redaction, lifted from atlas-redact (Apache-2.0; see redact/LIFTED-FROM.md).
+conduit-redact = { path = "./redact" }
+
+# taskq — the leased task queue (taskq-core fold + adapter over iotadb-log)
+# that `conduit::hcom` stores tasks in. Like taskbus-outbox it keeps its own
+# [workspace] (taskq/Cargo.toml: members taskq-core, taskq), so `cargo test`
+# inside taskq/ still builds it detached; as a path dependency here it builds
+# as part of conduit. iotadb-log is the same rev taskq pins (one copy in the
+# graph); hcom's bus log is a iotadb-log file too.
+taskq = { path = "./taskq/taskq" }
+iotadb-log = { git = "https://github.com/webfold-ai/iotadb", tag = "v0.1.0", package = "iotadb-log" }
+
+# telos-policy — the Cedar + GoRules ZEN + P&L engine behind
+# `conduit::telos_gate` (tools/call gating); `PolicyEngine::authorize` is async.
+# webfold-ai/telos@e2aed4b is the newest rev whose telos-policy resolves without
+# sibling or absolute path deps (from f449f9e on it declares
+# `apeiron = { path = "../apeiron" }` and `../../hashtrinity`,
+# which cannot resolve from a git dependency). This is telos-policy directly,
+# not the telos-client facade: telos-client (and telos-receipt) depend on
+# memoryfold at a private mirror, which neither [patch] nor cargo source
+# replacement can redirect without a vendored lockfile, and the gate never uses
+# the receipt persistence that dependency exists for.
+telos-harness = { path = "../telos-harness", default-features = false, features = ["worktrunk-backend"] }
+telos-policy = { path = "../telos-policy" }
+
+# The in-house HTTP stack. `servelet` is what webfold already serves on: core
+# request/response types, a router, h1/h2 framing and an outbound client. Adding
+# axum for the gateway would have meant a second server stack in one process and
+# a second set of types to convert at every boundary, so the gateway binds to
+# servelet instead. Git dependency at a pinned rev because servelet is
+# `publish = false` (DEP-1: no path dependencies leaving the repository).
+servelet-core = { git = "https://github.com/webfold-ai/servelet", rev = "88747089a97960e953e4135eec1518843c83b997" }
+servelet-router = { git = "https://github.com/webfold-ai/servelet", rev = "88747089a97960e953e4135eec1518843c83b997" }
+servelet-h1 = { git = "https://github.com/webfold-ai/servelet", rev = "88747089a97960e953e4135eec1518843c83b997" }
+# `tls`: the client is plaintext-only by default (servelet's rule 6 — weight is
+# a feature). A rented provider is an https endpoint, so the gateway turns it on.
+servelet-client = { git = "https://github.com/webfold-ai/servelet", rev = "88747089a97960e953e4135eec1518843c83b997", features = ["tls"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io-util", "sync", "time"] }
+# tests/harness_federation_it.rs: a throwaway store, $HOME and repository per test.
+tempfile = "3"
+
+[features]
+default = []
+# Webfold PageIndex tree-reasoning MCP tool types (`conduit::tools::tree_search`).
+# Pure serde types: the module mentions memoryfold only in docs, so enabling this
+# adds no dependency.
+tree-search = []
+
+
+# Telos workspace rule (see ../Cargo.toml): SWC's JSX entity reader needs the checked smartstring adapter, and a nested
+# workspace root must select it itself. telos-policy is now a path dependency of this crate, so the same patch applies.
+[patch.crates-io]
+smartstring = { path = "../compat/smartstring" }

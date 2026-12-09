@@ -1,0 +1,24 @@
+[package]
+publish = false
+name = "agent-loop"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Reusable Rust agent decision-and-execution loop core: action vocabulary and native tool execution, turn/scheduling planning, and the policy-gate and tool-dispatch seams a host plugs its own enforcement and MCP federation into. Extracted from the owner's syndesi agent loop (conduit/TIM-SPEC.md T9); see README.md."
+
+[lib]
+name = "agent_loop"
+path = "src/lib.rs"
+
+[dependencies]
+# Zero required deps for the core (action.rs/turn.rs/gate.rs/tool_loop.rs are
+# plain std + generics). `dispatch.rs`'s `McpDispatch` trait shape mirrors
+# conduit::federation::call_federated's arguments, which takes serde_json::Value
+# for the untyped tool-call payload — depending on serde_json directly (rather
+# than reinventing a JSON value type, or depending on conduit/hashtrinity and
+# pulling in a specific host's JSON stack) keeps this crate's own dependency
+# footprint the same "any caller already has this" shape conduit itself chose.
+serde_json = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }

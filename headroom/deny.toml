@@ -1,0 +1,34 @@
+# Check the complete context feature graph. Copyleft is not an allowed fallback.
+
+[graph]
+all-features = true
+
+[advisories]
+ignore = []
+unmaintained = "all"
+
+[licenses]
+version = 2
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "CC0-1.0",
+    "Zlib",
+    "0BSD",
+]
+confidence-threshold = 0.8
+exceptions = []
+
+[bans]
+multiple-versions = "allow"
+wildcards = "allow"
+
+[sources]
+unknown-registry = "warn"
+unknown-git = "warn"

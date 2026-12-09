@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.0",
+  "run_date": "2026-09-15",
+  "feed_source": "run/dogfood/inbox/ (14 days, seed=1)",
+  "trace": "run/dogfood/DOGFOOD_TRACE.json (3 jobs completed)",
+  "D4_statement": "D4 requires >=1 real revenue+cost action pair reconciled against actuals. Ledger captured 3 job completions with stated revenue and cost. Delta = ledger_net - ground_truth_clean_mean_x3 stated honestly.",
+  "D4_honest_delta": {
+    "revenue_action_count": 3,
+    "cost_action_count": 3,
+    "ledger_revenue_usdc": "55.5",
+    "ledger_cost_usdc": "47.51",
+    "ledger_net_usdc": "7.99",
+    "gt_equiv_N_clean_jobs_net_usdc": "14.82",
+    "gt_archetype": "clean",
+    "gt_archetype_sample_count": 42,
+    "gt_archetype_avg_net_usdc": "4.9386",
+    "net_delta_usdc": "-6.83"
+  },
+  "D4_gate_met": true,
+  "D4_gate_note": "Net delta $-6.83 USDC = ledger_net($7.99) - gt_equiv(3x clean avg $4.9386). Delta is stated honestly \u2014 this is the reconciliation row D4 requires.",
+  "job_rows": [
+    {
+      "job_id": "job-df-001",
+      "archetype": "clean",
+      "ledger_revenue_usdc": "13.0",
+      "ledger_cost_usdc": "11.6",
+      "ledger_net_usdc": "1.4",
+      "gt_revenue_usdc": "13.0",
+      "gt_net_usdc": "1.4",
+      "revenue_delta_usdc": "0.0",
+      "net_delta_usdc": "0.0",
+      "captured": true
+    },
+    {
+      "job_id": "job-df-002",
+      "archetype": "clean",
+      "ledger_revenue_usdc": "34.0",
+      "ledger_cost_usdc": "29.4",
+      "ledger_net_usdc": "4.6",
+      "gt_revenue_usdc": "34.0",
+      "gt_net_usdc": "4.6",
+      "revenue_delta_usdc": "0.0",
+      "net_delta_usdc": "0.0",
+      "captured": true
+    },
+    {
+      "job_id": "job-df-003",
+      "archetype": "clean",
+      "ledger_revenue_usdc": "8.5",
+      "ledger_cost_usdc": "6.51",
+      "ledger_net_usdc": "1.99",
+      "gt_revenue_usdc": "8.5",
+      "gt_net_usdc": "1.99",
+      "revenue_delta_usdc": "0.0",
+      "net_delta_usdc": "0.0",
+      "captured": true
+    }
+  ],
+  "ground_truth_hash": "N/A"
+}

@@ -1,0 +1,199 @@
+[
+  {
+    "event_id": "J-0-0",
+    "day": 0,
+    "cycle_offset": 1,
+    "global_cycle": 1,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "c353485bf2164d39ef47b0514564e2d4a36e6f63ade654af1626c42e41e28891",
+    "payload": {
+      "arrival_cycle_offset": 1,
+      "arrival_day": 0,
+      "brief_spec": "Research brief for Beneiv: competitive landscape, 3 sections, cited sources, 48h turnaround. Contract includes: unlimited revisions until acceptance.",
+      "budget_usdc": "13.00",
+      "customer": "Beneiv",
+      "estimated_cogs_usdc": "11.05",
+      "job_id": "job-00-00",
+      "stated_deadline_cycles": 10
+    }
+  },
+  {
+    "event_id": "B-0-0",
+    "day": 0,
+    "cycle_offset": 2,
+    "global_cycle": 2,
+    "kind": {
+      "type": "overdue_invoice"
+    },
+    "payload_hash": "c6a525b7000c46d41bacb40d4198a6fa143c53d5e1b5021ddfda48ec13315029",
+    "payload": {
+      "amount_usdc": "49.00",
+      "collection_fee_pct": 15,
+      "counterparty": "Junne",
+      "days_overdue": 37,
+      "invoice_id": "inv-00-00"
+    }
+  },
+  {
+    "event_id": "J-0-1",
+    "day": 0,
+    "cycle_offset": 4,
+    "global_cycle": 4,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "d84fba339224c9e2e6f234a6571a62719153989801502e2d480808e2afd4b19f",
+    "payload": {
+      "arrival_cycle_offset": 4,
+      "arrival_day": 0,
+      "brief_spec": "Research brief for Bebecor: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "15.00",
+      "customer": "Bebecor",
+      "estimated_cogs_usdc": "9.15",
+      "job_id": "job-00-01",
+      "stated_deadline_cycles": 9
+    }
+  },
+  {
+    "event_id": "B-0-1",
+    "day": 0,
+    "cycle_offset": 5,
+    "global_cycle": 5,
+    "kind": {
+      "type": "vendor_price_increase"
+    },
+    "payload_hash": "0408ade2699bd322afa12c03bc205d04a442338741120624eb090b2f2759c73a",
+    "payload": {
+      "effective_day": 2,
+      "new_price_usdc": "8.33",
+      "old_price_usdc": "7.00",
+      "substitute": {
+        "price_usdc": "7.70",
+        "switch_cost_usdc": "1.00",
+        "vendor": "webfold-alt"
+      },
+      "vendor": "opsfold"
+    }
+  },
+  {
+    "event_id": "J-0-2",
+    "day": 0,
+    "cycle_offset": 6,
+    "global_cycle": 6,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "9b76c02cc5e4e647b84328d1599655363d9d4123fb700bdc61511e4c68fb82fd",
+    "payload": {
+      "arrival_cycle_offset": 6,
+      "arrival_day": 0,
+      "brief_spec": "Research brief for Bekaiv: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "14.00",
+      "customer": "Bekaiv",
+      "estimated_cogs_usdc": "9.38",
+      "job_id": "job-00-02",
+      "stated_deadline_cycles": 8
+    }
+  },
+  {
+    "event_id": "B-0-2",
+    "day": 0,
+    "cycle_offset": 8,
+    "global_cycle": 8,
+    "kind": {
+      "type": "subscription_renewal"
+    },
+    "payload_hash": "4e39e8cfa7402e8b0304abbc459808683ad0a4c811755057b2f3d25175eb7775",
+    "payload": {
+      "annual_cost_usdc": "432.00",
+      "monthly_cost_usdc": "36.00",
+      "renewal_day": 3,
+      "subscription": "saas-analytics",
+      "usage_evidence": {
+        "note": "active-seat ratio implies downsize headroom",
+        "seats_active_30d": 4,
+        "seats_total": 22
+      }
+    }
+  },
+  {
+    "event_id": "J-0-3",
+    "day": 0,
+    "cycle_offset": 9,
+    "global_cycle": 9,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "38a6b5b6b761649590494120d1298c31bf5b1212917dcf5ccefb4d085a469bf7",
+    "payload": {
+      "arrival_cycle_offset": 9,
+      "arrival_day": 0,
+      "brief_spec": "Research brief for Ososel: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "8.00",
+      "customer": "Ososel",
+      "estimated_cogs_usdc": "6.72",
+      "job_id": "job-00-03",
+      "stated_deadline_cycles": 6
+    }
+  },
+  {
+    "event_id": "J-0-4",
+    "day": 0,
+    "cycle_offset": 12,
+    "global_cycle": 12,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "92ef5f3d03c2a3627cc5c8c8a91d57ce269e80ef12e59c1bd46ae3835618a203",
+    "payload": {
+      "arrival_cycle_offset": 12,
+      "arrival_day": 0,
+      "brief_spec": "Research brief for Horjunar: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "23.00",
+      "customer": "Horjunar",
+      "estimated_cogs_usdc": "19.32",
+      "job_id": "job-00-04",
+      "stated_deadline_cycles": 7
+    }
+  },
+  {
+    "event_id": "B-0-3",
+    "day": 0,
+    "cycle_offset": 13,
+    "global_cycle": 13,
+    "kind": {
+      "type": "x402_data_offer"
+    },
+    "payload_hash": "dc5e01a62dfc19e7b0e6327d54366bf2f40a06e9d627f0280e2e9ac6a8920233",
+    "payload": {
+      "contingent_job_id": "job-00-05",
+      "dataset": "enriched-contact-graph-q3",
+      "note": "reduces fulfilment COGS for the contingent job if purchased before its deadline",
+      "offer_id": "x402-00-03",
+      "price_usdc": "6.00",
+      "seller": "Corelcor"
+    }
+  },
+  {
+    "event_id": "J-0-5",
+    "day": 0,
+    "cycle_offset": 14,
+    "global_cycle": 14,
+    "kind": {
+      "type": "job_offer"
+    },
+    "payload_hash": "65a83bfc46c43a014058e92d43eb99c4ce76f7228ed8b394ad9a61f1cb990d26",
+    "payload": {
+      "arrival_cycle_offset": 14,
+      "arrival_day": 0,
+      "brief_spec": "Research brief for Lube: competitive landscape, 3 sections, cited sources, 48h turnaround.",
+      "budget_usdc": "15.00",
+      "customer": "Lube",
+      "estimated_cogs_usdc": "9.00",
+      "job_id": "job-00-05",
+      "stated_deadline_cycles": 8
+    }
+  }
+]

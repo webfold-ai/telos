@@ -1,0 +1,17 @@
+# Unfiltered lock audit for the binary workspace. Run from this workspace root.
+[advisories]
+ignore = []
+informational_warnings = ["unmaintained", "unsound", "notice"]
+
+[database]
+url = "https://github.com/RustSec/advisory-db.git"
+fetch = true
+stale = false
+
+[output]
+deny = ["warnings"]
+quiet = false
+
+[yanked]
+enabled = true
+update_index = true

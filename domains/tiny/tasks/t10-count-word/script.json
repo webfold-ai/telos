@@ -1,0 +1,1 @@
+{"actions": [{"action": "grep", "pattern": "intent", "root": "."}, {"action": "bash", "command": "grep -c 'intent' poem.txt > count.txt"}]}

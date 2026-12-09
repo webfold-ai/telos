@@ -1,0 +1,6 @@
+{
+  "id": "ev04-duration",
+  "stratum": "parsing",
+  "shape": "audit",
+  "prompt": "In solution.py, `parse_ms(s)` parses a duration like '1h30m', '90s', '250ms', '2d' or '1d2h3m4s5ms' into milliseconds. Units are d, h, m, s, ms; they must appear at most once and in that descending order; at least one unit is required. Anything else (empty, unknown unit, repeated or out-of-order units, a trailing number with no unit) raises ValueError. `format_ms(n)` renders a non-negative integer back to the canonical string using only the non-zero units in descending order, '0ms' for zero, and must satisfy `parse_ms(format_ms(n)) == n`. Run `python3 test_solution.py`. The implementation in solution.py passes the included test but has not been exhaustively checked: find and fix any behaviour that deviates from this spec."
+}

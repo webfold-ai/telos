@@ -1,0 +1,13 @@
+[package]
+name = "intent-evaluation-proof-source"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+telos-pure-core = { path = "../../telos-pure-core" }
+
+[workspace]
+
+[lib]
+path = "src/lib.rs"

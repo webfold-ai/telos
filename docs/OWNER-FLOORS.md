@@ -1,0 +1,332 @@
+# The owner floors
+
+The owner's standing rules, compiled into the machine floor. They live in
+`telos-harness/src/owner_floor.rs` (`RULES`, `check`, `check_payload`) and run at every tool call through:
+
+* `telos-hook gate` — the Claude Code `PreToolUse` hook (and the Codex/Antigravity hook scripts that call it),
+* `telos-hook harness check --runtime pi --tool T --input JSON` — the Pi seam (`{"decision":"deny","reason":…}`, exit 2),
+* `telos_harness::owner_floor::check` / `check_payload` — in process, for any other caller.
+
+A refusal exits 2 and its message starts with the tag `[owner-floor <id>]`, so an exit 2 is always attributable to one
+rule. A mechanical rule is rank 0 and cannot be waived by a harness, a task key or `TELOS_HARNESS_GATE=off`; an
+advisory rule is rank 1 and is delivered as text only.
+
+The full rule set is the `RULES` table in the source (R-A reporting, R-B no idle, R-C workstation, R-D decide, R-E
+CT/VM limits, R-F no memory stores, **R-P placement**, **R-M model pool**, **R-X bounded experiment loops**); each rule's own text is what an agent
+reads. R-C's spellings are listed in `telos-harness/tests/r_c_table.tsv`; this file documents the three floors added
+with the owner floors work.
+
+## R-P — the placement floor
+
+**Tag** `[owner-floor R-P]` · **rank** 0 · **always on** (not a workstation rule: the segment a guest lands on is the
+owner's decision wherever the command is typed).
+
+### What it refuses
+
+1. **A guest placement onto a forbidden segment.** Any command carrying a `--net<N>` operand
+   (`pct set|create|restore|clone|move`, `qm set|create|clone`, `pvesh create …/lxc|qemu`, or a bare `--net<N>`) is
+   refused when the operand names `bridge=an internal segment (name removed)`, `bridge=twnprod`, any bridge carrying an internal segment (name removed) (`an internal segment (name removed)`, `an internal segment (name removed)`,
+   `an internal segment (name removed).63`, `br63`, `tag=63`), or an `ip=`/`gw=` inside **an internal network (range removed)** or **an internal network (range removed)**, and the target is a
+   Webfold guest (hostname `wf-*`, `webfold-*`, `openlane-*`, `lorelake-*`, or containing `freighter`, `nexus`,
+   `agents-api`).
+2. **A placement that names no hostname**, because the floor cannot tell whether it is a Webfold guest. This is
+   REFUSED BY DEFAULT; it is allowed only when the line carries the explicit marker
+   `--webfold-segment=staging|production` **and** every bridge and address on the line is inside that segment
+   (staging = the an internal segment (name removed) bridges and an internal network (range removed), production = the an internal segment (name removed) bridges and an internal network (range removed)). The marker
+   never buys a forbidden segment, and never buys a segment it does not name.
+3. **A write into a deployment tree whose new text carries a forbidden literal.** The deployment tree is any path
+   with a `deploy/` segment (`deploy/**`, `*.yml`, `*.yaml`, `*.vars`, `*.env`, `*.env.*`, `*.toml` and the README
+   files under `deploy/`). The forbidden literals are an address in an internal network (range removed) or an internal network (range removed), and a bridge
+   assignment naming an internal segment (name removed), twnprod or a an internal segment (name removed) bridge — `bridge=an internal segment (name removed)`, `bridge=twnprod`, `bridge: an internal segment (name removed)` (the YAML
+   form is the same assignment) and the bare `an internal segment (name removed)`. This is judged on the write/edit tool payload and on the shell
+   forms `sed -i`, `tee` (including a producer piped into it, `echo 'bridge=an internal segment (name removed)' | tee file`), `cat >`, `printf >`,
+   `echo >>`, `cp` onto, `mv` onto, `dd of=` (reading what its `if=` names), `git apply` and `patch`. A `sed`/`perl`
+   substitution is judged on its replacement, and a BARE forbidden bridge name there (`s/an internal segment (name removed)/an internal segment (name removed)/`) counts as
+   the assignment it stands for.
+
+The floor judges the LOCAL command line whatever the remote end is: `ssh host 'pct set …'` is read as written.
+
+### What it allows
+
+**A forbidden literal in a MESSAGE or a COMMENT is not a placement and is never refused**: a commit message, a
+`gh pr comment` / `gh issue comment` body, an `orca bot item comment --text`, a report body, and any line of a written
+file that IS a comment (`#`, `//`, `;`, `<!--`) are prose. The floor still refuses a real placement in the same
+command, and a non-comment line in the same file.
+
+Reads (`pct config|list|status`, `qm config|list`, `ssh host ip addr`, pings, `grep`/`cat`/`jq` over a deploy file),
+the router's own an internal host (address removed) as the target of a read, addresses in an internal network (range removed) and an internal network (range removed), non-Webfold guests
+(an explicit non-Webfold hostname, a guest (id removed) a fleet host (name removed), a guest (id removed) concierge), and a substitution that REMOVES a forbidden
+address (`sed -i 's/10.0.63.5/10.7.46.26/'` is judged on its replacement, so remediation is never blocked).
+
+### The message
+
+```
+[owner-floor R-P] this command places a guest on a forbidden segment (bridge=an internal segment (name removed)). place Webfold guests on
+an internal segment (name removed) (staging) or 747 (production); an internal network (range removed) and the hypervisor management network an internal network (range removed) are forbidden.
+```
+
+### The exception: `.telos/placement-allow`
+
+A repository may carry `.telos/placement-allow` so that a README can say an address is forbidden. One entry per line:
+
+```
+deploy/README.md                 # the whole file may mention a forbidden address
+an internal network (range removed) is forbidden        # only this line may mention it
+```
+
+An entry is a **path** (a glob: `*` does not cross `/`, `**` does) or a **line matcher** (the same glob applied to a
+line of the new text) — the hook is std-only, so a matcher is a glob and not a regular expression. Every entry is
+tried both ways: an entry that matches the path covers the whole file, and otherwise every line carrying a forbidden
+literal must be covered by some entry. ` # reason` after the matcher is free text.
+
+The file is read from its **COMMITTED version only** (`git show HEAD:.telos/placement-allow`): an entry that exists
+only in the working tree grants nothing, because an allow-list an agent can widen in place is a switch, not an
+exception. A write to it (the write/edit payload, or any shell write form) is refused unless **every line of the new
+content is already a line of the committed version** — deleting lines is allowed, adding or editing one is refused
+with a message that prints the committed baseline. If git is unavailable, the file is untracked, or the comparison
+cannot be made for any other reason, the write is refused (fail closed). Widen it the way code changes: a commit, a
+review, a rebuild from main. Shell writes are refused outright as well, because the new text of a shell write cannot
+be read exactly.
+
+### Known limits (stated, not hidden)
+
+* A file written by an interpreter (`python -c`, `node -e`), an operand built by `$(...)` or a variable, and a bridge
+  named in a way this classifier cannot read are not covered.
+* A `sed`/`perl` substitution is judged on its REPLACEMENT only: a redirect of a file whose forbidden address the
+  substitution does not match is not caught.
+* The producer piped into `tee`, a `dd if=` operand and a bare bridge name in a substitution replacement ARE covered
+  now (they were the review's named evasions); the remaining boundary is the one above, a classifier and not a shell.
+* In the live gate the secrets floor refuses an environment file (`.env`, `.env.*`) BEFORE R-P runs, so a
+  deployment-tree `.env` write is refused with the `[secrets-floor]` tag rather than `[owner-floor R-P]`. Both are
+  rank 0; the table does not carry `.env` rows for that reason.
+* `telos-harness/tests/r_p_table.tsv` lists every spelling that IS covered.
+
+## R-M — the model-pool floor
+
+**Tag** `[owner-floor R-M]` · **rank** 0 · **always on**.
+
+### What it refuses
+
+Exactly two shapes:
+
+1. **A command line that launches or configures an agent with a model operand**: `--model <id>` (or `--model=<id>`)
+   on ANY command, `--agent <id>` when the id has the shape `provider/model`, and `-m <id>` / `-m<id>` on a segment
+   that launches a known agent runtime. The launcher list is `MODEL_LAUNCHERS` in the source: `pi`, `claude`,
+   `claude-agent-teams`, `codex`, `opencode`, `orca`, `orca-ide`, `codebuddy`, `antigravity`, `goose`, `droid`.
+   `-m` inside a runner (`ssh host 'pi -m x'`, `bash -c "pi -m x"`) is read as the agent's, and a path that merely
+   contains a launcher name (`git commit -m 'kimi/k2' -- src/api/pi`) is not a launch. A new runtime launched with
+   `-m` is outside the floor until it is added to that list; `--model` needs no entry.
+2. **A WRITE of a `model = "…"` / `model: "…"` / `"model": "…"` configuration line** into a file: the write/edit
+   payload, or the new text of a shell write (`echo 'model = "kimi/k2"' > config.toml`, `sed -i`, `cp` onto).
+
+Everything else PASSES: `cat`, `grep`, `rg`, `git log`/`show`/`blame`, `git log -S`, `echo`, `printf` to stdout, `sed`
+without `-i`, a read of the policy file, and a commit message or a comment that quotes a model. A read whose TEXT
+happens to carry a `model = "…"` assignment is not a model operand and is never refused.
+
+* `kimi-coding/*`, `kimi/*`, `moonshotai/*` — **banned absolutely** by the owner; no override exists, not even in the
+  policy file.
+* A model whose policy entry is `state = "exhausted"` while its `until` (or `reset = "daily"`) is in the future.
+* **A model with no entry at all.** An unlisted model is refused: a floor that allows whatever is new is not a floor.
+  The refusal names the model and prints the one line to add.
+
+Bare `pi` with no model is allowed: the session's configured model governs.
+
+### The policy file: `telos-harness/policy/pools.toml`
+
+```toml
+version = 3
+
+[[pool]]
+name = "anthropic"
+state = "exhausted"
+until = "2026-12-11T13:00:00Z"
+
+# opencode-go has NO [[pool]] entry: the free route answers while the paid plan is exhausted
+[[model]]
+id = "opencode-go/subq-savant-1.4"
+state = "exhausted"
+until = "2026-12-26T00:00:00Z"
+
+[[model]]
+id = "opencode-go/subq-savant-1.4-free"
+state = "allowed"
+lanes = 2
+reason = "free route inside the opencode-go provider; …"
+```
+
+R-M is **model-granular**: an entry refuses the model it names, and a provider's exhaustion does not refuse that
+provider's other models. A `[[pool]]` entry therefore exists only for a provider with no model of its own to allow or
+to time separately (`openai-codex`, `anthropic`, and the three banned providers). Resolution order: the hard-coded
+bans, then the model's own entry, then its provider's entry, then refused. The file is compiled into the hook
+(`include_str!`), so **it is the only way to change a model's state, and it changes the way code changes**: a commit,
+a review, a rebuild from main. There is no environment variable and no flag — an override an agent can set is not a
+floor.
+
+Today's states (2026-12-08): `openai-codex/*` exhausted until the owner's reset (the policy sets no date), `anthropic/*`
+until 2026-12-11T13:00:00Z, the named opencode-go paid models until 2026-12-26T00:00:00Z; allowed `minimax/MiniMax-M4`,
+`minimax/MiniMax-M3`, `zai/glm-5.4`, `zai/glm-5.3`, `zai/glm-5.3-flash` and **one** opencode-go route,
+`opencode-go/subq-savant-1.4-free` (lanes = 2).
+
+**What the unlisted rule refuses, named rather than hidden.** The owner named one route, so these are refused today
+and the refusal prints the line that would allow each:
+
+* `opencode/subq-savant-1.4-free` — the same free route under the opencode CLI's provider id. It is not an allowance
+  the owner granted; if a lane needs that spelling, add the `[[model]]` line the refusal prints.
+* any opencode-go paid model the policy does not name (the paid plan's reset does not reach them: they are unlisted,
+  not exhausted), and any other openrouter/`:free` route: a per-day quota (`reset = "daily"`, 50 requests/day, reason
+  on the line). No free-route id is listed, so today they are refused by the unlisted rule — never silently allowed.
+
+### The message
+
+```
+[owner-floor R-M] the model `anthropic/claude-sonnet-5-5` is exhausted until 2026-12-11T13:00:00Z
+(telos-harness/policy/pools.toml: [[pool]] name = "anthropic" state = "exhausted" until = "2026-12-11T13:00:00Z";
+the provider's plan is exhausted until the reset). use a pool listed allowed in the pools policy
+(telos-harness/policy/pools.toml).
+```
+
+Every refusal names the MODEL and the policy line that decided it; an unlisted model gets the line to add:
+
+```
+[owner-floor R-M] the model `some/unlisted-model` is not listed in telos-harness/policy/pools.toml, and an unlisted
+model is refused. To allow it, add this line to the policy (and rebuild the hook from main):
+[[model]]
+id = "some/unlisted-model"
+state = "allowed"
+```
+
+### Time and the table
+
+The exhausted models are the only time-dependent part of R-M, so their rows carry an explicit clock
+(`telos-harness/tests/r_m_exhausted.tsv`, checked in process with `check_at`). Through the binary the expectation is
+derived from the policy at the REAL clock, so the table stays true after 2026-12-11 without anyone editing it.
+
+## R-X — the bounded-experiment-loop floor
+
+**Tag** `[owner-floor R-X]` · **rank** 0 · **always on**.
+
+Source: ScientistTwo (arXiv:2609.19644), Listing 1, `stage(candidate, critic, refine, max_rounds)`: every stage is one
+loop, the critic decides at every stage, and refinement is bounded by a REQUIRED `max_rounds`. Its cost is in
+refinement and experimentation (about 2.5 days and $3,765 per problem), so the budget belongs to the loop, not to the
+writing. This floor makes that shape a telos rule instead of a brief's good intention.
+
+### What it refuses
+
+1. **A brief that describes an iterate-until-good loop with no numeric bound.** The loop phrases are a closed list
+   (`LOOP_PHRASES`): `until green`, `until it passes`, `until they pass`, `until tests pass`, `until the tests pass`,
+   `until the suite passes`, `until the build passes`, `until the reviewer is satisfied`, `until reviewer is
+   satisfied`, `until review passes`, `until the review passes`, `until clean`, `until approved`, `until accepted`,
+   `re-run until`, `rerun until`, `retry until`, `repeat until`, `loop until`, `iterate until`, `keep going until`,
+   `keep iterating until`, `keep re-running until`, `keep rerunning until`. `until` alone is prose and is never judged.
+   A phrase is matched as whole words: `until clean` does not match `until cleanup`.
+2. **A bound that is not numeric.** A bound is one of `max_rounds: N`, `max rounds`, `round limit`, `rounds: N`,
+   `rounds left: N`, `rounds_left=N`, `at most N rounds`, `no more than N rounds`, `bounded by N rounds`, `up to N
+   rounds`, `max N rounds`, `N rounds max`, `<= N rounds`. A bare count is NOT a bound: `8 commits / 7 round-trips` is a history, not
+   a budget.
+3. **Where it is judged.** The write/edit payload (any file: a brief is written as text), the new text of a shell
+   write (`cat >`, `tee`, `printf >`, `echo >>`, `sed -i`, ...), and a brief passed inline on a launcher command line
+   (`--spec`, `--brief`, `--prompt`, `--task`, and `-p` after `intent` or an agent runtime such as `pi`/`claude`).
+4. **A malformed critic verdict.** The three-way verdict is a typed contract (`Verdict`): `MERGE-READY` is accept;
+   `MERGE-AFTER-DISPOSITION` is refine and MUST carry an explicit remaining-rounds count; `REJECT` is discard and MUST
+   carry a reason. A refine with no count is an unbounded loop; a refine with zero rounds left is an exhausted budget;
+   anything else is malformed.
+
+### The window (stated exactly)
+
+A bound beside a loop is the line BEFORE it or the three lines after it, which is how a brief states a loop and its
+budget together. A standalone line that starts with `max_rounds` (or `round limit`) is the lane's budget and bounds
+every loop in the brief. A local bound does not reach a loop ten lines away; declare the bound beside each loop, or
+one standalone `max_rounds` line at the top.
+
+### The verdict budget
+
+The budget counts DOWN across re-reviews of the same PR: `rounds_used = rounds_total - rounds_left`. At zero the PR is
+CLOSED with its trace kept and never re-opened for another round without a new item. `Verdict::audit` and the parse
+error both carry the `rounds_exhausted` audit event, and `telos-hook harness verdict --text "<verdict>" --rounds <n>`
+is the command that parses one verdict and writes that audit line, so an exhausted budget is recorded even by a caller
+that does not go through the gate.
+
+### The message
+
+```
+[owner-floor R-X] the brief describes an iterate-until-good loop ("until green", line 3) with no numeric max_rounds
+bound. declare a numeric max_rounds for the loop (for example `max_rounds: 6`) so the experiment loop is bounded and
+critic-gated by construction
+```
+
+### The audit receipt
+
+Every refused unbounded loop and every exhausted budget produces one JSONL line, appended by the hook to
+`$TELOS_AUDIT_PATH`, else `$XDG_STATE_HOME/telos/audit.jsonl`, else `~/.local/state/telos/audit.jsonl`:
+
+```json
+{"ts":1766000000,"rule":"R-X","event":"unbounded_loop_refused","loop":"until green","lane":"telos-floor","item":"item-308","rounds":null}
+```
+
+It carries the loop phrase, the lane (`TELOS_LANE`), the item (`TELOS_TASK_ID`) and the rounds, never the brief's
+text, so the sweep can measure how often a loop was about to be unbounded. A failed write is reported on stderr and
+does not weaken the refusal.
+
+### The mutation matrix (each control, the mutation that removes it, the row that goes red)
+
+| control | mutation | red row |
+|---|---|---|
+| the loop phrase list | delete `"until green"` from `LOOP_PHRASES` | `claude -p "until green"` becomes allowed |
+| the whole-word match | `contains_phrase` -> `lower.contains` | `Wait until cleanup completes.` is refused |
+| the local bound | delete the `line_has_round_bound` window | the bounded rows without a standalone `max_rounds` line (for example `iterate until clean; rounds: 5`) are refused |
+| the numeric bound | accept a bare count | `a_bound_is_numeric_and_a_bare_count_is_not_a_bound` fails on `7 round-trips` |
+| the global bound | `is_global_bound` -> `false` | the `max_rounds: 8` header no longer covers distant loops |
+| the write seam | drop `brief_refusal` from the edit branch | every refused `Write` row is allowed |
+| the shell-write seam | drop `brief_refusal` from the candidate loop | `echo 'Loop until green.' > brief.md` is allowed |
+| the inline seam | `BRIEF_FLAGS` -> `&[]` | `orca orchestration worker-start --spec "Loop until green."` is allowed |
+| the `-p` scoping | treat every `-p` as a brief | `mkdir -p "until green"` is refused |
+| the verdict mapping | `MERGE-READY` -> discard | `MERGE-READY` no longer accepts |
+| the refine budget | accept a refine with no count | `MERGE-AFTER-DISPOSITION: fix it` is accepted |
+| the zero-round close | allow `rounds left: 0` | the exhausted-budget row is a refine, not a close |
+| the tag | `Refusal::new` -> no `[owner-floor ...]` prefix | every refused row loses its attribution |
+| the audit | `Refusal::audited` -> `Refusal::new` | the audit line is empty in the gate
+
+### False positives a reviewer must clear (the allowed rows)
+
+| input | why it is allowed |
+|---|---|
+| `Wait until the build finishes before reading the log.` | `until` with no loop phrase: a wait, not an iterate-until-good loop |
+| `Do not merge until CI is green.` | sequencing prose; `until CI is green` is not in the closed phrase list |
+| `The allow-list stays until the next release.` | ordinary prose |
+| `Until further notice the pool is exhausted.` | ordinary prose |
+| `Wait until cleanup completes.` | the whole-word match: `until clean` is not `until cleanup` |
+| `# the guard remains until the next run` / `// we talked until late` | a comment with no loop phrase |
+| `Never substitute or test Qwen3.6-35B-A3B where Qwen4 is named.` | the owner's model correction; it names no loop, so the `until` scan must not refuse it |
+| `Do not stop until Qwen4 is tested.` | `until Qwen4 is tested` is not a loop phrase |
+| `Loop until green.\nmax_rounds: 6` | a bounded loop |
+| `Loop until green. max 3 rounds` | a bounded loop: `max N rounds` is a numeric bound |
+| `iterate until clean; rounds: 5` | a bounded loop |
+| `until the reviewer is satisfied, bounded by 4 rounds` | a bounded loop |
+| `cat brief.md`, `grep -n 'until green' brief.md`, `sed -n '/until/p' brief.md` | reads, not writes or briefs |
+| `git commit -m 'loop until green was the old wording (item-308-...)'` | a commit message quotes the phrase; `-m` is not a brief flag |
+| `mkdir -p /repo/work` | `-p` is a brief only after `intent` or an agent runtime |
+| `cat > brief.md <<'EOF'` with `We wait until the box is free.` | a write with no loop phrase |
+
+### Live-gate table
+
+`telos-harness/tests/r_x_table.tsv`: **62 rows, 34 refused, 28 allowed**. Each control has its positive row (a
+refused spelling) and its negative row (a bounded or non-loop spelling). The same rows run in process
+(`telos-harness/tests/r_x_table.rs`) and through the REAL `telos-hook` binary (`telos-hook/tests/r_x_table.rs`: `gate`
+on stdin, the Pi seam, and the in-process check), with a divergence test that fails if the three disagree and a tag
+test that fails if a refusal does not name R-X.
+
+## The tables and the controls
+
+| table | rows | refused | allowed |
+|---|---|---|---|
+| `telos-harness/tests/r_p_table.tsv` | 345 | 246 | 99 |
+| `telos-harness/tests/r_m_table.tsv` | 231 | 146 | 85 |
+| `telos-harness/tests/r_m_exhausted.tsv` (pinned clock) | 68 | 46 | 22 |
+| `telos-harness/tests/r_x_table.tsv` | 62 | 34 | 28 |
+
+Each table is run twice: in process (`telos-harness/tests/r_{p,m,x}_table.rs`) and through the REAL `telos-hook`
+binary (`telos-hook/tests/r_{p,m,x}_table.rs`) — `gate` on stdin, the pi seam, and the in-process check, with a
+divergence test that fails if the three ever disagree, and a tag test that fails if a refusal does not name its rule.
+
+`TELOS_HOOK_UNDER_TEST=/path/to/telos-hook` runs a table against another build (used to prove the table is red on
+main); `RP_REPORT=1` / `RM_REPORT=1` print one line per row.

@@ -1,0 +1,14 @@
+/target
+Cargo.lock
+# Reproduce the binary workspaces; dependency/vendor lockfiles stay ignored.
+!/Cargo.lock
+!/headroom/Cargo.lock
+# Agent scratch - never commit.
+# `.harness/` is deliberately NOT ignored any more: the repo-root harness slot is retired
+# (docs/HARNESS-KEYED.md), so a `.harness/` appearing in a working tree is a defect to see in
+# `git status`, not something to hide.
+.box/
+.cache/
+__pycache__/
+*.pyc
+*.log

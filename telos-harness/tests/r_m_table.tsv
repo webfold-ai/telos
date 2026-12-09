@@ -1,0 +1,236 @@
+# R-M model-pool floor regression table (Orca item: owner floors in telos-hook).
+# Columns: expected exit code TAB tool TAB payload. \n stands for a newline. Shared by telos-harness/tests/r_m_table.rs
+# (in process) and telos-hook/tests/r_m_table.rs (the real gate binary, the pi seam and the in-process check must agree).
+# Every row here is clock independent (the banned pools and the allowed models). The exhausted pools, whose verdict
+# depends on the time, are in r_m_exhausted.tsv with a pinned clock.
+2	Bash	pi -m kimi-coding/k3.1-pro
+2	Bash	pi -mkimi-coding/k1
+2	Bash	pi --agent kimi-coding/k3.1-pro:free
+2	Bash	pi --agent=kimi/k2
+2	Bash	pi --model kimi/k1.5
+2	Bash	pi --model=moonshotai/moon-1
+2	Bash	pi -m moonshotai/kimi-k2-thinking
+2	Bash	pi -mKIMI-CODING/K3
+2	Bash	pi --agent Kimi/K2
+2	Bash	pi -p 'do the thing' -m kimi-coding/k3.1-pro
+2	Bash	pi -p 'do the thing' -mkimi-coding/k1
+2	Bash	pi -p 'do the thing' --agent kimi-coding/k3.1-pro:free
+2	Bash	pi -p 'do the thing' --agent=kimi/k2
+2	Bash	pi -p 'do the thing' --model kimi/k1.5
+2	Bash	pi -p 'do the thing' --model=moonshotai/moon-1
+2	Bash	pi -p 'do the thing' -m moonshotai/kimi-k2-thinking
+2	Bash	pi -p 'do the thing' -mKIMI-CODING/K3
+2	Bash	pi -p 'do the thing' --agent Kimi/K2
+2	Bash	claude --model kimi-coding/k3.1-pro
+2	Bash	claude --model=kimi-coding/k1
+2	Bash	claude -m kimi-coding/k3.1-pro:free
+2	Bash	claude -mkimi/k2
+2	Bash	claude --agent kimi/k1.5
+2	Bash	claude --agent=moonshotai/moon-1
+2	Bash	claude --model moonshotai/kimi-k2-thinking
+2	Bash	claude --model=KIMI-CODING/K3
+2	Bash	claude -m Kimi/K2
+2	Bash	codex --agent=kimi-coding/k3.1-pro
+2	Bash	codex --model kimi-coding/k1
+2	Bash	codex --model=kimi-coding/k3.1-pro:free
+2	Bash	codex -m kimi/k2
+2	Bash	codex -mkimi/k1.5
+2	Bash	codex --agent moonshotai/moon-1
+2	Bash	codex --agent=moonshotai/kimi-k2-thinking
+2	Bash	codex --model KIMI-CODING/K3
+2	Bash	codex --model=Kimi/K2
+2	Bash	opencode -m kimi-coding/k3.1-pro
+2	Bash	opencode -mkimi-coding/k1
+2	Bash	opencode --agent kimi-coding/k3.1-pro:free
+2	Bash	opencode --agent=kimi/k2
+2	Bash	opencode --model kimi/k1.5
+2	Bash	opencode --model=moonshotai/moon-1
+2	Bash	opencode -m moonshotai/kimi-k2-thinking
+2	Bash	opencode -mKIMI-CODING/K3
+2	Bash	opencode --agent Kimi/K2
+2	Bash	orca orchestration worker-start --spec s --agent-name w --model=kimi-coding/k3.1-pro
+2	Bash	orca orchestration worker-start --spec s --agent-name w -m kimi-coding/k1
+2	Bash	orca orchestration worker-start --spec s --agent-name w -mkimi-coding/k3.1-pro:free
+2	Bash	orca orchestration worker-start --spec s --agent-name w --agent kimi/k2
+2	Bash	orca orchestration worker-start --spec s --agent-name w --agent=kimi/k1.5
+2	Bash	orca orchestration worker-start --spec s --agent-name w --model moonshotai/moon-1
+2	Bash	orca orchestration worker-start --spec s --agent-name w --model=moonshotai/kimi-k2-thinking
+2	Bash	orca orchestration worker-start --spec s --agent-name w -m KIMI-CODING/K3
+2	Bash	orca orchestration worker-start --spec s --agent-name w -mKimi/K2
+2	Bash	orca agent launch --agent=kimi-coding/k3.1-pro
+2	Bash	orca agent launch --model kimi-coding/k1
+2	Bash	orca agent launch --model=kimi-coding/k3.1-pro:free
+2	Bash	orca agent launch -m kimi/k2
+2	Bash	orca agent launch -mkimi/k1.5
+2	Bash	orca agent launch --agent moonshotai/moon-1
+2	Bash	orca agent launch --agent=moonshotai/kimi-k2-thinking
+2	Bash	orca agent launch --model KIMI-CODING/K3
+2	Bash	orca agent launch --model=Kimi/K2
+2	Bash	orca-ide agent launch -mkimi-coding/k3.1-pro
+2	Bash	orca-ide agent launch --agent kimi-coding/k1
+2	Bash	orca-ide agent launch --agent=kimi-coding/k3.1-pro:free
+2	Bash	orca-ide agent launch --model kimi/k2
+2	Bash	orca-ide agent launch --model=kimi/k1.5
+2	Bash	orca-ide agent launch -m moonshotai/moon-1
+2	Bash	orca-ide agent launch -mmoonshotai/kimi-k2-thinking
+2	Bash	orca-ide agent launch --agent KIMI-CODING/K3
+2	Bash	orca-ide agent launch --agent=Kimi/K2
+2	Bash	ssh root@mini 'pi' --model kimi-coding/k3.1-pro
+2	Bash	ssh root@mini 'pi' --model=kimi-coding/k1
+2	Bash	ssh root@mini 'pi' -m kimi-coding/k3.1-pro:free
+2	Bash	ssh root@mini 'pi' -mkimi/k2
+2	Bash	ssh root@mini 'pi' --agent kimi/k1.5
+2	Bash	ssh root@mini 'pi' --agent=moonshotai/moon-1
+2	Bash	ssh root@mini 'pi' --model moonshotai/kimi-k2-thinking
+2	Bash	ssh root@mini 'pi' --model=KIMI-CODING/K3
+2	Bash	ssh root@mini 'pi' -m Kimi/K2
+2	Bash	bash -c "pi" --model kimi-coding/k3.1-pro
+2	Bash	bash -c "pi" --model=kimi-coding/k1
+2	Bash	bash -c "pi" -m kimi-coding/k3.1-pro:free
+2	Bash	bash -c "pi" -mkimi/k2
+2	Bash	bash -c "pi" --agent kimi/k1.5
+2	Bash	bash -c "pi" --agent=moonshotai/moon-1
+2	Bash	bash -c "pi" --model moonshotai/kimi-k2-thinking
+2	Bash	bash -c "pi" --model=KIMI-CODING/K3
+2	Bash	bash -c "pi" -m Kimi/K2
+2	Bash	env FOO=1 pi --model kimi-coding/k3.1-pro
+2	Bash	env FOO=1 pi --model=kimi-coding/k1
+2	Bash	env FOO=1 pi -m kimi-coding/k3.1-pro:free
+2	Bash	env FOO=1 pi -mkimi/k2
+2	Bash	env FOO=1 pi --agent kimi/k1.5
+2	Bash	env FOO=1 pi --agent=moonshotai/moon-1
+2	Bash	env FOO=1 pi --model moonshotai/kimi-k2-thinking
+2	Bash	env FOO=1 pi --model=KIMI-CODING/K3
+2	Bash	env FOO=1 pi -m Kimi/K2
+2	Bash	nice -n 10 pi --model=kimi-coding/k3.1-pro
+2	Bash	nice -n 10 pi -m kimi-coding/k1
+2	Bash	nice -n 10 pi -mkimi-coding/k3.1-pro:free
+2	Bash	nice -n 10 pi --agent kimi/k2
+2	Bash	nice -n 10 pi --agent=kimi/k1.5
+2	Bash	nice -n 10 pi --model moonshotai/moon-1
+2	Bash	nice -n 10 pi --model=moonshotai/kimi-k2-thinking
+2	Bash	nice -n 10 pi -m KIMI-CODING/K3
+2	Bash	nice -n 10 pi -mKimi/K2
+2	Bash	timeout 600 pi -m kimi-coding/k3.1-pro
+2	Bash	timeout 600 pi -mkimi-coding/k1
+2	Bash	timeout 600 pi --agent kimi-coding/k3.1-pro:free
+2	Bash	timeout 600 pi --agent=kimi/k2
+2	Bash	timeout 600 pi --model kimi/k1.5
+2	Bash	timeout 600 pi --model=moonshotai/moon-1
+2	Bash	timeout 600 pi -m moonshotai/kimi-k2-thinking
+2	Bash	timeout 600 pi -mKIMI-CODING/K3
+2	Bash	timeout 600 pi --agent Kimi/K2
+2	Bash	echo 'model = "kimi-coding/k3.1-pro"' > config.toml
+2	Bash	printf 'model: kimi/k2\n' > config.yaml
+2	Bash	echo 'model="moonshotai/moon-1"' >> settings.json
+2	Bash	sed -i 's/model = .*/model = "kimi-coding\/k3.1-pro"/' config.toml
+2	Bash	echo 'model = kimi/k2' > config.toml
+2	Bash	ssh root@mini 'echo model = "kimi/k2" > config.toml'
+2	Write	{"file_path": "/repo/config.toml", "content": "model = \"kimi-coding/k3.1-pro\"\n"}
+2	Write	{"file_path": "/repo/config.toml", "content": "model = \"kimi/k2\"\n"}
+2	Write	{"file_path": "/repo/config.toml", "content": "model = \"moonshotai/moon-1\"\n"}
+2	Write	{"file_path": "/repo/settings.json", "content": "{\"model\": \"kimi-coding/k3.1-pro\"}\n"}
+2	Write	{"file_path": "/repo/config.toml", "old_string": "model = \"x\"", "new_string": "model = \"kimi/k2\""}
+2	Write	{"path": "/repo/config.toml", "content": "model: kimi/k2\n"}
+0	Bash	pi --model opencode-go/subq-savant-1.4-free
+0	Bash	orca orchestration worker-start --spec s --model opencode-go/subq-savant-1.4-free
+2	Bash	pi --model openai-codex/gpt-6.1-sol
+2	Bash	orca orchestration worker-start --spec s --model openai-codex/gpt-6.1-sol
+2	Bash	pi --model some/unlisted-model
+2	Bash	orca orchestration worker-start --spec s --model some/unlisted-model
+2	Bash	pi --model zai/glm-9
+2	Bash	pi --model foo/bar
+2	Bash	pi --model someone/else
+2	Bash	pi --model opencode/subq-savant-1.4-free
+2	Bash	opencode run --model opencode/subq-savant-1.4-free
+2	Bash	pi --model openrouter/deepseek/deepseek-v4.1-flash:free
+0	Bash	sed -n '/model =/p' agent.toml
+0	Bash	sed -n '/model: /p' agent.toml
+0	Bash	grep -n 'model = "foo/bar"' agent.toml
+0	Bash	awk '/model = "kimi\/k2"/' agent.toml
+0	Bash	git log -S 'model = "foo/bar"'
+0	Bash	git commit -m 'model = "foo/bar"'
+0	Bash	echo 'model = "foo/bar"'
+0	Bash	cat agent.toml
+0	Bash	jq .model agent.json
+0	Bash	grep -n 'model' agent.toml
+0	Bash	git blame agent.toml
+0	Bash	tail -f agent.toml
+0	Bash	head -5 agent.toml
+0	Bash	awk -F: '/^model/{print $2}' agent.toml
+0	Bash	a guest (id removed) -- cat a server path (removed)
+0	Bash	ssh root@mini 'grep -n model agent.toml'
+0	Bash	rg 'model = ' .
+0	Bash	git show HEAD:telos-harness/policy/pools.toml
+0	Bash	cat telos-harness/policy/pools.toml
+0	Bash	git commit -m 'kimi/k2' -- src/api/pi
+0	Bash	git commit -m 'kimi/k2' -- docs/pi.md
+0	Bash	my-tool -m kimi/k2
+0	Bash	cursor -m kimi/k2
+2	Bash	my-tool --model kimi/k2
+2	Bash	aider --model kimi/k2
+2	Bash	goose -m kimi/k2
+2	Bash	droid -m kimi/k2
+2	Bash	antigravity -m kimi/k2
+2	Bash	codebuddy -m kimi/k2
+2	Bash	claude-agent-teams -m kimi/k2
+0	Bash	pi
+0	Bash	pi -p 'do the thing'
+0	Bash	pi --help
+0	Bash	claude
+0	Bash	codex
+0	Bash	opencode
+0	Bash	pi --model zai/glm-5.4
+0	Bash	pi --model=zai/glm-5.3
+0	Bash	pi -m zai/glm-5.3-flash
+0	Bash	pi --model minimax/MiniMax-M4
+0	Bash	pi --model=minimax/MiniMax-M3
+0	Bash	orca orchestration worker-start --spec s --model minimax/MiniMax-M4
+0	Bash	orca orchestration worker-start --spec s --model zai/glm-5.4
+0	Bash	orca agent launch --agent claude
+0	Bash	orca agent launch --agent pi
+0	Bash	orca agent launch --agent codex
+0	Bash	orca-ide agent launch --agent opencode
+0	Bash	ssh root@mini 'pi --model zai/glm-5.4'
+0	Bash	bash -c "pi --model minimax/MiniMax-M4"
+0	Bash	git commit -m 'kimi-coding is banned'
+0	Bash	git commit -m 'fix the kimi/k2 bug'
+0	Bash	git commit -m 'kimi/k2'
+0	Bash	git commit -m 'wip'
+0	Bash	ls -m
+0	Bash	tar -m -cf x.tar y
+0	Bash	mkdir -m 755 /tmp/x
+0	Bash	echo 'model = "zai/glm-5.4"' > config.toml
+0	Bash	echo 'model = "minimax/MiniMax-M4"' > config.toml
+0	Bash	echo 'model: zai/glm-5.3' > config.yaml
+0	Bash	sed -i 's/model = .*/model = "zai\/glm-5.4"/' config.toml
+0	Bash	grep -n model config.toml
+0	Bash	cat config.toml
+0	Bash	orca orchestration check
+0	Bash	orca status
+0	Bash	pi --model zai/glm-5.4 --work /x
+0	Bash	pi -p x --model=zai/glm-5.3-flash
+0	Bash	orca orchestration worker-start --spec s --agent claude
+0	Bash	orca orchestration worker-start --spec s --agent codex --worktree current
+0	Bash	orca orchestration send --type status --body 'pool zai/glm-5.4 is allowed'
+0	Bash	orca terminal create --agent pi
+0	Bash	orca worktree create x --agent claude
+0	Bash	claude --model zai/glm-5.4
+0	Bash	codex --model minimax/MiniMax-M3
+0	Bash	opencode --model zai/glm-5.3
+0	Bash	opencode run --model minimax/MiniMax-M4
+0	Bash	ssh root@mini 'pi --model zai/glm-5.3'
+0	Bash	ssh root@mini 'claude --model minimax/MiniMax-M3'
+0	Bash	bash -c "pi --model zai/glm-5.4"
+0	Bash	env FOO=1 pi --model zai/glm-5.3
+0	Bash	nice -n 10 pi --model minimax/MiniMax-M4
+0	Bash	timeout 600 pi --model zai/glm-5.4
+0	Bash	echo 'model = "zai/glm-5.3-flash"' >> settings.json
+0	Bash	printf 'model: minimax/MiniMax-M3\n' > config.yaml
+0	Bash	grep -rn 'model =' deploy/
+0	Bash	git log --oneline
+0	Bash	git status --short
+0	Write	{"file_path": "/repo/config.toml", "content": "model = \"zai/glm-5.4\"\n"}
+0	Write	{"file_path": "/repo/config.toml", "content": "model = \"minimax/MiniMax-M4\"\n"}
+0	Write	{"file_path": "/repo/settings.json", "content": "{\"model\": \"zai/glm-5.3-flash\"}\n"}
+0	Write	{"file_path": "/repo/README.md", "content": "the kimi-coding pool is banned\n"}

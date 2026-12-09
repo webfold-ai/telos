@@ -1,0 +1,16 @@
+[package]
+publish = false
+name = "margin-diligence"
+version = "0.1.0"
+edition = "2021"
+description = "Telos integrity checks and data-room entitlement gates."
+
+[dependencies]
+margin-ledger = { path = "../ledger" }
+telos-policy = { path = "../../../telos-policy" }
+cedar-policy = "4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]

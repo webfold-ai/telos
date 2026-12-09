@@ -1,0 +1,16 @@
+[package]
+publish = false
+name = "telos-gate-core"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "The tool-call gate's wire types, durable receipt log and a small strict HTTP/1.1 front end. No telos dependency: the policy engine is a trait, so everything here builds and tests on its own."
+
+# Standalone on purpose: `cargo test` here must not resolve the telos workspace,
+# whose telos-policy pulls git dependencies that may be unreachable. The `telos-gate`
+# binary crate (a workspace member) supplies the PolicyEngine-backed decider.
+[workspace]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -1,0 +1,1 @@
+{"actions": [{"action": "write", "path": "greeting.txt", "content": "hello intent\n"}]}

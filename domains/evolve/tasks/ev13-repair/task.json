@@ -1,0 +1,6 @@
+{
+  "id": "ev13-repair",
+  "stratum": "long-horizon",
+  "shape": "signal",
+  "prompt": "The `solution` package in this directory has failing tests. Read README.md for the contract, run `python3 test_shop.py` to see the failures, find the defects and fix them so the whole package behaves as documented. Do not modify the tests or README.md \u2014 fix the package."
+}

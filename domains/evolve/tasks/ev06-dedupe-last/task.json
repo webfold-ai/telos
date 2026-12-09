@@ -1,0 +1,6 @@
+{
+  "id": "ev06-dedupe-last",
+  "stratum": "data-shapes",
+  "shape": "audit",
+  "prompt": "In solution.py, `dedupe_last(items)` returns the items with duplicates removed such that the LAST occurrence of each value survives, in the order those surviving occurrences appear. Example: ['a','b','a','c','b'] -> ['a','c','b']. Run `python3 test_solution.py`. The implementation in solution.py passes the included test but has not been exhaustively checked: find and fix any behaviour that deviates from this spec."
+}

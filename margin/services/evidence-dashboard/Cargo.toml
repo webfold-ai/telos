@@ -1,0 +1,13 @@
+[package]
+description = "Telos evidence snapshots and JSON, CSV and HTML exports."
+publish = false
+name = "evidence-dashboard"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

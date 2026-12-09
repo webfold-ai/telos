@@ -1,0 +1,37 @@
+telos
+Copyright 2026 the telos authors.
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This is a preview build of research code. It is not published to crates.io.
+
+This repository vendors third-party source:
+- juspay/hyperswitch-prism (Apache-2.0) was vendored for reference, was never linked, and has been removed from the tree.
+- 63 Cedar rules in telos-policy/policies/cedar/default-permit.cedar are adapted from
+  sondera-ai/sondera-coding-agent-hooks (MIT, Copyright (c) 2026 Sondera, Inc.).
+- telos-agent/vendor/agent_loop is extracted from the owner's own earlier agent loop.
+- headroom/ contains the Rust port and adaptations of headroomlabs-ai/headroom,
+  Copyright 2025 Headroom Contributors, under Apache-2.0. The original grant and
+  notice are retained in headroom/LICENSE. These are internal Telos context
+  components; the upstream name identifies their source and compatibility APIs.
+See ATTRIBUTION.md and docs/LINEAGE.md. Dependencies are fetched by Cargo under their own licences;
+see THIRD-PARTY-LICENSES.md.
+
+The Webfold string adapter in compat/smartstring is original Apache-2.0 code
+backed by std::String. It supplies the resolved SWC JSX entity reader's buffer
+API; no upstream smartstring implementation is included. It uses heap storage
+and makes no inline-allocation or performance-parity claim. See the adapter
+README for its supported API/features and consumer-root patch requirement.
+
+The gateway-status lookup in telos-policy/src/policy/gsm.rs is original code
+written for this repository under Apache-2.0. Callers supply routing rules;
+the module does not bundle a third-party implementation or rule database.
+
+The Rust symbol/call extraction in telos-harness/src/workspace/index.rs adapts
+rtk-ai/grit (via webfold-ai/grit b37ebdc645b6b33eb4fbf5a2c4bb384ec877bd38),
+Copyright 2025-2026 RTK AI, Apache-2.0 (see LICENSE). It is modified to use
+explicit authorized files, byte ranges, qualified names, SHA-256 digests and
+fail-closed parsing. Upstream storage backends and cloud SDKs are not included.
+
+The restricted telos-shell pipeline derives from Webfold AgentVFS (Apache-2.0).
+The optional stateful Brush session derives from Peregrine pi-bash (Apache-2.0).

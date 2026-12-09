@@ -1,0 +1,21 @@
+target/
+*.log
+.DS_Store
+.env
+node_modules/
+.venv/
+references/OpenResearch/
+references/solvent-agent/
+run/*
+!run/receipts/
+!run/dogfood/
+!run/README.md
+
+# build artifacts
+apps/marketing/.next/
+apps/marketing/node_modules/
+apps/marketing/out/
+
+# python bytecode cache
+__pycache__/
+*.pyc

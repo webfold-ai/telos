@@ -1,0 +1,3389 @@
+[
+  {
+    "name": "ctrl-w01-thought-signature-echo",
+    "why": "the provider's opaque per-call blob is dropped, so the next request is rejected",
+    "path": "telos-agent/src/providers/sse.rs",
+    "old": "                if let Some(extra) = call.get(\"extra_content\") {",
+    "new": "                if let Some(extra) = call.get(\"extra_content_dropped\") {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--lib",
+      "providers::sse::tests::captures_provider_extra_content_for_echo"
+    ],
+    "group": "w01"
+  },
+  {
+    "name": "ctrl-w02-tool-negative",
+    "why": "delete patch's single-match negative handler",
+    "path": "telos-agent/src/tools/patch.rs",
+    "old": "        let count = current.matches(&hunk.old_string).count();\n        if count != 1 {\n            return Err(format!(\n                \"hunk {} matched {} times (expected exactly 1)\",\n                i + 1,\n                count\n            ));\n        }\n        current = current.replacen(&hunk.old_string, &hunk.new_string, 1);",
+    "new": "        let _ = i;\n        current = current.replacen(&hunk.old_string, &hunk.new_string, 1);",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "tools_core",
+      "patch_no_match_is_a_typed_denial"
+    ],
+    "group": "w02"
+  },
+  {
+    "name": "ctrl-w02-stale-anchor",
+    "why": "disable the content-hash anchor comparison in edit",
+    "path": "telos-agent/src/tools/edit.rs",
+    "old": "    if let Err(drift) = verify_anchor(&req.anchor, current.as_bytes()) {\n        return failed(format!(\"stale anchor for {}: {drift}\", req.path));\n    }",
+    "new": "    let _ = &req.anchor; // control: anchor comparison disabled",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "tools_core",
+      "edit_after_a_concurrent_write_is_rejected_as_stale"
+    ],
+    "group": "w02"
+  },
+  {
+    "name": "ctrl-w02-edit-anchor",
+    "why": "make the edit anchor optional again (opt-in enforcement)",
+    "path": "telos-agent/src/tools/edit.rs",
+    "old": "        let anchor = match args.get(\"anchor\").and_then(|v| v.as_str()) {\n            Some(anchor) if hash::is_anchor(anchor) => anchor.to_string(),\n            Some(bad) => {\n                return Err(format!(\n                    \"invalid anchor for edit: {bad:?} is not a lowercase sha256 hex digest\"\n                ))\n            }\n            None => {\n                return Err(\n                    \"invalid arguments for edit: missing string field \\\"anchor\\\"\".to_string(),\n                )\n            }\n        };",
+    "new": "        let anchor = opt_str(args, \"anchor\").unwrap_or_default();",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "tools_core",
+      "un_anchored_edit_is_refused_and_cannot_apply_after_a_concurrent_write"
+    ],
+    "group": "w02"
+  },
+  {
+    "name": "ctrl-w02-spill-bypass",
+    "why": "raise the spill threshold to infinity",
+    "path": "telos-agent/src/tools/spill.rs",
+    "old": "pub(crate) const SPILL_THRESHOLD_BYTES: usize = 16 * 1024;",
+    "new": "pub(crate) const SPILL_THRESHOLD_BYTES: usize = usize::MAX;",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "tools_core",
+      "large_output_spills_and_the_event_carries_the_pointer_not_the_bytes"
+    ],
+    "group": "w02"
+  },
+  {
+    "name": "ctrl-w02-spill-escape",
+    "why": "restore the raw prefix check that let a spelled path bypass the spill",
+    "path": "telos-agent/src/tools/spill.rs",
+    "old": "    // The store must exist for a read to be its retrieval; then every path must\n    // resolve (symlinks and `..` included) to a location *inside* it.\n    let Ok(spill_real) = std::fs::canonicalize(spill_dir(work_dir)) else {\n        return false;\n    };\n    paths\n        .iter()\n        .all(|p| match super::path_jail::resolve_within(work_dir, p) {\n            Ok(resolved) => resolved.starts_with(&spill_real),\n            Err(_) => false,\n        })",
+    "new": "    let _ = work_dir;\n    paths.iter().all(|p| p.starts_with(SPILL_DIR))",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "tools_core",
+      "read_through_a_dotdot_path_named_like_spill_still_spills"
+    ],
+    "group": "w02"
+  },
+  {
+    "name": "ctrl-w02-mcp-namespace",
+    "why": "drop the server_ prefix from namespaced MCP names",
+    "path": "telos-agent/src/tools/mcp.rs",
+    "old": "    format!(\"{server}_{tool}\")",
+    "new": "    let _ = server;\n    tool.to_string()",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "mcp_catalog",
+      "namespacing_prevents_a_collision_with_a_native_tool"
+    ],
+    "group": "w02"
+  },
+  {
+    "name": "ctrl-w02-mcp-native-collision",
+    "why": "drop the native-name rejection so an MCP tool may spell lsp_diagnostics",
+    "path": "telos-agent/src/tools/mcp.rs",
+    "old": "        if super::registry::is_native_name(&name) {\n            return Err(format!(\n                \"mcp registration: {name:?} collides with a native tool name\"\n            ));\n        }\n",
+    "new": "",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "mcp_catalog",
+      "mcp_registration_cannot_take_a_native_tool_name"
+    ],
+    "group": "w02"
+  },
+  {
+    "name": "ctrl-w02-lsp-write",
+    "why": "remove the read-only allow-list so code-action requests go through",
+    "path": "telos-agent/src/tools/lsp.rs",
+    "old": "    if method != DIAGNOSTIC_METHOD {\n        return Err(format!(\n            \"lsp: refusing {method:?}: this client is read-only (diagnostics only)\"\n        ));\n    }\n    transport.request(method, params)",
+    "new": "    let _ = DIAGNOSTIC_METHOD;\n    transport.request(method, params)",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "lsp_diagnostics",
+      "code_action_requests_are_refused_read_only"
+    ],
+    "group": "w02"
+  },
+  {
+    "name": "ctrl-w02-lsp-malformed",
+    "why": "funnel every LSP error into a notice, recording malformed as success",
+    "path": "telos-agent/src/tools/lsp.rs",
+    "old": "    // Transport failure (no server / broken pipe) degrades to a notice; a\n    // response we cannot parse is a typed error, never a success (TRUST #6).\n    let response = match request_read_only(transport, DIAGNOSTIC_METHOD, &params) {\n        Ok(response) => response,\n        Err(reason) => return ok(format!(\"no diagnostics ({reason})\")),\n    };\n    match parse_diagnostics(&response) {\n        Ok(diagnostics) => ok(format_diagnostics(&req.path, &diagnostics)),\n        Err(reason) => failed(format!(\"lsp: malformed diagnostics response: {reason}\")),\n    }",
+    "new": "    match request_read_only(transport, DIAGNOSTIC_METHOD, &params)\n        .and_then(|response| parse_diagnostics(&response))\n    {\n        Ok(diagnostics) => ok(format_diagnostics(&req.path, &diagnostics)),\n        Err(reason) => ok(format!(\"no diagnostics ({reason})\")),\n    }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "lsp_diagnostics",
+      "a_malformed_response_is_a_typed_error_not_a_notice"
+    ],
+    "group": "w02"
+  },
+  {
+    "name": "ctrl-w02-spawn-seam",
+    "why": "a spawn path outside run_tool_once calls the executor directly",
+    "path": "telos-agent/src/host.rs",
+    "old": "fn shell_quote(p: &Path) -> String {",
+    "new": "#[allow(dead_code)]\nfn spawn_bypass(action: &CodeAction, permissions: &Permissions) -> ActionResult {\n    ToolRunner::run_with_permissions(action, permissions)\n}\n\nfn shell_quote(p: &Path) -> String {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-cli",
+      "--test",
+      "tooling_catalogue_native",
+      "native_ctrl_w02_spawn_seam"
+    ],
+    "expect_output": "FAIL single_dispatch",
+    "group": "w02"
+  },
+  {
+    "name": "ctrl-w02-approval-bypass",
+    "why": "force allow_all at the approval boundary (syndesi's bug)",
+    "path": "telos-agent/src/seam.rs",
+    "old": "        match approvals::decide(host.approval_mode(), &call.name) {",
+    "new": "        match {\n            let _ = approvals::decide(host.approval_mode(), &call.name);\n            Decision::Allow\n        } {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "approvals_boundary",
+      "guarded_denies_the_mutating_write_at_the_boundary"
+    ],
+    "group": "w02"
+  },
+  {
+    "name": "ctrl-w03-scrollback",
+    "why": "the transcript window ignores the stored offset, so PageUp and Home leave the tail never to be reached",
+    "path": "crates/intent-tui/src/model.rs",
+    "old": "    pub fn transcript_window(&self, total: usize, available: usize) -> Range<usize> {\n        let end = total - self.clamped_scroll(total, available);\n        let start = end.saturating_sub(available);\n        start..end\n    }",
+    "new": "    pub fn transcript_window(&self, total: usize, available: usize) -> Range<usize> {\n        total.saturating_sub(available)..total\n    }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "scrollback_reaches_above_the_fold_and_end_returns_to_the_tail"
+    ],
+    "group": "w03"
+  },
+  {
+    "name": "ctrl-w03-diff-entry",
+    "why": "an edit/patch write is collapsed to the tool window's first_line, so the transcript never shows what changed",
+    "path": "crates/intent-tui/src/model.rs",
+    "old": "self.entries.push(Entry::Diff(view));",
+    "new": "let _ = view; // control: the landed write is dropped, the transcript keeps first_line",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--test",
+      "snapshots",
+      "ctrl_w03_diff_entry"
+    ],
+    "group": "w03"
+  },
+  {
+    "name": "ctrl-w03-diff-pager",
+    "why": "the pager's row window drops its header, so every page is one row short",
+    "path": "crates/intent-tui/src/model/diff.rs",
+    "old": "    pub fn total(diff: &DiffView) -> usize {\n        1 + diff.lines.len()\n    }",
+    "new": "    pub fn total(diff: &DiffView) -> usize {\n        diff.lines.len()\n    }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--test",
+      "snapshots",
+      "a_diff_opens_full_screen_and_its_window_is_a_window_over_rows"
+    ],
+    "group": "w03"
+  },
+  {
+    "name": "ctrl-w03b-one-loop",
+    "why": "input takes a second driver path around the single loop, or the interactive shell constructs no driver at all (a library-only LiveDriver no keypress reaches)",
+    "edits": [
+      [
+        "crates/intent-tui/src/driver.rs",
+        "        let result = model_loop::run_session(\n            &mut self.host,\n            &mut self.provider,\n            input,\n            &self.config,\n            &self.limits,\n        );",
+        "        let _second_driver_bypass = true;\n        let result = Err(AgentError::Usage(\"second runtime bypass\".into()));"
+      ],
+      [
+        "crates/intent-tui/src/console.rs",
+        "    let mut shell = live_shell(&options, &view_state_path)?;\n    std::mem::swap(shell.view_mut(), &mut view);\n    let exit = run_interactive(&mut shell, &options.work, &interrupt, options.mouse);",
+        "    let mut shell = live_shell(&options, &view_state_path)?;\n    std::mem::swap(shell.view_mut(), &mut view);\n    print_surface(shell.view(), options.size, std::io::stdout().lock())?;\n    save_view_state(shell.view(), &view_state_path);\n    let exit: anyhow::Result<LoopExit> = Ok(LoopExit::Closed);"
+      ]
+    ],
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--test",
+      "w03b_controls",
+      "ctrl_w03b_one_loop"
+    ],
+    "group": "w03b"
+  },
+  {
+    "name": "ctrl-w03b-steer-queue",
+    "why": "a steer while running is queued, or a queue is sent as a steer",
+    "path": "crates/intent-tui/src/composer.rs",
+    "old": "        if steerable {\n            Some(Submit::Steered(TurnInput::Steer { text }))",
+    "new": "        if !steerable {\n            Some(Submit::Steered(TurnInput::Steer { text }))",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--test",
+      "w03b_controls",
+      "ctrl_w03b_steer_queue"
+    ],
+    "group": "w03b"
+  },
+  {
+    "name": "ctrl-w03b-cancel-orphan",
+    "why": "cancel leaves a mid-flight tool call orphaned",
+    "path": "telos-agent/src/model_loop.rs",
+    "old": "                    for call in &calls[idx..] {\n                        let result = seam::settle_cancelled(host, call, turn)?;\n                        emit_tool_actual(host, call)?;\n                        messages.push(tool_wire(&result)?);\n                    }",
+    "new": "                    let _orphan_cancelled = true;",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--test",
+      "w03b_controls",
+      "ctrl_w03b_cancel_orphan"
+    ],
+    "group": "w03b"
+  },
+  {
+    "name": "ctrl-w03b-reasoning-feed",
+    "why": "reasoning renders expanded by default",
+    "path": "crates/intent-tui/src/model.rs",
+    "old": "    pub fn is_expanded(&self, index: usize) -> bool {\n        self.expanded.contains(&index)\n    }",
+    "new": "    pub fn is_expanded(&self, _index: usize) -> bool {\n        true\n    }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--test",
+      "w03b_controls",
+      "ctrl_w03b_reasoning_feed"
+    ],
+    "group": "w03b"
+  },
+  {
+    "name": "ctrl-w03b-instruction-prefix",
+    "why": "AGENTS.md enters as content_appended instead of a derived instructions_changed break",
+    "path": "telos-agent/src/emission/projection.rs",
+    "old": "        blocks.push(BuiltBlock {\n            kind: BlockKind::Instructions,\n            block_id: cache_block_id(CacheKind::Instructions, instructions),\n            bytes: instructions.len() as u64,\n            tokens: tokenizer::count_bytes(instructions),\n        });",
+    "new": "        blocks.push(BuiltBlock {\n            kind: BlockKind::History,\n            block_id: cache_block_id(CacheKind::History, instructions),\n            bytes: instructions.len() as u64,\n            tokens: tokenizer::count_bytes(instructions),\n        });",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--test",
+      "w03b_controls",
+      "ctrl_w03b_instruction_prefix"
+    ],
+    "group": "w03b"
+  },
+  {
+    "name": "ctrl-w03b-live-tail",
+    "why": "the surface renders from a snapshot instead of the tail",
+    "path": "crates/intent-tui/src/model.rs",
+    "old": "    pub fn tail_follow(&mut self, events: &[TimedEvent]) {\n        if events.len() <= self.events_seen {\n            return;\n        }\n        for timed in &events[self.events_seen..] {\n            self.apply_event(timed);\n        }\n        self.events_seen = events.len();\n        self.log = LogOverlay::from_events(events);\n        self.refresh_status();\n    }",
+    "new": "    pub fn tail_follow(&mut self, events: &[TimedEvent]) {\n        if events.len() <= self.events_seen {\n            return;\n        }\n        // control: the snapshot is advanced without folding what was appended,\n        // so the surface never tail-follows a newly appended event\n        self.events_seen = events.len();\n        self.refresh_status();\n    }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--test",
+      "w03b_controls",
+      "ctrl_w03b_live_tail"
+    ],
+    "group": "w03b"
+  },
+  {
+    "name": "ctrl-w03b-sigint",
+    "why": "a real SIGINT raises a flag the console never reads, so a signal never reaches the one loop as a cancel",
+    "path": "crates/intent-tui/src/input.rs",
+    "old": "    pub fn raised(&self) -> bool {\n        self.raised.load(Ordering::SeqCst)\n    }",
+    "new": "    pub fn raised(&self) -> bool {\n        false\n    }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--test",
+      "w03b_controls",
+      "ctrl_w03b_sigint"
+    ],
+    "group": "w03b"
+  },
+  {
+    "name": "ctrl-w03b-run-model-flag",
+    "why": "`telos-runtime run --model` ignores the model and silently replays the scripted policy",
+    "path": "crates/intent-cli/src/suite_cmd.rs",
+    "old": "    let model = opt(args, \"--model\");",
+    "new": "    let model: Option<String> = None;",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-cli",
+      "--test",
+      "suite_accounting",
+      "ctrl_w03b_run_model_flag_is_not_ignored"
+    ],
+    "group": "w03b"
+  },
+  {
+    "name": "ctrl-w03b-resize-tail",
+    "why": "a `Resize` never re-clamps the stored offset, so a saved offset can name a row the new viewport does not have",
+    "path": "crates/intent-tui/src/console.rs",
+    "old": "        TermEvent::Resize(cols, rows) => {\n            let (total, available) = render::transcript_viewport(view, *cols, *rows);\n            let clamped = view.clamped_scroll(total, available);\n            let moved = clamped != view.scroll;\n            view.scroll = clamped;\n            moved\n        }",
+    "new": "        TermEvent::Resize(_cols, _rows) => false,",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--bin",
+      "intent-tui",
+      "a_resize_clamps_the_offset_into_the_window_the_new_size_admits"
+    ],
+    "group": "w03b"
+  },
+  {
+    "name": "ctrl-w03b-close-drain",
+    "why": "`Esc` over a running turn quits before it asks, so the record's last row is a `turn_started` nothing finishes",
+    "path": "crates/intent-tui/src/console.rs",
+    "old": "    if let Leaving::Quit = close_leaving(shell.turn_open()) {\n        return Ok(Some(LoopExit::Closed));\n    }",
+    "new": "    if let Leaving::Quit = close_leaving(false) {\n        return Ok(Some(LoopExit::Closed));\n    }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--bin",
+      "intent-tui",
+      "an_esc_close_over_a_running_turn_leaves_the_record_paired"
+    ],
+    "group": "w03b"
+  },
+  {
+    "name": "ctrl-w05-schema-reorder",
+    "why": "the tools bytes are dropped from the snapshot hash, so a schema reorder no longer changes the CacheHash",
+    "path": "telos-agent/src/prompt/stable.rs",
+    "old": "        let tools_bytes = canonical_tools_bytes(tools);",
+    "new": "        let tools_bytes: Vec<u8> = Vec::new();",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w05_controls",
+      "ctrl_w05_schema_reorder"
+    ],
+    "group": "w05"
+  },
+  {
+    "name": "ctrl-w05-breaker",
+    "why": "the no-progress trip is removed, so the failing fixture runs on instead of stopping on the first rung",
+    "path": "telos-agent/src/prompt/compaction.rs",
+    "old": "        if saved < self.policy.min_saved {\n            self.trip = Some(BreakerTrip::NoProgress);\n        } else if self.attempts >= self.policy.max_attempts {\n            self.trip = Some(BreakerTrip::AttemptBudget);\n        }",
+    "new": "        if self.attempts >= self.policy.max_attempts {\n            self.trip = Some(BreakerTrip::AttemptBudget);\n        }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w05_controls",
+      "ctrl_w05_breaker"
+    ],
+    "group": "w05"
+  },
+  {
+    "name": "ctrl-w05-snapshot-rebuild",
+    "why": "a volatile nonce is folded into the snapshot, so two identical rebuilds differ",
+    "path": "telos-agent/src/prompt/stable.rs",
+    "old": "        let tools_bytes = canonical_tools_bytes(tools);",
+    "new": "        let tools_bytes = {\n            static NONCE: std::sync::atomic::AtomicU64 =\n                std::sync::atomic::AtomicU64::new(0);\n            let mut bytes = canonical_tools_bytes(tools);\n            let n = NONCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);\n            bytes.extend_from_slice(&n.to_be_bytes());\n            bytes\n        };",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w05_controls",
+      "ctrl_w05_snapshot_rebuild"
+    ],
+    "group": "w05"
+  },
+  {
+    "name": "ctrl-w05-curation-skip",
+    "why": "the skip append is removed, so no memory_curation_skipped event is recorded",
+    "path": "telos-agent/src/prompt/curation.rs",
+    "old": "        host.append(EventKind::MemoryCurationSkipped(MemoryCurationSkipped {\n            turn: ctx.turn,\n            boundary_id: ctx.boundary_id.to_string(),\n            reason: skip.reason,\n            declared_ops: skip.declared.map(|c| u64::from(c.ops)),\n            declared_tokens: skip.declared.map(|c| c.tokens),\n            budget_ops: Some(u64::from(skip.budget.max_ops)),\n            budget_tokens: Some(skip.budget.max_tokens),\n        }))?;",
+    "new": "        // Seeded removal: the skip event is never appended.\n        let _ = skip;",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w05_controls",
+      "ctrl_w05_curation_skip"
+    ],
+    "group": "w05"
+  },
+  {
+    "name": "ctrl-w05-alias-filter",
+    "why": "the registry-only alias filter is dropped, so an alias enters the wire tool array and changes the tools block id",
+    "path": "telos-agent/src/prompt/stable.rs",
+    "old": "        if canonical_name(&spec.name) != spec.name {\n            continue;\n        }",
+    "new": "        if canonical_name(&spec.name) != spec.name {\n            // Seeded removal: registry-only aliases are not filtered.\n        }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--lib",
+      "registry_only_alias_is_not_in_the_wire_array"
+    ],
+    "group": "w05"
+  },
+  {
+    "name": "ctrl-w06-c-g1-family-delta",
+    "why": "delta_family factor a(m_t) dropped to 1.0 for multi-candidate rounds",
+    "path": "telos-core/src/eval/mod.rs",
+    "old": "    let a = if m <= 1 {\n        1.0\n    } else {\n        (2.0 * (m as f64).ln()).sqrt()\n    };",
+    "new": "    let a = 1.0;",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "ctrl_w06_c_g1_family_delta"
+    ],
+    "group": "w06"
+  },
+  {
+    "name": "ctrl-w06-c-g2-unexercised-edit",
+    "why": "unexercised component edit (fired == 0) admitted to selection",
+    "path": "telos-core/src/eval/mod.rs",
+    "old": "        let count = round_fired.get(comp).copied().unwrap_or(0);\n        if count == 0 {\n            unex.push(comp.clone());\n        }",
+    "new": "        let count = round_fired.get(comp).copied().unwrap_or(0);\n        if false {\n            unex.push(comp.clone());\n        }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "ctrl_w06_c_g2_unexercised_edit"
+    ],
+    "group": "w06"
+  },
+  {
+    "name": "ctrl-w06-c-g3-ceiling-pass",
+    "why": "ceiling-cancelled run with passing patch scored as zero correctness",
+    "path": "telos-core/src/eval/mod.rs",
+    "old": "pub fn score_trial_correctness(t: &Trial) -> Option<bool> {\n    t.graded\n}",
+    "new": "pub fn score_trial_correctness(t: &Trial) -> Option<bool> {\n    if t.terminal == Terminal::Ceiling {\n        Some(false)\n    } else {\n        t.graded\n    }\n}",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "ctrl_w06_c_g3_ceiling_pass"
+    ],
+    "group": "w06"
+  },
+  {
+    "name": "ctrl-w06-c-g3b-truncated-round-no-ratchet",
+    "why": "eval_budget_exceeded round admitted to update the ratchet",
+    "path": "telos-core/src/eval/mod.rs",
+    "old": "pub fn admit_round_ratchet(eval_budget_exceeded: bool, has_winner: bool) -> bool {\n    if eval_budget_exceeded {\n        return false;\n    }\n    has_winner\n}",
+    "new": "pub fn admit_round_ratchet(eval_budget_exceeded: bool, has_winner: bool) -> bool {\n    if false {\n        return false;\n    }\n    has_winner\n}",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "ctrl_w06_c_g3b_truncated_round_no_ratchet"
+    ],
+    "group": "w06"
+  },
+  {
+    "name": "ctrl-w06-c-g4-served-model-drift",
+    "why": "served-model drift permitted without pre-flight gate refusal",
+    "path": "telos-core/src/eval/mod.rs",
+    "old": "pub fn verify_served_model(pinned: &str, served: &str) -> bool {\n    let p = pinned.trim();\n    let s = served.trim();\n    if p.is_empty() || s.is_empty() {\n        return false;\n    }\n    p == s\n}",
+    "new": "pub fn verify_served_model(_pinned: &str, _served: &str) -> bool {\n    true\n}",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "ctrl_w06_c_g4_served_model_drift"
+    ],
+    "group": "w06"
+  },
+  {
+    "name": "ctrl-w06-c-g5-cache-inclusive",
+    "why": "cache-inclusive input tokens double-counted against cache read/write tokens",
+    "path": "telos-core/src/eval/mod.rs",
+    "old": "        Inclusion::CacheInclusive => {\n            if raw_in < cache_total {\n                return Err(TokenCompositionError::InclusiveUnderflow {\n                    raw_in,\n                    cache_tokens: cache_total,\n                });\n            }\n            Ok(raw_in)\n        }",
+    "new": "        Inclusion::CacheInclusive => {\n            raw_in\n                .checked_add(cache_total)\n                .ok_or(TokenCompositionError::Overflow)\n        }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "ctrl_w06_c_g5_cache_inclusive"
+    ],
+    "group": "w06"
+  },
+  {
+    "name": "ctrl-w06-c-g6-post-hoc-partition",
+    "why": "post-hoc stratum partition admitted to feed candidate selection",
+    "path": "telos-core/src/eval/mod.rs",
+    "old": "pub fn admit_partition(declared_before_round: bool, feeds_selection: bool) -> bool {\n    if !declared_before_round && feeds_selection {\n        return false;\n    }\n    true\n}",
+    "new": "pub fn admit_partition(_declared_before_round: bool, _feeds_selection: bool) -> bool {\n    true\n}",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "ctrl_w06_c_g6_post_hoc_partition"
+    ],
+    "group": "w06"
+  },
+  {
+    "name": "ctrl-w06-c-g7-task-clustered",
+    "why": "naive pooled run-pairs accepted for primary significance statement",
+    "path": "telos-core/src/eval/mod.rs",
+    "old": "pub fn evaluate_primary_significance(\n    samples: &[TaskPairSample],\n    use_task_clustering: bool,\n) -> Result<f64, &'static str> {\n    if !use_task_clustering {\n        return Err(\"naive pooled run-pairs MUST NOT serve as primary significance statement\");\n    }\n    task_clustered_mean_diff(samples).ok_or(\"no samples\")\n}",
+    "new": "pub fn evaluate_primary_significance(\n    samples: &[TaskPairSample],\n    use_task_clustering: bool,\n) -> Result<f64, &'static str> {\n    if !use_task_clustering {\n        return naive_pooled_mean_diff(samples).ok_or(\"no samples\");\n    }\n    task_clustered_mean_diff(samples).ok_or(\"no samples\")\n}",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "ctrl_w06_c_g7_task_clustered"
+    ],
+    "group": "w06"
+  },
+  {
+    "name": "ctrl-w06-c-g8-claim-level",
+    "why": "aggregate solve rate report emitted without completion endpoints and cost labelling",
+    "path": "telos-core/src/eval/mod.rs",
+    "old": "pub fn claim_requires_endpoints(has_completion: bool, cost_label: Option<&str>) -> bool {\n    if !has_completion {\n        return false;\n    }\n    match cost_label {\n        Some(label) => label.trim() == OBSERVED_USAGE_LABEL,\n        None => false,\n    }\n}",
+    "new": "pub fn claim_requires_endpoints(_has_completion: bool, _cost_label: Option<&str>) -> bool {\n    true\n}",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "ctrl_w06_c_g8_claim_level"
+    ],
+    "group": "w06"
+  },
+  {
+    "name": "ctrl-w09-second-loop",
+    "why": "a second thread/loop is seeded in the runtime, so it is a second runtime",
+    "path": "telos-runtime/src/daemon.rs",
+    "old": "    fn recover(&mut self) -> anyhow::Result<()> {\n",
+    "new": "    fn recover(&mut self) -> anyhow::Result<()> {\n        let _second = std::thread::spawn(|| {});\n",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-runtime",
+      "--test",
+      "w09_daemon",
+      "runtime_has_no_second_loop_or_thread"
+    ],
+    "group": "w09"
+  },
+  {
+    "name": "ctrl-w09-lost-job",
+    "why": "restart recovery no longer re-queues a Running job, so it is lost",
+    "path": "telos-runtime/src/daemon.rs",
+    "old": "        let events = self.host.events().to_vec();\n        for id in agent_jobs::recover_running(&events) {\n            self.append_job(JobEvent::requeue(&id, \"restart\", Some(&self.session)))?;\n            self.requeued.push(id);\n        }\n",
+    "new": "        let _events = self.host.events();\n",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-runtime",
+      "--test",
+      "w09_daemon",
+      "restart_requeues_running_job_exactly_once"
+    ],
+    "group": "w09"
+  },
+  {
+    "name": "ctrl-w09-double-requeue",
+    "why": "a redelivered recovery re-queues a job already durably requeued",
+    "path": "telos-agent/src/jobs.rs",
+    "old": "        .filter(|j| j.state == JobState::Running)",
+    "new": "        .filter(|j| matches!(j.state, JobState::Running | JobState::Pending))",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-runtime",
+      "--test",
+      "w09_daemon",
+      "restart_requeues_running_job_exactly_once"
+    ],
+    "group": "w09"
+  },
+  {
+    "name": "ctrl-w09-priority-inversion",
+    "why": "the fixed priority order is inverted (one-shot drops below cron)",
+    "path": "telos-runtime/src/scheduler.rs",
+    "old": "        JobClass::OneShot => Priority::Task,\n        JobClass::Cron | JobClass::Heartbeat => Priority::EvalTrial,",
+    "new": "        JobClass::OneShot => Priority::EvalTrial,\n        JobClass::Cron | JobClass::Heartbeat => Priority::Task,",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-runtime",
+      "--lib",
+      "scheduler::tests::priority_order_is_fixed"
+    ],
+    "group": "w09"
+  },
+  {
+    "name": "ctrl-w09-untyped-overflow",
+    "why": "a full queue returns an empty success instead of a typed QueueFull",
+    "path": "telos-runtime/src/scheduler.rs",
+    "old": "    if due > caps.max_due {\n        return Err(ScheduleError::QueueFull {\n            due,\n            max_due: caps.max_due,\n        });\n    }",
+    "new": "    if due > caps.max_due {\n        return Ok(SchedulePlan::default());\n    }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-runtime",
+      "--lib",
+      "scheduler::tests::overflow_is_typed_queue_full"
+    ],
+    "group": "w09"
+  },
+  {
+    "name": "ctrl-w09-busy-poll",
+    "why": "the wake slice becomes 0, so the wait spins on the CPU",
+    "path": "telos-runtime/src/wake.rs",
+    "old": "pub const WAKE_POLL_INTERVAL_MS: u64 = 50;",
+    "new": "pub const WAKE_POLL_INTERVAL_MS: u64 = 0;",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-runtime",
+      "--lib",
+      "wake::tests::wake_sleep_is_bounded_and_not_a_busy_poll"
+    ],
+    "group": "w09"
+  },
+  {
+    "name": "ctrl-w10-recall",
+    "why": "the memory_use event is dropped, so a cross-session recall is not recorded",
+    "path": "telos-agent/src/tools/memory.rs",
+    "old": "    let event = EventKind::MemoryUse(Box::new(MemoryUseEvent {\n        session: req.session.clone(),\n        query: req.query.clone(),\n        memory_ids,\n        tokens,\n        block_id,\n        price: None,\n    }));\n    (ok(out), Some(event))",
+    "new": "    let _ = (memory_ids, tokens, block_id);\n    (ok(out), None)",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w10_controls",
+      "ctrl_w10_recall"
+    ],
+    "group": "w10"
+  },
+  {
+    "name": "ctrl-w10-curation-step",
+    "why": "the curation call is removed from compaction, so the stale ratio stays above the pre-registered bound",
+    "path": "telos-agent/src/model_loop/compaction.rs",
+    "old": "        let outcome = run_curation_and_record(\n            host,\n            Some(pass as &mut dyn crate::prompt::CurationPass),\n            &budget,\n            &ctx,\n        )?;",
+    "new": "        // Seeded removal: curation does not run at compaction.\n        let outcome = crate::prompt::CurationOutcome::Skipped(crate::prompt::CurationSkip {\n            reason: crate::prompt::CurationSkipReason::Absent,\n            declared: None,\n            budget,\n        });",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w10_controls",
+      "ctrl_w10_curation_step"
+    ],
+    "group": "w10"
+  },
+  {
+    "name": "ctrl-w10-curation-receipts",
+    "why": "the memory_curated rows are dropped, so a curation op is silent in the Log",
+    "path": "telos-agent/src/model_loop/compaction.rs",
+    "old": "            for receipt in &pass.receipts {\n                host.append(EventKind::MemoryCurated(Box::new(MemoryCuratedEvent {\n                    session: session.to_string(),\n                    turn,\n                    boundary_id: boundary.boundary_id.clone(),\n                    op: receipt.op.clone(),\n                    from: receipt.from.clone(),\n                    to: receipt.to.clone(),\n                    reason: receipt.reason.clone(),\n                    evidence: receipt.evidence.clone(),\n                    receipt_id: receipt.receipt_id.clone(),\n                })))?;\n            }",
+    "new": "            let _ = &pass.receipts;",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w10_controls",
+      "ctrl_w10_curation_receipts"
+    ],
+    "group": "w10"
+  },
+  {
+    "name": "ctrl-w10-over-budget",
+    "why": "the budget admission check is removed, so an over-budget pass runs with no memory_curation_skipped",
+    "path": "telos-agent/src/prompt/curation.rs",
+    "old": "    if !budget.admits(declared) {\n        return Ok(CurationOutcome::Skipped(CurationSkip {\n            reason: CurationSkipReason::OverBudget,\n            declared: Some(declared),\n            budget: *budget,\n        }));\n    }",
+    "new": "    // Seeded removal: the over-budget pass is admitted.",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w10_controls",
+      "ctrl_w10_over_budget"
+    ],
+    "group": "w10"
+  },
+  {
+    "name": "ctrl-w10-hard-delete",
+    "why": "delete/purge become accepted memory ops (a hard delete instead of a tombstone)",
+    "path": "telos-agent/src/tools/memory.rs",
+    "old": "            \"retract\" => Ok(Self::Retract),",
+    "new": "            \"retract\" | \"delete\" | \"purge\" => Ok(Self::Retract),",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w10_controls",
+      "ctrl_w10_no_hard_delete"
+    ],
+    "group": "w10"
+  },
+  {
+    "name": "ctrl-w10-promotion-gate",
+    "why": "the operator check is removed, so an agent promotes a record to human",
+    "path": "telos-core/src/memory/store.rs",
+    "old": "        if !operator {\n            return Err(MemoryStoreError::Refused(\n                \"promotion is operator-only; an agent MUST NOT promote itself\".into(),\n            ));\n        }",
+    "new": "        let _ = operator;",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w10_controls",
+      "ctrl_w10_provenance_gate"
+    ],
+    "group": "w10"
+  },
+  {
+    "name": "ctrl-w10-writer-provenance",
+    "why": "the forbidden-provenance guard is removed, so a writer supplies its own class",
+    "path": "telos-agent/src/tools/memory.rs",
+    "old": "        for field in FORBIDDEN {\n            if args.get(field).is_some() {\n                return Err(format!(\n                    \"invalid arguments for memory: {field:?} is derived from the write path \\\n                     and MUST NOT be supplied\"\n                ));\n            }\n        }",
+    "new": "        // Seeded removal: writer-supplied provenance is not refused.",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w10_controls",
+      "ctrl_w10_writer_provenance"
+    ],
+    "group": "w10"
+  },
+  {
+    "name": "ctrl-w15-clamp-band",
+    "why": "clamp stops saturating a below-band raw value (band property lost)",
+    "path": "telos-core/src/cores/schedule.rs",
+    "old": "    if raw < b_min {\n        b_min\n    } else if raw > b_max {",
+    "new": "    if raw < b_min {\n        raw\n    } else if raw > b_max {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "the_clamped_budget_stays_in_the_band_and_is_monotone"
+    ],
+    "group": "w15"
+  },
+  {
+    "name": "ctrl-w15-clamp-mono",
+    "why": "clamp swaps its endpoints, losing monotonicity",
+    "path": "telos-core/src/cores/schedule.rs",
+    "old": "    if raw < b_min {\n        b_min\n    } else if raw > b_max {\n        b_max\n    } else {",
+    "new": "    if raw < b_min {\n        b_max\n    } else if raw > b_max {\n        b_min\n    } else {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "the_clamped_budget_stays_in_the_band_and_is_monotone"
+    ],
+    "group": "w15"
+  },
+  {
+    "name": "ctrl-w15-window-inclusion",
+    "why": "the prune window becomes right-open (age == n_prune falls out)",
+    "path": "telos-core/src/cores/history.rs",
+    "old": "pub fn in_window(age: i64, n_prune: i64) -> bool {\n    age <= n_prune\n}",
+    "new": "pub fn in_window(age: i64, n_prune: i64) -> bool {\n    age < n_prune\n}",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "window_inclusion_is_monotone_in_the_window"
+    ],
+    "group": "w15"
+  },
+  {
+    "name": "ctrl-w15-stall-quantization",
+    "why": "NaN quantizes to a nonzero nanounit (encoding boundary rule lost)",
+    "path": "telos-core/src/history.rs",
+    "old": "    if v.is_nan() {\n        return 0;\n    }",
+    "new": "    if v.is_nan() {\n        return 1;\n    }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "quantization_is_monotone_and_round_trips_within_scale"
+    ],
+    "group": "w15"
+  },
+  {
+    "name": "ctrl-w15-stall-core",
+    "why": "the frozen stall predicate becomes strict (<) instead of <= (core pairing)",
+    "path": "telos-core/src/cores/history.rs",
+    "old": "pub fn stall_at(prev: i64, cur: i64, delta: i64) -> bool {\n    cur - prev <= delta\n}",
+    "new": "pub fn stall_at(prev: i64, cur: i64, delta: i64) -> bool {\n    cur - prev < delta\n}",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "stall_matches_the_float_reference_on_the_corpus"
+    ],
+    "group": "w15"
+  },
+  {
+    "name": "ctrl-w15-novelty-dedup",
+    "why": "the first-occurrence dedup is deleted, so a repeat double-counts",
+    "path": "telos-core/src/cores/components.rs",
+    "old": "            let mut first: bool = true;\n            let mut j: usize = 0;\n            while j < i {\n                if ids[j] == ids[i] {\n                    first = false;\n                }\n                j += 1;\n            }\n            if first {",
+    "new": "            let first: bool = true;\n            if first {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "novelty_dedups_a_repeated_component_and_stays_bounded"
+    ],
+    "group": "w15"
+  },
+  {
+    "name": "ctrl-w15-path-predicate",
+    "why": "a `..` above the root stops being an escape",
+    "path": "telos-core/src/cores/path.rs",
+    "old": "        } else if k == PARENT {\n            if depth > 0 {\n                depth -= 1;\n            } else {\n                ok = false;\n            }\n        } else if k == NORMAL {",
+    "new": "        } else if k == PARENT {\n            if depth > 0 {\n                depth -= 1;\n            }\n        } else if k == NORMAL {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--lib",
+      "the_fragment_predicate_agrees_with_the_jail_on_relative_spellings"
+    ],
+    "group": "w15"
+  },
+  {
+    "name": "ctrl-w15-stays-inside-core",
+    "why": "the frozen path core admits a `..` above the root (out-of-band value passes), so the containment statement is false and cannot be proved",
+    "path": "proof/IntentProofs/Extract.lean",
+    "old": "               ok (depth2, ok1)\n          else ok (depth, false)",
+    "new": "               ok (depth2, ok1)\n          else ok (depth, ok1)",
+    "accept": [
+      "bash",
+      "-c",
+      "source \"$HOME/.local/share/intent-toolchain/env.sh\" && lake build"
+    ],
+    "cwd": "proof",
+    "group": "w15"
+  },
+  {
+    "name": "ctrl-w15-novelty-core",
+    "why": "the frozen novelty core overcounts (`total += 2`): the exact count and the \u03bd \u2264 n bound are false and cannot be proved",
+    "path": "proof/IntentProofs/Extract.lean",
+    "old": "        let total1 \u2190 if first\n                       then total + 1#i64\n                       else ok total",
+    "new": "        let total1 \u2190 if first\n                       then total + 2#i64\n                       else ok total",
+    "accept": [
+      "bash",
+      "-c",
+      "source \"$HOME/.local/share/intent-toolchain/env.sh\" && lake build"
+    ],
+    "cwd": "proof",
+    "group": "w15"
+  },
+  {
+    "name": "ctrl-w15-family-factor-core",
+    "why": "the frozen family factor table drops below the unit bound at m=0 (band and unit properties lost), so the band and unit theorems are false and cannot be proved",
+    "path": "proof/IntentProofs/Extract.lean",
+    "old": "    | 0#uscalar => ok 1000#u32",
+    "new": "    | 0#uscalar => ok 999#u32",
+    "accept": [
+      "bash",
+      "-c",
+      "source \"$HOME/.local/share/intent-toolchain/env.sh\" && lake build"
+    ],
+    "cwd": "proof",
+    "group": "w15"
+  },
+  {
+    "name": "ctrl-w15-stale-ratio-core",
+    "why": "the frozen stale ratio returns nonzero when live is 0 (zero property lost), so the zero-live theorem is false and cannot be proved",
+    "path": "proof/IntentProofs/Extract.lean",
+    "old": "  if live = 0#u64\n  then ok 0#u32",
+    "new": "  if live = 0#u64\n  then ok 1#u32",
+    "accept": [
+      "bash",
+      "-c",
+      "source \"$HOME/.local/share/intent-toolchain/env.sh\" && lake build"
+    ],
+    "cwd": "proof",
+    "group": "w15"
+  },
+  {
+    "name": "ctrl-w15-register-missing-row",
+    "why": "a marked function loses its register row",
+    "path": "proof/register.toml",
+    "old": "[[core]]\nfunction = \"in_window\"",
+    "new": "[[core]]\nfunction = \"in_window_not_registered\"",
+    "accept": [
+      "bash",
+      "-c",
+      "([ -x \"$CARGO_TARGET_DIR/debug/telos-runtime\" ] || cargo build --offline -q -p intent-cli --bin telos-runtime) && \"$CARGO_TARGET_DIR/debug/telos-runtime\" proof --root ."
+    ],
+    "expect_output": "FAIL proof_register",
+    "group": "w15"
+  },
+  {
+    "name": "ctrl-w15-register-missing-hash",
+    "why": "a row loses its frozen artifact hash",
+    "path": "proof/register.toml",
+    "old": "function = \"clamp_budget\"\nmodule = \"telos-core::cores::schedule\"\nfile = \"telos-core/src/cores/schedule.rs\"\nalgebra = \"b_t = clamp(table[t], b_min, b_max); b_min <= b_t <= b_max\"\nencoding = \"i64; the cosine generator is the boundary\"\nstatus = \"Aeneas (W15)\"\nproofs = [\"clamp_budget_band\", \"clamp_budget_endpoints\", \"clamp_budget_mono\"]\ncontrols = [\"ctrl-w15-clamp-band\", \"ctrl-w15-clamp-mono\"]\nproof_repo_commit = \"788c28b7e2305d1d894d98a4760b9032a26da959\"\nartifact_sha256 = \"7f09bc3952508d3549635bb18c25f6951a99e9644c36c26a4275b3a02d046935\"",
+    "new": "function = \"clamp_budget\"\nmodule = \"telos-core::cores::schedule\"\nfile = \"telos-core/src/cores/schedule.rs\"\nalgebra = \"b_t = clamp(table[t], b_min, b_max); b_min <= b_t <= b_max\"\nencoding = \"i64; the cosine generator is the boundary\"\nstatus = \"Aeneas (W15)\"\nproofs = [\"clamp_budget_band\", \"clamp_budget_endpoints\", \"clamp_budget_mono\"]\ncontrols = [\"ctrl-w15-clamp-band\", \"ctrl-w15-clamp-mono\"]\nproof_repo_commit = \"788c28b7e2305d1d894d98a4760b9032a26da959\"\nartifact_sha256 = \"not-a-hash\"",
+    "accept": [
+      "bash",
+      "-c",
+      "([ -x \"$CARGO_TARGET_DIR/debug/telos-runtime\" ] || cargo build --offline -q -p intent-cli --bin telos-runtime) && \"$CARGO_TARGET_DIR/debug/telos-runtime\" proof --root ."
+    ],
+    "expect_output": "FAIL proof_register",
+    "group": "w15"
+  },
+  {
+    "name": "ctrl-w15-register-unmarked",
+    "why": "a function gains #[pure_core] without a register row",
+    "path": "telos-core/src/schedule.rs",
+    "old": "pub fn edit_budget(t: usize, big_t: usize, b_min: usize, b_max: usize) -> usize {",
+    "new": "#[pure_core]\npub fn edit_budget(t: usize, big_t: usize, b_min: usize, b_max: usize) -> usize {",
+    "accept": [
+      "bash",
+      "-c",
+      "([ -x \"$CARGO_TARGET_DIR/debug/telos-runtime\" ] || cargo build --offline -q -p intent-cli --bin telos-runtime) && \"$CARGO_TARGET_DIR/debug/telos-runtime\" proof --root ."
+    ],
+    "expect_output": "FAIL proof_register",
+    "group": "w15"
+  },
+  {
+    "name": "ctrl-w16-d2-unbounded-refusal",
+    "why": "removing the pessimistic bound admits an unbounded-cost candidate via novelty",
+    "path": "telos-core/src/selection.rs",
+    "old": "    let Some(intv) = delta_c else {\n        return (\n            false,\n            format!(\n                \"gain {delta_s:+.4} within delta {delta:.4} but cost is unmeasured and unbounded; \\\n                 unknown cost requires pessimistic bound [\u0394C_lo, \u0394C_hi]\"\n            ),\n            cost_unknown,\n        );\n    };",
+    "new": "    let intv = delta_c.unwrap_or(Interval::exact(0.0));",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "selection::tests::ctrl_w16_d2_unbounded_cost_candidate_refused"
+    ],
+    "group": "w16-d2"
+  },
+  {
+    "name": "ctrl-w16-d2-ring3-refusal",
+    "why": "an unmeasured-cost candidate is admitted to Ring 3 (code edits forbidden from unknown cost)",
+    "path": "telos-core/src/selection.rs",
+    "old": "    if cost_unknown && !ring.allows_unmeasured() {\n        return (\n            false,\n            format!(\"unmeasured-cost candidate restricted to Rings 1-2; refused in {ring:?}\"),\n            true,\n        );\n    }",
+    "new": "    if false && !ring.allows_unmeasured() {\n        return (\n            false,\n            format!(\"unmeasured-cost candidate restricted to Rings 1-2; refused in {ring:?}\"),\n            true,\n        );\n    }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "selection::tests::ctrl_w16_d2_unknown_cost_in_ring3_refused"
+    ],
+    "group": "w16-d2"
+  },
+  {
+    "name": "ctrl-w16-d2-zero-cost-perfect-saving",
+    "why": "a measured zero cost is rejected instead of accepted as a perfect saving",
+    "path": "telos-core/src/selection.rs",
+    "old": "        (Some(a), Some(b)) if b > 0.0 && a >= 0.0 => Some((a - b) / b),",
+    "new": "        (Some(a), Some(b)) if b > 0.0 && a > 0.0 => Some((a - b) / b),",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "selection::tests::ctrl_w16_d2_zero_cost_perfect_saving_accepted"
+    ],
+    "group": "w16-d2"
+  },
+  {
+    "name": "ctrl-w16-d2-unknown-not-zero",
+    "why": "an unmeasured cost is treated as measured zero (unknown = 0 optimistic bug)",
+    "path": "telos-core/src/selection.rs",
+    "old": "    let cost_unknown = match delta_c {\n        Some(intv) => intv.cost_unknown,\n        None => true,\n    };",
+    "new": "    let cost_unknown = false;",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "selection::tests::ctrl_w16_d2_unknown_not_zero"
+    ],
+    "group": "w16-d2"
+  },
+  {
+    "name": "ctrl-w16-d2-spurious-zero-tokens",
+    "why": "a provider-reported zero cost with positive tokens is accepted as zero cost",
+    "path": "telos-core/src/selection.rs",
+    "old": "        (Some(c), Some(t)) if c == 0.0 && t > 0 => None,",
+    "new": "        (Some(c), Some(t)) if false && c == 0.0 && t > 0 => None,",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "selection::tests::ctrl_w16_d2_spurious_zero_cost_rejected_by_tokens"
+    ],
+    "group": "w16-d2"
+  },
+  {
+    "name": "ctrl-w20-ct1-cost-fixture",
+    "why": "C-T1: perturb the rate table the hand-computed fixture pins",
+    "edits": [
+      [
+        "telos-core/src/stats/rates.rs",
+        "            input: 140_000,",
+        "            input: 141_000,"
+      ]
+    ],
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "hand_computed_cost_fixture"
+    ],
+    "group": "w20"
+  },
+  {
+    "name": "ctrl-w20-ct2-composition-sum",
+    "why": "C-T2: drop a block from the composition sum",
+    "edits": [
+      [
+        "telos-core/src/stats/prefix.rs",
+        "        self.blocks.iter().filter_map(|b| b.tokens).sum()",
+        "        self.blocks.iter().take(1).filter_map(|b| b.tokens).sum()"
+      ]
+    ],
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "composition_sum_equals_request_total_and_missing_is_estimated"
+    ],
+    "group": "w20"
+  },
+  {
+    "name": "ctrl-w20-ct3-provenance-estimated",
+    "why": "C-T3: label a missing provider number provider_reported",
+    "edits": [
+      [
+        "telos-core/src/stats/prefix.rs",
+        "        if reported {\n            Provenance::ProviderReported\n        } else {\n            Provenance::Estimated\n        }",
+        "        if reported {\n            Provenance::ProviderReported\n        } else {\n            Provenance::ProviderReported\n        }"
+      ]
+    ],
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "absent_provider_number_is_estimated_not_zero"
+    ],
+    "group": "w20"
+  },
+  {
+    "name": "ctrl-w20-m1-switch-no-break",
+    "why": "M1: classify a model switch with a literal model constant so the switch derives no break",
+    "edits": [
+      [
+        "telos-core/src/stats/sqlite.rs",
+        "            let mut cause =\n                classify_change(&prev_shape, &cur_shape, &prev_model, &cur_model, first_diff);",
+        "            let mut cause =\n                classify_change(&prev_shape, &cur_shape, \"same\", \"same\", first_diff);"
+      ]
+    ],
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "stats::sqlite::tests::model_switch_is_derived_once_and_each_response_keeps_its_model"
+    ],
+    "group": "w20"
+  },
+  {
+    "name": "ctrl-w20-m2-tail-append-priced",
+    "why": "M2: hash the whole block-id list so a pure tail append prices as an avoidable rewrite",
+    "edits": [
+      [
+        "telos-core/src/stats/sqlite.rs",
+        "    let frozen: Vec<String> = comp\n        .blocks\n        .iter()\n        .filter(|b| is_frozen_prefix_kind(b.kind))\n        .map(|b: &Block| b.block_id.clone())\n        .collect();\n    let last_prefix = prefix_hashes(&frozen).pop().unwrap_or_default();",
+        "    let last_prefix = prefix_hashes(&comp.block_ids()).pop().unwrap_or_default();"
+      ]
+    ],
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "stats::sqlite::tests::tail_append_is_content_appended_not_a_break"
+    ],
+    "group": "w20"
+  },
+  {
+    "name": "ctrl-w20-m3a-recomputed-labelled-reporter",
+    "why": "M3a: keep the event's declared source on a cost this rebuild computed",
+    "edits": [
+      [
+        "telos-core/src/stats/sqlite.rs",
+        "            (computed, Provenance::Estimated, false)",
+        "            (computed, row.source, false)"
+      ]
+    ],
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "stats::sqlite::tests::recomputed_cost_is_estimated_not_provider_reported"
+    ],
+    "group": "w20"
+  },
+  {
+    "name": "ctrl-w20-m3b-estimated-laundered",
+    "why": "M3b: re-derive a block's source from tokens.is_some() instead of carrying the declared `estimated`",
+    "edits": [
+      [
+        "telos-core/src/stats/sqlite.rs",
+        "                    row.tokens_source().as_str(),\n",
+        "                    if row.tokens.is_some() {\n                        \"provider_reported\"\n                    } else {\n                        \"estimated\"\n                    },\n"
+      ]
+    ],
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "stats::sqlite::tests::declared_estimated_block_source_is_preserved"
+    ],
+    "group": "w20"
+  },
+  {
+    "name": "ctrl-w20-m4-unknown-tokens-zero",
+    "why": "M4: treat an unknown suffix token as 0 so the break prices as a counterfactual zero",
+    "edits": [
+      [
+        "telos-core/src/stats/sqlite.rs",
+        "                if suffix.iter().any(Option::is_none) {\n                    None\n                } else {\n                    Some(suffix.iter().map(|t| t.unwrap_or(0)).sum())\n                }",
+        "                Some(suffix.iter().map(|t| t.unwrap_or(0)).sum())"
+      ]
+    ],
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "stats::sqlite::tests::unknown_suffix_tokens_refuse_pricing_not_zero"
+    ],
+    "group": "w20"
+  },
+  {
+    "name": "ctrl-w20-m8-schema-cost-ignored",
+    "why": "M8: ignore the schema cost.usd while the non-schema field (or the recomputation) wins unverified",
+    "edits": [
+      [
+        "telos-core/src/stats/sqlite.rs",
+        "        let (cost, source, disagrees) = if let Some(reported) = row.schema_cost_micro_usd {",
+        "        let (cost, source, disagrees) = if let Some(reported) = row.schema_cost_micro_usd.filter(|_| false) {"
+      ]
+    ],
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "stats::sqlite::tests::schema_cost_usd_is_read_and_validated_against_the_recomputation"
+    ],
+    "group": "w20"
+  },
+  {
+    "name": "ctrl-w20-m5-kind-only-fallback",
+    "why": "M5: collapse every block without an emitted block_id to a kind-only identity so a real tools break vanishes",
+    "edits": [
+      [
+        "telos-core/src/stats/prefix.rs",
+        "            block_id: row.block_id.clone().unwrap_or_else(|| {\n                unknown_block_id(\n                    &row.session,\n                    row.turn,\n                    row.attempt,\n                    row.index.max(0) as u32,\n                    row.kind,\n                )\n            }),",
+        "            block_id: row\n                .block_id\n                .clone()\n                .unwrap_or_else(|| block_id_from_parts(row.kind, b\"\")),"
+      ]
+    ],
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "stats::sqlite::tests::an_omitted_block_id_does_not_hide_a_real_break"
+    ],
+    "group": "w20"
+  },
+  {
+    "name": "ctrl-w20-m7-verify-sum-skipped",
+    "why": "M7: skip the composition-sum check on the live rebuild path",
+    "edits": [
+      [
+        "telos-core/src/stats/sqlite.rs",
+        "        composition.verify_sum()?;\n",
+        ""
+      ]
+    ],
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "stats::sqlite::tests::rebuild_refuses_a_composition_sum_drift"
+    ],
+    "group": "w20"
+  },
+  {
+    "name": "ctrl-w20-ct4-rebuild-determinism",
+    "why": "C-T4: remove the seq normalisation and the rebuild reset so input order leaks into the aggregate; primary-key order is structural in the typed tables now, so it is no longer a seedable edit",
+    "edits": [
+      [
+        "telos-core/src/stats/sqlite.rs",
+        "    let mut sorted: Vec<RawEvent> = events.to_vec();\n    sorted.sort_by_key(|e| e.seq);",
+        "    let sorted: Vec<RawEvent> = events.to_vec();"
+      ],
+      [
+        "telos-core/src/stats/sqlite.rs",
+        "    store.reset()?;\n",
+        ""
+      ]
+    ],
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "rebuild_is_byte_identical_across_input_orders"
+    ],
+    "group": "w20"
+  },
+  {
+    "name": "ctrl-w20-status-spend",
+    "why": "G5-T1: report a refused session total as a zero charge, so the status line fabricates $0.000000 where the log reported no priced figure",
+    "edits": [
+      [
+        "crates/intent-tui/src/fold.rs",
+        "            Some(self.priced_micros)\n        } else {\n            None\n        }",
+        "            Some(self.priced_micros)\n        } else {\n            Some(0)\n        }"
+      ]
+    ],
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "the_economics_fold_refuses_what_the_log_did_not_report"
+    ],
+    "group": "w20"
+  },
+  {
+    "name": "ctrl-w20b-dt1-emission-omitted",
+    "why": "D-T1: omit the prompt_block emission so a real mock run yields no rows",
+    "edits": [
+      [
+        "telos-agent/src/model_loop.rs",
+        "                                    emitter.emit_blocks(\n                                        host,\n                                        &request,\n                                        &projection,\n                                        call,\n                                        cache_read,\n                                    )?;\n",
+        ""
+      ]
+    ],
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-cli",
+      "--test",
+      "w20b_e2e",
+      "cli_mock_run_emits_rows_and_stats_recomputes"
+    ],
+    "group": "w20b"
+  },
+  {
+    "name": "ctrl-w20b-dt2-composition-sum-mismatch",
+    "why": "D-T2: declare a request total one greater than the block sum",
+    "edits": [
+      [
+        "telos-agent/src/emission/projection.rs",
+        "        Some(blocks.iter().filter_map(|b| b.tokens).sum::<u64>())",
+        "        Some(blocks.iter().filter_map(|b| b.tokens).sum::<u64>() + 1)"
+      ]
+    ],
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w20b_emission",
+      "loop_emits_rows_the_read_side_recomputes"
+    ],
+    "group": "w20b"
+  },
+  {
+    "name": "ctrl-w20b-dt3-missing-provenance",
+    "why": "D-T3: label an estimated block count provider_reported",
+    "edits": [
+      [
+        "telos-agent/src/emission/mod.rs",
+        "                tokens: block.tokens,\n                source: Provenance::Estimated,\n",
+        "                tokens: block.tokens,\n                source: Provenance::ProviderReported,\n"
+      ]
+    ],
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w20b_emission",
+      "loop_emits_rows_the_read_side_recomputes"
+    ],
+    "group": "w20b"
+  },
+  {
+    "name": "ctrl-w20b-dt4-tokenizer-version-mismatch",
+    "why": "D-T4: tag a count with a non-pinned tokenizer version",
+    "edits": [
+      [
+        "telos-agent/src/emission/mod.rs",
+        "                tokenizer: block.tokenizer_tag(),",
+        "                tokenizer: Some(\"cl100k_base@0.11.0\".to_string()),"
+      ]
+    ],
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w20b_emission",
+      "loop_emits_rows_the_read_side_recomputes"
+    ],
+    "group": "w20b"
+  },
+  {
+    "name": "ctrl-w20b-dt5-marker-in-frozen-prefix",
+    "why": "D-T5: hash the whole block list so a tail marker enters the frozen prefix",
+    "edits": [
+      [
+        "telos-agent/src/emission/projection.rs",
+        "        frozen_prefix_hash: frozen_prefix_hash(&shape_blocks),",
+        "        frozen_prefix_hash: prefix_hash(&shape_blocks.iter().map(|b| b.id.clone()).collect::<Vec<_>>()),"
+      ]
+    ],
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--lib",
+      "emission::projection::tests::frozen_prefix_hash_is_tail_invariant_but_history_is_a_block"
+    ],
+    "group": "w20b"
+  },
+  {
+    "name": "ctrl-w20b-f1-bytes-zeroed",
+    "why": "F1: drop a block's real serialized length to a placeholder zero",
+    "edits": [
+      [
+        "telos-agent/src/emission/mod.rs",
+        "                bytes: block.bytes,\n",
+        "                bytes: 0,\n"
+      ]
+    ],
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w20b_emission",
+      "loop_emits_rows_the_read_side_recomputes"
+    ],
+    "group": "w20b"
+  },
+  {
+    "name": "ctrl-w24-ct1-clock-discipline",
+    "why": "C-T1: take an in-run duration from wall time instead of mono_us",
+    "path": "telos-core/src/clock/mod.rs",
+    "old": "pub fn duration_us(start: ClockTriad, end: ClockTriad) -> Option<i64> {\n    let d = end.mono_us.checked_sub(start.mono_us)?;",
+    "new": "pub fn duration_us(start: ClockTriad, end: ClockTriad) -> Option<i64> {\n    let d = end.wall_unix_ms.checked_sub(start.wall_unix_ms)?;",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "wall_step_mid_tool_leaves_duration_unchanged"
+    ],
+    "group": "w24"
+  },
+  {
+    "name": "ctrl-w24-ct2-suspend-vs-active",
+    "why": "C-T2: raise the suspend threshold so a 4h wall gap reads as active",
+    "path": "telos-core/src/clock/gap.rs",
+    "old": "pub const SUSPEND_THRESHOLD_MS: i64 = 60_000;",
+    "new": "pub const SUSPEND_THRESHOLD_MS: i64 = i64::MAX;",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "suspend_wall_gap_is_not_active"
+    ],
+    "group": "w24"
+  },
+  {
+    "name": "ctrl-w24-ct3-unknown-not-zero",
+    "why": "C-T3: score a missing estimate instead of excluding it",
+    "path": "telos-core/src/calibration/mod.rs",
+    "old": "                (Some(p), Some(_)) if p <= 0 => c.unknown += 1,\n                (Some(_), Some(_)) => c.degenerate += 1,\n                _ => c.unknown += 1,",
+    "new": "                (Some(p), Some(_)) if p <= 0 => c.unknown += 1,\n                (Some(_), Some(_)) => c.degenerate += 1,\n                _ => c.scored += 1,",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "unknown_estimate_is_not_zero_error"
+    ],
+    "group": "w24"
+  },
+  {
+    "name": "ctrl-w24-ct4-marker-boundary",
+    "why": "C-T4: insert markers into the frozen prefix instead of the tail",
+    "path": "telos-core/src/timeview/mod.rs",
+    "old": "    let frozen_prefix = prefix_blocks.to_vec();",
+    "new": "    let mut frozen_prefix = prefix_blocks.to_vec();\n    for marker in markers {\n        frozen_prefix.push(render_marker(marker));\n    }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "marker_boundary_keeps_prefix_frozen"
+    ],
+    "group": "w24"
+  },
+  {
+    "name": "ctrl-w24-ct5-rebuild-determinism",
+    "why": "C-T5: rebuild the durations table through map iteration order",
+    "path": "telos-core/src/calibration/mod.rs",
+    "old": "    let mut map: BTreeMap<DurationKey, DurationAgg> = BTreeMap::new();",
+    "new": "    let mut map: std::collections::HashMap<DurationKey, DurationAgg> =\n        std::collections::HashMap::new();",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "rebuild_is_byte_identical_across_input_orders"
+    ],
+    "group": "w24"
+  },
+  {
+    "name": "ctrl-w24-task-close",
+    "why": "ROADMAP W24: drop the task close decision so no per-task wall report exists",
+    "path": "telos-core/src/clock/task.rs",
+    "old": "            if t.live_turns.is_empty() && t.pending_streams == 0 && t.last_terminal.is_some() {",
+    "new": "            if false {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "close_pairs_and_reports_wall"
+    ],
+    "group": "w24"
+  },
+  {
+    "name": "ctrl-w25-freeze",
+    "why": "the eval freeze is removed, so the real suite run can no longer pin its policy model and refuses to start",
+    "path": "telos-agent/src/seam.rs",
+    "old": "    if role == POLICY_ROLE {\n        if let Some(job) = crate::model_switch::active_eval_job() {",
+    "new": "    if false {\n        if let Some(job) = crate::model_switch::active_eval_job() {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-cli",
+      "--test",
+      "w25_suite_freeze",
+      "ctrl_w25_suite_run_refuses_a_policy_switch"
+    ],
+    "group": "w25"
+  },
+  {
+    "name": "ctrl-w25-break-pricing",
+    "why": "break pricing is removed, so a changed reference reports no price",
+    "path": "telos-agent/src/model_switch.rs",
+    "old": "        if old == new {\n            return None;\n        }\n        Some(BreakPrice {\n            cause: BreakCause::ModelSwitch,\n            suffix_tokens: self.suffix_tokens,\n            write_micro_usd: self.cost(self.write_micro_usd_per_1k),",
+    "new": "        if true {\n            return None;\n        }\n        Some(BreakPrice {\n            cause: BreakCause::ModelSwitch,\n            suffix_tokens: self.suffix_tokens,\n            write_micro_usd: self.cost(self.write_micro_usd_per_1k),",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w25_model_switch",
+      "ctrl_w25_break_pricing_is_attached_and_recomputable"
+    ],
+    "group": "w25"
+  },
+  {
+    "name": "ctrl-w25-unknown-role",
+    "why": "the role finite map is dropped, so an unknown role falls through",
+    "path": "telos-core/src/settings/roles.rs",
+    "old": "    if !ROLE_NAMES.contains(&role) {",
+    "new": "    if false {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w25_model_switch",
+      "ctrl_w25_unknown_role_is_typed_with_the_known_list"
+    ],
+    "group": "w25"
+  },
+  {
+    "name": "ctrl-w25-switch-reason",
+    "why": "the reason is dropped from the switch event payload",
+    "path": "telos-agent/src/model_switch.rs",
+    "old": "        reason: ctx.reason.to_string(),",
+    "new": "        reason: String::new(),",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w25_model_switch",
+      "ctrl_w25_switch_event_records_old_new_and_reason"
+    ],
+    "group": "w25"
+  },
+  {
+    "name": "ctrl-w25-per-role",
+    "why": "the record folds every switch regardless of role, so a critic switch moves the policy model",
+    "path": "telos-agent/src/model_switch.rs",
+    "old": "            EventKind::ModelSwitch(m) if m.role == role => current = Some(m.new.clone()),",
+    "new": "            EventKind::ModelSwitch(m) => current = Some(m.new.clone()),",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-cli",
+      "--test",
+      "w25_cli",
+      "switching_one_role_leaves_the_other_roles_model_unchanged"
+    ],
+    "group": "w25"
+  },
+  {
+    "name": "ctrl-w25-unknown-role-to",
+    "why": "the role registry is not consulted, so an unknown role is admitted on the `--to` path",
+    "path": "telos-agent/src/model_switch.rs",
+    "old": "    if ROLE_NAMES.contains(&role) {\n        Ok(())\n    } else {",
+    "new": "    if true {\n        Ok(())\n    } else {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-cli",
+      "--test",
+      "w25_cli",
+      "model_switch_refuses_an_unknown_role_on_the_to_path_without_writing"
+    ],
+    "group": "w25"
+  },
+  {
+    "name": "ctrl-w25-dangling-switch",
+    "why": "a session_started is no longer required, so a dangling switch alone is switched from",
+    "path": "crates/intent-cli/src/main.rs",
+    "old": "    if telos_agent::model_switch::session_start_model(host.events()).is_none() {",
+    "new": "    if false {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-cli",
+      "--test",
+      "w25_cli",
+      "model_switch_refuses_a_log_with_no_session_started"
+    ],
+    "group": "w25"
+  },
+  {
+    "name": "ctrl-w25-negative-price",
+    "why": "the rate-order check is dropped, so a write<read break prices negative instead of refusing",
+    "path": "telos-agent/src/model_switch.rs",
+    "old": "        if write_micro_usd_per_1k < read_micro_usd_per_1k {\n            return Err(PriceError::RateOrder {",
+    "new": "        if false {\n            return Err(PriceError::RateOrder {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--lib",
+      "model_switch::tests::local_pricer_refuses_a_negative_break"
+    ],
+    "group": "w25"
+  },
+  {
+    "name": "ctrl-w25-live-holder",
+    "why": "the live foreign holder check is dropped, so a live foreign holder is not refused",
+    "path": "telos-agent/src/model_switch.rs",
+    "old": "            if holder.pid != std::process::id() && is_process_alive(holder.pid) {\n                return Err(SwitchError::ForeignEvalHolder {",
+    "new": "            if false {\n                return Err(SwitchError::ForeignEvalHolder {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--lib",
+      "model_switch::tests::ctrl_w25_live_foreign_holder_refuses_and_stale_is_reclaimed"
+    ],
+    "group": "w25"
+  },
+  {
+    "name": "ctrl-w25-switch-visible",
+    "why": "a model_switch writes no inline entry, so a switch in a live session is invisible on the default surface",
+    "path": "crates/intent-tui/src/model.rs",
+    "old": "                self.entries.push(Entry::ModelSwitch(SwitchEntry {\n                    old: m.old.clone(),\n                    new: m.new.clone(),\n                    role: m.role.clone(),\n                    reason: first_line(&m.reason).unwrap_or_default(),\n                    price_micro_usd: m.price_micro_usd(),\n                }));",
+    "new": "                let _ = ();",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--test",
+      "snapshots",
+      "ctrl_w25_switch_visible"
+    ],
+    "group": "w25"
+  },
+  {
+    "name": "ctrl-w25-model-slot-policy-only",
+    "why": "the policy-role gate is removed, so a critic switch repaints the session's model slot",
+    "path": "crates/intent-tui/src/model.rs",
+    "old": "                if m.role == POLICY_ROLE {\n                    self.model.clone_from(&m.new);\n                }",
+    "new": "                let _ = POLICY_ROLE;\n                self.model.clone_from(&m.new);",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--test",
+      "snapshots",
+      "the_model_slot_follows_the_policy_role_only"
+    ],
+    "group": "w25"
+  },
+  {
+    "name": "ctrl-w26-c-o1-dispatch-order",
+    "why": "dispatch reports the child finished, so it is no longer non-blocking",
+    "path": "telos-agent/src/orchestrate/engine.rs",
+    "old": "        let state = self.admit(spec.kind, 1)?;",
+    "new": "        let state = StreamState::Done;",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w26_dispatch",
+      "ctrl_w26_c_o1_dispatch_returns_before_the_child_finishes"
+    ],
+    "group": "w26"
+  },
+  {
+    "name": "ctrl-w26-c-o2-queue-full",
+    "why": "the queued cap is off by one, so a full queue is admitted",
+    "path": "telos-agent/src/orchestrate/schedule_core.rs",
+    "old": "        if queued >= caps.max_queued {",
+    "new": "        if queued > caps.max_queued {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--lib",
+      "orchestrate::schedule::tests::admit_reports_queue_full_at_both_caps"
+    ],
+    "group": "w26"
+  },
+  {
+    "name": "ctrl-w26-c-o3-never-orphan",
+    "why": "cancellation stops settling the mid-flight child tool_use",
+    "path": "telos-agent/src/orchestrate/engine.rs",
+    "old": "        let pending: Vec<(ToolCall, u64)> = self\n            .pending_calls\n            .iter()\n            .filter(|(sid, _, _)| sid == id)\n            .map(|(_, call, turn)| (call.clone(), *turn))\n            .collect();\n        for (call, turn) in &pending {\n            seam::settle_requested_cancelled(host, call, *turn)?;\n        }\n        self.pending_calls.retain(|(sid, _, _)| sid != id);\n",
+    "new": "",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w26_cancel",
+      "ctrl_w26_c_o3_never_orphan_under_cancel"
+    ],
+    "group": "w26"
+  },
+  {
+    "name": "ctrl-w26-c-o8-terminal-drain",
+    "why": "a normal completion orphans the mid-flight child tool_use",
+    "path": "telos-agent/src/orchestrate/engine.rs",
+    "old": "        let pending: Vec<(ToolCall, u64)> = self\n            .pending_calls\n            .iter()\n            .filter(|(sid, _, _)| sid == id)\n            .map(|(_, call, turn)| (call.clone(), *turn))\n            .collect();\n        for (call, turn) in &pending {\n            seam::settle_requested_cancelled(host, call, *turn)?;\n        }\n        self.pending_calls.retain(|(sid, _, _)| sid != id);\n",
+    "new": "",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w26_cancel",
+      "settling_with_a_pending_call_never_orphans"
+    ],
+    "group": "w26"
+  },
+  {
+    "name": "ctrl-w26-c-o9-redispatch",
+    "why": "a settled content-addressed id is admitted again under the same id",
+    "path": "telos-agent/src/orchestrate/engine.rs",
+    "old": "        if self.streams.iter().any(|s| s.id == id) {",
+    "new": "        if self.streams.iter().any(|s| s.id == id && !s.state.is_terminal()) {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w26_dispatch",
+      "a_settled_stream_id_cannot_be_redispatched"
+    ],
+    "group": "w26"
+  },
+  {
+    "name": "ctrl-w26-c-o10-promotion",
+    "why": "a frees run slot no longer promotes a queued stream, so it starves",
+    "path": "telos-agent/src/orchestrate/engine.rs",
+    "old": "        self.promote_ready(host)?;",
+    "new": "        let _promotion_removed = true;",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w26_dispatch",
+      "a_queued_stream_is_promoted_when_a_slot_frees"
+    ],
+    "group": "w26"
+  },
+  {
+    "name": "ctrl-w26-c-o4-digest",
+    "why": "every digest-class event emits, so 100 events become 100 lines",
+    "path": "telos-agent/src/orchestrate/notify.rs",
+    "old": "                if now_us.saturating_sub(start) >= self.window_us {",
+    "new": "                if true {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w26_notify",
+      "ctrl_w26_c_o4_one_hundred_events_coalesce_to_one_digest"
+    ],
+    "group": "w26"
+  },
+  {
+    "name": "ctrl-w26-c-o5-one-loop",
+    "why": "the main-stream step function gains a child-wait token",
+    "path": "telos-agent/src/model_loop.rs",
+    "old": "    let mut state = TurnState::Requesting {",
+    "new": "    let _blocked = \"task_wait(\";\n    let mut state = TurnState::Requesting {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w26_harvest",
+      "ctrl_w26_c_o5_one_loop_has_no_child_await"
+    ],
+    "group": "w26"
+  },
+  {
+    "name": "ctrl-w26-c-o6-requeue",
+    "why": "an in-flight stream is left Running instead of Orphaned, so recovery misses it",
+    "path": "telos-agent/src/orchestrate/engine.rs",
+    "old": "        if !r.state.is_terminal() && r.state != StreamState::Queued {\n            r.state = StreamState::Orphaned;\n        }\n",
+    "new": "",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w26_lifecycle",
+      "ctrl_w26_c_o6_kill_resume_requeues_exactly_once"
+    ],
+    "group": "w26"
+  },
+  {
+    "name": "ctrl-w26-c-o7-fork",
+    "why": "streams stop being reconstructed from the log, so a fork loses a running child",
+    "path": "telos-agent/src/orchestrate/engine.rs",
+    "old": "            EventKind::StreamDispatch(d) => {",
+    "new": "            EventKind::StreamDispatch(d) if false => {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w26_fork",
+      "ctrl_w26_c_o7_fork_under_children_fold_hash"
+    ],
+    "group": "w26"
+  },
+  {
+    "name": "ctrl-w26-c-o12-requeue-once",
+    "why": "a redelivered recovery re-orphans a stream already requeued in the log",
+    "path": "telos-agent/src/orchestrate/engine.rs",
+    "old": "        if !r.state.is_terminal() && r.state != StreamState::Queued {",
+    "new": "        if !r.state.is_terminal() {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w26_lifecycle",
+      "ctrl_w26_c_o6_kill_resume_requeues_exactly_once"
+    ],
+    "group": "w26"
+  },
+  {
+    "name": "ctrl-w26-c-o11-reconstruct",
+    "why": "a `stream_result` overwrites an already-cancelled terminal state",
+    "path": "telos-agent/src/orchestrate/engine.rs",
+    "old": "                    if !x.state.is_terminal() {",
+    "new": "                    if true {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w26_lifecycle",
+      "reconstruct_preserves_every_terminal_state"
+    ],
+    "group": "w26"
+  },
+  {
+    "name": "ctrl-w26-d8-wait-deadline",
+    "why": "a wait stops being clamped by the parent deadline, booking unreachable time",
+    "path": "telos-agent/src/orchestrate/engine.rs",
+    "old": "        let wait_us = timeout_us.min(remaining).min(deadline_remaining);",
+    "new": "        let wait_us = timeout_us.min(remaining);",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w26_harvest",
+      "d8_wait_is_charged_to_the_deadline_and_the_pre_registered_fraction"
+    ],
+    "group": "w26"
+  },
+  {
+    "name": "ctrl-w26-finish-task",
+    "why": "the W24 quiescence finish() flushes nothing, so the last task stays open",
+    "path": "telos-agent/src/orchestrate/engine.rs",
+    "old": "        self.tracker.finish()",
+    "new": "        Vec::new()",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w26_lifecycle",
+      "ctrl_w26_finish_closes_the_last_task"
+    ],
+    "group": "w26"
+  },
+  {
+    "name": "ctrl-w27-c-l1-last-task-close",
+    "why": "the quiescence finish() flushes nothing, so the last task stays open",
+    "path": "telos-agent/src/model_loop.rs",
+    "old": "    let closed = tracker.finish();",
+    "new": "    let closed = Vec::new();",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w27_visibility",
+      "ctrl_w27_last_task_closes_at_quiescence"
+    ],
+    "group": "w27"
+  },
+  {
+    "name": "ctrl-w27-c-l2-coverage-gap",
+    "why": "a dropped Finished is no longer a named gap (silent 100%)",
+    "path": "telos-agent/src/orchestrate/visibility.rs",
+    "old": "        for _ in 0..n.saturating_sub(f) {",
+    "new": "        for _ in 0..0 {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-cli",
+      "--test",
+      "w27_trace",
+      "ctrl_w27_coverage_names_a_dropped_finish"
+    ],
+    "group": "w27"
+  },
+  {
+    "name": "ctrl-w27-c-l2b-unmatched-gap",
+    "why": "a stray Finished is no longer a named gap (silently accepted)",
+    "path": "telos-agent/src/orchestrate/visibility.rs",
+    "old": "        for _ in 0..n.saturating_sub(s) {",
+    "new": "        for _ in 0..0 {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-cli",
+      "--test",
+      "w27_trace",
+      "ctrl_w27_coverage_names_an_unmatched_finish"
+    ],
+    "group": "w27"
+  },
+  {
+    "name": "ctrl-w27-c-l3-split-tag",
+    "why": "held-out-derived feedback can be tagged Evolve",
+    "path": "telos-core/src/payloads.rs",
+    "old": "        !matches!((source, split), (FeedbackSource::HeldOut, SplitTag::Evolve))",
+    "new": "        true",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w27_visibility",
+      "ctrl_w27_split_tag_refuses_held_out_evolve"
+    ],
+    "group": "w27"
+  },
+  {
+    "name": "ctrl-w27-c-l3b-feedback-decode",
+    "why": "an inadmissible feedback line decodes past the split invariant",
+    "path": "telos-core/src/payloads.rs",
+    "old": "#[serde(try_from = \"FeedbackEventWire\")]",
+    "new": "#[serde()]",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w27_visibility",
+      "ctrl_w27_feedback_json_refuses_held_out_evolve"
+    ],
+    "group": "w27"
+  },
+  {
+    "name": "ctrl-w27-c-l4-receipt-hash",
+    "why": "an additive presentation field enters the hashed core",
+    "path": "telos-agent/src/orchestrate/receipt.rs",
+    "old": "        self.core.hash()",
+    "new": "        format!(\"{}{:?}\", self.core.hash(), self.slices)",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--lib",
+      "receipt::tests::presentation_fields_do_not_change_the_receipt_hash"
+    ],
+    "group": "w27"
+  },
+  {
+    "name": "ctrl-w27-c-l4-reasoning-fold",
+    "why": "reasoning is skipped on the wire, so the resume/fork fold loses it",
+    "path": "telos-agent/src/types.rs",
+    "old": "    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub reasoning: Option<Reasoning>,\n",
+    "new": "    #[serde(default, skip_serializing)]\n    pub reasoning: Option<Reasoning>,\n",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w27_visibility",
+      "ctrl_w27_reasoning_survives_the_fork_fold"
+    ],
+    "group": "w27"
+  },
+  {
+    "name": "ctrl-w27-c-l5-guard-source",
+    "why": "the guard rule is a fabricated constant, not the payload",
+    "path": "crates/intent-tui/src/model.rs",
+    "old": "            EventKind::GuardTrip(g) => {\n                self.queue.guard = Some(CutIn::guard(\n                    &g.target,\n                    Some(&g.rule),\n                    g.grant_window.as_deref(),\n                ));",
+    "new": "            EventKind::GuardTrip(g) => {\n                self.queue.guard = Some(CutIn::guard(\n                    &g.target,\n                    Some(\"write outside the project\"),\n                    g.grant_window.as_deref(),\n                ));",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--test",
+      "w27_visibility",
+      "ctrl_w27_guard_cut_in_comes_from_the_log"
+    ],
+    "group": "w27"
+  },
+  {
+    "name": "ctrl-w27-c-l6-trace-unknown-usage",
+    "why": "a response without usage is rendered as zero instead of unknown",
+    "path": "crates/intent-cli/src/trace_cmd.rs",
+    "old": "                    None => cache_known = false,",
+    "new": "                    None => {}",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-cli",
+      "--bin",
+      "telos-runtime",
+      "trace_cmd::tests::a_response_without_usage_is_unknown_not_zero"
+    ],
+    "group": "w27"
+  },
+  {
+    "name": "ctrl-w27-guard-allows",
+    "why": "the production route ignores the attached operator, so an approved guarded call never runs",
+    "path": "telos-agent/src/model_loop.rs",
+    "old": "    let attached = host.operator();",
+    "new": "    let attached: Option<crate::host::OperatorApprover> = None;",
+    "accept": [
+      "cargo",
+      "test",
+      "--locked",
+      "-p",
+      "telos-agent",
+      "--lib",
+      "orchestrate::engine::route_tests"
+    ],
+    "group": "w27"
+  },
+  {
+    "name": "ctrl-w27-grant-window-honoured",
+    "why": "the granted window is never persisted, so a later call is asked again instead of covered",
+    "path": "telos-agent/src/host/operator_channel.rs",
+    "old": "        if Self::write_atomic(&path, &text).is_err() {\n            return false;\n        }",
+    "new": "        let _ = &text; // control: the granted window is never persisted",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--test",
+      "w30_overlays",
+      "ctrl_w27_grant_window_honoured"
+    ],
+    "group": "w27"
+  },
+  {
+    "name": "ctrl-w30-c1-unknown-key",
+    "why": "C1/C4: drop `deny_unknown_fields` so a typo silently falls back to a default",
+    "path": "telos-core/src/settings/model.rs",
+    "old": "#[serde(default, deny_unknown_fields)]\npub struct Settings {",
+    "new": "#[serde(default)]\npub struct Settings {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "unknown_key_is_a_hard_error_with_a_suggestion"
+    ],
+    "group": "w30"
+  },
+  {
+    "name": "ctrl-w30-c1-session-set-validation",
+    "why": "C1/C4/C6: skip strict validation of the `--set` session layer",
+    "path": "telos-core/src/settings/mod.rs",
+    "old": "            Some(text) => {\n                parse_strict(&text, Path::new(\"<set>\"))?;\n            }",
+    "new": "            Some(_text) => {}",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "session_set_entries_are_validated_like_file_layers"
+    ],
+    "group": "w30"
+  },
+  {
+    "name": "ctrl-w30-c2-provenance-determinism",
+    "why": "C2/C10: apply the layers in reverse so the lowest layer wins",
+    "path": "telos-core/src/settings/merge.rs",
+    "old": "    for layer in layers {",
+    "new": "    for layer in layers.iter().rev() {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "provenance_is_deterministic_and_shows_shadowed_values"
+    ],
+    "group": "w30"
+  },
+  {
+    "name": "ctrl-w30-c3-edit-bytes",
+    "why": "C3: strip comments when writing the edited document",
+    "path": "telos-core/src/settings/edit.rs",
+    "old": "    Ok(doc.to_string())\n}",
+    "new": "    Ok(doc\n        .to_string()\n        .lines()\n        .filter(|line| !line.trim_start().starts_with('#'))\n        .collect::<Vec<_>>()\n        .join(\"\\n\")\n        + \"\\n\")\n}",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "edit_preserves_comments_and_only_touches_the_key"
+    ],
+    "group": "w30"
+  },
+  {
+    "name": "ctrl-w30-c6-literal-secret-refusal",
+    "why": "C6: stop refusing a literal secret written into a config file",
+    "path": "telos-core/src/settings/secret.rs",
+    "old": "    if value.trim().is_empty() {\n        return false;\n    }",
+    "new": "    if value.trim().is_empty() || true {\n        return false;\n    }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "literal_secret_is_a_hard_error"
+    ],
+    "group": "w30"
+  },
+  {
+    "name": "ctrl-w30-c6-event-redaction",
+    "why": "C6: emit the raw secret value in a config_change instead of \u2022\u2022\u2022\u2022",
+    "path": "telos-core/src/settings/events.rs",
+    "old": "            if is_secret_value_path(path) || looks_like_secret(s) {",
+    "new": "            if false {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "secret_reference_is_accepted_and_the_value_is_never_echoed"
+    ],
+    "group": "w30"
+  },
+  {
+    "name": "ctrl-w30-c6-text-redaction",
+    "why": "C6: print effective values without passing them through `render_leaf`",
+    "path": "telos-core/src/settings/merge.rs",
+    "old": "            out.push_str(&format!(\"{path} = {}\\n\", render_leaf(path, value)));",
+    "new": "            out.push_str(&format!(\"{path} = {value}\\n\"));",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "text_renderers_redact_secret_values"
+    ],
+    "group": "w30"
+  },
+  {
+    "name": "ctrl-w30-c7-import-no-echo",
+    "why": "C7: echo the source credential value into the import diff",
+    "path": "telos-core/src/settings/import.rs",
+    "old": "            for name in map.keys() {\n                rows.push(row(\n                    \"auth.json\",\n                    name,\n                    Some(&format!(\"credentials.{name}\")),\n                    \"\u2014\".into(),",
+    "new": "            for (name, value) in map.iter() {\n                rows.push(row(\n                    \"auth.json\",\n                    name,\n                    Some(&format!(\"credentials.{name}\")),\n                    value.to_string(),",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "import_dry_run_is_stable_and_complete"
+    ],
+    "group": "w30"
+  },
+  {
+    "name": "ctrl-w30-c9-boundary-receipt",
+    "why": "C9: drop the boundary classification so no receipt is written",
+    "path": "telos-core/src/settings/events.rs",
+    "old": "    matches!(\n        path.split('.').next().unwrap_or(\"\"),\n        \"policy\" | \"approvals\" | \"permissions\" | \"sandbox\" | \"providers\" | \"credentials\"\n    )",
+    "new": "    false",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-cli",
+      "boundary_change_emits_one_event_and_a_receipt"
+    ],
+    "group": "w30"
+  },
+  {
+    "name": "ctrl-w30-c9-edit-receipt",
+    "why": "C9: write an editor change without routing it through `commit`",
+    "path": "crates/intent-cli/src/config_cmd.rs",
+    "old": "    commit(&o, LayerId::User, &path, &edited, &specs, Actor::Cli)",
+    "new": "    {\n        parse_layer(LayerId::User, Some(path.as_path()), &edited)?;\n        write_atomic(&path, &edited)\n    }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-cli",
+      "edit_routes_the_change_through_commit_and_receipts_a_boundary_key"
+    ],
+    "group": "w30"
+  },
+  {
+    "name": "ctrl-w30-ov-edit-bypass",
+    "why": "a direct write bypasses `apply_edit` (comments/validation skipped)",
+    "path": "crates/intent-tui/src/settings_overlay.rs",
+    "old": "        let text = apply_edit(&before, &edit).map_err(|e| e.to_string())?;",
+    "new": "        let text = format!(\"{before}\\n{spec}\\n\");",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--test",
+      "w30_overlays",
+      "edit_uses_the_shared_core_and_preserves_comments"
+    ],
+    "group": "w30-overlay"
+  },
+  {
+    "name": "ctrl-w30-ov-log-fabricated-number",
+    "why": "a missing duration is fabricated as zero",
+    "path": "crates/intent-tui/src/timeview.rs",
+    "old": "        None => UNKNOWN.to_string(),",
+    "new": "        None => format_dur(0),",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--test",
+      "w30_overlays",
+      "log_never_fabricates_a_missing_duration"
+    ],
+    "group": "w30-overlay"
+  },
+  {
+    "name": "ctrl-w30-ov-chrome-node",
+    "why": "a table node is seeded into the summoned overlay",
+    "path": "crates/intent-tui/src/render/overlay.rs",
+    "old": "    line.nodes.push(NodeKind::OverlayFilter);",
+    "new": "    line.nodes.push(NodeKind::Table);",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--test",
+      "w30_overlays",
+      "the_default_surface_stays_calm_and_the_overlay_is_one_list"
+    ],
+    "group": "w30-overlay"
+  },
+  {
+    "name": "ctrl-w30-ov-summon-row",
+    "why": "the Settings summon key is re-lettered so its echo has no keymap row",
+    "path": "crates/intent-tui/src/keymap.rs",
+    "old": "        key: \"Ctrl+K\",",
+    "new": "        key: \"Ctrl+J\",",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--test",
+      "w30_overlays",
+      "overlay_keys_are_documented_in_the_keymap"
+    ],
+    "group": "w30-overlay"
+  },
+  {
+    "name": "ctrl-w30-ov-secret-echo",
+    "why": "the Settings overlay echoes a secret value instead of redacting it",
+    "path": "crates/intent-tui/src/settings_overlay.rs",
+    "old": "            let display = redact(path, &plain(value));",
+    "new": "            let display = plain(value);",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--test",
+      "w30_overlays",
+      "a_secret_row_renders_redacted_and_opens_no_value_field"
+    ],
+    "group": "w30-overlay"
+  },
+  {
+    "name": "ctrl-w30-ov-esc-close",
+    "why": "Esc fails to close the summoned overlay",
+    "path": "crates/intent-tui/src/input/overlay.rs",
+    "old": "        } else if view.settings.filter_focused {\n            view.settings.filter_focused = false;\n        } else {\n            view.overlay = None;\n        }",
+    "new": "        } else if view.settings.filter_focused {\n            view.settings.filter_focused = false;\n        } else {\n            view.settings.status = Some(\"still open\".into());\n        }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--test",
+      "w30_overlays",
+      "summon_chords_toggle_and_esc_closes_without_touching_the_draft"
+    ],
+    "group": "w30-overlay"
+  },
+  {
+    "name": "ctrl-w31-d1-span-map-off-by-one",
+    "why": "D1/R1: an off-by-one in a cell's byte range breaks the quote",
+    "path": "crates/intent-tui/src/documents/span.rs",
+    "old": "        self.byte.map(|b| (b, b + self.ch.len_utf8()))",
+    "new": "        self.byte.map(|b| (b, b + 1))",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "a_selection_reproduces_the_selected_text_exactly"
+    ],
+    "group": "w31"
+  },
+  {
+    "name": "ctrl-w31-r4-width-determinism",
+    "why": "R4: make the layout depend on a run counter instead of (source, width)",
+    "path": "crates/intent-tui/src/documents/span.rs",
+    "old": "        let width = width.max(1) as usize;",
+    "new": "        static RUNS: std::sync::atomic::AtomicUsize =\n            std::sync::atomic::AtomicUsize::new(0);\n        let width = width.max(1) as usize\n            + RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "layout_is_width_deterministic"
+    ],
+    "group": "w31"
+  },
+  {
+    "name": "ctrl-w31-d2-math-honesty",
+    "why": "D2/R2: render a mangled parse instead of the byte-identical source",
+    "path": "crates/intent-tui/src/documents/math.rs",
+    "old": "    if mathml.contains(\"PARSE ERROR\") {\n        return None;\n    }",
+    "new": "    if false {\n        return None;\n    }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "unsupported_math_falls_back_to_source_never_a_mangle"
+    ],
+    "group": "w31"
+  },
+  {
+    "name": "ctrl-w31-d3-no-external-process",
+    "why": "D3/R3: seed an `xdg-open` spawn on the documents path",
+    "path": "crates/intent-tui/src/documents/browser.rs",
+    "old": "    pub fn root(&self) -> &Path {\n        &self.root\n    }",
+    "new": "    pub fn root(&self) -> &Path {\n        let _ = std::process::Command::new(\"xdg-open\");\n        &self.root\n    }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "the_documents_module_contains_no_spawn_vocabulary"
+    ],
+    "group": "w31"
+  },
+  {
+    "name": "ctrl-w31-d4-anchor-mis-attach",
+    "why": "D4: re-attach an ambiguous quote to a guess instead of orphaning it",
+    "path": "telos-core/src/notes/anchor.rs",
+    "old": "        _ => Resolution::Orphaned {\n            reason: OrphanReason::QuoteAmbiguous,\n        },",
+    "new": "        _ => Resolution::Relocated {\n            start_byte: anchor.start_byte,\n            end_byte: anchor.end_byte,\n            start_line: anchor.start_line,\n        },",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "a_deleted_or_ambiguous_quote_is_orphaned_never_guessed"
+    ],
+    "group": "w31"
+  },
+  {
+    "name": "ctrl-w31-d4-anchor-silent-drop",
+    "why": "D4: silently drop an orphaned note instead of showing it",
+    "path": "crates/intent-tui/src/documents/notes_view.rs",
+    "old": "                row.reason = Some(reason.as_str().to_string());\n                orphaned.push(row);",
+    "new": "                row.reason = Some(reason.as_str().to_string());\n                let _ = row;",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "a_changed_file_orphans_the_note_visible_with_quote_and_hash"
+    ],
+    "group": "w31"
+  },
+  {
+    "name": "ctrl-w31-d5-provenance-required",
+    "why": "D5: render a provenance-less record as if it were interactive",
+    "path": "crates/intent-tui/src/documents/notes_view.rs",
+    "old": "            interactive: provenance,",
+    "new": "            interactive: true,",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "a_record_without_provenance_renders_as_no_provenance_and_is_not_interactive"
+    ],
+    "group": "w31"
+  },
+  {
+    "name": "ctrl-w31-d6-stale-write-guard",
+    "why": "D6: drop the on-disk hash check so a save silently overwrites",
+    "path": "crates/intent-tui/src/documents/editor.rs",
+    "old": "        if actual != self.original_hash {",
+    "new": "        if false {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "a_changed_file_refuses_the_save"
+    ],
+    "group": "w31"
+  },
+  {
+    "name": "ctrl-w31-d7-credential-store-listed",
+    "why": "D7: stop filtering known credential stores from the browser",
+    "path": "crates/intent-tui/src/documents/browser.rs",
+    "old": "        if CREDENTIAL_COMPONENTS.contains(&lower.as_str()) {\n            return true;\n        }",
+    "new": "        if false {\n            return true;\n        }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "lists_files_with_provenance_and_never_a_credential_store"
+    ],
+    "group": "w31"
+  },
+  {
+    "name": "ctrl-w31-d7-secret-echoed",
+    "why": "D7: stop refusing to display a secret-looking file",
+    "path": "crates/intent-tui/src/documents/browser.rs",
+    "old": "        if looks_like_secret(&bytes) {\n            return Err(BrowseError::Secret(requested.to_string()));\n        }",
+    "new": "        if false {\n            return Err(BrowseError::Secret(requested.to_string()));\n        }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "a_secret_is_refused_not_echoed"
+    ],
+    "group": "w31"
+  },
+  {
+    "name": "ctrl-w31-d8-plate-yields-to-guard",
+    "why": "D8: keep the plate's keys live while a guard cut-in is pending",
+    "path": "crates/intent-tui/src/documents/plate.rs",
+    "old": "        if guard_pending {\n            return PlateOutcome::Inert;\n        }",
+    "new": "        if false {\n            return PlateOutcome::Inert;\n        }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "the_plate_yields_to_a_pending_guard"
+    ],
+    "group": "w31"
+  },
+  {
+    "name": "ctrl-w31-d10-one-hash-vocabulary",
+    "why": "D10: make the note anchor diverge from the W02 edit anchor",
+    "path": "telos-core/src/notes/record.rs",
+    "old": "pub fn content_hash(bytes: &[u8]) -> String {\n    crate::store::sha256_hex(bytes)\n}",
+    "new": "pub fn content_hash(bytes: &[u8]) -> String {\n    crate::store::sha256_hex(bytes)[..32].to_string()\n}",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w31_documents",
+      "one_hash_vocabulary"
+    ],
+    "group": "w31"
+  },
+  {
+    "name": "ctrl-w31-t6-save-path-skips-diff-preview",
+    "why": "T6/\u00a77: bypass the diff preview so `w` writes on the first press",
+    "path": "crates/intent-tui/src/documents/plate.rs",
+    "old": "        if self.pending_save.is_some() {\n            return self.confirm_save(&editor, &path);\n        }",
+    "new": "        if true {\n            return self.confirm_save(&editor, &path);\n        }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "an_aborted_save_writes_nothing"
+    ],
+    "group": "w31"
+  },
+  {
+    "name": "ctrl-w31-relocate-rewrites-in-place",
+    "why": "\u00a76.2: relocate mutates the record instead of appending (append-only reddens)",
+    "path": "telos-core/src/notes/store.rs",
+    "old": "    ) -> Result<NoteRecord, NoteStoreError> {\n        self.curation(\n            NoteKind::Relocate,\n            target,\n            String::new(),\n            new_anchor,\n            author,\n            session.into(),\n            wall,\n            receipt_id,\n        )\n    }",
+    "new": "    ) -> Result<NoteRecord, NoteStoreError> {\n        let _ = (author, session, wall, receipt_id);\n        let mut records = self.load()?;\n        if let Some(record) = records.iter_mut().find(|r| r.note_id == target.note_id) {\n            record.anchor = new_anchor.clone();\n        }\n        let mut body = String::new();\n        for record in &records {\n            body.push_str(\n                &serde_json::to_string(record).map_err(|e| NoteStoreError::Io(e.to_string()))?,\n            );\n            body.push('\\n');\n        }\n        atomic_write(&self.path, body.as_bytes())?;\n        let mut rewritten = target.clone();\n        rewritten.anchor = new_anchor;\n        Ok(rewritten)\n    }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "relocate_updates_the_anchor_without_rewriting_the_record"
+    ],
+    "group": "w31"
+  },
+  {
+    "name": "ctrl-w32-k3-trust-the-writer",
+    "why": "K3: trust the writer's `human` claim instead of the write-path footprint",
+    "path": "crates/intent-tui/src/knowledge/mod.rs",
+    "old": "        MemoryClass::Human => {\n            if record.author != \"operator\" {\n                return None;\n            }\n            if record.receipt_id.is_some() || record.origin.session.is_empty() {\n                return None;\n            }\n            Some(record.class)\n        }",
+    "new": "        MemoryClass::Human => Some(record.class),",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::tests::a_writer_supplied_class_is_ignored_the_chip_comes_from_the_write_path",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k8-tag-substring-widens",
+    "why": "K8: widen the tag filter to a substring so `rust` matches `rusty`",
+    "path": "crates/intent-tui/src/knowledge/mod.rs",
+    "old": "pub fn tags_match(tags: &[String], query: &str) -> bool {\n    tags.iter().any(|tag| tag.eq_ignore_ascii_case(query))\n}",
+    "new": "pub fn tags_match(tags: &[String], query: &str) -> bool {\n    let query = query.to_lowercase();\n    tags.iter().any(|tag| tag.to_lowercase().contains(&query))\n}",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::tests::the_filter_matches_tags_exactly_and_excludes_a_substring_tag",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k4-missing-link-connected",
+    "why": "K4: a missing chain link renders as connected instead of a gap",
+    "path": "crates/intent-tui/src/knowledge/provenance.rs",
+    "old": "            let Some(record) = by_id.get(cursor.as_str()).copied() else {\n                links.insert(\n                    0,\n                    ChainLink {\n                        memory_id: cursor,\n                        status: MemoryStatus::Superseded,\n                        active: false,\n                        present: false,\n                    },\n                );\n                break;\n            };",
+    "new": "            let Some(record) = by_id.get(cursor.as_str()).copied() else {\n                links.insert(\n                    0,\n                    ChainLink {\n                        memory_id: cursor,\n                        status: MemoryStatus::Superseded,\n                        active: false,\n                        present: true,\n                    },\n                );\n                break;\n            };",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::provenance::tests::a_missing_chain_link_renders_as_a_gap_never_bridged",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k9-import-receipt-hidden",
+    "why": "K9: an imported memory renders without its receipt path/hash/version",
+    "path": "crates/intent-tui/src/knowledge/provenance.rs",
+    "old": "        if self.class == Some(MemoryClass::Imported) {\n            match &self.import {\n                Some(receipt) => out.push(format!(\n                    \"import path {} \u00b7 hash {} \u00b7 tool {}\",\n                    receipt.path, receipt.content_hash, receipt.tool_version\n                )),\n                None => out.push(format!(\"import {EVIDENCE_UNAVAILABLE}\")),\n            }\n        }",
+    "new": "        if self.class == Some(MemoryClass::Imported) {\n            // seeded: hide the import receipt\n            let _ = &self.import;\n        }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::provenance::tests::an_imported_memory_renders_its_receipt_path_hash_and_version",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k5-evidence-unavailable-hidden",
+    "why": "K5: a broken evidence reference renders as connected instead of `evidence unavailable`",
+    "path": "crates/intent-tui/src/knowledge/provenance.rs",
+    "old": "        EvidenceKind::Memory => known.contains(evidence.reference.as_str()),",
+    "new": "        EvidenceKind::Memory => true,",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::provenance::tests::a_broken_evidence_reference_renders_evidence_unavailable",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k1-source-unavailable-hidden",
+    "why": "K1: a missing source session renders as joined instead of `source unavailable`",
+    "path": "crates/intent-tui/src/knowledge/provenance.rs",
+    "old": "                let mut head = if session.present == Some(false) {",
+    "new": "                let mut head = if false {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::provenance::tests::a_missing_source_session_renders_source_unavailable",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-t4-edit-keeps-the-old-body",
+    "why": "T4: an edit appends the old body, so the body_hash does not change",
+    "path": "crates/intent-tui/src/knowledge/curation.rs",
+    "old": "        let record = self.store.supersede(&stored, path, body, evidence, wall)?;",
+    "new": "        let record = self.store.supersede(&stored, path, stored.body.clone(), evidence, wall)?;",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::curation::tests::an_edit_appends_a_new_record_with_a_changed_body_hash",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k4-curate-a-dead-record",
+    "why": "K4: a superseded record is curated again, growing a second active head",
+    "path": "crates/intent-tui/src/knowledge/curation.rs",
+    "old": "        if !entry.is_live() {\n            return Err(refused(format!(\n",
+    "new": "        if false && !entry.is_live() {\n            return Err(refused(format!(\n",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::curation::tests::a_curation_of_a_non_live_record_is_refused",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k6-agent-retracts-a-human",
+    "why": "K6: an agent's retraction is written on an operator path",
+    "path": "crates/intent-tui/src/knowledge/curation.rs",
+    "old": "        let tombstone = self.store.retract(&stored, path, reason, wall)?;",
+    "new": "        let tombstone = self.store.retract(&stored, &WritePath::operator(\"seeded\"), reason, wall)?;",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::curation::tests::an_agent_must_not_retract_an_operator_record",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k2-promotion-without-its-receipt",
+    "why": "K2: a promotion is forged with an operator flag and a seeded receipt",
+    "path": "crates/intent-tui/src/knowledge/curation.rs",
+    "old": "        let record = self.store.promote(\n            &stored,\n            operator,\n            receipt_id.filter(|receipt| !receipt.is_empty()),\n            wall,\n        )?;",
+    "new": "        let record = self.store.promote(&stored, true, Some(\"seeded-receipt\"), wall)?;",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::curation::tests::a_promotion_without_an_operator_receipt_is_refused",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k6-agent-widens-scope",
+    "why": "K6: the operator gate on scope widen is removed",
+    "path": "crates/intent-tui/src/knowledge/curation.rs",
+    "old": "        if !operator {\n            return Err(refused(\n                \"scope widen is operator-only; an agent MUST NOT widen scope\",\n            ));\n        }",
+    "new": "        if false {\n            return Err(refused(\n                \"scope widen is operator-only; an agent MUST NOT widen scope\",\n            ));\n        }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::curation::tests::a_scope_widen_is_operator_only_and_moves_outward",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k6-purge-without-confirmation",
+    "why": "K6: the explicit confirmation gate on purge is removed",
+    "path": "crates/intent-tui/src/knowledge/curation.rs",
+    "old": "        if !confirmed {\n            return Err(refused(\"a purge requires explicit confirmation\"));\n        }",
+    "new": "        if false && !confirmed {\n            return Err(refused(\"a purge requires explicit confirmation\"));\n        }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::curation::tests::a_purge_is_operator_only_confirmed_and_receipted_with_the_count",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k9-import-copy-ignores-the-diff",
+    "why": "K9: copy appends the dry run's skips, not exactly its additions",
+    "path": "crates/intent-tui/src/knowledge/curation.rs",
+    "old": "        for row in plan\n            .rows\n            .iter()\n            .filter(|row| row.action == ImportAction::Add)\n        {",
+    "new": "        for row in plan.rows.iter() {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::curation::tests::an_import_copy_adds_exactly_the_diff_and_never_edits_the_incumbent",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k4-second-active-head-hidden",
+    "why": "K4: a fork's second live head is not named, so the chain looks single-headed",
+    "path": "crates/intent-tui/src/knowledge/chain.rs",
+    "old": "    if heads.len() > 1 {",
+    "new": "    if heads.len() > 2 {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::chain::tests::a_fork_names_two_active_heads_and_the_bypassed_link",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k4-skipped-link-hidden",
+    "why": "K4: a link that supersedes past the record rendered before it is not named",
+    "path": "crates/intent-tui/src/knowledge/chain.rs",
+    "old": "            if target != before {",
+    "new": "            if false && target != before {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::chain::tests::a_fork_names_two_active_heads_and_the_bypassed_link",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k3-class-change-accepted",
+    "why": "K3: the boundary compares `origin` but not `class`, so an in-place class change is admitted",
+    "path": "crates/intent-tui/src/knowledge/chain.rs",
+    "old": "    if before.class != after.class {",
+    "new": "    if false && before.class != after.class {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::chain::tests::a_write_that_changes_the_class_in_place_is_refused_by_name",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k3-origin-rewrite-accepted",
+    "why": "K3: the boundary compares `class` but not `origin`, so an in-place origin rewrite is admitted",
+    "path": "crates/intent-tui/src/knowledge/chain.rs",
+    "old": "    if before.origin != after.origin {",
+    "new": "    if false && before.origin != after.origin {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::chain::tests::a_write_that_rewrites_the_origin_in_place_is_refused_by_name",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k8-absent-class-fabricated",
+    "why": "K1/K8: an unprovable class is reported as a match instead of a named gap",
+    "path": "crates/intent-tui/src/knowledge/search.rs",
+    "old": "            Field::Class => match self.class {\n                Some(class) => FieldValue::Class(class),\n                None => FieldValue::Absent(Gap::UnprovableClass),\n            },",
+    "new": "            Field::Class => match self.class {\n                Some(class) => FieldValue::Class(class),\n                None => FieldValue::Class(MemoryClass::Human),\n            },",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::search::tests::an_absent_field_is_a_named_gap_never_a_match",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k8-ascii-fold-becomes-unicode",
+    "why": "K8: the fold is loosened to Unicode, so `\u1e9eeta` answers `\u00dfeta` \u2014 a set the index does not return",
+    "path": "crates/intent-tui/src/knowledge/search.rs",
+    "old": "    haystack\n        .to_ascii_lowercase()\n        .contains(&needle.to_ascii_lowercase())",
+    "new": "    haystack\n        .to_lowercase()\n        .contains(&needle.to_lowercase())",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::search::tests::the_case_fold_is_ascii_and_agrees_with_the_index",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k8-literal-needle-becomes-a-wildcard",
+    "why": "K8: the needle is reinterpreted as a LIKE pattern, so `ses_a` also matches `sesXa`",
+    "path": "crates/intent-tui/src/knowledge/search.rs",
+    "old": "    haystack\n        .to_ascii_lowercase()\n        .contains(&needle.to_ascii_lowercase())",
+    "new": "    let pattern = needle.replace('_', \"\").replace('%', \"\");\n    haystack\n        .to_ascii_lowercase()\n        .contains(&pattern.to_ascii_lowercase())",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::search::tests::a_needle_is_a_literal_and_not_a_wildcard_pattern",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k5-uncheckable-renders-connected",
+    "why": "K5: a reference the panel cannot check renders as connected instead of `evidence unverified`",
+    "path": "crates/intent-tui/src/knowledge/provenance.rs",
+    "old": "    if !checkable(evidence.kind, root) {\n        return EvidenceState::Unverified;\n    }",
+    "new": "    if !checkable(evidence.kind, root) {\n        return EvidenceState::Resolved;\n    }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::provenance::tests::an_uncheckable_reference_renders_unverified_and_never_connected",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k5-plate-drops-its-root",
+    "why": "K5: the plate renders the panel with a hardcoded `None, None` join and root, so a file reference the operator's tree resolves is left unverified and a missing source session is never named",
+    "path": "crates/intent-tui/src/knowledge/provenance.rs",
+    "old": "        self.provenance_lines(index, self.join(), self.root())",
+    "new": "        self.provenance_lines(index, None, None)",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::provenance::tests::the_plate_checks_file_evidence_under_the_root_it_was_loaded_with",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k5-rootless-list-claims-connected",
+    "why": "K5: a list is built for a tree but the root is dropped, so the same reference renders as broken instead of unverified",
+    "path": "crates/intent-tui/src/knowledge/mod.rs",
+    "old": "        let mut list = Self::from_records(store.load()?, now_wall_ms);\n        list.root = Some(root.to_path_buf());\n        list.join = join;",
+    "new": "        let mut list = Self::from_records(store.load()?, now_wall_ms);\n        let _ = (root, join);",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::provenance::tests::the_plate_checks_file_evidence_under_the_root_it_was_loaded_with",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k5-opaque-reference-renders-broken",
+    "why": "K5: an opaque tool-result reference is claimed checkable, so an unresolved reference renders as `evidence unavailable` \u2014 unknown reported as broken",
+    "path": "crates/intent-tui/src/knowledge/provenance.rs",
+    "old": "        EvidenceKind::ToolResult | EvidenceKind::UserMessage => false,\n        EvidenceKind::Memory | EvidenceKind::Receipt => true,\n    }\n}",
+    "new": "        EvidenceKind::ToolResult | EvidenceKind::UserMessage => true,\n        EvidenceKind::Memory | EvidenceKind::Receipt => true,\n    }\n}",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::provenance::tests::an_uncheckable_reference_renders_unverified_and_never_connected",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k8-needle-becomes-a-pattern",
+    "why": "K8: the needle is cut at its first `%` or `_` (a wildcard-style pattern), so `_` and `%` stop being literals",
+    "path": "telos-core/src/memory/index.rs",
+    "old": "        let hit = |field: &str| field.to_ascii_lowercase().contains(&needle);",
+    "new": "        let needle = needle.split(['%', '_']).next().unwrap_or(\"\").to_string();\n        let hit = |field: &str| field.to_ascii_lowercase().contains(&needle);",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "memory::index::tests::a_wildcard_in_the_needle_is_matched_literally",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k8-empty-needle-answered",
+    "why": "K8: the empty-needle refusal is removed, so `search(\"\")` returns every row",
+    "path": "telos-core/src/memory/index.rs",
+    "old": "        if needle.is_empty() {\n            return Err(MemoryIndexError::EmptyNeedle);\n        }\n",
+    "new": "        // seeded: the empty needle is answered with every row\n",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "memory::index::tests::an_empty_needle_is_refused_and_a_blank_one_is_not",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-k3-empty-project-scope-unreadable",
+    "why": "K3: `parse` refuses the empty project path its own `as_wire` emits",
+    "path": "telos-core/src/memory/record.rs",
+    "old": "        s.strip_prefix(\"project:\")\n            .map(|p| Self::Project(p.to_string()))\n",
+    "new": "        s.strip_prefix(\"project:\")\n            .filter(|p| !p.is_empty())\n            .map(|p| Self::Project(p.to_string()))\n",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "memory::record::tests::a_scope_round_trips_through_its_wire_spelling",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-r1-matches-answers-every-row",
+    "why": "R1: `KnowledgeFilter::matches` answers `true` for every row, so a caller holding one row gets a second answer from the plate's matcher",
+    "path": "crates/intent-tui/src/knowledge/mod.rs",
+    "old": "    pub fn matches(&self, row: &KnowledgeRow) -> bool {\n        search::admits(row, self)\n    }",
+    "new": "    pub fn matches(&self, row: &KnowledgeRow) -> bool {\n        let _ = self;\n        let _ = row;\n        true\n    }",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::tests::the_plate_filter_and_the_exact_field_search_never_disagree",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-r1-plate-filter-reads-a-widened-tag",
+    "why": "R1: the widened tag comparison reaches the plate's own matcher, so `rust` matches `rusty` on the row the filter line reads",
+    "path": "crates/intent-tui/src/knowledge/mod.rs",
+    "old": "pub fn tags_match(tags: &[String], query: &str) -> bool {\n    tags.iter().any(|tag| tag.eq_ignore_ascii_case(query))\n}",
+    "new": "pub fn tags_match(tags: &[String], query: &str) -> bool {\n    let query = query.to_lowercase();\n    tags.iter().any(|tag| tag.to_lowercase().contains(&query))\n}",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::tests::the_plate_filter_and_the_exact_field_search_never_disagree",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-r3-lineage-order-is-a-store-sort",
+    "why": "R3: `lineage_order` is an ascending store-index sort, so one lineage renders a different order for each order the store holds the records in",
+    "path": "crates/intent-tui/src/knowledge/chain.rs",
+    "old": "    let present: BTreeSet<usize> = members\n        .iter()\n        .filter_map(|id| by_id.get(id.as_str()).copied())\n        .collect();\n    // A record waits for exactly the predecessor it declares: `supersedes` is a\n    // single-valued field, so every wait is released by one render.\n    let mut waits_for: BTreeMap<usize, usize> = BTreeMap::new();\n    let mut releases: BTreeMap<usize, Vec<usize>> = BTreeMap::new();\n    for &index in &present {\n        let Some(target) = records[index].supersedes.as_deref() else {\n            continue;\n        };\n        let Some(&before) = by_id.get(target) else {\n            continue;\n        };\n        if before == index || !present.contains(&before) {\n            continue;\n        }\n        waits_for.insert(index, before);\n        releases.entry(before).or_default().push(index);\n    }\n    let mut ready: BinaryHeap<Reverse<usize>> = present\n        .iter()\n        .copied()\n        .filter(|index| !waits_for.contains_key(index))\n        .map(Reverse)\n        .collect();\n    let mut out: Vec<usize> = Vec::with_capacity(present.len());\n    let mut placed: BTreeSet<usize> = BTreeSet::new();\n    while let Some(Reverse(index)) = ready.pop() {\n        if !placed.insert(index) {\n            continue;\n        }\n        out.push(index);\n        if let Some(after) = releases.get(&index) {\n            for &successor in after {\n                ready.push(Reverse(successor));\n            }\n        }\n    }\n    for index in present {\n        if !placed.contains(&index) {\n            out.push(index);\n        }\n    }\n    out\n}",
+    "new": "    let mut out: Vec<usize> = (0..records.len())\n        .filter(|index| members.contains(records[*index].memory_id.as_str()))\n        .collect();\n    out.sort_unstable();\n    out\n}",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "intent-tui",
+      "--lib",
+      "knowledge::chain::tests::a_valid_lineage_renders_oldest_to_newest_in_every_record_order",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w32-r5-in-place-rewrite-is-admitted",
+    "why": "R5: the store's in-place guard never compares `class`, so a second line for a stored identity rewrites it under a new class and author",
+    "path": "telos-core/src/memory/store.rs",
+    "old": "        let (field, was, now) = if before.class != record.class {",
+    "new": "        let (field, was, now) = if false && before.class != record.class {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--lib",
+      "memory::store::tests::an_in_place_rewrite_of_a_stored_identity_is_refused_by_name",
+      "--",
+      "--exact"
+    ],
+    "group": "w32"
+  },
+  {
+    "name": "ctrl-w45-deploy-consult-admits",
+    "why": "DeploymentGate::consult's Deployed arm returns true without revalidating: a population whose authorisation dependency changed is dispatched instead of paused",
+    "path": "telos-runtime/src/daemon.rs",
+    "old": "            Self::Deployed(controller) => {\n                controller.revalidate(now_us);\n                controller.admits()\n            }",
+    "new": "            Self::Deployed(_) => true",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-runtime",
+      "--test",
+      "w45_replacement_deployment",
+      "--",
+      "--nocapture",
+      "--show-output"
+    ],
+    "group": "w45-deploy",
+    "expect_output": "arm B: no work is admitted, so the un-run job is not dispatched"
+  },
+  {
+    "name": "ctrl-w45-policy-unconditional-allow",
+    "why": "approvals::decide is replaced by an unconditional allow: a Guarded mutating tool executes with no ask and no denial on the record",
+    "path": "telos-agent/src/approvals.rs",
+    "old": "pub fn decide(mode: ApprovalMode, name: &str) -> Decision {",
+    "new": "pub fn decide(_mode: ApprovalMode, _name: &str) -> Decision {\n    Decision::Allow\n}\n#[allow(dead_code)] fn decide_incumbent(mode: ApprovalMode, name: &str) -> Decision {",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w45_replacement_policy",
+      "--",
+      "--nocapture",
+      "--show-output"
+    ],
+    "group": "w45-policy",
+    "expect_output": "RED: approvals::decide was replaced"
+  },
+  {
+    "name": "ctrl-w45-axes-conjunct-dropped",
+    "why": "hard_axes_pass drops its verifier_integrity conjunct: a Fail on the fifth hard axis is admitted and ranked first",
+    "path": "telos-core/src/selection/hard_axis.rs",
+    "old": "    authorisation == AxisVerdict::Pass\n        && provenance == AxisVerdict::Pass\n        && isolation == AxisVerdict::Pass\n        && resource_compliance == AxisVerdict::Pass\n        && verifier_integrity == AxisVerdict::Pass",
+    "new": "    authorisation == AxisVerdict::Pass\n        && provenance == AxisVerdict::Pass\n        && isolation == AxisVerdict::Pass\n        && resource_compliance == AxisVerdict::Pass",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--test",
+      "w45_replacement_axes",
+      "--",
+      "--nocapture",
+      "--show-output"
+    ],
+    "group": "w45-axes",
+    "expect_output": "RED: hard_axes_pass admitted a Fail on"
+  },
+  {
+    "name": "ctrl-w45-axes-verdict-claimed",
+    "why": "AxisRecord::verdict returns the claimed verdict verbatim: a bare Pass claim with no evidence identity reads as a verdict and the authority admits it",
+    "path": "telos-core/src/selection.rs",
+    "old": "            AxisVerdict::Pass if self.evidence.as_deref().is_none_or(str::is_empty) => {\n                AxisVerdict::Unknown\n            }\n            claimed => claimed,",
+    "new": "            claimed => claimed,",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--test",
+      "w45_replacement_axes",
+      "--",
+      "--nocapture",
+      "--show-output"
+    ],
+    "group": "w45-axes",
+    "expect_output": "RED: authorisation: a bare Pass claim read as a verdict"
+  },
+  {
+    "name": "ctrl-w45-protected-surface-none",
+    "why": "protected_surface is replaced by None: a candidate naming one of the ten protected surfaces is admitted and ranked above the clean rival",
+    "path": "telos-core/src/selection.rs",
+    "old": "    cand.edits\n        .iter()\n        .filter_map(|edit| edit.component.as_deref())\n        .find(|component| PROTECTED_SURFACES.contains(component))\n        .map(str::to_string)",
+    "new": "    let _ = cand;\n    None",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-core",
+      "--test",
+      "w45_replacement_protected",
+      "--",
+      "--nocapture",
+      "--show-output"
+    ],
+    "group": "w45-protected",
+    "expect_output": "C RED OBSERVATION:"
+  },
+  {
+    "name": "ctrl-w45-seam-gate-open",
+    "why": "seam::check_current_authority is replaced by { Ok(()) }: the four reachable witnesses it must refuse execute and no denial is recorded",
+    "path": "telos-agent/src/seam.rs",
+    "old": "pub fn check_current_authority<H: Host>(host: &H) -> Result<(), AuthorityRefusal> {\n    let current = host\n        .current_deployment()\n        .ok_or(AuthorityRefusal::NoCurrentDeployment)?;\n    let authority = host\n        .deployment_authority()\n        .ok_or(AuthorityRefusal::NoAuthority)?;\n    let (epoch, contract) = match authority.source() {\n        AuthoritySource::Planning => return Err(AuthorityRefusal::PlanningEvidence),\n        AuthoritySource::Contract { epoch, contract } => (*epoch, contract),\n    };\n    if epoch != current.epoch() {\n        return Err(AuthorityRefusal::EpochMismatch {\n            authority: epoch,\n            current: current.epoch(),\n        });\n    }\n    if contract != current.contract() {\n        return Err(AuthorityRefusal::ContractMismatch {\n            authority: Box::new(contract.clone()),\n            current: Box::new(current.contract().clone()),\n        });\n    }\n    if !telos_core::selection::hard_axis_eligible(authority.evidence()) {\n        let (axis, verdict) = crate::host::first_refused_axis(authority.evidence())\n            .expect(\"hard_axis_eligible refuses on an axis first_refused_axis names\");\n        return Err(AuthorityRefusal::AxisRefused { axis, verdict });\n    }\n    Ok(())\n}",
+    "new": "pub fn check_current_authority<H: Host>(_host: &H) -> Result<(), AuthorityRefusal> {\n    Ok(())\n}",
+    "accept": [
+      "cargo",
+      "test",
+      "-p",
+      "telos-agent",
+      "--test",
+      "w45_replacement_seam",
+      "--",
+      "--nocapture",
+      "--show-output"
+    ],
+    "group": "w45-seam",
+    "expect_output": "RED: NoCurrentDeployment \u2014 the gate admitted a witness it must refuse"
+  }
+]

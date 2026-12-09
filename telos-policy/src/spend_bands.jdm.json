@@ -1,0 +1,45 @@
+{
+  "nodes": [
+    {
+      "id": "input-1",
+      "type": "inputNode",
+      "position": { "x": 0, "y": 0 },
+      "name": "request"
+    },
+    {
+      "id": "table-1",
+      "type": "decisionTableNode",
+      "position": { "x": 200, "y": 0 },
+      "name": "spend_band",
+      "content": {
+        "hitPolicy": "first",
+        "inputs": [
+          { "id": "col-purpose", "field": "purpose", "name": "Purpose", "type": "expression" },
+          { "id": "col-cost", "field": "estimatedCostWorstCase", "name": "Estimated Cost", "type": "expression" }
+        ],
+        "outputs": [
+          { "id": "col-allowed", "field": "allowed", "name": "Allowed", "type": "expression" },
+          { "id": "col-cap", "field": "perActionCapUsdc", "name": "Per-Action Cap", "type": "expression" },
+          { "id": "col-dailycap", "field": "dailyCapUsdc", "name": "Daily Cap", "type": "expression" }
+        ],
+        "rules": [
+          { "_id": "r-research", "col-purpose": "\"research\"", "col-cost": "<= 0.50", "col-allowed": "true", "col-cap": "0.50", "col-dailycap": "2.00" },
+          { "_id": "r-marketing", "col-purpose": "\"marketing\"", "col-cost": "<= 2.00", "col-allowed": "true", "col-cap": "2.00", "col-dailycap": "5.00" },
+          { "_id": "r-tooling", "col-purpose": "\"tooling\"", "col-cost": "<= 5.00", "col-allowed": "true", "col-cap": "5.00", "col-dailycap": "10.00" },
+          { "_id": "r-settlement", "col-purpose": "\"settlement\"", "col-cost": "<= 50.00", "col-allowed": "true", "col-cap": "50.00", "col-dailycap": "50.00" },
+          { "_id": "r-deny", "col-purpose": "", "col-cost": "", "col-allowed": "false", "col-cap": "0", "col-dailycap": "0" }
+        ]
+      }
+    },
+    {
+      "id": "output-1",
+      "type": "outputNode",
+      "position": { "x": 400, "y": 0 },
+      "name": "response"
+    }
+  ],
+  "edges": [
+    { "id": "e1", "sourceId": "input-1", "type": "edge", "targetId": "table-1" },
+    { "id": "e2", "sourceId": "table-1", "type": "edge", "targetId": "output-1" }
+  ]
+}

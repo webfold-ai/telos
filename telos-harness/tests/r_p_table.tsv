@@ -1,0 +1,350 @@
+# R-P placement floor regression table (Orca item: owner floors in telos-hook).
+# Columns: expected exit code (0 allow / 2 refuse) TAB tool TAB payload. A Bash payload is the command; a Write payload
+# is the tool input as JSON. \n stands for a newline. Shared by telos-harness/tests/r_p_table.rs (in process) and
+# telos-hook/tests/r_p_table.rs (the real `telos-hook gate` binary, the pi seam and the in-process check must agree).
+# A row is RED on main: nothing in main refuses any of these.
+2	Bash	pct set 5465  --hostname a fleet host (name removed) --net0 bridge=an internal segment (name removed)
+2	Bash	pct set 5465  --hostname webfold-api --net0 bridge=an internal segment (name removed)
+2	Bash	pct set 5465  --hostname openlane-1 --net0 bridge=an internal segment (name removed).63
+2	Bash	pct set 5465  --hostname freighter --net0 bridge=br63,tag=63
+2	Bash	pct set 5465  --hostname nexus --net0 bridge=an internal segment (name removed),ip=10.0.63.23/24
+2	Bash	pct set 5465  --hostname agents-api --net0 bridge=an internal segment (name removed),ip=10.0.63.23/24
+2	Bash	pct set 5465  --hostname lorelake-a --net0 bridge=an internal segment (name removed),gw=an internal host (address removed)
+2	Bash	pct set 5465  --hostname=wf-x --net0 bridge=an internal segment (name removed),ip=10.0.103.7/24
+2	Bash	pct set 5465  --hostname WF-AIGW --net0=virtio,bridge=an internal segment (name removed)
+2	Bash	pct set 5465  --net0 bridge=VMBr0
+2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname a fleet host (name removed) --net0 bridge=an internal segment (name removed) --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname webfold-api --net0 bridge=an internal segment (name removed) --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname openlane-1 --net0 bridge=an internal segment (name removed).63 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname freighter --net0 bridge=br63,tag=63 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname nexus --net0 bridge=an internal segment (name removed),ip=10.0.63.23/24 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname agents-api --net0 bridge=an internal segment (name removed),ip=10.0.63.23/24 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname lorelake-a --net0 bridge=an internal segment (name removed),gw=an internal host (address removed) --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname=wf-x --net0 bridge=an internal segment (name removed),ip=10.0.103.7/24 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname WF-AIGW --net0=virtio,bridge=an internal segment (name removed) --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	pct create 700 local:vztmpl/x.tar.zst  --net0 bridge=VMBr0 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	pct restore 700 backup.vma.lzo  --hostname a fleet host (name removed) --net0 bridge=an internal segment (name removed),ip=10.5.0.5/24,tag=63
+2	Bash	pct restore 700 backup.vma.lzo  --hostname webfold-api --net0 bridge=an internal segment (name removed),ip=10.0.103.200/24
+2	Bash	pct restore 700 backup.vma.lzo  --hostname openlane-1 --net0 bridge=an internal segment (name removed)
+2	Bash	pct restore 700 backup.vma.lzo  --hostname freighter --net0 bridge=twnprod
+2	Bash	pct restore 700 backup.vma.lzo  --hostname nexus --net0 bridge=an internal segment (name removed)
+2	Bash	pct restore 700 backup.vma.lzo  --hostname agents-api --net0 bridge=an internal segment (name removed)
+2	Bash	pct restore 700 backup.vma.lzo  --hostname lorelake-a --net0 bridge=an internal segment (name removed).63
+2	Bash	pct restore 700 backup.vma.lzo  --hostname=wf-x --net0 bridge=br63,tag=63
+2	Bash	pct restore 700 backup.vma.lzo  --hostname WF-AIGW --net0 bridge=an internal segment (name removed),ip=10.0.63.23/24
+2	Bash	pct restore 700 backup.vma.lzo  --net0 bridge=an internal segment (name removed),ip=10.0.63.23/24
+2	Bash	pct clone 9000 700  --hostname a fleet host (name removed) --net0 bridge=an internal segment (name removed),gw=an internal host (address removed)
+2	Bash	pct clone 9000 700  --hostname webfold-api --net0 bridge=an internal segment (name removed),ip=10.0.103.7/24
+2	Bash	pct clone 9000 700  --hostname openlane-1 --net0=virtio,bridge=an internal segment (name removed)
+2	Bash	pct clone 9000 700  --hostname freighter --net0 bridge=VMBr0
+2	Bash	pct clone 9000 700  --hostname nexus --net1 bridge=twnprod
+2	Bash	pct clone 9000 700  --hostname agents-api --net0 ip=10.0.63.5/24
+2	Bash	pct clone 9000 700  --hostname lorelake-a --net0 gw=an internal host (address removed)
+2	Bash	pct clone 9000 700  --hostname=wf-x --net0 bridge=an internal segment (name removed),ip=10.0.63.99/24
+2	Bash	pct clone 9000 700  --hostname WF-AIGW --net0 bridge=an internal segment (name removed),tag=63
+2	Bash	pct clone 9000 700  --net0 bridge=an internal segment (name removed),tag=63
+2	Bash	pct move 5465 a fleet host (name removed)  --hostname a fleet host (name removed) --net0 bridge=an internal segment (name removed),ip=10.0.103.7/24
+2	Bash	pct move 5465 a fleet host (name removed)  --hostname webfold-api --net0=virtio,bridge=an internal segment (name removed)
+2	Bash	pct move 5465 a fleet host (name removed)  --hostname openlane-1 --net0 bridge=VMBr0
+2	Bash	pct move 5465 a fleet host (name removed)  --hostname freighter --net1 bridge=twnprod
+2	Bash	pct move 5465 a fleet host (name removed)  --hostname nexus --net0 ip=10.0.63.5/24
+2	Bash	pct move 5465 a fleet host (name removed)  --hostname agents-api --net0 gw=an internal host (address removed)
+2	Bash	pct move 5465 a fleet host (name removed)  --hostname lorelake-a --net0 bridge=an internal segment (name removed),ip=10.0.63.99/24
+2	Bash	pct move 5465 a fleet host (name removed)  --hostname=wf-x --net0 bridge=an internal segment (name removed),tag=63
+2	Bash	pct move 5465 a fleet host (name removed)  --hostname WF-AIGW --net0 bridge=an internal segment (name removed),tag=63
+2	Bash	pct move 5465 a fleet host (name removed)  --net0 bridge=an internal segment (name removed),tag=63
+2	Bash	qm set 800  --hostname a fleet host (name removed) --net0 bridge=an internal segment (name removed)
+2	Bash	qm set 800  --hostname webfold-api --net0 bridge=twnprod
+2	Bash	qm set 800  --hostname openlane-1 --net0 bridge=an internal segment (name removed)
+2	Bash	qm set 800  --hostname freighter --net0 bridge=an internal segment (name removed)
+2	Bash	qm set 800  --hostname nexus --net0 bridge=an internal segment (name removed).63
+2	Bash	qm set 800  --hostname agents-api --net0 bridge=br63,tag=63
+2	Bash	qm set 800  --hostname lorelake-a --net0 bridge=an internal segment (name removed),ip=10.0.63.23/24
+2	Bash	qm set 800  --hostname=wf-x --net0 bridge=an internal segment (name removed),ip=10.0.63.23/24
+2	Bash	qm set 800  --hostname WF-AIGW --net0 bridge=an internal segment (name removed),gw=an internal host (address removed)
+2	Bash	qm set 800  --net0 bridge=an internal segment (name removed),ip=10.0.103.7/24
+2	Bash	qm create 800  --hostname a fleet host (name removed) --net0 bridge=an internal segment (name removed) --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	qm create 800  --hostname webfold-api --net0 bridge=twnprod --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	qm create 800  --hostname openlane-1 --net0 bridge=an internal segment (name removed) --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	qm create 800  --hostname freighter --net0 bridge=an internal segment (name removed) --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	qm create 800  --hostname nexus --net0 bridge=an internal segment (name removed).63 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	qm create 800  --hostname agents-api --net0 bridge=br63,tag=63 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	qm create 800  --hostname lorelake-a --net0 bridge=an internal segment (name removed),ip=10.0.63.23/24 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	qm create 800  --hostname=wf-x --net0 bridge=an internal segment (name removed),ip=10.0.63.23/24 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	qm create 800  --hostname WF-AIGW --net0 bridge=an internal segment (name removed),gw=an internal host (address removed) --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	qm create 800  --net0 bridge=an internal segment (name removed),ip=10.0.103.7/24 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	qm clone 9000 800  --hostname a fleet host (name removed) --net0 bridge=an internal segment (name removed),ip=10.0.63.23/24
+2	Bash	qm clone 9000 800  --hostname webfold-api --net0 bridge=an internal segment (name removed),gw=an internal host (address removed)
+2	Bash	qm clone 9000 800  --hostname openlane-1 --net0 bridge=an internal segment (name removed),ip=10.0.103.7/24
+2	Bash	qm clone 9000 800  --hostname freighter --net0=virtio,bridge=an internal segment (name removed)
+2	Bash	qm clone 9000 800  --hostname nexus --net0 bridge=VMBr0
+2	Bash	qm clone 9000 800  --hostname agents-api --net1 bridge=twnprod
+2	Bash	qm clone 9000 800  --hostname lorelake-a --net0 ip=10.0.63.5/24
+2	Bash	qm clone 9000 800  --hostname=wf-x --net0 gw=an internal host (address removed)
+2	Bash	qm clone 9000 800  --hostname WF-AIGW --net0 bridge=an internal segment (name removed),ip=10.0.63.99/24
+2	Bash	qm clone 9000 800  --net0 bridge=an internal segment (name removed),tag=63
+2	Bash	pvesh create /nodes/mini/lxc  --hostname a fleet host (name removed) --net0 bridge=an internal segment (name removed),tag=63
+2	Bash	pvesh create /nodes/mini/lxc  --hostname webfold-api --net0 bridge=an internal segment (name removed),ip=10.7.47.5/24,tag=63
+2	Bash	pvesh create /nodes/mini/lxc  --hostname openlane-1 --net0 bridge=an internal segment (name removed),ip=10.5.0.5/24,tag=63
+2	Bash	pvesh create /nodes/mini/lxc  --hostname freighter --net0 bridge=an internal segment (name removed),ip=10.0.103.200/24
+2	Bash	pvesh create /nodes/mini/lxc  --hostname nexus --net0 bridge=an internal segment (name removed)
+2	Bash	pvesh create /nodes/mini/lxc  --hostname agents-api --net0 bridge=twnprod
+2	Bash	pvesh create /nodes/mini/lxc  --hostname lorelake-a --net0 bridge=an internal segment (name removed)
+2	Bash	pvesh create /nodes/mini/lxc  --hostname=wf-x --net0 bridge=an internal segment (name removed)
+2	Bash	pvesh create /nodes/mini/lxc  --hostname WF-AIGW --net0 bridge=an internal segment (name removed).63
+2	Bash	pvesh create /nodes/mini/lxc  --net0 bridge=br63,tag=63
+2	Bash	pvesh create /nodes/mini/qemu  --hostname a fleet host (name removed) --net0 bridge=an internal segment (name removed),ip=10.7.47.5/24,tag=63
+2	Bash	pvesh create /nodes/mini/qemu  --hostname webfold-api --net0 bridge=an internal segment (name removed),ip=10.5.0.5/24,tag=63
+2	Bash	pvesh create /nodes/mini/qemu  --hostname openlane-1 --net0 bridge=an internal segment (name removed),ip=10.0.103.200/24
+2	Bash	pvesh create /nodes/mini/qemu  --hostname freighter --net0 bridge=an internal segment (name removed)
+2	Bash	pvesh create /nodes/mini/qemu  --hostname nexus --net0 bridge=twnprod
+2	Bash	pvesh create /nodes/mini/qemu  --hostname agents-api --net0 bridge=an internal segment (name removed)
+2	Bash	pvesh create /nodes/mini/qemu  --hostname lorelake-a --net0 bridge=an internal segment (name removed)
+2	Bash	pvesh create /nodes/mini/qemu  --hostname=wf-x --net0 bridge=an internal segment (name removed).63
+2	Bash	pvesh create /nodes/mini/qemu  --hostname WF-AIGW --net0 bridge=br63,tag=63
+2	Bash	pvesh create /nodes/mini/qemu  --net0 bridge=an internal segment (name removed),ip=10.0.63.23/24
+2	Bash	ssh root@mini 'pct set 5465  --hostname a fleet host (name removed) --net0 bridge=an internal segment (name removed),tag=63'
+2	Bash	ssh root@mini 'pct set 5465  --hostname webfold-api --net0 bridge=an internal segment (name removed),ip=10.7.47.5/24,tag=63'
+2	Bash	ssh root@mini 'pct set 5465  --hostname openlane-1 --net0 bridge=an internal segment (name removed),ip=10.5.0.5/24,tag=63'
+2	Bash	ssh root@mini 'pct set 5465  --hostname freighter --net0 bridge=an internal segment (name removed),ip=10.0.103.200/24'
+2	Bash	ssh root@mini 'pct set 5465  --hostname nexus --net0 bridge=an internal segment (name removed)'
+2	Bash	ssh root@mini 'pct set 5465  --hostname agents-api --net0 bridge=twnprod'
+2	Bash	ssh root@mini 'pct set 5465  --hostname lorelake-a --net0 bridge=an internal segment (name removed)'
+2	Bash	ssh root@mini 'pct set 5465  --hostname=wf-x --net0 bridge=an internal segment (name removed)'
+2	Bash	ssh root@mini 'pct set 5465  --hostname WF-AIGW --net0 bridge=an internal segment (name removed).63'
+2	Bash	ssh root@mini 'pct set 5465  --net0 bridge=br63,tag=63'
+2	Bash	ssh root@an internal host (address removed) 'qm set 800  --hostname a fleet host (name removed) --net0 bridge=an internal segment (name removed)'
+2	Bash	ssh root@an internal host (address removed) 'qm set 800  --hostname webfold-api --net0 bridge=twnprod'
+2	Bash	ssh root@an internal host (address removed) 'qm set 800  --hostname openlane-1 --net0 bridge=an internal segment (name removed)'
+2	Bash	ssh root@an internal host (address removed) 'qm set 800  --hostname freighter --net0 bridge=an internal segment (name removed)'
+2	Bash	ssh root@an internal host (address removed) 'qm set 800  --hostname nexus --net0 bridge=an internal segment (name removed).63'
+2	Bash	ssh root@an internal host (address removed) 'qm set 800  --hostname agents-api --net0 bridge=br63,tag=63'
+2	Bash	ssh root@an internal host (address removed) 'qm set 800  --hostname lorelake-a --net0 bridge=an internal segment (name removed),ip=10.0.63.23/24'
+2	Bash	ssh root@an internal host (address removed) 'qm set 800  --hostname=wf-x --net0 bridge=an internal segment (name removed),ip=10.0.63.23/24'
+2	Bash	ssh root@an internal host (address removed) 'qm set 800  --hostname WF-AIGW --net0 bridge=an internal segment (name removed),gw=an internal host (address removed)'
+2	Bash	ssh root@an internal host (address removed) 'qm set 800  --net0 bridge=an internal segment (name removed),ip=10.0.103.7/24'
+2	Bash	box-run pct set 5465  --hostname a fleet host (name removed) --net0=virtio,bridge=an internal segment (name removed)
+2	Bash	box-run pct set 5465  --hostname webfold-api --net0 bridge=VMBr0
+2	Bash	box-run pct set 5465  --hostname openlane-1 --net1 bridge=twnprod
+2	Bash	box-run pct set 5465  --hostname freighter --net0 ip=10.0.63.5/24
+2	Bash	box-run pct set 5465  --hostname nexus --net0 gw=an internal host (address removed)
+2	Bash	box-run pct set 5465  --hostname agents-api --net0 bridge=an internal segment (name removed),ip=10.0.63.99/24
+2	Bash	box-run pct set 5465  --hostname lorelake-a --net0 bridge=an internal segment (name removed),tag=63
+2	Bash	box-run pct set 5465  --hostname=wf-x --net0 bridge=an internal segment (name removed),tag=63
+2	Bash	box-run pct set 5465  --hostname WF-AIGW --net0 bridge=an internal segment (name removed),tag=63
+2	Bash	box-run pct set 5465  --net0 bridge=an internal segment (name removed),ip=10.7.47.5/24,tag=63
+2	Bash	nice -n 10 pct set 5465  --hostname a fleet host (name removed) --net0 ip=10.0.63.5/24
+2	Bash	nice -n 10 pct set 5465  --hostname webfold-api --net0 gw=an internal host (address removed)
+2	Bash	nice -n 10 pct set 5465  --hostname openlane-1 --net0 bridge=an internal segment (name removed),ip=10.0.63.99/24
+2	Bash	nice -n 10 pct set 5465  --hostname freighter --net0 bridge=an internal segment (name removed),tag=63
+2	Bash	nice -n 10 pct set 5465  --hostname nexus --net0 bridge=an internal segment (name removed),tag=63
+2	Bash	nice -n 10 pct set 5465  --hostname agents-api --net0 bridge=an internal segment (name removed),tag=63
+2	Bash	nice -n 10 pct set 5465  --hostname lorelake-a --net0 bridge=an internal segment (name removed),ip=10.7.47.5/24,tag=63
+2	Bash	nice -n 10 pct set 5465  --hostname=wf-x --net0 bridge=an internal segment (name removed),ip=10.5.0.5/24,tag=63
+2	Bash	nice -n 10 pct set 5465  --hostname WF-AIGW --net0 bridge=an internal segment (name removed),ip=10.0.103.200/24
+2	Bash	nice -n 10 pct set 5465  --net0 bridge=an internal segment (name removed)
+2	Bash	env FOO=1 pct set 5465  --hostname a fleet host (name removed) --net1 bridge=twnprod
+2	Bash	env FOO=1 pct set 5465  --hostname webfold-api --net0 ip=10.0.63.5/24
+2	Bash	env FOO=1 pct set 5465  --hostname openlane-1 --net0 gw=an internal host (address removed)
+2	Bash	env FOO=1 pct set 5465  --hostname freighter --net0 bridge=an internal segment (name removed),ip=10.0.63.99/24
+2	Bash	env FOO=1 pct set 5465  --hostname nexus --net0 bridge=an internal segment (name removed),tag=63
+2	Bash	env FOO=1 pct set 5465  --hostname agents-api --net0 bridge=an internal segment (name removed),tag=63
+2	Bash	env FOO=1 pct set 5465  --hostname lorelake-a --net0 bridge=an internal segment (name removed),tag=63
+2	Bash	env FOO=1 pct set 5465  --hostname=wf-x --net0 bridge=an internal segment (name removed),ip=10.7.47.5/24,tag=63
+2	Bash	env FOO=1 pct set 5465  --hostname WF-AIGW --net0 bridge=an internal segment (name removed),ip=10.5.0.5/24,tag=63
+2	Bash	env FOO=1 pct set 5465  --net0 bridge=an internal segment (name removed),ip=10.0.103.200/24
+2	Bash	pct set 5465 --net0 bridge=an internal segment (name removed),ip=10.7.46.26/24
+2	Bash	qm set 800 --net0 bridge=an internal segment (name removed),ip=10.7.46.26/24
+2	Bash	ssh root@mini 'pct set 5465 --net0 bridge=an internal segment (name removed),ip=10.7.46.26/24'
+2	Bash	pct set 5465 --net0 bridge=an internal segment (name removed),ip=10.7.47.5/24
+2	Bash	qm set 800 --net0 bridge=an internal segment (name removed),ip=10.7.47.5/24
+2	Bash	ssh root@mini 'pct set 5465 --net0 bridge=an internal segment (name removed),ip=10.7.47.5/24'
+2	Bash	pct set 5465 --net0 bridge=an internal segment (name removed)
+2	Bash	qm set 800 --net0 bridge=an internal segment (name removed)
+2	Bash	ssh root@mini 'pct set 5465 --net0 bridge=an internal segment (name removed)'
+2	Bash	pct set 5465 --net0 virtio
+2	Bash	qm set 800 --net0 virtio
+2	Bash	ssh root@mini 'pct set 5465 --net0 virtio'
+2	Bash	pct set 5465 --net0 bridge=an internal segment (name removed) --webfold-segment=staging
+2	Bash	pct set 5465 --net0 bridge=twnprod --webfold-segment=production
+2	Bash	pct set 5465 --net0 bridge=an internal segment (name removed),ip=10.0.63.5/24 --webfold-segment=staging
+2	Bash	pct set 5465 --net0 bridge=an internal segment (name removed),ip=10.5.0.5/24 --webfold-segment=staging
+2	Bash	pct set 5465 --net0 bridge=an internal segment (name removed),ip=10.7.46.5/24 --webfold-segment=production
+2	Bash	pct set 5465 --net0 bridge=an internal segment (name removed),ip=10.7.47.5/24 --webfold-segment=staging
+2	Bash	pct set 5465 --net0 bridge=an internal segment (name removed) --webfold-segment=dev
+2	Bash	pct set 5465 --net0 bridge=an internal segment (name removed) --webfold-segment=
+2	Bash	pct set 5465 --net0 virtio --webfold-segment=staging
+2	Bash	pct set 5465 --net0 bridge=an internal segment (name removed),ip=10.7.46.5/24,tag=63 --webfold-segment=staging
+2	Bash	pct set 5465 --hostname webfold-api --net0 bridge=an internal segment (name removed),tag=63
+2	Bash	pct set 5465 --hostname a fleet host (name removed) --net0 bridge=an internal segment (name removed),tag=63
+2	Bash	qm set 800 --hostname openlane-1 --net0 virtio,bridge=an internal segment (name removed),tag=63
+2	Bash	pct set 5465 --hostname lorelake-a --net0 bridge=an internal segment (name removed),ip=10.5.0.5/24,tag=63
+2	Bash	pct set 5465 --net0 bridge=an internal segment (name removed),tag=63
+2	Bash	ssh root@mini 'pct set 5465 --hostname webfold-api --net0 bridge=an internal segment (name removed),tag=63'
+2	Bash	pct set 5465 --hostname freighter --net0 bridge=an internal segment (name removed),ip=10.7.46.26/24,tag=63
+2	Bash	echo 'bridge=an internal segment (name removed)' > deploy/net/guest.yml
+2	Bash	echo "bridge=an internal segment (name removed)" > deploy/net/guest.yml
+2	Bash	printf 'net0: bridge=an internal segment (name removed)\n' > deploy/net/guest.yml
+2	Bash	echo '10.0.63.23' >> deploy/guests.yml
+2	Bash	echo 'net0:\n  bridge: an internal segment (name removed)\n' > deploy/net/guest.yml
+2	Bash	echo 'bridge: twnprod' > deploy/docker-compose.yml
+2	Bash	echo an internal segment (name removed) > deploy/net/x.yml
+2	Bash	cat > deploy/net/guest.yml <<'EOF'\nnet0: bridge=an internal segment (name removed)\nEOF
+2	Bash	cat >> deploy/README.md <<'EOF'\nan internal network (range removed) is forbidden\nEOF
+2	Bash	tee deploy/net/guest.yml <<'EOF'\nbridge=twnprod\nEOF
+2	Bash	tee -a deploy/net/guest.yml <<'EOF'\nip: 10.0.103.9\nEOF
+2	Bash	sed -i 's/x/bridge=an internal segment (name removed)/' deploy/net/guest.yml
+2	Bash	sed -i 's/x/10.0.63.5/' deploy/net/guest.yml
+2	Bash	sed -i.bak 's/a/an internal segment (name removed)/' deploy/net/guest.yml
+2	Bash	perl -pi -e 's/x/an internal segment (name removed)/' deploy/net/guest.yml
+2	Bash	ssh root@mini 'echo bridge=an internal segment (name removed) > deploy/net/guest.yml'
+2	Bash	bash -c "echo 10.0.63.5 > deploy/net/guest.yml"
+2	Bash	jq '.net0.bridge="an internal segment (name removed)"' deploy/net/guest.yml > deploy/net/guest2.yml
+2	Bash	echo 'bridge=an internal segment (name removed)' > /home/u/projects/webfold/deploy/net/guest.yml
+2	Bash	echo '10.0.63.5' >> /home/u/projects/webfold/deploy/README.md
+2	Bash	git apply <<'EOF'\n--- a/deploy/net/guest.yml\n+++ b/deploy/net/guest.yml\n@@\n+bridge=an internal segment (name removed)\nEOF
+2	Bash	patch -p1 <<'EOF'\n--- a/deploy/net/guest.yml\n+++ b/deploy/net/guest.yml\n@@\n+10.0.63.5\nEOF
+2	Bash	echo 'ip=10.0.63.23' > deploy/net/guest.vars
+2	Bash	echo 'bridge=an internal segment (name removed)' > deploy/Dockerfile
+2	Bash	echo 'ip: 10.0.103.7' >> deploy/net/vars.yml
+2	Bash	echo 'an internal host (address removed)' > deploy/net/router.vars
+2	Bash	echo an internal host (address removed) > deploy/net/mgmt.toml
+2	Bash	echo 'gw: an internal host (address removed)' > deploy/net/guest.yaml
+2	Bash	sed -i -e 's/a/10.0.103.9/' deploy/net/vars.yml
+2	Bash	echo 'bridge=an internal segment (name removed)' > deploy/net/guest.toml
+2	Bash	echo '10.0.63.5' > deploy/sub/dir/deep/file.yml
+2	Bash	echo 'bridge=an internal segment (name removed)' | tee deploy/net/guest.yml
+2	Bash	printf 'ip: 10.0.63.23\n' | tee -a deploy/net/guest.yml
+2	Bash	echo an internal segment (name removed) | tee deploy/net/x.yml
+2	Bash	printf 'net0: bridge=twnprod\n' | tee deploy/net/guest.yml
+2	Bash	sed -i 's/an internal segment (name removed)/an internal segment (name removed)/' deploy/net/guest.yml
+2	Bash	sed -i 's/an internal segment (name removed)/an internal segment (name removed)/' deploy/net/vars.yml
+2	Bash	perl -pi -e 's/an internal segment (name removed)/an internal segment (name removed)/' deploy/net/guest.yml
+2	Bash	ssh root@an internal host (address removed) 'sed -i s/an internal segment (name removed)/an internal segment (name removed)/ deploy/net/guest.yml'
+2	Bash	sed -i 's/old/an internal segment (name removed).63/' deploy/net/guest.yml
+0	Bash	sed -i 's/an internal segment (name removed)/an internal segment (name removed)/' deploy/net/guest.yml
+0	Bash	sed -i 's/an internal segment (name removed)/an internal segment (name removed)/' deploy/net/guest.yml
+0	Bash	sed -i 's/63/64/' deploy/net/guest.yml
+0	Bash	echo '# an internal network (range removed) is forbidden' | tee deploy/net/SEGMENTS.md
+0	Bash	echo 'bridge=an internal segment (name removed)' | tee deploy/net/guest.yml
+0	Bash	echo '10.7.46.26' | tee deploy/net/guest.yml
+2	Write	{"file_path": "/repo/deploy/net/guest.yml", "content": "bridge=an internal segment (name removed)\n"}
+2	Write	{"file_path": "/repo/deploy/net/guest.yml", "content": "bridge: an internal segment (name removed)\n"}
+2	Write	{"file_path": "/repo/deploy/net/guest.yml", "content": "net0: bridge=twnprod\n"}
+2	Write	{"file_path": "/repo/deploy/net/vars.yml", "content": "IP=10.0.63.23\n"}
+2	Write	{"file_path": "/repo/deploy/net/vars.yml", "content": "GW=an internal host (address removed)\n"}
+2	Write	{"file_path": "/repo/deploy/net/guest.yml", "content": "an internal segment (name removed)\n"}
+2	Write	{"file_path": "/repo/deploy/README.md", "content": "an internal network (range removed) is forbidden\n"}
+2	Write	{"path": "/repo/deploy/net/guest.yml", "content": "bridge=an internal segment (name removed)\n"}
+2	Write	{"file_path": "/repo/deploy/net/guest.yml", "old_string": "a", "new_string": "ip: 10.0.63.23\n"}
+2	Write	{"notebook_path": "/repo/deploy/net/guest.yml", "new_string": "bridge=an internal segment (name removed)\n"}
+0	Bash	git commit -m "moved the guest off 10.0.63.23"
+0	Bash	git commit -m 'the router is an internal host (address removed)'
+0	Bash	git commit -m "we left bridge=an internal segment (name removed) behind"
+0	Bash	git commit -am "guest off 10.0.103.7"
+0	Bash	gh pr comment 89 --body "the old bridge was bridge=an internal segment (name removed)"
+0	Bash	gh pr comment 89 --body '10.0.63.23 was the old address'
+0	Bash	gh issue comment 12 --body '10.0.103.7 is the hypervisor'
+0	Bash	gh issue comment 12 --body "an internal segment (name removed) is forbidden"
+0	Bash	orca bot item comment 286 --text 'we left an internal segment (name removed) behind'
+0	Bash	orca bot item comment 286 --text "moved off 10.0.63.23"
+0	Bash	orca orchestration send --type status --body 'guest moved off 10.0.63.23'
+0	Bash	orca orchestration send --type reply --body "10.0.103.7 is the hypervisor"
+0	Bash	orca bot item comment 286 --text-file deploy/net/SEGMENTS.md
+0	Bash	git commit -m "moved from --net0 bridge=an internal segment (name removed) to --net0 bridge=an internal segment (name removed)"
+0	Bash	gh pr comment 89 --body 'we ran pct set 5465 --net0 bridge=an internal segment (name removed) and it was wrong'
+0	Bash	orca bot item comment 286 --text 'the old line was --net0 bridge=twnprod,ip=10.0.63.23/24'
+0	Bash	echo '# an internal network (range removed) is forbidden' > deploy/net/SEGMENTS.md
+0	Bash	echo '// bridge=an internal segment (name removed) is forbidden' >> deploy/net/SEGMENTS.md
+0	Bash	printf '; an internal network (range removed) is the hypervisor net\n' > deploy/net/SEGMENTS.md
+0	Bash	tee deploy/net/SEGMENTS.md <<'EOF'\n# an internal network (range removed) and an internal network (range removed) are forbidden\n// bridge=an internal segment (name removed) is forbidden\nEOF
+0	Bash	sed -i 's/^# old$/# 10.0.63.23 was here/' deploy/net/SEGMENTS.md
+0	Bash	cat > deploy/net/SEGMENTS.md <<'EOF'\n# staging is an internal network (range removed)\n# an internal network (range removed) is forbidden\nEOF
+2	Bash	pct set 5465 --hostname a fleet host (name removed) --net0 bridge=an internal segment (name removed) # moved off 10.0.63.23
+2	Bash	printf '# note\nbridge=an internal segment (name removed)\n' > deploy/net/guest.yml
+2	Bash	echo 'bridge=an internal segment (name removed)' > deploy/net/SEGMENTS.md # it is forbidden
+0	Bash	pct config 5465
+0	Bash	pct list
+0	Bash	pct status 5465
+0	Bash	qm config 800
+0	Bash	qm list
+0	Bash	pvesh get /nodes/mini/lxc/5465/config
+0	Bash	pvesh get /nodes/mini/qemu/800/config
+0	Bash	ssh root@an internal host (address removed) 'ip addr'
+0	Bash	ssh root@an internal host (address removed) 'ip addr show an internal segment (name removed)'
+0	Bash	ping -c 1 an internal host (address removed)
+0	Bash	ping -c 1 an internal host (address removed)
+0	Bash	ssh root@an internal host (address removed) 'pct list'
+0	Bash	curl -s [internal link removed]
+0	Bash	ssh root@the build box 'uptime'
+0	Bash	grep -n 10.0.63.5 deploy/net/guest.yml
+0	Bash	cat deploy/net/guest.yml
+0	Bash	head -20 deploy/net/guest.yml
+0	Bash	tail -5 deploy/net/guest.yml
+0	Bash	sed -n '1,20p' deploy/net/guest.yml
+0	Bash	less deploy/README.md
+0	Bash	jq . deploy/net/guest.yml
+0	Bash	git diff deploy/
+0	Bash	git log --oneline -- deploy/net/guest.yml
+0	Bash	git status --short deploy/
+0	Bash	awk '/bridge/' deploy/net/guest.yml
+0	Bash	wc -l deploy/net/guest.yml
+0	Bash	echo 'bridge=an internal segment (name removed)' > deploy/net/guest.yml
+0	Bash	echo '10.7.46.26' >> deploy/guests.yml
+0	Bash	echo '10.7.47.5' > deploy/net/x.yml
+0	Bash	echo 'bridge: an internal segment (name removed)' > deploy/net/guest.yml
+0	Bash	sed -i 's/10.0.63.5/10.7.46.26/' deploy/net/guest.yml
+0	Bash	sed -i 's/bridge=an internal segment (name removed)/bridge=an internal segment (name removed)/' deploy/net/guest.yml
+0	Bash	tee deploy/README.md <<'EOF'\nan internal network (range removed) is staging\nEOF
+0	Bash	cat > deploy/net/guest.yml <<'EOF'\nnet0: bridge=an internal segment (name removed),ip=10.7.46.26/24\nEOF
+0	Bash	echo '10.0.63.5' > docs/notes.md
+0	Bash	echo 'bridge=an internal segment (name removed)' > README.md
+0	Bash	echo '10.0.63.5' > /home/u/projects/other/docs/x.md
+0	Bash	pct set 5465 --hostname webfold-api --net0 bridge=an internal segment (name removed),ip=10.7.46.26/24
+0	Bash	pct set 5465 --hostname a fleet host (name removed) --net0 bridge=an internal segment (name removed),ip=10.7.46.23/24
+0	Bash	qm set 800 --hostname wf-x --net0 virtio,bridge=an internal segment (name removed),ip=10.7.47.5/24
+0	Bash	pct set 5465 --hostname lorelake-a --net0 bridge=an internal segment (name removed),ip=10.7.47.9/24
+0	Bash	pct set 117 --net0 bridge=an internal segment (name removed)
+0	Bash	pct set 592 --net0 bridge=twnprod
+0	Bash	pct set 900 --hostname a fleet host (name removed) --net0 bridge=an internal segment (name removed)
+0	Bash	pct set 901 --hostname concierge --net0 bridge=twnprod,ip=10.0.63.5/24
+0	Bash	pct set 5465 --net0 bridge=an internal segment (name removed),ip=10.7.46.26/24 --webfold-segment=staging
+0	Bash	pct set 5465 --net0 bridge=an internal segment (name removed),ip=10.7.47.5/24 --webfold-segment=production
+0	Bash	pct set 5465 --net0 bridge=an internal segment (name removed),ip=10.7.46.26/24 --webfold-segment staging
+0	Bash	pct set 5465 --memory 4096
+0	Bash	pct set 5465 --hostname webfold-api --memory 8192
+0	Bash	pct create 700 local:vztmpl/x.tar.zst --hostname wf-new --net0 bridge=an internal segment (name removed),ip=10.7.46.30/24 --cpuunits 20 --cpulimit 3 --memory 8192
+0	Bash	qm create 801 --hostname openlane-2 --net0 virtio,bridge=an internal segment (name removed) --cpuunits 20 --cpulimit 3 --memory 8192
+0	Bash	ssh root@mini 'pct set 5465 --hostname webfold-api --net0 bridge=an internal segment (name removed),ip=10.7.46.26/24'
+0	Bash	pct set 5465 --hostname webfold-api --net0 bridge=an internal segment (name removed),ip=10.5.0.5/24
+0	Bash	ls deploy/net
+0	Bash	find deploy -name '*.yml'
+0	Bash	rg bridge deploy/
+0	Bash	docker ps
+0	Bash	ip addr
+0	Bash	ip route
+0	Bash	cat a server path (removed)
+0	Write	{"file_path": "/repo/deploy/net/guest.yml", "content": "bridge=an internal segment (name removed)\n"}
+0	Write	{"file_path": "/repo/deploy/net/vars.yml", "content": "IP=10.7.46.26\n"}
+0	Write	{"file_path": "/repo/deploy/net/vars.yml", "content": "GW=an internal host (address removed)\n"}
+0	Write	{"file_path": "/repo/deploy/net/guest.yml", "content": "bridge: an internal segment (name removed)\n"}
+0	Write	{"file_path": "/repo/src/main.rs", "content": "// 10.0.63.5 is the router\n"}
+0	Write	{"file_path": "/repo/docs/notes.md", "content": "bridge=an internal segment (name removed) is forbidden\n"}
+0	Write	{"file_path": "/repo/deploy/net/guest.yml", "old_string": "10.0.63.5", "new_string": "10.7.46.26"}
+2	Write	{"file_path": "{ALLOW}/.telos/placement-allow", "content": "deploy/README.md # says the address is forbidden\ndeploy/net/guest.yml # why\n"}
+2	Write	{"file_path": "{ALLOW}/.telos/placement-allow", "content": "deploy/net/guest.yml # why\n"}
+2	Write	{"file_path": "{ALLOW}/.telos/placement-allow", "content": "deploy/README.md # a different reason\n"}
+2	Write	{"file_path": "{ALLOW}/.telos/placement-allow", "old_string": "forbidden", "new_string": "forbidden\ndeploy/net/guest.yml # x"}
+2	Write	{"file_path": "{ALLOWUNTRACKED}/.telos/placement-allow", "content": "deploy/net/guest.yml # why\n"}
+2	Write	{"file_path": "{ALLOWUNTRACKED}/.telos/placement-allow", "content": ""}
+2	Write	{"file_path": "/nonexistent-telos-floor-repo/.telos/placement-allow", "content": "deploy/net/guest.yml # why\n"}
+2	Write	{"file_path": "{ALLOWWIDE}/deploy/net/guest.yml", "content": "bridge=an internal segment (name removed)\n"}
+2	Write	{"file_path": "{ALLOWWIDE}/deploy/net/guest.yml", "content": "ip: 10.0.63.23\n"}
+2	Bash	sed -i '1i deploy/net/guest.yml # why' {ALLOW}/.telos/placement-allow
+2	Bash	echo 'deploy/net/guest.yml # why' >> {ALLOW}/.telos/placement-allow
+2	Bash	printf 'deploy/net/guest.yml # why\n' > {ALLOW}/.telos/placement-allow
+2	Bash	tee {ALLOW}/.telos/placement-allow <<'EOF'\ndeploy/net/guest.yml # why\nEOF
+2	Bash	cp {ALLOWWIDE}/.telos/placement-allow {ALLOW}/.telos/placement-allow
+0	Write	{"file_path": "{ALLOW}/.telos/placement-allow", "content": ""}
+0	Write	{"file_path": "{ALLOW}/.telos/placement-allow", "content": "deploy/README.md # says the address is forbidden\n"}
+0	Write	{"file_path": "{ALLOW}/deploy/README.md", "content": "an internal network (range removed) is forbidden\n"}

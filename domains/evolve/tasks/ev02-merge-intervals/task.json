@@ -1,0 +1,6 @@
+{
+  "id": "ev02-merge-intervals",
+  "stratum": "algorithms",
+  "shape": "audit",
+  "prompt": "In solution.py, `merge(intervals)` takes closed integer intervals as `(start, end)` tuples with start <= end, in any order, possibly with duplicates, and returns a list of disjoint merged intervals sorted by start. Two intervals merge when they overlap OR are adjacent (`end + 1 >= next_start`). Return a list of tuples. Run `python3 test_solution.py`. The implementation in solution.py passes the included test but has not been exhaustively checked: find and fix any behaviour that deviates from this spec."
+}

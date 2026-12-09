@@ -1,0 +1,25 @@
+[workspace]
+resolver = "2"
+members = ["taskq-core", "taskq"]
+
+# taskq — a leased task queue built on webfold-ai/iotadb's std-only durable log
+# (CRC32 frames, append -> Offset, read_from(Offset), tail(Offset), fsync
+# policy enum, CRC-protected checkpoint, compaction). Its own workspace, so
+# `cargo test` here builds it on its own; conduit depends on `taskq/taskq` by
+# path and stores `conduit::hcom`'s tasks in it (see taskq/README.md).
+
+[workspace.package]
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.75"
+publish = false
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+[profile.bench]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

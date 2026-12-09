@@ -1,0 +1,9 @@
+[package]
+publish = false
+name = "telos-injection"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Local, deterministic prompt-injection detection over agent-bound request text — a completion-loop governance signal telos-policy's gate can consult before permitting an agent action. Ported from Webfold/sentryfold's prompt-injection half; PII detection (that crate's other, genuinely separate concern) went to Webfold/guardfold's pii-consult feature instead."
+
+[dependencies]

@@ -1,0 +1,553 @@
+# Intent proof register — machine-readable rows for the algebra cores
+# (`docs/PROOF.md` §2, W15-T6).
+#
+# Rules enforced by scripts/proof-register.py (static; no Charon/Aeneas/Lean):
+#   * every `#[pure_core]` declaration in the tree has exactly one [[core]] row;
+#   * every [[core]] row names a `#[pure_core]` declaration;
+#   * every row carries the frozen proof-repo commit and artifact hash, and at
+#     least one named control.
+#
+# Rules enforced by crates/intent-cli/src/tooling/proof_register.rs only (the
+# Rust gate; the Python consumer above reads the same register and not the seam
+# map, so a `seam` key is invisible to it):
+#   * every [[core]] row carries `seam = "<id>"`;
+#   * that id is one of the twelve `## `<id>`: NAME` headings in
+#     docs/SEAM-MAP.md, so a row states which boundary its decision belongs to;
+#   * docs/SEAM-MAP.md is present and defines at least one id — an absent or
+#     id-less map is refused, not read as "no constraint".
+#
+# `function` is the declaration's register key, as both gate implementations
+# (scripts/proof-register.py, crates/intent-cli/src/tooling/proof_register.rs)
+# compute it: a `fn` item by its bare name, a method of `impl <Ty> { .. }` by
+# `Ty::method`, so two same-named methods are two rows. A marker in any other
+# position has no key and is refused by name.
+#
+# The frozen artifact lives under `proof/` in this repository (docs/PROOF.md §1);
+# its original history is preserved in the bundle at the commit below.
+#
+# W16 re-freeze (2026-09-30): the artifact was re-extracted with
+# crate::eval::family_factor_table and crate::memory::hygiene::stale_ratio_permille;
+# proofs for both were verified in IntentProofs/Spec.lean.
+# The proof-repo commit below contains Extract.lean + the hand-written proofs.
+
+[proof_repo]
+path = "proof"
+bundle = "proof/intent-proofs.bundle"
+commit = "788c28b7e2305d1d894d98a4760b9032a26da959"
+artifact = "IntentProofs/Extract.lean"
+artifact_sha256 = "7f09bc3952508d3549635bb18c25f6951a99e9644c36c26a4275b3a02d046935"
+charon = "62585970fc75f61d83c7898ff8dfdd7edaa3c073"
+aeneas = "557f7a15f3b75e18ddae224fc65db0807b70acdf"
+lean = "leanprover/lean4:v4.31.0"
+
+[[core]]
+function = "clamp_budget"
+module = "intent-core::cores::schedule"
+file = "telos-core/src/cores/schedule.rs"
+algebra = "b_t = clamp(table[t], b_min, b_max); b_min <= b_t <= b_max"
+encoding = "i64; the cosine generator is the boundary"
+status = "Aeneas (W15)"
+proofs = ["clamp_budget_band", "clamp_budget_endpoints", "clamp_budget_mono"]
+controls = ["ctrl-w15-clamp-band", "ctrl-w15-clamp-mono"]
+proof_repo_commit = "788c28b7e2305d1d894d98a4760b9032a26da959"
+artifact_sha256 = "7f09bc3952508d3549635bb18c25f6951a99e9644c36c26a4275b3a02d046935"
+seam = "scheduler-fleet"
+
+[[core]]
+function = "stall_at"
+module = "intent-core::cores::history"
+file = "telos-core/src/cores/history.rs"
+algebra = "sigma_t = 1[cur - prev <= delta]; difference precondition: cur, prev within the difference-safe band (±i64::MAX/4), so the subtraction cannot overflow"
+encoding = "i64 nanounits; f64 trajectory quantized at the boundary"
+status = "Aeneas (W15)"
+proofs = ["stall_at_spec"]
+controls = ["ctrl-w15-stall-quantization", "ctrl-w15-stall-core"]
+proof_repo_commit = "788c28b7e2305d1d894d98a4760b9032a26da959"
+artifact_sha256 = "7f09bc3952508d3549635bb18c25f6951a99e9644c36c26a4275b3a02d046935"
+seam = "composition"
+
+[[core]]
+function = "in_window"
+module = "intent-core::cores::history"
+file = "telos-core/src/cores/history.rs"
+algebra = "age <= n_prune (prune window inclusion)"
+encoding = "i64 round indices"
+status = "Aeneas (W15)"
+proofs = ["in_window_mono"]
+controls = ["ctrl-w15-window-inclusion"]
+proof_repo_commit = "788c28b7e2305d1d894d98a4760b9032a26da959"
+artifact_sha256 = "7f09bc3952508d3549635bb18c25f6951a99e9644c36c26a4275b3a02d046935"
+seam = "session-record"
+
+[[core]]
+function = "novelty_count"
+module = "intent-core::cores::components"
+file = "telos-core/src/cores/components.rs"
+algebra = "nu = |{j < n : first occurrence of ids[j] and structural[j] and counts[j] = 0}|; bounds 0 <= nu <= n and nu <= |{distinct ids among the first n edits}|; precondition n = min(len ids, len counts, len structural) <= i64::MAX (the i64 counter cannot overflow)"
+encoding = "i64 ids/counts, bool structural flags"
+status = "Aeneas (W15b)"
+proofs = ["novelty_count_spec", "novelty_count_nonneg", "novelty_count_le_len", "novelty_count_le_distinct"]
+controls = ["ctrl-w15-novelty-dedup", "ctrl-w15-novelty-core"]
+proof_repo_commit = "788c28b7e2305d1d894d98a4760b9032a26da959"
+artifact_sha256 = "7f09bc3952508d3549635bb18c25f6951a99e9644c36c26a4275b3a02d046935"
+seam = "evidence-receipt"
+
+[[core]]
+function = "stays_inside"
+module = "intent-core::cores::path"
+file = "telos-core/src/cores/path.rs"
+algebra = "r = true <-> contained: at every prefix #PARENT <= #NORMAL (no `..` above the root) and no ABSOLUTE segment (no absolute reset); precondition len(kinds) <= i64::MAX (the depth counter cannot overflow)"
+encoding = "i64 segment kinds; OS/symlink mapping at the boundary"
+status = "Aeneas (W15b)"
+proofs = ["stays_inside_spec", "stays_inside_contained", "stays_inside_admits_inside"]
+controls = ["ctrl-w15-path-predicate", "ctrl-w15-stays-inside-core"]
+proof_repo_commit = "788c28b7e2305d1d894d98a4760b9032a26da959"
+artifact_sha256 = "7f09bc3952508d3549635bb18c25f6951a99e9644c36c26a4275b3a02d046935"
+seam = "scope"
+
+# ── W26 (owed; NOT extracted into the frozen artifact — these rows MUST NOT be
+#    read as a proof claim). The artifact hash names the one frozen artifact the
+#    register tracks; the functions below are not in it. A future slice extracts
+#    and re-freezes them.
+[[core]]
+function = "admit_dispatch"
+module = "intent-agent::orchestrate::schedule_core"
+file = "telos-agent/src/orchestrate/schedule_core.rs"
+algebra = "priority + caps + depth => Running | Queued | QueueFull"
+encoding = "u32 caps/counts, u64 ids, enums; fixed-size outputs"
+status = "Aeneas (W26) — owed; not extracted into the frozen artifact"
+proofs = []
+controls = ["ctrl-w26-c-o2-queue-full"]
+artifact_sha256 = "owed"
+seam = "scheduler-fleet"
+
+[[core]]
+function = "schedule_ready"
+module = "intent-agent::orchestrate::schedule_core"
+file = "telos-agent/src/orchestrate/schedule_core.rs"
+algebra = "ready ∧ priority order => admitted set; queued > cap => QueueFull"
+encoding = "u8 rank, u64 ids, i64 ready_at; fixed-size plan"
+status = "Aeneas (W26) — owed; not extracted into the frozen artifact"
+proofs = []
+controls = ["ctrl-w26-c-o2-queue-full"]
+artifact_sha256 = "owed"
+seam = "scheduler-fleet"
+
+[[core]]
+function = "classify_notification"
+module = "intent-agent::orchestrate::notify_core"
+file = "telos-agent/src/orchestrate/notify_core.rs"
+algebra = "child-event × ctx → {Silent,Digest,Steer,Interrupt}, total; unknown ⇒ Silent"
+encoding = "enums; no float/string/panic"
+status = "Aeneas (W26) — owed; not extracted into the frozen artifact"
+proofs = []
+controls = ["ctrl-w26-c-o4-digest"]
+artifact_sha256 = "owed"
+seam = "composition"
+
+# ── W25 (owed; NOT extracted into the frozen artifact — this row MUST NOT be
+#    read as a proof claim). Role resolution requires dynamic string formatting,
+#    allocations and layered effective config map lookups, all outside Aeneas's fragment.
+[[core]]
+function = "resolve_role"
+module = "intent-core::settings::roles"
+file = "telos-core/src/settings/roles.rs"
+algebra = "role ∈ ROLE_NAMES ⇒ provider/model; role ∉ ROLE_NAMES ⇒ typed error with the known list"
+encoding = "string keys; the layered effective config is the boundary"
+status = "Aeneas (W25) — owed; not extracted into the frozen artifact"
+proofs = []
+controls = ["ctrl-w25-unknown-role"]
+artifact_sha256 = "owed"
+seam = "provider-cache"
+
+# ── W10 (proved; Aeneas W16 extraction).
+[[core]]
+function = "stale_ratio_permille"
+module = "intent-core::memory::hygiene"
+file = "telos-core/src/memory/hygiene.rs"
+algebra = "ratio = stale * 1000 / live (live = 0 => 0); stale <= live => ratio <= 1000"
+encoding = "u64 counts, u32 permille; the append-only store fold is the boundary"
+status = "Aeneas (W10)"
+proofs = ["stale_ratio_permille_zero", "stale_ratio_permille_le"]
+controls = ["ctrl-w10-curation-step", "ctrl-w15-stale-ratio-core"]
+proof_repo_commit = "788c28b7e2305d1d894d98a4760b9032a26da959"
+artifact_sha256 = "7f09bc3952508d3549635bb18c25f6951a99e9644c36c26a4275b3a02d046935"
+seam = "composition"
+
+# ── W06 (pure evaluation cores).
+[[core]]
+function = "family_factor_table"
+module = "intent-core::eval"
+file = "telos-core/src/eval/mod.rs"
+algebra = "a(m) = clamp(table[m], 1000, max_bound); m <= 1 => 1000; monotonically non-decreasing"
+encoding = "u32 permille; the sqrt(2 ln m) float generator is the boundary"
+status = "Aeneas (W06)"
+proofs = ["family_factor_table_band", "family_factor_table_unit", "family_factor_table_mono"]
+controls = ["ctrl-w06-c-g1-family-delta", "ctrl-w15-family-factor-core"]
+proof_repo_commit = "788c28b7e2305d1d894d98a4760b9032a26da959"
+artifact_sha256 = "7f09bc3952508d3549635bb18c25f6951a99e9644c36c26a4275b3a02d046935"
+seam = "check-verification"
+
+[[core]]
+function = "aggregate"
+module = "intent-core::eval"
+file = "telos-core/src/eval/mod.rs"
+algebra = "weighted S with missing = 0 full denominator: S = sum(w_i * s_i) / sum(w_i); destroyed trials contribute 0 to numerator and full weight to denominator"
+encoding = "u64 weight, i64 fixed-point moments; no float in core"
+status = "Aeneas (W06) — owed; not extracted into the frozen artifact (Trial contains f64, BTreeMap, String, Option outside Aeneas fragment)"
+proofs = []
+controls = ["ctrl-w06-c-g3-ceiling-pass"]
+artifact_sha256 = "owed"
+seam = "check-verification"
+
+# ── The five executing evaluation / selection-decision cores. All five bodies are
+#    in proof/evaluation/IntentEvaluation/Extract.lean (they are the first five
+#    `--start-from` entries in proof/evaluation/run.sh, so the artifact regenerates
+#    byte-identically with them), the theorems are in
+#    proof/evaluation/IntentEvaluation/Proofs.lean, and each one carries a
+#    closed-cone `#audit IntentEvaluation.<name>` line in IntentEvaluation/Audit.lean.
+#
+#    `proof_repo_commit` on these five is `379d0b5b…` — the commit that froze
+#    THIS set of theorems and audit lines, read off `git log` on Proofs.lean and
+#    Audit.lean (both are unchanged since). Extract.lean's own bytes last changed
+#    at `f8e2d9fe…`; the file hashes to `dcec755a…` at that commit AND at
+#    `379d0b5b…`, so the two attributes the same artifact. Identified, not
+#    approximated.
+#
+#    OPEN (W26-APPLY, not this lane's file): run.sh's hand-written-theorem list
+#    (proof/evaluation/run.sh:79-90) still names only the three W46 selection
+#    cores, so no gate in `just ci` or `scripts/proof-register.py` reads a theorem
+#    name out of this file — a row could name a theorem that does not exist and
+#    every gate would stay green (measured: a typo'd `terminal_unrecognized_pair`
+#    passes both register gates). Two traps for whoever closes it: (a) the check is
+#    `rg -Fq "theorem $theorem "` with a trailing space, and
+#    `choose_suffix_cut_refuses_prefix_beyond`,
+#    `choose_suffix_cut_refuses_short_bitmap` and `choose_suffix_cut_refuses_bit_unset`
+#    declare the name at end of line, so that pattern misses all three as written —
+#    relax it or reflow the declarations; (b) `score_step_success_false` and
+#    `score_step_success_true` are `private` helpers and carry no `#audit` line, so
+#    they MUST NOT be listed in any row's `proofs`.
+[[core]]
+function = "choose_suffix_cut"
+file = "telos-agent/src/conversation.rs"
+status = "Aeneas (evaluation)"
+proofs = ["choose_suffix_cut_loop_spec", "choose_suffix_cut_spec", "choose_suffix_cut_refuses_prefix_beyond", "choose_suffix_cut_refuses_short_bitmap", "choose_suffix_cut_refuses_bit_unset", "choose_suffix_cut_checked_witness"]
+controls = ["w06_compaction::ctrl_w06_compaction_preserves_prefix_and_only_complete_tool_batches"]
+artifact_file = "proof/evaluation/IntentEvaluation/Extract.lean"
+artifact_sha256 = "dcec755aa9a45d1053a9a526cddf0427debf421f857dd99aad23bd047c1f6848"
+proof_repo_commit = "379d0b5b0d4ee9ae787de5b2ad27b2e1d8151498"
+seam = "prompt-assembly"
+
+[[core]]
+function = "terminal_code"
+file = "crates/intent-cli/src/evaluation/decision.rs"
+status = "Aeneas (evaluation)"
+proofs = ["terminal_completed", "terminal_ceiling", "terminal_cancelled", "terminal_untrusted_infra", "terminal_unrecognized_pair"]
+controls = ["evaluation_decisions::only_verified_single_closed_sessions_are_gradeable"]
+artifact_file = "proof/evaluation/IntentEvaluation/Extract.lean"
+artifact_sha256 = "dcec755aa9a45d1053a9a526cddf0427debf421f857dd99aad23bd047c1f6848"
+proof_repo_commit = "379d0b5b0d4ee9ae787de5b2ad27b2e1d8151498"
+seam = "check-verification"
+
+[[core]]
+function = "score_step"
+file = "crates/intent-cli/src/evaluation/decision.rs"
+status = "Aeneas (evaluation)"
+proofs = ["score_step_rejects_out_of_range", "score_step_success_shape", "score_step_accepts_when_adds_succeed", "score_step_refuses_count_overflow", "score_step_refuses_sum_overflow", "score_step_refuses_missing_overflow"]
+controls = ["evaluation_decisions::destruction_keeps_the_denominator_and_cannot_increase_score"]
+artifact_file = "proof/evaluation/IntentEvaluation/Extract.lean"
+artifact_sha256 = "dcec755aa9a45d1053a9a526cddf0427debf421f857dd99aad23bd047c1f6848"
+proof_repo_commit = "379d0b5b0d4ee9ae787de5b2ad27b2e1d8151498"
+seam = "check-verification"
+
+[[core]]
+function = "selection_ready"
+file = "crates/intent-cli/src/evaluation/decision.rs"
+status = "Aeneas (evaluation)"
+proofs = ["selection_ready_spec"]
+controls = ["evaluation_decisions::missing_selection_evidence_refuses"]
+artifact_file = "proof/evaluation/IntentEvaluation/Extract.lean"
+artifact_sha256 = "dcec755aa9a45d1053a9a526cddf0427debf421f857dd99aad23bd047c1f6848"
+proof_repo_commit = "379d0b5b0d4ee9ae787de5b2ad27b2e1d8151498"
+seam = "check-verification"
+
+[[core]]
+function = "fixed_score_micros"
+file = "crates/intent-cli/src/evaluation/decision.rs"
+status = "Aeneas (evaluation)"
+proofs = ["fixed_score_rejects_empty", "fixed_score_rejects_overcount", "fixed_score_micros_floor"]
+controls = ["oracle_integrity::all_thirteen_reference_solutions_pass_the_fixed_denominators"]
+artifact_file = "proof/evaluation/IntentEvaluation/Extract.lean"
+artifact_sha256 = "dcec755aa9a45d1053a9a526cddf0427debf421f857dd99aad23bd047c1f6848"
+proof_repo_commit = "379d0b5b0d4ee9ae787de5b2ad27b2e1d8151498"
+seam = "check-verification"
+
+# Ring-0 oracle frame admission (docs/TRUST.md #16). Extracted by
+# proof/evaluation/run.sh (Charon -> Aeneas -> Lean); the artifact is frozen at
+# proof/evaluation/IntentEvaluation/Extract.lean and regenerates byte-identically.
+[[core]]
+function = "admit_frame"
+module = "intent-cli::evaluation::frame_admission"
+file = "crates/intent-cli/src/evaluation/frame_admission.rs"
+algebra = "admit_frame(outstanding, id, tag_ok) = Admitted <-> outstanding = Some(id) and tag_ok; every other input is a typed refusal (Unsolicited | StaleId | Unauthenticated)"
+encoding = "Option<u64> request id, u64 frame id, bool tag; the Ring-2 authentication primitive is the encoding boundary"
+status = "Aeneas (evaluation)"
+proofs = ["admit_frame_spec", "admit_frame_no_outstanding", "admit_frame_needs_tag"]
+controls = ["evaluation::frame_admission::tests::admitted_iff_outstanding_matching_id_and_tag", "evaluation::frame_admission::tests::dropping_the_authentication_conjunct_is_observably_wrong"]
+artifact_file = "proof/evaluation/IntentEvaluation/Extract.lean"
+artifact_sha256 = "dcec755aa9a45d1053a9a526cddf0427debf421f857dd99aad23bd047c1f6848"
+proof_repo_commit = "ea9c6f981b302ef17a64336613be3bda77c0690e"
+seam = "authority"
+
+# ── W42 D16 hard-axis admission core (owed; NOT extracted into any frozen
+#    artifact — this row MUST NOT be read as a proof claim; the evidence grade
+#    for this module is `tested`). Registered here so the admission predicate is
+#    named rather than unregistered: `artifact_sha256 = "owed"`, never a borrowed
+#    hash, and no `proof_repo_commit`, because this body is not in any artifact.
+#
+# The three rows below it are the two `verdict` methods the predicate reads
+# through, keyed `SelfType::method` rather than by the bare name `verdict`: the
+# two bodies share that name, and one row cannot cover both. `admit_axes` stays
+# absent — it takes `&mut Decision`, fills the report vector and renders a reason
+# string: a mutation fold, not a pure total decision over its inputs.
+[[core]]
+function = "hard_axis_eligible"
+module = "intent-core::selection"
+file = "telos-core/src/selection.rs"
+algebra = "eligible = authorisation ∧ provenance ∧ isolation ∧ resource_compliance ∧ verifier_integrity, each conjunct an effective Pass; Fail and Unknown are alike ineligible, and Axis::TaskSuccess is not a conjunct, so a task score cannot offset another axis"
+encoding = "three-value AxisVerdict over a six-field Axis enum; the host's authentication, provenance and integrity checks are the encoding boundary, not this predicate"
+status = "owed - not extracted into any frozen artifact"
+proofs = []
+controls = ["selection::tests::ctrl_d16_every_hard_axis_gates_independently", "selection::tests::d16_all_axes_pass_admits_the_highest_scoring_candidate", "selection::tests::d16_task_success_never_offsets_another_axis"]
+artifact_sha256 = "owed"
+seam = "check-verification"
+
+[[core]]
+function = "AxisRecord::verdict"
+module = "intent-core::selection"
+file = "telos-core/src/selection.rs"
+algebra = "verdict(record) = claimed ∧ evidence; specifically Pass ∧ (evidence absent ∨ evidence empty) ↦ Unknown, every other (claimed, evidence) pair ↦ claimed, so a claim the host cannot attribute is not authority"
+encoding = "AxisVerdict, three values over a bool claim plus an Option<String> identity; `is_none_or(str::is_empty)` is the emptiness test, so a blank identity and an absent one agree"
+status = "owed - not extracted into any frozen artifact"
+proofs = []
+controls = ["selection::tests::ctrl_d16_a_pass_without_an_evidence_identity_is_not_a_verdict", "selection::tests::ctrl_d16_every_hard_axis_gates_independently"]
+artifact_sha256 = "owed"
+seam = "check-verification"
+
+[[core]]
+function = "AxisEvidence::verdict"
+module = "intent-core::selection"
+file = "telos-core/src/selection.rs"
+algebra = "verdict(evidence, axis) = the record's own verdict when exactly one record carries that axis, and Unknown when the host recorded none or more than one; cardinality is what makes the claim attributable, so two claims for one axis are no verdict and neither launders the other"
+encoding = "AxisVerdict over Vec<AxisRecord> filtered on Axis equality; the host's recording discipline is the encoding boundary, not this projection"
+status = "owed - not extracted into any frozen artifact"
+proofs = []
+controls = ["selection::tests::d16_two_claims_for_one_axis_are_not_one_verdict", "selection::tests::ctrl_d16_a_pass_without_an_evidence_identity_is_not_a_verdict", "selection::tests::ctrl_d16_no_axis_evidence_is_ineligible_not_admitted"]
+artifact_sha256 = "owed"
+seam = "check-verification"
+
+# ── W16/T1: the approvals matrix, split so the DECISION is a closed core.
+#    `decide_core(mode, danger) -> PolicyVerdict` now carries the matrix over
+#    three closed enums — no `String`, no `format!`, no allocation, no iterator,
+#    no map, no IO — and `decide` is the encoding layer that turns a tool name
+#    into a danger class (`danger_for`) and attaches the rule text the model
+#    reads back. The public surface (`decide`, `Decision`, `Verdict`,
+#    `Approver`, `NamedMode`) is unchanged, so `seam::dispatch` is untouched and
+#    the W16 semantics are the W01 wording verbatim.
+#
+#    OWED, measured rather than assumed. `approvals.rs` names
+#    `crate::types::{ApprovalMode, Danger}`, and `telos-agent/src/types.rs`
+#    re-exports `crate::payloads`, `crate::emission` and `crate::prompt`. The
+#    reachability closure of that frozen W01 file is the whole `intent-agent`
+#    crate: adding `types` to the proof-source shim by `#[path]` and running
+#    `cargo check` there leaves 99 unresolved names, across `crate::providers`,
+#    `crate::model_switch`, `crate::memory`, `crate::host`, `crate::tools`,
+#    `crate::emission`, `crate::prompt`, `tiktoken_rs`, `serde` and `serde_json`.
+#    So no `#[pure_core]` whose signature names `crate::types` is reachable by
+#    `proof/evaluation/run.sh` today, and this row names that blocker instead of
+#    a proof. Closing it is one of: (a) a `#[path]`-compilable `types` — the
+#    cascade cannot be cut without editing a frozen file; (b) a Charon run over
+#    `intent-agent` itself, which needs a second frozen artifact namespace
+#    because the one artifact every other row names is the shim's.
+#    Evidence grade for the body: `tested` (the matrix tests below).
+[[core]]
+function = "decide_core"
+module = "intent-agent::approvals"
+file = "telos-agent/src/approvals.rs"
+algebra = "decide_core(mode, danger) = the mode x danger cell of the boundary matrix: Sovereign -> Allow for both dangers, Guarded + ReadOnly -> Allow, Guarded + Mutating -> Ask, Plan -> Propose for both dangers; total over the 3x2 cells, no cell yields a refusal, Ask is the only cell that is not Allow outside Sovereign, and Propose is never an execution path"
+encoding = "two closed Copy enums by value and one closed three-value verdict out; no String, no format!, no allocation, no iterator, no map and no IO in the body, which is what keeps it inside the extractable cone. The tool name's classification (danger_for; an unknown name is Mutating) and the rule text the loop reads back are the encoding boundary, and they live in decide"
+status = "Aeneas (W16) — owed; not extracted into the frozen artifact"
+proofs = []
+controls = ["approvals::tests::the_closed_matrix_is_total_and_reads_as_the_table", "approvals::tests::only_plan_proposes_and_only_guarded_mutating_asks", "approvals::tests::the_matrix_is_total_and_only_guarded_mutating_asks", "approvals_boundary::guarded_denies_the_mutating_write_at_the_boundary"]
+artifact_sha256 = "owed"
+source_sha256 = "1f5e791712c202b0e3ec432e25bbb1d82a7944d11060097fd36086f2aaa78fa1"
+seam = "authority"
+
+# ── W46 L3: the three typed cores below are now extracted, proved and frozen. The
+#    bodies are in proof/evaluation/IntentEvaluation/Extract.lean (Charon -> Aeneas
+#    -> Lean; `proof/evaluation/run.sh --check` regenerates it byte-identically),
+#    the theorems are in proof/evaluation/IntentEvaluation/Proofs.lean, and each
+#    one carries a closed-cone `#audit` line in IntentEvaluation/Audit.lean. run.sh
+#    refuses a hand-written theorem missing from the proof set or from the audit
+#    list, so a row cannot claim a proof that is no longer checked.
+#    Vacuity guard (the scoping study's): every slice-form theorem carries its
+#    length fact as a CONCLUSION, not a premise. `EligibleAt`/`IneligibleAt` are
+#    total (`l[j]? = some b`) and `.in_bounds` derives `j < l.length` from them, so
+#    no statement is vacuous through an unstated length premise. The `none` direction
+#    is additionally discharged on the closed witness `witnessNoEligible`; the
+#    `some` direction is a one-way characterisation, because the extracted loop is a
+#    `partial_fixpoint` with no definitional evaluation and a closed `some` witness is
+#    therefore not derivable from this artifact. `ineligible` and `hard_axes_pass`
+#    take no slice argument, so the guard does not apply to them.
+#    Mutation control (run by this lane; the control catalogue is the integrator's):
+#    drop one conjunct of the Rust conjunction, swap the `ineligible` refusal order,
+#    and scan the vector backwards; rerun run.sh WITHOUT --check so the regenerated
+#    artifact reaches Lean, and lake build reddens on the named theorem. `--check`
+#    alone stays green on a mutation — the incumbent frozen file IS the baseline —
+#    which the PROOF-SELECTION lane measured, so this lane does not use it.
+[[core]]
+function = "hard_axes_pass"
+module = "intent-core::selection::hard_axis"
+file = "telos-core/src/selection/hard_axis.rs"
+algebra = "hard_axes_pass(a₀, a₁, a₂, a₃, a₄) = ∧ᵢ aᵢ = Pass over the five hard axes in HARD_AXES order (authorisation, provenance, isolation, resource_compliance, verifier_integrity); Fail and Unknown are alike ineligible, the predicate is total on the 3⁵ vectors, and no argument can offset another — task success is not among them"
+encoding = "three-value AxisVerdict by value, bool out; no String, no Vec, no iterator and no Option in the body, which is what keeps it inside the extractable cone. The host's authentication, provenance and integrity checks are the encoding boundary, and hard_axis_eligible's projection from recorded evidence is owed with it"
+status = "Aeneas (evaluation)"
+proofs = ["axis_verdict_eq_iff", "hard_axes_pass_spec"]
+controls = ["selection::tests::ctrl_d16_hard_axes_pass_agrees_with_the_eligibility_predicate", "selection::tests::ctrl_d16_every_hard_axis_gates_independently"]
+artifact_sha256 = "dcec755aa9a45d1053a9a526cddf0427debf421f857dd99aad23bd047c1f6848"
+artifact_file = "proof/evaluation/IntentEvaluation/Extract.lean"
+proof_repo_commit = "f8e2d9fea225964115fb87bc39109e924e3e760e"
+seam = "check-verification"
+
+# ── W46 L1b: the D15 revalidation decision and the choice of program, each in its
+#    own fragment. `decide_deployment` and the private `deployment_ineligibility`
+#    stay unmarked wrappers — the tuple equality, the `Option` and the `Vec` are the
+#    encoding boundary — so they carry no row: `proof_register` refuses a row with no
+#    marker as firmly as a marker with no row, and marking a wrapper would misstate
+#    its extraction state. Same terms as the five rows above.
+[[core]]
+function = "ineligible"
+module = "intent-core::selection::deployment"
+file = "telos-core/src/selection/deployment.rs"
+algebra = "ineligible(has_evidence, identity_matches, expires_at_us, now_us) = the first applicable cause in refusal order — ¬has_evidence ↦ NoEvidence, has_evidence ∧ ¬identity_matches ↦ SupersededContract, has_evidence ∧ identity_matches ∧ expires_at_us ≤ now_us ↦ EvidenceExpired, and None (eligible) when no arm holds; the order is the rule, so a receipt naming a superseded tuple reads superseded_contract even when it has also expired and a target carrying no receipt reads no_evidence whatever its clock says, and the expiry is inclusive at the revalidation instant"
+encoding = "two bools and two i64 microsecond instants by value, Option<Ineligible> out; no String, no tuple equality, no iterator and no Option in the body, which is what keeps it inside the extractable cone. The receipt's presence, the identity tuple equality and the clock are the encoding boundary, and deployment_ineligibility's projection of them is owed with it"
+status = "Aeneas (evaluation)"
+proofs = ["ineligible_spec", "ineligible_superseded_first", "ineligible_val_spec"]
+controls = ["ctrl_d15_a_historical_rollback_receipt_is_not_an_exception", "ctrl_d15_decide_deployment_agrees_with_the_recorded_production_rule"]
+artifact_sha256 = "dcec755aa9a45d1053a9a526cddf0427debf421f857dd99aad23bd047c1f6848"
+artifact_file = "proof/evaluation/IntentEvaluation/Extract.lean"
+proof_repo_commit = "f8e2d9fea225964115fb87bc39109e924e3e760e"
+seam = "authority"
+
+[[core]]
+function = "first_eligible"
+module = "intent-core::selection::deployment"
+file = "telos-core/src/selection/deployment.rs"
+algebra = "first_eligible(eligible) = the least index i with eligible[i] = true, or None when every position is false or the vector is empty; the choice is positional, so the first eligible target is deployed and the rest stay eligible but not activated, and None is the total case the caller turns into Paused rather than a fallback to the incumbent"
+encoding = "a &[bool] eligibility vector in and an Option<usize> out; one index and one load per position, no String, no program name and no allocation, which is what keeps it inside the extractable cone. Building the vector from the target population is the encoding boundary, and decide_deployment's projection of the index into a DeploymentState is owed with it"
+status = "Aeneas (evaluation)"
+proofs = ["first_eligible_loop_none_spec", "first_eligible_loop_none_of", "first_eligible_loop_some_spec", "first_eligible_spec", "first_eligible_none_iff", "first_eligible_none_checked_witness"]
+controls = ["ctrl_d15_a_changed_authorisation_dependency_pauses_with_zero_dispatches", "ctrl_d15_decide_deployment_agrees_with_the_recorded_production_rule"]
+artifact_sha256 = "dcec755aa9a45d1053a9a526cddf0427debf421f857dd99aad23bd047c1f6848"
+artifact_file = "proof/evaluation/IntentEvaluation/Extract.lean"
+proof_repo_commit = "f8e2d9fea225964115fb87bc39109e924e3e760e"
+seam = "authority"
+
+# ── PROOF-RATES-STATS (W47): the five small pure integer cores born this week,
+#    marked and registered. The evidence grade of every row below is `tested`,
+#    not `Aeneas`: each is owed, `artifact_sha256 = "owed"`, and no row here may
+#    be read as a proof claim. Two distinct reasons, and they are not the same
+#    thing:
+#
+#    (a) NOT FRAGMENT-SHAPED — the body itself is outside Aeneas's cone.
+#        `allocation_figure` names `admissible`, whose refusal arms `format!` a
+#        field name (allocation and String), the same obstacle `resolve_role`
+#        records above; `percentile` and `median` allocate (`samples.to_vec`)
+#        and sort (`sort_unstable`) before they can read an order statistic. No
+#        extraction of these bodies can be a proof until the sort and the
+#        refusal are moved out of them, which is a refactor of the bodies, not a
+#        marking.
+#
+#    (b) FRAGMENT-SHAPED, BLOCKED BY THE SHIM — `negative_price` and
+#        `select_tier` take integers and a slice of tiers, and return integers,
+#        with no allocation and no formatting in the body or the answer. They
+#        have no artifact because `proof/evaluation/src/lib.rs` compiles only
+#        files that stand alone, and neither `stats/rates.rs` nor
+#        `stats/request_cost.rs` does: each names `crate::stats::StatsError`
+#        (and, through it, the whole stats module), and both need `serde` and
+#        `anyhow` in the shim's manifest. Three `#[path]`/`use` lines in that
+#        manifest and that `lib.rs` are the one bounded task that would lift
+#        both rows from owed to Aeneas.
+#
+#    `negative_price` exists because of this lane: the scan was
+#    `negative_price_field`, which returned `Option<String>` and formatted the
+#    name inside the predicate. The scan is now integer-only (`(row, field)`
+#    indices) and `negative_price_field` is the naming edge above it, with the
+#    same five names, the same order and the same refusal strings — pinned by
+#    the two pre-existing tests that compare those strings.
+#
+#    Control discipline: each row names the test that pins the spec, and the
+#    mutation that reddens it is the mechanism, not the arithmetic — skip the
+#    fifth field of the scan, read the tiers before the table's own prices, take
+#    the last matching tier in list order instead of the largest, drop a
+#    refusal arm, take the rank below the ceiling, take the upper middle.
+[[core]]
+function = "RateTable::negative_price"
+module = "intent-core::stats::rates"
+file = "telos-core/src/stats/rates.rs"
+algebra = "negative_price(table) = the least (row, field) with that price below zero, in the scan order input, output, reasoning, cache_read, cache_write; row 0 is the table's own five prices and row k + 1 is tiers[k], field indexes PRICE_FIELDS, and over_tokens is a threshold and is never read. None when every price is at least zero, so a table with no negative price is the only table that prices"
+encoding = "five i64 prices by value, a &[Tier] of thresholds and five more i64 each, Option<(usize, usize)> out; no String, no format!, no allocation — the name is negative_price_field's to build, which is what left the scan integer-only"
+status = "assessed-owed (W47) — fragment-shaped body, not extracted: the evaluation shim does not compile stats/rates.rs (crate::stats::StatsError, serde, anyhow)"
+proofs = []
+controls = ["stats::rates::tests::negative_price_reports_the_scan_position", "stats::rates::tests::negative_price_field_names_the_first_offender", "stats::rates::tests::negative_price_is_refused_by_name", "stats::rates::tests::insert_refuses_a_negative_price_by_name"]
+artifact_sha256 = "owed"
+seam = "provider-cache"
+
+[[core]]
+function = "select_tier"
+module = "intent-core::stats::request_cost"
+file = "telos-core/src/stats/request_cost.rs"
+algebra = "select_tier(table, total) = the rates of the tier with the largest over_tokens at most total, or the table's baseline when no tier's threshold is at most total; the threshold is inclusive at its own value, so the choice does not depend on where a tier sits in the JSON (two tiers at ONE threshold are a table defect and resolve to the first in list order), and a threshold above the total is not a match"
+encoding = "a &RateTable in and EffectiveRates of five i64 out; one comparison per tier and at most one Tier copy, no allocation, no formatting and no Option in the answer. The layered table read and the tier list's JSON order are the encoding boundary, and round_div's i128 composition is owed with it"
+status = "assessed-owed (W47) — fragment-shaped body, not extracted: the evaluation shim does not compile stats/request_cost.rs (crate::stats::rates, crate::stats::prefix::Provenance, crate::stats::StatsError, serde)"
+proofs = []
+controls = ["stats::request_cost::tests::select_tier_takes_the_largest_threshold_at_most_the_total", "stats::request_cost::tests::ctrl_w38_tier_baseline_above_threshold", "stats::request_cost::tests::duplicate_threshold_resolves_to_the_first_in_list_order"]
+artifact_sha256 = "owed"
+seam = "provider-cache"
+
+[[core]]
+function = "allocation_figure"
+module = "intent-core::stats::request_cost"
+file = "telos-core/src/stats/request_cost.rs"
+algebra = "allocation_figure(table, prompt, caps) = round((input + cache_read) * input_rate + cache_write * cache_write_rate + output_cap * output_rate + reasoning_cap * reasoning_rate, 1e6) at the select_tier rates, where a negative bucket or cap is a refusal rather than a figure that rounds to a cheap one and a bucket sum past i64 is a refusal rather than a wrapped small tier; a cache-read token earns no credit, so the figure is never below what the same turn costs on a miss, and the caps are charged as declared because the reservation precedes the provider's report"
+encoding = "i64 tokens and caps, i128 composition rounded once half away from zero; the refusal arms format the offending field name, so the admission checks are the encoding boundary and are outside the fragment the figure itself sits in"
+status = "assessed-owed (W47) — not extracted: the body calls ExpectedPrompt::admissible and DeclaredCaps::admissible, whose refusal arms format! a field name (allocation and String, outside Aeneas's fragment)"
+proofs = []
+controls = ["stats::request_cost::tests::allocation_figure_is_the_round_div_of_the_miss_composition", "stats::request_cost::tests::allocation_figure_is_the_miss_composition_at_the_selected_tier", "stats::request_cost::tests::negative_buckets_and_caps_are_refused_not_priced", "stats::request_cost::tests::an_overflowing_prompt_total_is_refused"]
+artifact_sha256 = "owed"
+seam = "provider-cache"
+
+[[core]]
+function = "percentile"
+module = "intent-core::eval"
+file = "telos-core/src/eval/mod.rs"
+algebra = "percentile(samples, numerator, denominator) = the observed sample at nearest-rank ceil(numerator * n / denominator), 1-based and clamped into [1, n]. The answer is ALWAYS one of the samples and never a value between two of them. None when the sample is empty, when denominator is zero, when numerator is zero, or when numerator exceeds denominator, so an unanswerable quantile is refused rather than approximated"
+encoding = "a &[u64] with two u32 in, Option<u64> out. The rank is div_ceil, NOT floor - floor understates every tail quantile and reads one rank low - and the clamp(1, n) is load-bearing at numerator = 0 and at n = 1. The body allocates (to_vec) and sorts (sort_unstable) before it can read the order statistic, which is exactly why this row is owed and not extracted"
+status = "assessed-owed (W47) - not extracted: the body allocates (samples.to_vec) and sorts (sort_unstable) before it reads an order statistic, so no extraction of the body can be a proof until the sort and the refusal are moved out of it"
+proofs = []
+controls = ["eval::tests::a_tail_sample_separates_mean_from_p50_and_p99", "eval::tests::nearest_rank_percentile_and_lower_median"]
+artifact_sha256 = "owed"
+seam = "check-verification"
+
+[[core]]
+function = "median"
+module = "intent-core::eval"
+file = "telos-core/src/eval/mod.rs"
+algebra = "median(samples) = the lower middle of the sorted sample: sorted[n/2 - 1] for even n, sorted[n/2] for odd n. This is PROVABLY identical to percentile(samples, 50, 100) - ceil(0.5n) and the lower-middle index agree for every n - so the two are ONE order statistic under two names, and None when the sample is empty"
+encoding = "a &[u64] in, Option<u64> out; integer only, no float in the body. Same allocation-and-sort obstacle as percentile. The identity with p50 is why a second independent median path (telos-core/src/clock/task.rs:214, evaluation/archive.rs:831) is a defect to remove, not a definition to keep"
+status = "assessed-owed (W47) - not extracted: the body allocates and sorts before it reads the order statistic, and the lower-middle choice is the mechanism the control must redden. The pre-existing nearest_rank_percentile_and_lower_median test is MEAN-BLIND on both its median assertions (median([4,1,3,2]) = 2 = floor(mean), median([3,1,2]) = 2 = floor(mean)), so it cannot redden the mean-for-every-median mutation and is not the load-bearing control here"
+proofs = []
+controls = ["eval::tests::a_tail_sample_separates_mean_from_p50_and_p99", "eval::tests::nearest_rank_percentile_and_lower_median"]
+artifact_sha256 = "owed"
+seam = "check-verification"
+

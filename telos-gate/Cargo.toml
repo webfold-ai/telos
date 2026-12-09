@@ -1,0 +1,21 @@
+[package]
+publish = false
+name = "telos-gate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "HTTP decision service for tool calls: POST /v1/gate -> telos-policy PolicyEngine::authorize + a telos-receipt DecisionReceipt, persisted before the answer. GET /healthz. The transport, validation, auth and durable log live in telos-gate-core."
+
+[[bin]]
+name = "telos-gate"
+path = "src/main.rs"
+
+[dependencies]
+telos-gate-core = { path = "../telos-gate-core" }
+telos-policy = { path = "../telos-policy" }
+telos-receipt = { path = "../telos-receipt" }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+# `PolicyEngine::authorize` is async; the service's decider is sync and blocks on it from its
+# connection threads, so it owns a small multi-thread runtime.
+tokio = { version = "1", features = ["rt-multi-thread"] }

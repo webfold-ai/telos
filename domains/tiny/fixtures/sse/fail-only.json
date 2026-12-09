@@ -1,0 +1,9 @@
+{
+ "steps": [
+  {
+   "sse": "data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"partial\"}}]}\n\n",
+   "fail_after_bytes": 20,
+   "fail_code": "reset"
+  }
+ ]
+}

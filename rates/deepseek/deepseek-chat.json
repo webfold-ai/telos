@@ -1,0 +1,11 @@
+{
+  "version": "ds-2026-10-04-peak",
+  "currency": "USD",
+  "input": 300000,
+  "output": 1200000,
+  "reasoning": 1200000,
+  "cache_read": 6000,
+  "cache_write": 300000,
+  "tiers": [],
+  "effective_from": "2026-09-10"
+}

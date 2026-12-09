@@ -1,0 +1,27 @@
+[package]
+publish = false
+name = "margin-research-agent"
+version = "0.1.0"
+edition = "2021"
+description = "Telos research scenario component."
+license = "Apache-2.0"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+sha2 = "0.10"
+hex = "0.4"
+thiserror = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "multipart", "blocking"] }
+tokio = { version = "1", features = ["full"] }
+clap = { version = "4", features = ["derive"] }
+log = "0.4"
+env_logger = "0.11"
+
+[dev-dependencies]
+wiremock = "0.6"
+
+[[bin]]
+name = "margin-research"
+path = "src/bin/research.rs"

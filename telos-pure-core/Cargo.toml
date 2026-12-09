@@ -1,0 +1,10 @@
+[package]
+publish = false
+name = "telos-pure-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "Inert #[pure_core] marker: an attribute whose absence is a register violation (docs/PROOF.md §2)."
+
+[lib]
+proc-macro = true

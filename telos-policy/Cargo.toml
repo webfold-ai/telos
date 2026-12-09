@@ -1,0 +1,37 @@
+[package]
+publish = false
+name = "telos-policy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Cedar (identity) + real GoRules ZEN JDM (commercial rules) + P&L gate authorization stack. Generalized from margin's services/policy, with the fake JSON-reader ZEN layer replaced by real zen-engine evaluation."
+
+[dependencies]
+# 2026-09-27: wired apeiron for the formal-verification side (its map, tregex and crypto modules now live in apeiron; codec lives in wirefold).
+#   - apeiron replaces the std HashMap on `Decision::policy_versions` so
+#     the per-decision receipt hash is HashDOS-resistant and reproducible
+#     across machines (same input → same bytes → same content hash).
+#     This is what makes `decision.policy_versions` eligible for content
+#     hashing inside Webfold/telos-verify's Lean proofs.
+#   - apeiron provides the receipt fingerprint primitive — the
+#     `ContentHash` type in apeiron's `crypto` module (path `apeiron::map::hashtrinity::crypto`) is what gives `Decision`
+#     a stable 32-byte digest that downstream receipts (telos-receipt)
+#     can verify byte-for-byte against the Lake proof obligations.
+apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc" }
+cedar-policy = "4"
+zen-engine = { version = "2", features = ["arbitrary_precision"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rust_decimal = "1"
+tokio = { version = "1", features = ["rt", "macros"] }
+# Authorized PSP calls use Webfold's transport client.
+transport = { git = "https://github.com/webfold-ai/transport", rev = "74e3ce1beb2988cb4ddf20c20a501e73e83bd9e4", default-features = false, features = ["native"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util"] }
+# Exercise the actual JSX entity reader using the same parser/AST versions
+# already resolved by zen-engine's SWC dependency graph.
+smartstring = "1.0.1"
+swc_common = "23.0.2"
+swc_ecma_ast = "25.0.0"
+swc_ecma_parser = "41.1.2"
