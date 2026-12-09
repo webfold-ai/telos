@@ -2336,7 +2336,7 @@ fn floors_refusal(_tool: &str, input: &Value, command: &str, is_edit: bool, now:
         if let Some(b) = brief_refusal(&text) {
             return Some(Refusal::audited("R-X", b.message, b.audit));
         }
-        return Ok(());
+        return None;
     }
     let placement_view = judged_text(command, true);
     if let Some(m) = placement_refusal(&placement_view) {
