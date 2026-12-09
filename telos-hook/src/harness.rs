@@ -48,6 +48,9 @@ telos-hook harness <command> — the per-task harness, keyed by (task, repo), st
   version                           the build identity (the install step compares this)
   check --runtime pi --tool T --input JSON
         the read floor for one Pi tool call: prints a JSON decision, allow or deny
+  verdict --text \"<verdict>\" --rounds <n>
+        parse one critic verdict (accept / refine with rounds left / discard); exit 2 if malformed,
+        and an exhausted round budget is written to the audit log
   gate                              the PreToolUse gate: read the hook payload on stdin
   harness-mcp                       the stdio MCP server (conduit federates it)
 
@@ -177,6 +180,7 @@ pub fn run(argv: &[String]) -> ExitCode {
             ExitCode::SUCCESS
         }
         "check" => check_for_pi(&argv[1..]),
+        "verdict" => verdict_command(&argv[1..]),
         "auth" => {
             let args = &argv[1..];
             let pos = positionals(args, &["--repo", "--task-id", "--session-id", "--store"]);
@@ -550,6 +554,40 @@ fn tail(s: &str, n: usize) -> String {
 // The PreToolUse gate
 // ---------------------------------------------------------------------------
 
+/// Append an R-X audit line for a refusal that carries one. Best effort by design: the refusal stands whatever the
+/// log does, and a failed write is reported on stderr rather than swallowed.
+///
+/// The path is `$TELOS_AUDIT_PATH`, else `$XDG_STATE_HOME/telos/audit.jsonl`, else `~/.local/state/telos/audit.jsonl`.
+/// The line is JSONL (see `AuditEvent::jsonl`): timestamp, rule, event, loop phrase, lane, item and rounds, so the
+/// sweep can measure how often a loop was about to be unbounded without storing the brief.
+fn audit_refusal(r: &telos_harness::owner_floor::Refusal) {
+    if let Some(event) = r.audit.as_ref() {
+        append_audit(event);
+    }
+}
+
+/// Append one R-X audit event. Best effort by design: the refusal stands whatever the log does, and a failed write is
+/// reported on stderr rather than swallowed.
+fn append_audit(event: &telos_harness::owner_floor::AuditEvent) {
+    let path = std::env::var_os("TELOS_AUDIT_PATH")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("XDG_STATE_HOME").map(|d| PathBuf::from(d).join("telos/audit.jsonl")))
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state/telos/audit.jsonl"));
+    let lane = std::env::var("TELOS_LANE").unwrap_or_default();
+    let item = std::env::var("TELOS_TASK_ID").unwrap_or_default();
+    let line = event.jsonl(telos_harness::owner_floor::now_unix(), &lane, &item);
+    let append = || -> std::io::Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
+        std::io::Write::write_all(&mut f, format!("{line}\n").as_bytes())
+    };
+    if let Err(e) = append() {
+        eprintln!("[owner-floor R-X] the audit line could not be written to {}: {e}", path.display());
+    }
+}
+
 /// `telos-hook gate` — the PreToolUse hook. Exit 0 allows, exit 2 blocks and
 /// shows stderr to the model.
 ///
@@ -585,6 +623,7 @@ pub fn gate() -> ExitCode {
         let input = v.get("tool_input").unwrap_or(&Value::Null);
         // The owner floor (item 189) is always on, like the read floor: not behind a task key or TELOS_HARNESS_GATE.
         if let Err(r) = telos_harness::owner_floor::check_payload(v, &telos_harness::owner_floor::Host::from_env()) {
+            audit_refusal(&r);
             eprintln!("{}", r.message);
             return ExitCode::from(2);
         }
@@ -787,6 +826,32 @@ fn checked_edit_target(
     Ok(path)
 }
 
+/// `telos-hook harness verdict --text "<verdict>" --rounds <n>`: the three-way critic verdict as a typed contract.
+/// Prints `{"verdict":"accept|refine|discard","rounds_used":..,"rounds_left":..}` and exits 0; a malformed verdict
+/// exits 2, and an exhausted budget writes its audit line first.
+fn verdict_command(args: &[String]) -> ExitCode {
+    use telos_harness::owner_floor::{parse_verdict, Verdict};
+    let text = flag(args, "--text").unwrap_or_default();
+    let rounds: u32 = flag(args, "--rounds").and_then(|r| r.parse().ok()).unwrap_or(0);
+    match parse_verdict(&text, rounds) {
+        Ok(v) => {
+            let (used, left) = match &v {
+                Verdict::Refine { rounds_used, rounds_left, .. } => (Some(*rounds_used), Some(*rounds_left)),
+                _ => (None, None),
+            };
+            println!("{}", json!({"verdict": v.label(), "rounds_used": used, "rounds_left": left}));
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            if let Some(event) = e.audit.as_ref() {
+                append_audit(event);
+            }
+            eprintln!("{}", e.message);
+            ExitCode::from(2)
+        }
+    }
+}
+
 /// `telos-hook harness check --runtime pi --tool T --input JSON` — the seam peregrine-governance calls for
 /// every Pi tool call. Prints `{"decision":"allow|deny","reason":...}` and exits 0; an input that does not
 /// parse is a deny. Pi spells the tools `read`/`grep`/`bash`/`write`/`edit`; the floor is the same.
@@ -804,6 +869,7 @@ fn check_for_pi(args: &[String]) -> ExitCode {
         );
     };
     if let Err(r) = telos_harness::owner_floor::check_payload(&json!({"tool_name": tool, "tool_input": input}), &telos_harness::owner_floor::Host::from_env()) {
+        audit_refusal(&r);
         return deny(r.message);
     }
     if let Err(reason) = workspace_preflight(&tool, &input) {

@@ -18,13 +18,16 @@
 //! * R-F no memory stores   mechanical for writing an MCP server entry named memory*; the rest is advisory
 //! * R-P placement          mechanical: a guest placement onto a forbidden segment (vmbr0, twnprod, a VLAN 63 bridge, 10.0.63.0/24, 10.0.103.0/24), and any write into a deployment tree whose new text carries one
 //! * R-M model pool         mechanical: starting or configuring an agent worker on a forbidden model pool (kimi-coding, kimi, moonshotai absolutely; the pools policy for the rest)
+//! * R-X bounded loops      mechanical: a brief that describes an iterate-until-good loop with no numeric max_rounds,
+//!                          and the three-way critic verdict (accept / refine with rounds left / discard)
 //!
-//! R-P and R-M are ALWAYS on: unlike R-C they do not depend on recognising a workstation, because the segment a guest
-//! lands on and the pool an agent runs on are the owner's decisions wherever the command is typed. Both are rank 0.
+//! R-P, R-M and R-X are ALWAYS on: unlike R-C they do not depend on recognising a workstation, because the segment a
+//! guest lands on, the pool an agent runs on and the round budget an experiment loop spends are the owner's
+//! decisions wherever the command is typed. All three are rank 0.
 
 use std::path::Path;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::record::Constraint;
 
@@ -44,6 +47,7 @@ pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-E", Enforcement::Mechanical, "Every new CT or VM is created with CPU and memory limits: `pct|qm create|clone` must carry --cpuunits, --cpulimit and --memory (cgroup v2 default weight is 100; use cpuunits 20 and a cpulimit for build workloads)."),
     ("R-F", Enforcement::Mechanical, "No separate memory stores: memory, session and folder search are iotaDB + telos + webfold search + agentvfs with conduit. Writing an MCP server entry named memory* or memoryfold* into a harness config is refused; creating other stores is ADVISORY."),
     ("R-P", Enforcement::Mechanical, "Placement: no Webfold guest is placed on a forbidden segment. A command that carries a --net<N> operand (pct set|create|restore|clone|move, qm set|create|clone, pvesh create .../lxc|qemu, or a bare --net<N>) is refused when the operand names bridge=vmbr0, bridge=twnprod, any bridge carrying VLAN 63 (vlan63, vmbr63, tag=63), or an ip=/gw= inside 10.0.63.0/24 or 10.0.103.0/24, and the target is a Webfold guest (hostname wf-*, webfold-*, openlane-*, lorelake-*, or containing freighter, nexus, agents-api). A placement that names NO hostname cannot be told apart from a Webfold guest, so it is REFUSED BY DEFAULT; it is allowed only with the explicit marker --webfold-segment=staging|production AND every bridge and address on the line inside that segment (staging = the VLAN 746 bridges and 10.7.46.0/24, production = the VLAN 747 bridges and 10.7.47.0/24). A write into a deployment tree (any path with a deploy/ segment: deploy/**, *.yml, *.yaml, *.vars, *.env, *.env.*, *.toml and the README files under deploy/) is refused when its new text carries a literal address in 10.0.63.0/24 or 10.0.103.0/24, or the literals bridge=vmbr0, bridge=twnprod or vlan63 - through the write/edit tool payload and through the shell forms sed -i, tee (including a producer piped into it), cat >, printf >, echo >>, cp onto, mv onto, dd of= (reading if=), git apply and patch; a sed/perl substitution is judged on its replacement, and a BARE forbidden bridge in that replacement (s/vmbr746/vmbr0/) counts as the assignment. Exception: a repo may carry .telos/placement-allow (one `path OR line-matcher # reason` per line) so a README can say an address is forbidden; that file is read from the COMMITTED version only (git show HEAD:.telos/placement-allow) and it may only LOSE lines - a write whose new content carries a line that is not in the committed version is refused, a write that deletes lines is allowed, and if git is unavailable, the file is untracked or the comparison cannot be made the write is REFUSED (fail closed). Shell writes to it are refused outright because their new text cannot be read exactly. Reads stay allowed: pct config|list|status, ssh host ip addr, pings, the router's own 10.0.63.1 as a target of a read, 10.7.46.0/24 and 10.7.47.0/24, and non-Webfold guests (an explicit non-Webfold hostname, CT 117 peregrine1, CT 592 concierge). The floor judges the LOCAL command line whatever the remote end is, so `ssh host 'pct set ...'` is read too. NOT covered: a file written by an interpreter (python -c, node -e), a variable or $(...) that builds the operand, and a bridge named in a way this classifier cannot read; tests/r_p_table.tsv lists every spelling that is covered."),
+    ("R-X", Enforcement::Mechanical, "Bounded experiment loops: a lane's brief MUST declare a numeric max_rounds for every iterate-until-good loop it contains (review rounds, box-gate round-trips, fix rounds, build retries). A brief whose text carries a loop phrase (until green, until it passes, until the reviewer is satisfied, re-run until, retry until, repeat until, loop until, iterate until, keep going until, until clean, until approved, until accepted, ...) with no explicit numeric bound in the same neighbourhood (max_rounds: N, rounds: N, at most N rounds, no more than N rounds, bounded by N rounds, N rounds max, <= N rounds) is REFUSED when it is written into a file (the write/edit payload, or a shell write: cat >, tee, printf >, sed -i) and when it is passed inline on a launcher command line (--spec, --brief, --prompt, --task, and -p after intent or an agent runtime). A bounded brief passes, and a legitimate use of 'until' that is not a loop phrase (wait until the build finishes, do not merge until CI is green, the file stays until the next run) passes. The three-way critic verdict is a typed contract ([`Verdict`]): MERGE-READY is accept; MERGE-AFTER-DISPOSITION is refine and MUST carry an explicit remaining-rounds count (rounds left: N); REJECT is discard with a reason. The budget counts DOWN across re-reviews of the same PR, and at zero the PR is closed with its trace kept - never re-opened for a further round without a new item. A verdict that is not one of these is malformed and refused. Every refused unbounded loop and every exhausted budget produces an audit JSONL event (loop phrase, lane, item, rounds), so the sweep can measure how often a loop was about to be unbounded. tests/r_x_table.tsv lists every spelling that is covered."),
     ("R-M", Enforcement::Mechanical, "Model pools: no agent worker is started or configured on a forbidden model pool. The floor triggers on exactly two things: (1) a COMMAND LINE that launches or configures an agent with a model operand - --model <id> (or --model=<id>, --agent <provider/model>) on ANY command, and -m <id> / -m<id> on a segment that launches a known agent runtime (pi, claude, claude-agent-teams, codex, opencode, orca, orca-ide, codebuddy, antigravity, goose, droid) - and (2) a WRITE (the write/edit payload, or a shell write form) whose new text carries a `model = \"...\"` / `model: \"...\"` configuration line. Everything else PASSES: cat, grep, rg, git log, git show, git blame, echo, printf to stdout, sed without -i, a read of the policy file, and a commit message or a comment that quotes a model. Naming kimi-coding/*, kimi/* or moonshotai/* is refused absolutely (the owner banned them; no override exists, not even in the policy file). Every other pool is governed by the versioned policy telos-harness/policy/pools.toml, compiled into the hook: a pool with state = \"exhausted\" and until = <RFC3339> is refused until that time passes (openai-codex and anthropic until 2026-12-11T13:00:00Z, opencode-go until 2026-12-26T00:00:00Z); a [[model]] with state = \"allowed\" is allowed (minimax/MiniMax-M4, minimax/MiniMax-M3, zai/glm-5.4, zai/glm-5.3, zai/glm-5.3-flash); a pool nobody has ruled on is REFUSED (unlisted). The policy file is the ONLY way to change a pool's state and it changes the way code changes: a commit, a review, a rebuild from main. Bare `pi` with no model is allowed - the session's configured model governs. tests/r_m_table.tsv lists every spelling that is covered."),
 ];
 
@@ -281,11 +285,17 @@ pub fn count_sessions_in(proc_root: &Path) -> usize {
 pub struct Refusal {
     pub rule: &'static str,
     pub message: String,
+    /// The structured record a caller appends to the audit log (R-X); `None` for rules that do not audit.
+    pub audit: Option<AuditEvent>,
 }
 
 impl Refusal {
     fn new(rule: &'static str, message: impl Into<String>) -> Refusal {
-        Refusal { rule, message: format!("[owner-floor {rule}] {}", message.into()) }
+        Refusal { rule, message: format!("[owner-floor {rule}] {}", message.into()), audit: None }
+    }
+
+    fn audited(rule: &'static str, message: impl Into<String>, audit: AuditEvent) -> Refusal {
+        Refusal { audit: Some(audit), ..Refusal::new(rule, message) }
     }
 }
 
@@ -2318,11 +2328,23 @@ fn floors_refusal(_tool: &str, input: &Value, command: &str, is_edit: bool, now:
         if let Some(m) = model_write_refusal(&uncommented, now) {
             return Some(Refusal::new("R-M", m));
         }
-        return write_refusal(&[path], &text, false).map(|m| Refusal::new("R-P", m));
+        if let Some(m) = write_refusal(&[path], &text, false) {
+            return Some(Refusal::new("R-P", m));
+        }
+        // R-X: a brief written into a file must bound every loop it describes. The whole text is judged (a loop in a
+        // comment is still an instruction); the phrase list is what keeps prose out, not comment stripping.
+        if let Some(b) = brief_refusal(&text) {
+            return Some(Refusal::audited("R-X", b.message, b.audit));
+        }
+        return Ok(());
     }
     let placement_view = judged_text(command, true);
     if let Some(m) = placement_refusal(&placement_view) {
         return Some(Refusal::new("R-P", m));
+    }
+    // R-X over a brief passed inline on the command line.
+    if let Some(b) = brief_launch_refusal(&placement_view) {
+        return Some(Refusal::audited("R-X", b.message, b.audit));
     }
     for cand in write_candidates(command) {
         // the candidate's text is already flattened, so only message values are removed here; a comment LINE is
@@ -2334,6 +2356,9 @@ fn floors_refusal(_tool: &str, input: &Value, command: &str, is_edit: bool, now:
         }
         if let Some(m) = write_refusal(&cand.paths, &text, cand.opaque) {
             return Some(Refusal::new("R-P", m));
+        }
+        if let Some(b) = brief_refusal(&text) {
+            return Some(Refusal::audited("R-X", b.message, b.audit));
         }
     }
     None
@@ -3175,6 +3200,398 @@ fn string_leaves<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
         Value::Array(a) => a.iter().for_each(|c| string_leaves(c, out)),
         Value::Object(m) => m.values().for_each(|c| string_leaves(c, out)),
         _ => {}
+    }
+}
+
+// ---------------------------------------------------------------------------
+// R-X: bounded experiment loops (ScientistTwo's stage loop, arXiv:2609.19644)
+// ---------------------------------------------------------------------------
+
+/// The sentence every R-X refusal carries: what to write instead.
+pub const LOOP_REMEDY: &str = "declare a numeric max_rounds for the loop (for example `max_rounds: 6`) so the experiment loop is bounded and critic-gated by construction";
+
+/// The flags whose VALUE is a brief passed inline on a launcher command line.
+pub const BRIEF_FLAGS: &[&str] = &["--spec", "--brief", "--prompt", "--task"];
+
+/// A loop phrase found in text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoopFinding {
+    /// The phrase, lowercase as it was matched.
+    pub phrase: String,
+    /// 1-based line number.
+    pub line: usize,
+}
+
+/// The phrases that describe an iterate-until-good loop. Deliberately a closed list: `until` alone is ordinary prose
+/// ("wait until the build finishes", "the file stays until the next run") and is never judged.
+pub const LOOP_PHRASES: &[&str] = &[
+    "until green",
+    "until it passes",
+    "until they pass",
+    "until tests pass",
+    "until the tests pass",
+    "until the suite passes",
+    "until the build passes",
+    "until the reviewer is satisfied",
+    "until reviewer is satisfied",
+    "until review passes",
+    "until the review passes",
+    "until clean",
+    "until approved",
+    "until accepted",
+    "re-run until",
+    "rerun until",
+    "retry until",
+    "repeat until",
+    "loop until",
+    "iterate until",
+    "keep going until",
+    "keep iterating until",
+    "keep re-running until",
+    "keep rerunning until",
+];
+
+/// `needle` in `hay` as whole words: `until clean` does not match `until cleanup`, and `until tests pass` does not
+/// match inside a longer word.
+fn contains_phrase(hay: &str, needle: &str) -> bool {
+    let mut from = 0;
+    while let Some(i) = hay[from..].find(needle) {
+        let start = from + i;
+        let end = start + needle.len();
+        let before = start == 0 || !hay[..start].chars().next_back().map(char::is_alphanumeric).unwrap_or(false);
+        let after = end >= hay.len() || !hay[end..].chars().next().map(char::is_alphanumeric).unwrap_or(false);
+        if before && after {
+            return true;
+        }
+        from = end;
+    }
+    false
+}
+
+/// A structured audit record: JSONL, one object per line. It carries no brief text beyond the loop phrase, so the
+/// sweep can measure how often a loop was about to be unbounded without storing what the brief said.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AuditEvent {
+    /// `unbounded_loop_refused`, `rounds_exhausted` or `verdict_malformed`.
+    pub event: &'static str,
+    /// The loop phrase (empty when the event is not about a phrase).
+    pub loop_phrase: String,
+    /// Rounds declared or left, when the event knows them.
+    pub rounds: Option<u32>,
+}
+
+impl AuditEvent {
+    pub fn new(event: &'static str, loop_phrase: impl Into<String>, rounds: Option<u32>) -> AuditEvent {
+        AuditEvent { event, loop_phrase: loop_phrase.into(), rounds }
+    }
+
+    /// The one JSONL line. `lane` and `item` are supplied by the caller (`TELOS_LANE` / `TELOS_TASK_ID` in the hook)
+    /// so the pure floor stays free of the environment.
+    pub fn jsonl(&self, now: i64, lane: &str, item: &str) -> String {
+        json!({
+            "ts": now,
+            "rule": "R-X",
+            "event": self.event,
+            "loop": self.loop_phrase,
+            "lane": lane,
+            "item": item,
+            "rounds": self.rounds,
+        })
+        .to_string()
+    }
+}
+
+/// The loop phrases in `text`, one per line and phrase.
+pub fn loop_phrases(text: &str) -> Vec<LoopFinding> {
+    let mut out = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        let lower = line.to_ascii_lowercase();
+        for phrase in LOOP_PHRASES {
+            if contains_phrase(&lower, phrase) {
+                out.push(LoopFinding { phrase: (*phrase).to_string(), line: i + 1 });
+            }
+        }
+    }
+    out
+}
+
+fn digits_after(s: &str, key: &str) -> Option<u32> {
+    let i = s.find(key)? + key.len();
+    let digits: String = s[i..]
+        .chars()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse().ok()
+}
+
+fn digits_before(s: &str, key: &str) -> Option<u32> {
+    let i = s.find(key)?;
+    s[..i]
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|w| !w.is_empty())
+        .next_back()?
+        .parse()
+        .ok()
+}
+
+fn number_between(l: &str, pre: &str, post: &str) -> bool {
+    let mut from = 0;
+    while let Some(i) = l[from..].find(pre) {
+        let start = from + i + pre.len();
+        if let Some(j) = l[start..].find(post) {
+            if l[start..start + j].chars().any(|c| c.is_ascii_digit()) {
+                return true;
+            }
+        }
+        from = start;
+    }
+    false
+}
+
+fn digit_before(s: &str, key: &str) -> bool {
+    let mut from = 0;
+    while let Some(i) = s[from..].find(key) {
+        let at = from + i;
+        if s[..at].chars().rev().take(12).any(|c| c.is_ascii_digit()) {
+            return true;
+        }
+        from = at + key.len();
+    }
+    false
+}
+
+/// Does this line declare a NUMERIC round bound? `max_rounds: 6`, `rounds: 4`, `at most 3 rounds`,
+/// `bounded by 2 rounds`, `5 rounds max`, `<= 3 rounds`. A bare count ("7 round-trips") is NOT a bound: it is a
+/// history, not a budget.
+pub fn line_has_round_bound(line: &str) -> bool {
+    let l = line.to_ascii_lowercase();
+    if digits_after(&l, "max_rounds").is_some()
+        || digits_after(&l, "max rounds").is_some()
+        || digits_after(&l, "max-rounds").is_some()
+        || digits_after(&l, "round limit").is_some()
+        || digits_after(&l, "round_limit").is_some()
+        || digits_after(&l, "rounds:").is_some()
+        || digits_after(&l, "rounds left:").is_some()
+        || digits_after(&l, "rounds_left").is_some()
+        || digits_before(&l, "rounds left").is_some()
+        || digits_before(&l, "rounds remaining").is_some()
+        || digits_before(&l, "remaining rounds").is_some()
+    {
+        return true;
+    }
+    number_between(&l, "at most ", " rounds")
+        || number_between(&l, "no more than ", " rounds")
+        || number_between(&l, "bounded by ", " rounds")
+        || number_between(&l, "up to ", " rounds")
+        || digit_before(&l, " rounds max")
+        || digit_before(&l, " rounds maximum")
+        || ((l.contains("<=") || l.contains('≤')) && l.contains("round"))
+}
+
+/// A standalone declaration line (`max_rounds: 6`, `round limit: 4`) is the lane's budget and bounds every loop in
+/// the brief. A bound that is prose beside one loop (`bounded by 3 rounds`) bounds only the loops near it.
+fn is_global_bound(line: &str) -> bool {
+    let l = line.trim().to_ascii_lowercase();
+    ["max_rounds", "max rounds", "max-rounds", "round limit", "round_limit"]
+        .iter()
+        .any(|k| l.starts_with(*k))
+        && line_has_round_bound(line)
+}
+
+/// The loop phrases in `text` with no numeric bound: no standalone `max_rounds` line anywhere in the brief, and no
+/// bound on the line before the loop or the three lines after it. The window is deliberate: a brief states its loop
+/// and its budget together ("Loop until green.\nmax_rounds: 6").
+pub fn unbounded_loops(text: &str) -> Vec<LoopFinding> {
+    let lines: Vec<&str> = text.lines().collect();
+    let global = lines.iter().any(|l| is_global_bound(l));
+    loop_phrases(text)
+        .into_iter()
+        .filter(|f| {
+            let at = f.line - 1;
+            let lo = at.saturating_sub(1);
+            let hi = (at + 4).min(lines.len());
+            !global && !lines[lo..hi].iter().any(|l| line_has_round_bound(l))
+        })
+        .collect()
+}
+
+/// The R-X refusal for written text: the first unbounded loop, named by phrase and line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BriefRefusal {
+    pub message: String,
+    pub audit: AuditEvent,
+}
+
+/// R-X over text that is WRITTEN (a brief, an orchestration spec, a dispatch body).
+pub fn brief_refusal(text: &str) -> Option<BriefRefusal> {
+    let loops = unbounded_loops(text);
+    let first = loops.first()?;
+    Some(BriefRefusal {
+        message: format!(
+            "the brief describes an iterate-until-good loop (\"{}\", line {}) with no numeric max_rounds bound. {LOOP_REMEDY}",
+            first.phrase, first.line
+        ),
+        audit: AuditEvent::new("unbounded_loop_refused", first.phrase.clone(), None),
+    })
+}
+
+/// R-X over a COMMAND LINE: a brief passed inline to a launcher (`--spec`, `--brief`, `--prompt`, `--task`, and `-p`
+/// after `intent` or an agent runtime).
+pub fn brief_launch_refusal(command: &str) -> Option<BriefRefusal> {
+    brief_launch_refusal_at(command, 0)
+}
+
+fn brief_launch_refusal_at(command: &str, depth: u8) -> Option<BriefRefusal> {
+    if depth > 4 {
+        return None;
+    }
+    for (words, _) in split_segments(command) {
+        let cmd = words.first().map(|w| base(w)).unwrap_or("");
+        let short_p_is_a_brief = cmd == "intent" || launches_agent(&words, 0);
+        let mut i = 0;
+        while i < words.len() {
+            let w = &words[i];
+            let (flag, inline) = match w.split_once('=') {
+                Some((f, v)) => (f.to_ascii_lowercase(), Some(v.to_string())),
+                None => (w.to_ascii_lowercase(), None),
+            };
+            let is_brief = BRIEF_FLAGS.contains(&flag.as_str()) || (short_p_is_a_brief && flag == "-p");
+            if is_brief {
+                // the VALUE is the next WORD, not the next whitespace-separated piece: a quoted brief is one word
+                if let Some(value) = inline.or_else(|| words.get(i + 1).cloned()) {
+                    if let Some(mut r) = brief_refusal(&value) {
+                        r.message.push_str(&format!(" (the brief passed inline as `{flag}`)"));
+                        return Some(r);
+                    }
+                }
+            }
+            // a quoted inner command (`bash -c "orca ... --spec ..."`) is one word: read it as a command too
+            if w.contains(char::is_whitespace) {
+                if let Some(r) = brief_launch_refusal_at(w, depth + 1) {
+                    return Some(r);
+                }
+            }
+            i += 1;
+        }
+    }
+    None
+}
+
+/// The critic's verdict at one stage. The paper's shape (Listing 1): accept, refine-with-feedback, or discard.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Accept,
+    Refine { feedback: String, rounds_used: u32, rounds_left: u32 },
+    Discard { reason: String },
+}
+
+impl Verdict {
+    pub fn merge_ready(&self) -> bool {
+        matches!(self, Verdict::Accept)
+    }
+
+    /// At zero rounds the PR is closed with its trace kept; a discard is the only verdict that closes it.
+    pub fn closes_pr(&self) -> bool {
+        matches!(self, Verdict::Discard { .. })
+    }
+
+    /// The audit event this verdict owes, if any: an exhausted budget is recorded even when a caller constructs it.
+    pub fn audit(&self) -> Option<AuditEvent> {
+        match self {
+            Verdict::Refine { rounds_left: 0, .. } => Some(AuditEvent::new("rounds_exhausted", "", Some(0))),
+            _ => None,
+        }
+    }
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            Verdict::Accept => "accept",
+            Verdict::Refine { .. } => "refine",
+            Verdict::Discard { .. } => "discard",
+        }
+    }
+}
+
+/// A malformed verdict. The audit event is present when the malformed verdict is an exhausted budget.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerdictError {
+    pub message: String,
+    pub audit: Option<AuditEvent>,
+}
+
+fn malformed(message: String) -> VerdictError {
+    VerdictError { message, audit: None }
+}
+
+fn rounds_number(s: &str) -> Option<u32> {
+    for key in ["rounds left", "rounds remaining", "remaining rounds"] {
+        if let Some(n) = digits_before(s, key).or_else(|| digits_after(s, key)) {
+            return Some(n);
+        }
+    }
+    for key in ["rounds_left", "rounds-left", "rounds:"] {
+        if let Some(n) = digits_after(s, key) {
+            return Some(n);
+        }
+    }
+    None
+}
+
+/// Parse a critic verdict against the item's declared budget.
+///
+/// * `MERGE-READY` (or `accept`) is [`Verdict::Accept`].
+/// * `MERGE-AFTER-DISPOSITION` (or `refine` / `engineer`) is [`Verdict::Refine`] and MUST carry an explicit
+///   remaining-rounds count (`rounds left: N`, `rounds_left=N`, `N rounds left`). At zero it is an error with an
+///   exhausted-budget audit event: close the PR, keep its trace, open a new item for another round.
+/// * `REJECT` (or `discard`) is [`Verdict::Discard`] and MUST carry a reason.
+///
+/// Anything else is malformed.
+pub fn parse_verdict(text: &str, rounds_total: u32) -> Result<Verdict, VerdictError> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err(malformed("empty verdict: expected MERGE-READY, MERGE-AFTER-DISPOSITION (with rounds left) or REJECT".into()));
+    }
+    let end = trimmed
+        .find(|c: char| c.is_whitespace() || matches!(c, ':' | '(' | ','))
+        .unwrap_or(trimmed.len());
+    let head = trimmed[..end].trim_end_matches(':').to_ascii_lowercase();
+    let rest = trimmed[end..]
+        .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ':' | '(' | ','))
+        .trim()
+        .to_string();
+    match head.as_str() {
+        "merge-ready" | "accept" | "accepted" => Ok(Verdict::Accept),
+        "merge-after-disposition" | "refine" | "engineer" => {
+            let lower = rest.to_ascii_lowercase();
+            let Some(rounds_left) = rounds_number(&lower) else {
+                return Err(malformed(
+                    "MERGE-AFTER-DISPOSITION must carry an explicit remaining-rounds count (`rounds left: N`): a refine without a budget is an unbounded loop".into(),
+                ));
+            };
+            if rounds_left == 0 {
+                return Err(VerdictError {
+                    message: "the round budget is exhausted (0 rounds left): close the PR with its trace kept; a further round needs a new item, never a re-opened PR".into(),
+                    audit: Some(AuditEvent::new("rounds_exhausted", "", Some(0))),
+                });
+            }
+            if rounds_left > rounds_total {
+                return Err(malformed(format!(
+                    "{rounds_left} rounds left exceeds the {rounds_total}-round budget declared for this item"
+                )));
+            }
+            Ok(Verdict::Refine { feedback: rest, rounds_used: rounds_total - rounds_left, rounds_left })
+        }
+        "reject" | "rejected" | "discard" | "discarded" => {
+            if rest.is_empty() {
+                return Err(malformed("REJECT must carry a reason (`REJECT: <reason>`) so the discard is auditable".into()));
+            }
+            Ok(Verdict::Discard { reason: rest })
+        }
+        _ => Err(malformed(format!(
+            "`{}` is not a verdict: expected MERGE-READY (accept), MERGE-AFTER-DISPOSITION (refine, with rounds left) or REJECT (discard)",
+            trimmed[..end].trim()
+        ))),
     }
 }
 

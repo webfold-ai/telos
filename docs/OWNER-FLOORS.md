@@ -12,8 +12,8 @@ rule. A mechanical rule is rank 0 and cannot be waived by a harness, a task key 
 advisory rule is rank 1 and is delivered as text only.
 
 The full rule set is the `RULES` table in the source (R-A reporting, R-B no idle, R-C workstation, R-D decide, R-E
-CT/VM limits, R-F no memory stores, **R-P placement**, **R-M model pool**); each rule's own text is what an agent
-reads. R-C's spellings are listed in `telos-harness/tests/r_c_table.tsv`; this file documents the two floors added
+CT/VM limits, R-F no memory stores, **R-P placement**, **R-M model pool**, **R-X bounded experiment loops**); each rule's own text is what an agent
+reads. R-C's spellings are listed in `telos-harness/tests/r_c_table.tsv`; this file documents the three floors added
 with the owner floors work.
 
 ## R-P — the placement floor
@@ -201,6 +201,119 @@ The exhausted models are the only time-dependent part of R-M, so their rows carr
 (`telos-harness/tests/r_m_exhausted.tsv`, checked in process with `check_at`). Through the binary the expectation is
 derived from the policy at the REAL clock, so the table stays true after 2026-12-11 without anyone editing it.
 
+## R-X — the bounded-experiment-loop floor
+
+**Tag** `[owner-floor R-X]` · **rank** 0 · **always on**.
+
+Source: ScientistTwo (arXiv:2609.19644), Listing 1, `stage(candidate, critic, refine, max_rounds)`: every stage is one
+loop, the critic decides at every stage, and refinement is bounded by a REQUIRED `max_rounds`. Its cost is in
+refinement and experimentation (about 2.5 days and $3,765 per problem), so the budget belongs to the loop, not to the
+writing. This floor makes that shape a telos rule instead of a brief's good intention.
+
+### What it refuses
+
+1. **A brief that describes an iterate-until-good loop with no numeric bound.** The loop phrases are a closed list
+   (`LOOP_PHRASES`): `until green`, `until it passes`, `until they pass`, `until tests pass`, `until the tests pass`,
+   `until the suite passes`, `until the build passes`, `until the reviewer is satisfied`, `until reviewer is
+   satisfied`, `until review passes`, `until the review passes`, `until clean`, `until approved`, `until accepted`,
+   `re-run until`, `rerun until`, `retry until`, `repeat until`, `loop until`, `iterate until`, `keep going until`,
+   `keep iterating until`, `keep re-running until`, `keep rerunning until`. `until` alone is prose and is never judged.
+   A phrase is matched as whole words: `until clean` does not match `until cleanup`.
+2. **A bound that is not numeric.** A bound is one of `max_rounds: N`, `max rounds`, `round limit`, `rounds: N`,
+   `rounds left: N`, `rounds_left=N`, `at most N rounds`, `no more than N rounds`, `bounded by N rounds`, `up to N
+   rounds`, `N rounds max`, `<= N rounds`. A bare count is NOT a bound: `8 commits / 7 round-trips` is a history, not
+   a budget.
+3. **Where it is judged.** The write/edit payload (any file: a brief is written as text), the new text of a shell
+   write (`cat >`, `tee`, `printf >`, `echo >>`, `sed -i`, ...), and a brief passed inline on a launcher command line
+   (`--spec`, `--brief`, `--prompt`, `--task`, and `-p` after `intent` or an agent runtime such as `pi`/`claude`).
+4. **A malformed critic verdict.** The three-way verdict is a typed contract (`Verdict`): `MERGE-READY` is accept;
+   `MERGE-AFTER-DISPOSITION` is refine and MUST carry an explicit remaining-rounds count; `REJECT` is discard and MUST
+   carry a reason. A refine with no count is an unbounded loop; a refine with zero rounds left is an exhausted budget;
+   anything else is malformed.
+
+### The window (stated exactly)
+
+A bound beside a loop is the line BEFORE it or the three lines after it, which is how a brief states a loop and its
+budget together. A standalone line that starts with `max_rounds` (or `round limit`) is the lane's budget and bounds
+every loop in the brief. A local bound does not reach a loop ten lines away; declare the bound beside each loop, or
+one standalone `max_rounds` line at the top.
+
+### The verdict budget
+
+The budget counts DOWN across re-reviews of the same PR: `rounds_used = rounds_total - rounds_left`. At zero the PR is
+CLOSED with its trace kept and never re-opened for another round without a new item. `Verdict::audit` and the parse
+error both carry the `rounds_exhausted` audit event, and `telos-hook harness verdict --text "<verdict>" --rounds <n>`
+is the command that parses one verdict and writes that audit line, so an exhausted budget is recorded even by a caller
+that does not go through the gate.
+
+### The message
+
+```
+[owner-floor R-X] the brief describes an iterate-until-good loop ("until green", line 3) with no numeric max_rounds
+bound. declare a numeric max_rounds for the loop (for example `max_rounds: 6`) so the experiment loop is bounded and
+critic-gated by construction
+```
+
+### The audit receipt
+
+Every refused unbounded loop and every exhausted budget produces one JSONL line, appended by the hook to
+`$TELOS_AUDIT_PATH`, else `$XDG_STATE_HOME/telos/audit.jsonl`, else `~/.local/state/telos/audit.jsonl`:
+
+```json
+{"ts":1766000000,"rule":"R-X","event":"unbounded_loop_refused","loop":"until green","lane":"telos-floor","item":"item-308","rounds":null}
+```
+
+It carries the loop phrase, the lane (`TELOS_LANE`), the item (`TELOS_TASK_ID`) and the rounds, never the brief's
+text, so the sweep can measure how often a loop was about to be unbounded. A failed write is reported on stderr and
+does not weaken the refusal.
+
+### The mutation matrix (each control, the mutation that removes it, the row that goes red)
+
+| control | mutation | red row |
+|---|---|---|
+| the loop phrase list | delete `"until green"` from `LOOP_PHRASES` | `Loop until green, then merge.` becomes allowed |
+| the whole-word match | `contains_phrase` -> `lower.contains` | `Wait until cleanup completes.` is refused |
+| the local bound | delete the `line_has_round_bound` window | `Loop until green.\nmax_rounds: 6` is refused |
+| the numeric bound | accept a bare count | `repeat until it passes. At most 8 rounds.` is refused |
+| the global bound | `is_global_bound` -> `false` | the `max_rounds: 8` header no longer covers distant loops |
+| the write seam | drop `brief_refusal` from the edit branch | every refused `Write` row is allowed |
+| the shell-write seam | drop `brief_refusal` from the candidate loop | `echo 'Loop until green.' > brief.md` is allowed |
+| the inline seam | `BRIEF_FLAGS` -> `&[]` | `orca orchestration worker-start --spec "Loop until green."` is allowed |
+| the `-p` scoping | treat every `-p` as a brief | `mkdir -p /repo/work` is refused |
+| the verdict mapping | `MERGE-READY` -> discard | `MERGE-READY` no longer accepts |
+| the refine budget | accept a refine with no count | `MERGE-AFTER-DISPOSITION: fix it` is accepted |
+| the zero-round close | allow `rounds left: 0` | the exhausted-budget row is a refine, not a close |
+| the tag | `Refusal::new` -> no `[owner-floor ...]` prefix | every refused row loses its attribution |
+| the audit | `Refusal::audited` -> `Refusal::new` | the audit line is empty in the gate
+
+### False positives a reviewer must clear (the allowed rows)
+
+| input | why it is allowed |
+|---|---|
+| `Wait until the build finishes before reading the log.` | `until` with no loop phrase: a wait, not an iterate-until-good loop |
+| `Do not merge until CI is green.` | sequencing prose; `until CI is green` is not in the closed phrase list |
+| `The allow-list stays until the next release.` | ordinary prose |
+| `Until further notice the pool is exhausted.` | ordinary prose |
+| `Wait until cleanup completes.` | the whole-word match: `until clean` is not `until cleanup` |
+| `# the guard remains until the next run` / `// we talked until late` | a comment with no loop phrase |
+| `Never substitute or test Qwen3.6-35B-A3B where Qwen4 is named.` | the owner's model correction; it names no loop, so the `until` scan must not refuse it |
+| `Do not stop until Qwen4 is tested.` | `until Qwen4 is tested` is not a loop phrase |
+| `Loop until green.\nmax_rounds: 6` | a bounded loop |
+| `iterate until clean; rounds: 5` | a bounded loop |
+| `until the reviewer is satisfied, bounded by 4 rounds` | a bounded loop |
+| `cat brief.md`, `grep -n 'until green' brief.md`, `sed -n '/until/p' brief.md` | reads, not writes or briefs |
+| `git commit -m 'loop until green was the old wording (item-308-...)'` | a commit message quotes the phrase; `-m` is not a brief flag |
+| `mkdir -p /repo/work` | `-p` is a brief only after `intent` or an agent runtime |
+| `cat > brief.md <<'EOF'` with `We wait until the box is free.` | a write with no loop phrase |
+
+### Live-gate table
+
+`telos-harness/tests/r_x_table.tsv`: **62 rows, 34 refused, 28 allowed**. Each control has its positive row (a
+refused spelling) and its negative row (a bounded or non-loop spelling). The same rows run in process
+(`telos-harness/tests/r_x_table.rs`) and through the REAL `telos-hook` binary (`telos-hook/tests/r_x_table.rs`: `gate`
+on stdin, the Pi seam, and the in-process check), with a divergence test that fails if the three disagree and a tag
+test that fails if a refusal does not name R-X.
+
 ## The tables and the controls
 
 | table | rows | refused | allowed |
@@ -208,9 +321,10 @@ derived from the policy at the REAL clock, so the table stays true after 2026-12
 | `telos-harness/tests/r_p_table.tsv` | 345 | 246 | 99 |
 | `telos-harness/tests/r_m_table.tsv` | 231 | 146 | 85 |
 | `telos-harness/tests/r_m_exhausted.tsv` (pinned clock) | 68 | 46 | 22 |
+| `telos-harness/tests/r_x_table.tsv` | 62 | 34 | 28 |
 
-Each table is run twice: in process (`telos-harness/tests/r_{p,m}_table.rs`) and through the REAL `telos-hook`
-binary (`telos-hook/tests/r_{p,m}_table.rs`) — `gate` on stdin, the pi seam, and the in-process check, with a
+Each table is run twice: in process (`telos-harness/tests/r_{p,m,x}_table.rs`) and through the REAL `telos-hook`
+binary (`telos-hook/tests/r_{p,m,x}_table.rs`) — `gate` on stdin, the pi seam, and the in-process check, with a
 divergence test that fails if the three ever disagree, and a tag test that fails if a refusal does not name its rule.
 
 `TELOS_HOOK_UNDER_TEST=/path/to/telos-hook` runs a table against another build (used to prove the table is red on
