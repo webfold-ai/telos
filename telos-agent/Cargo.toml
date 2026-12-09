@@ -32,11 +32,13 @@ libc = "0.2"
 # GONE (that repo's manifest pinned `path = "../modelfold"`, `path = "../guardfold"`
 # and `path = "../aim-core"`, which cannot resolve from a git dependency — so
 # this edge did not resolve at all and the crate did not build). memoryfold now
-# lives INSIDE the one store repo, `webfold-ai/iotadb` (`memoryfold/`), which is
-# where the "records go to iotadb only" rule points. Same crate, same five
-# taxonomy types (`Actor`, `Confidence`, `NodeStatus`, `TraceEventInput`,
-# `TraceKind`), one home.
-memoryfold = { git = "https://github.com/webfold-ai/iotadb", rev = "d91097192c2f07a8a90bdfd3c9e0faf85fcb0f07", package = "memoryfold" }
+# lives INSIDE the one store repo, `webfold-ai/iotadb`, which is where the
+# "records go to iotadb only" rule points: its taxonomy types are
+# `iotadb::memory::trace_ontology` (`src/memory/trace_ontology.rs`). The
+# separate `memoryfold` package is gone at the live rev, so this is the same
+# five taxonomy types (`Actor`, `Confidence`, `NodeStatus`, `TraceEventInput`,
+# `TraceKind`) from their one home.
+iotadb = { git = "https://github.com/webfold-ai/iotadb", rev = "deb7b7ad472ad5d3540c5e913e69f6f375e5cd8d", package = "iotadb" }
 
 [[bin]]
 name = "telos-agent"
