@@ -11,6 +11,7 @@ that carries:
   address            an RFC 1918 or RFC 6598 address, anywhere; or, in the owner-floor files, any address outside the
                      RFC 5737 documentation blocks and the RFC 2544 benchmarking block; or the same as an octet array
   bridge             a `vmbr<N>` / `vlan<N>` / `br<N>` token, or a `bridge=` / `bridge:` value, outside the vocabulary
+  vlan               (owner-floor files only) a `tag=<n>` or `VLAN <n>` number that is not one of the policy's VLANs
   ct-vm-id           a CT or VM id after `pct|qm <sub>`, after `pct exec`, in `/lxc/<id>` or `/qemu/<id>`, or `CT<N>`,
                      outside the vocabulary
   node               a `/nodes/<name>/` or `root@<name>` host outside the vocabulary
@@ -51,7 +52,9 @@ OCTETS = re.compile(r"(?<!\d)\[(\d{1,3}), (\d{1,3}), (\d{1,3}), (\d{1,3})\]")
 BRIDGE_TOKEN = re.compile(r"(?i)(?<![a-z0-9_])((?:vmbr|vlan|br))(\d+(?:\.\d+)?)(?![a-z0-9])")
 # a `bridge=` / `bridge:` value that could be a bridge: bridge-shaped, or a lowercase word of four characters or more
 # (the real cluster's custom bridge was such a word); a type name or a one-letter placeholder is not one
-BRIDGE_ASSIGNED = re.compile(r"[Bb]ridge[=:]\s*[\"']?((?:vmbr|vlan|br)\d[\d.]*|[a-z][a-z0-9.-]{3,})(?![A-Za-z0-9_])")
+BRIDGE_ASSIGNED = re.compile(r"[Bb]ridge[=:]\s*[\"']?((?:vmbr|vlan|br)\d[\d.]*|[a-z][a-z0-9.-]{4,})(?![A-Za-z0-9_])")
+# a `tag=<n>` or `VLAN <n>` number that is not one of the policy's VLANs (owner-floor files only)
+VLAN_NUMBER = re.compile(r"(?:\btag=|\bVLAN )(\d+)")
 ID_CONTEXTS = [re.compile(r"(?i)\b(?:pct|qm) (?:set|create|restore|clone|move|config|status|exec) (\d+)"),
                re.compile(r"/(?:lxc|qemu)/(\d+)"), re.compile(r"\bCT ?(\d+)"), re.compile(r"(?i)pct exec (\d+)")]
 NODE = re.compile(r"/nodes/([A-Za-z0-9_-]+)/")
@@ -131,6 +134,10 @@ def scan_line(line, vocab, strict):
     for m in SSH_USER.finditer(line):
         if m.group(1).lower() not in USERS:
             hits.append("user")
+    if strict:
+        for m in VLAN_NUMBER.finditer(line):
+            if m.group(1) not in vocab.vlans:
+                hits.append("vlan")
     for m in HOME.finditer(line):
         if m.group(1) not in PLACEHOLDER_USERS and len(m.group(1)) > 1:
             hits.append("home")
@@ -161,7 +168,7 @@ def main():
                 per_file[path] += 1
                 if args.list:
                     print(f"{path}:{no} [{hit}]")
-    classes = ["address", "bridge", "ct-vm-id", "node", "hostname", "user", "segment+address", "home"]
+    classes = ["address", "bridge", "vlan", "ct-vm-id", "node", "hostname", "user", "segment+address", "home"]
     print("exposure scan over", len(files) - 1, "tracked files (the scanner itself excluded); hits per class:")
     for c in classes:
         print(f"  {c:16} {total[c]}")

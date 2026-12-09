@@ -171,7 +171,7 @@ for a in [
     # remediation is judged on the replacement, and a comment line piped into tee stays prose
     "sed -i 's/vmbr9/vmbr362/' deploy/net/guest.yml",
     "sed -i 's/vmbr9/vmbr364/' deploy/net/guest.yml",
-    "sed -i 's/63/64/' deploy/net/guest.yml",
+    "sed -i 's/58/59/' deploy/net/guest.yml",
     "echo '# 192.0.2.0/24 is forbidden' | tee deploy/net/SEGMENTS.md",
     "echo 'bridge=vmbr362' | tee deploy/net/guest.yml",
     "echo '198.51.100.26' | tee deploy/net/guest.yml",

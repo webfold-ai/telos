@@ -52,7 +52,7 @@ SEGMENT_TWINS = {"staging": "198.51.100", "production": "203.0.113"}  # TEST-NET
 OTHER_NET = "198.18"                                          # RFC 2544: the untagged bridge's net is .1, any later one is .n
 VLAN_TWINS = {"forbidden": "58", "staging": "362", "production": "364"}  # no twin contains a real VLAN's digits
 BRIDGE_TWINS = {"first": "9", "untagged": "8", "named": "testwan"}
-ID_TWINS = ["204", "431", "8123", "736", "742", "843", "915", "284", "637", "160", "482", "906", "357", "571", "829"]
+ID_TWINS = ["204", "431", "8123", "736", "742", "843", "915", "284", "295", "160", "482", "906", "357", "571", "829"]
 GUEST_PREFIX_TWINS = ["doc-", "example-", "sample-", "demo-", "tutorial-", "placeholder-"]
 GUEST_NAME_TWINS = ["alphaone", "betatwo", "gamma-svc", "deltathree", "epsilonfour"]
 NODE_TWIN = "host"
@@ -177,7 +177,7 @@ class Twins:
 
     def map_digits(self, digits):
         """The twin of a bridge / VLAN digit run. An exact role keeps its twin; a run that merely CONTAINS a role's
-        digits keeps the containment (`...630` -> `...580`): still almost the forbidden one, and still not it."""
+        digits keeps the containment (`...<vlan><digit>` -> `...<twin><digit>`): still almost the forbidden one, and still not it."""
         exact = {self.vlans["forbidden"]: VLAN_TWINS["forbidden"], self.vlans["staging"]: VLAN_TWINS["staging"],
                  self.vlans["production"]: VLAN_TWINS["production"], self.bridge["first"]: BRIDGE_TWINS["first"]}
         if "untagged" in self.bridge:
@@ -265,6 +265,16 @@ class Twins:
             for _ in range(text.count(real)):
                 keep(real, twin, "phrase")
             text = text.replace(real, twin)
+        # a remediation `s/<forbidden vlan>/<next tag>/`: the forbidden tag and the tag after it keep that relation
+        def sed_tag(m):
+            if m.group(2) != self.vlans["forbidden"]:
+                return m.group(0)
+            twin = self.map_digits(m.group(2))
+            new = f"{m.group(1)}{twin}/{int(twin) + 1}/"
+            keep(m.group(0), new, "context")
+            return new
+
+        text = re.sub(r"(s/)(\d+)/(\d+)/", sed_tag, text)
         for pat in (r"(tag=)(\d+)", r"(VLAN )(\d+)", r"(or )(\d+)(?= \(production\))", r"(Some\()(\d+)(?=\))",
                     r"(bridge_carries_vlan\(\"[^\"]*\", )(\d+)\)", r"(const (?:STAGING|PRODUCTION|FORBIDDEN)_VLAN: u16 = )(\d+)"):
             text = re.sub(pat, vlan_number, text)
@@ -336,7 +346,7 @@ class Twins:
                 head, tail = word_head, r"(?=[`\"'*,;)])"
             elif kind == "bridge":
                 head, tail = r"(?<![A-Za-z0-9_])", r"(?![A-Za-z0-9_])"
-            else:  # a token, or a `tag=63` / `pct set 5465` / `VLAN 63` context: word-boundary head, digit-boundary tail
+            else:  # a token, or a `tag=<vlan>` / `pct set <id>` / `VLAN <vlan>` context: word-boundary head, digit-boundary tail
                 head = word_head if re.match(r"[\w\-]", old) else ""
                 tail = r"(?![\d.])" if old[-1].isdigit() else word_tail if re.match(r"[\w\-]", old[-1]) else ""
             pattern = head + re.escape(old) + tail

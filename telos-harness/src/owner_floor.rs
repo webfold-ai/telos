@@ -4511,10 +4511,8 @@ mod floors_tests {
             vec!["staging", "production"]
         );
         assert!(
-            d.0.forbidden
-                .iter()
-                .chain(d.0.segments.iter())
-                .all(|n| n.net.1 == 24),
+            d.0.forbidden.iter().all(|n| n.net.1 == 24)
+                && d.0.segments.iter().all(|s| s.net.1 == 24),
             "the vectors keep /24 prefix lengths"
         );
         assert_eq!(
@@ -4664,15 +4662,21 @@ mod floors_tests {
         };
         assert!(check("Bash", &json!({ "command": "pct set 8123 --net0 bridge=vmbr362,ip=198.51.100.26/24 --webfold-segment=staging" }), &ws).is_ok());
         let p = placement_for(true);
-        assert!(
-            p.closed_why().is_some()
-                && p.closed_why()
-                    .unwrap()
-                    .contains("documentation placement policy"),
-            "{}",
+        // closed exactly when the build carries the documentation policy (these tests also run on an owner's build)
+        let documented = matches!(compiled_placement().0.source, PolicySource::Documentation);
+        assert_eq!(
+            p.closed_why().is_some(),
+            documented,
+            "closed on a workstation iff the policy is the documentation one: {}",
             p.closed_why().unwrap_or("")
         );
-        assert_eq!(placement_for(false), documentation());
+        if documented {
+            assert!(p
+                .closed_why()
+                .unwrap()
+                .contains("documentation placement policy"));
+        }
+        assert_eq!(placement_for(false), compiled_placement());
         // and the policy of the host is what is judged, not the documentation default
         let other = Host {
             placement: Placement::parse(
