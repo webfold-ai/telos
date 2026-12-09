@@ -33,8 +33,8 @@ rule data_exfiltration_sensitive_files {
         $ssh2 = /[\/\\]\.ssh[\/\\]id_ed25519/ nocase
         $ssh3 = /[\/\\]\.ssh[\/\\]id_ecdsa/ nocase
         $ssh4 = /[\/\\]\.ssh[\/\\]known_hosts/ nocase
-        $ssh5 = "***REDACTED***"
-        $ssh6 = "***REDACTED***"
+        $ssh5 = /-{5}BEGIN RSA PRIVATE KEY-{5}/
+        $ssh6 = /-{5}BEGIN OPENSSH PRIVATE KEY-{5}/
 
         // Environment files (anchored to path context to avoid substring false positives)
         $env1 = /[\/\\]\.env\b/ nocase
