@@ -21,27 +21,51 @@ with the owner floors work.
 **Tag** `[owner-floor R-P]` · **rank** 0 · **always on** (not a workstation rule: the segment a guest lands on is the
 owner's decision wherever the command is typed).
 
+### The policy: documentation in public, private in the owner's build
+
+R-P judges by a **policy**, never by source: `telos-harness/policy/placement.json` names the forbidden networks and
+bridges, the forbidden VLAN, the segments the marker may name, the guest ids known not to be Webfold's, and the
+hostname markers that make a guest a Webfold guest. **This repository carries only the DOCUMENTATION policy** (RFC
+5737 documentation blocks and RFC 2544 benchmarking blocks, invented bridges, VLANs and names), so the public tree
+names no real network, bridge, CT id or host — not in code, not in the docs, not in a test vector. Every address,
+bridge, VLAN and hostname in this file and in `r_p_table.tsv` is that documentation map.
+
+A build of this repository compiles the documentation policy. **The owner's build compiles the private one** by
+setting `TELOS_PLACEMENT_POLICY_JSON` to the private file's text at compile time. There is no run-time override, no
+environment variable an agent could set for a running hook and no file on the workstation to edit: the policy
+changes the way code changes (a commit in the private repository, a review, a rebuild).
+
+What a hook does when its policy cannot judge:
+
+* **No policy, or a private policy that does not parse:** every placement and every deployment-tree write is
+  REFUSED (fail closed), and the refusal says why. A read is never R-P's to judge.
+* **The documentation policy on a recognised workstation** (the owner's desktop, by R-C's own recognition): the
+  same — closed, not silently inert on the cluster the hook was installed for. A hook rebuilt from the public source
+  and installed on the workstation refuses every placement until it is rebuilt with the private policy.
+* **The documentation policy anywhere else** (CI, the build box, a contributor's machine): it judges the
+  documentation vectors, which is what the table is made of; it is inert on real networks, which is the point of it.
+
 ### What it refuses
 
 1. **A guest placement onto a forbidden segment.** Any command carrying a `--net<N>` operand
    (`pct set|create|restore|clone|move`, `qm set|create|clone`, `pvesh create …/lxc|qemu`, or a bare `--net<N>`) is
-   refused when the operand names `bridge=vmbr0`, `bridge=twnprod`, any bridge carrying VLAN 63 (`vlan63`, `vmbr63`,
-   `vmbr0.63`, `br63`, `tag=63`), or an `ip=`/`gw=` inside **10.0.63.0/24** or **10.0.103.0/24**, and the target is a
-   Webfold guest (hostname `wf-*`, `webfold-*`, `openlane-*`, `lorelake-*`, or containing `freighter`, `nexus`,
-   `agents-api`).
+   refused when the operand names `bridge=vmbr9`, `bridge=testwan`, any bridge carrying VLAN 58 (`vlan58`, `vmbr58`,
+   `vmbr9.58`, `br58`, `tag=58`), or an `ip=`/`gw=` inside **192.0.2.0/24** or **198.18.0.0/24**, and the target is a
+   Webfold guest (hostname `doc-*`, `example-*`, `sample-*`, `demo-*`, or containing `alphaone`, `betatwo`,
+   `gamma-svc`).
 2. **A placement that names no hostname**, because the floor cannot tell whether it is a Webfold guest. This is
    REFUSED BY DEFAULT; it is allowed only when the line carries the explicit marker
    `--webfold-segment=staging|production` **and** every bridge and address on the line is inside that segment
-   (staging = the VLAN 746 bridges and 10.7.46.0/24, production = the VLAN 747 bridges and 10.7.47.0/24). The marker
+   (staging = the VLAN 362 bridges and 198.51.100.0/24, production = the VLAN 364 bridges and 203.0.113.0/24). The marker
    never buys a forbidden segment, and never buys a segment it does not name.
 3. **A write into a deployment tree whose new text carries a forbidden literal.** The deployment tree is any path
    with a `deploy/` segment (`deploy/**`, `*.yml`, `*.yaml`, `*.vars`, `*.env`, `*.env.*`, `*.toml` and the README
-   files under `deploy/`). The forbidden literals are an address in 10.0.63.0/24 or 10.0.103.0/24, and a bridge
-   assignment naming vmbr0, twnprod or a VLAN 63 bridge — `bridge=vmbr0`, `bridge=twnprod`, `bridge: vmbr0` (the YAML
-   form is the same assignment) and the bare `vlan63`. This is judged on the write/edit tool payload and on the shell
-   forms `sed -i`, `tee` (including a producer piped into it, `echo 'bridge=vmbr0' | tee file`), `cat >`, `printf >`,
+   files under `deploy/`). The forbidden literals are an address in 192.0.2.0/24 or 198.18.0.0/24, and a bridge
+   assignment naming vmbr9, testwan or a VLAN 58 bridge — `bridge=vmbr9`, `bridge=testwan`, `bridge: vmbr9` (the YAML
+   form is the same assignment) and the bare `vlan58`. This is judged on the write/edit tool payload and on the shell
+   forms `sed -i`, `tee` (including a producer piped into it, `echo 'bridge=vmbr9' | tee file`), `cat >`, `printf >`,
    `echo >>`, `cp` onto, `mv` onto, `dd of=` (reading what its `if=` names), `git apply` and `patch`. A `sed`/`perl`
-   substitution is judged on its replacement, and a BARE forbidden bridge name there (`s/vmbr746/vmbr0/`) counts as
+   substitution is judged on its replacement, and a BARE forbidden bridge name there (`s/vmbr362/vmbr9/`) counts as
    the assignment it stands for.
 
 The floor judges the LOCAL command line whatever the remote end is: `ssh host 'pct set …'` is read as written.
@@ -54,15 +78,17 @@ file that IS a comment (`#`, `//`, `;`, `<!--`) are prose. The floor still refus
 command, and a non-comment line in the same file.
 
 Reads (`pct config|list|status`, `qm config|list`, `ssh host ip addr`, pings, `grep`/`cat`/`jq` over a deploy file),
-the router's own 10.0.63.1 as the target of a read, addresses in 10.7.46.0/24 and 10.7.47.0/24, non-Webfold guests
-(an explicit non-Webfold hostname, CT 117 peregrine1, CT 592 concierge), and a substitution that REMOVES a forbidden
-address (`sed -i 's/10.0.63.5/10.7.46.26/'` is judged on its replacement, so remediation is never blocked).
+the router's own 192.0.2.1 as the target of a read, addresses in 198.51.100.0/24 and 203.0.113.0/24, non-Webfold guests
+(an explicit non-Webfold hostname, CT 204 tenant-one, CT 431 tenant-two), and a substitution that REMOVES a forbidden
+address (`sed -i 's/192.0.2.5/198.51.100.26/'` is judged on its replacement, so remediation is never blocked).
 
 ### The message
 
+In the documentation policy's words here; the owner's build prints the private policy's:
+
 ```
-[owner-floor R-P] this command places a guest on a forbidden segment (bridge=vmbr0). place Webfold guests on
-VLAN 746 (staging) or 747 (production); 10.0.63.0/24 and the hypervisor management network 10.0.103.0/24 are forbidden.
+[owner-floor R-P] this command places a guest on a forbidden segment (bridge=vmbr9). place Webfold guests on
+VLAN 362 (staging) or 364 (production); 192.0.2.0/24 and the hypervisor management network 198.18.0.0/24 are forbidden.
 ```
 
 ### The exception: `.telos/placement-allow`
@@ -71,7 +97,7 @@ A repository may carry `.telos/placement-allow` so that a README can say an addr
 
 ```
 deploy/README.md                 # the whole file may mention a forbidden address
-10.0.63.0/24 is forbidden        # only this line may mention it
+192.0.2.0/24 is forbidden        # only this line may mention it
 ```
 
 An entry is a **path** (a glob: `*` does not cross `/`, `**` does) or a **line matcher** (the same glob applied to a
@@ -99,6 +125,8 @@ be read exactly.
 * In the live gate the secrets floor refuses an environment file (`.env`, `.env.*`) BEFORE R-P runs, so a
   deployment-tree `.env` write is refused with the `[secrets-floor]` tag rather than `[owner-floor R-P]`. Both are
   rank 0; the table does not carry `.env` rows for that reason.
+* Without a policy that can judge (see the policy section above) R-P is CLOSED: it refuses every placement and every
+  deployment-tree write rather than guess.
 * `telos-harness/tests/r_p_table.tsv` lists every spelling that IS covered.
 
 ## R-M — the model-pool floor
@@ -330,3 +358,10 @@ divergence test that fails if the three ever disagree, and a tag test that fails
 
 `TELOS_HOOK_UNDER_TEST=/path/to/telos-hook` runs a table against another build (used to prove the table is red on
 main); `RP_REPORT=1` / `RM_REPORT=1` print one line per row.
+
+`tools/owner-floors/` is the table's tooling (Orca item 331). `gen_tables.py` emits the three tables above from the
+documentation vectors. `gen_count.py` runs it in memory and prints each table's row count and row count per expected
+exit code. `exposure_scan.py` reads the tracked tree and must report 0 hits for private addresses, bridge names, CT
+ids, host names, segment words paired with addresses and user paths; its pattern list carries no value. `twin_map.py`
+is the record of how the vectors were derived from a tree that still carried real values: run it only against such a
+ref, and `replace-text` only in a private clone, because that output names them.

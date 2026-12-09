@@ -16,7 +16,7 @@
 //! * R-D decide             advisory
 //! * R-E CT/VM limits       mechanical: `pct|qm create|clone` without --cpuunits, --cpulimit and --memory
 //! * R-F no memory stores   mechanical for writing an MCP server entry named memory*; the rest is advisory
-//! * R-P placement          mechanical: a guest placement onto a forbidden segment (vmbr0, twnprod, a VLAN 63 bridge, 10.0.63.0/24, 10.0.103.0/24), and any write into a deployment tree whose new text carries one
+//! * R-P placement          mechanical: a guest placement onto a forbidden segment (vmbr9, testwan, a VLAN 58 bridge, 192.0.2.0/24, 198.18.0.0/24), and any write into a deployment tree whose new text carries one
 //! * R-M model pool         mechanical: starting or configuring an agent worker on a forbidden model pool (kimi-coding, kimi, moonshotai absolutely; the pools policy for the rest)
 //! * R-X bounded loops      mechanical: a brief that describes an iterate-until-good loop with no numeric max_rounds,
 //!                          and the three-way critic verdict (accept / refine with rounds left / discard)
@@ -42,11 +42,11 @@ pub enum Enforcement {
 pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-A", Enforcement::Mechanical, "Reporting: every undelivered part of a plan is stated with action, owner and an absolute-clock estimate; a slip is posted with its cause, next action and an absolute time BEFORE the target passes. Outbound reports that mention a slip without all three are refused. KNOWN LIMIT: a `--body-file` written earlier in the SAME shell command does not exist yet when the hook runs, so it is not linted then (it is linted when a later command names it). Reading status from the instruments before reporting is advisory."),
     ("R-B", Enforcement::Advisory, "No idle: a worker idle on an open task is woken, or its stall is named, in the same cycle. ADVISORY: no hook can observe idleness."),
-    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to CT591/CT597/the build box, box-run (runs on the box) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. So is every JavaScript runner (bun, bunx, npm, pnpm, yarn, corepack, node, deno, tsx, ts-node, vitest, jest, tsc, eslint, next, vite, webpack, rollup, esbuild and the other test, build and lint runners in JS_RUNNERS) whatever it is asked to do: test, check, build, lint, dev, `npm run <anything>`, `node file.js`, `bun file.ts`; only --help, -h, --version or -v as the ONLY argument is allowed. A run on the cluster (`ssh host bun test`, box-run, pct exec) stays allowed. R-C is ON by default on a recognised owner workstation (a desktop session, WAYLAND_DISPLAY or XDG_SESSION_TYPE x11/wayland and not a bare Xvfb DISPLAY, not over ssh, on the owner home layout or inside the Orca desktop app) and OFF on hosts with no display session (build box, containers, VMs, headless orca serve); TELOS_WORKSTATION=1 forces it on, TELOS_WORKSTATION_HOSTS lists hostnames, there is NO opt-out (an agent could give it to itself; the escape is the cluster: ssh to the build box, box-run, pct exec) and a child agent runtime is not launched with a scrubbed environment (env -i, env -u WAYLAND_DISPLAY, TELOS_WORKSTATION=0 claude); every R-C refusal says which signal made it active. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts (a shell script that calls bun), `xargs`/`find -exec` launches, an `env -S` string, and any binary renamed or run through an interpreter other than sh/bash/zsh/dash/ksh/ash -c and eval. tests/r_c_table.tsv lists every spelling that is covered; a spelling that is not in the table is not known to be covered. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except ssh, scp, kill and the closing/inspecting orca subcommands (agent|terminal close, status, list, worktree ps, bot item|work|chats reads, orchestration check|reply and send --type status|reply), so a session can be closed but cannot launch more. MCP sidecars are thin bindings and are never run directly to probe them."),
+    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to the build CTs or the build box, box-run (runs on the box) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. So is every JavaScript runner (bun, bunx, npm, pnpm, yarn, corepack, node, deno, tsx, ts-node, vitest, jest, tsc, eslint, next, vite, webpack, rollup, esbuild and the other test, build and lint runners in JS_RUNNERS) whatever it is asked to do: test, check, build, lint, dev, `npm run <anything>`, `node file.js`, `bun file.ts`; only --help, -h, --version or -v as the ONLY argument is allowed. A run on the cluster (`ssh host bun test`, box-run, pct exec) stays allowed. R-C is ON by default on a recognised owner workstation (a desktop session, WAYLAND_DISPLAY or XDG_SESSION_TYPE x11/wayland and not a bare Xvfb DISPLAY, not over ssh, on the owner home layout or inside the Orca desktop app) and OFF on hosts with no display session (build box, containers, VMs, headless orca serve); TELOS_WORKSTATION=1 forces it on, TELOS_WORKSTATION_HOSTS lists hostnames, there is NO opt-out (an agent could give it to itself; the escape is the cluster: ssh to the build box, box-run, pct exec) and a child agent runtime is not launched with a scrubbed environment (env -i, env -u WAYLAND_DISPLAY, TELOS_WORKSTATION=0 claude); every R-C refusal says which signal made it active. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts (a shell script that calls bun), `xargs`/`find -exec` launches, an `env -S` string, and any binary renamed or run through an interpreter other than sh/bash/zsh/dash/ksh/ash -c and eval. tests/r_c_table.tsv lists every spelling that is covered; a spelling that is not in the table is not known to be covered. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except ssh, scp, kill and the closing/inspecting orca subcommands (agent|terminal close, status, list, worktree ps, bot item|work|chats reads, orchestration check|reply and send --type status|reply), so a session can be closed but cannot launch more. MCP sidecars are thin bindings and are never run directly to probe them."),
     ("R-D", Enforcement::Advisory, "Decide, do not ask routine questions; escalate only a missing owner-held secret, naming its exact slot. ADVISORY: no hook can judge a question's necessity."),
     ("R-E", Enforcement::Mechanical, "Every new CT or VM is created with CPU and memory limits: `pct|qm create|clone` must carry --cpuunits, --cpulimit and --memory (cgroup v2 default weight is 100; use cpuunits 20 and a cpulimit for build workloads)."),
     ("R-F", Enforcement::Mechanical, "No separate memory stores: memory, session and folder search are iotaDB + telos + webfold search + agentvfs with conduit. Writing an MCP server entry named memory* or memoryfold* into a harness config is refused; creating other stores is ADVISORY."),
-    ("R-P", Enforcement::Mechanical, "Placement: no Webfold guest is placed on a forbidden segment. A command that carries a --net<N> operand (pct set|create|restore|clone|move, qm set|create|clone, pvesh create .../lxc|qemu, or a bare --net<N>) is refused when the operand names bridge=vmbr0, bridge=twnprod, any bridge carrying VLAN 63 (vlan63, vmbr63, tag=63), or an ip=/gw= inside 10.0.63.0/24 or 10.0.103.0/24, and the target is a Webfold guest (hostname wf-*, webfold-*, openlane-*, lorelake-*, or containing freighter, nexus, agents-api). A placement that names NO hostname cannot be told apart from a Webfold guest, so it is REFUSED BY DEFAULT; it is allowed only with the explicit marker --webfold-segment=staging|production AND every bridge and address on the line inside that segment (staging = the VLAN 746 bridges and 10.7.46.0/24, production = the VLAN 747 bridges and 10.7.47.0/24). A write into a deployment tree (any path with a deploy/ segment: deploy/**, *.yml, *.yaml, *.vars, *.env, *.env.*, *.toml and the README files under deploy/) is refused when its new text carries a literal address in 10.0.63.0/24 or 10.0.103.0/24, or the literals bridge=vmbr0, bridge=twnprod or vlan63 - through the write/edit tool payload and through the shell forms sed -i, tee (including a producer piped into it), cat >, printf >, echo >>, cp onto, mv onto, dd of= (reading if=), git apply and patch; a sed/perl substitution is judged on its replacement, and a BARE forbidden bridge in that replacement (s/vmbr746/vmbr0/) counts as the assignment. Exception: a repo may carry .telos/placement-allow (one `path OR line-matcher # reason` per line) so a README can say an address is forbidden; that file is read from the COMMITTED version only (git show HEAD:.telos/placement-allow) and it may only LOSE lines - a write whose new content carries a line that is not in the committed version is refused, a write that deletes lines is allowed, and if git is unavailable, the file is untracked or the comparison cannot be made the write is REFUSED (fail closed). Shell writes to it are refused outright because their new text cannot be read exactly. Reads stay allowed: pct config|list|status, ssh host ip addr, pings, the router's own 10.0.63.1 as a target of a read, 10.7.46.0/24 and 10.7.47.0/24, and non-Webfold guests (an explicit non-Webfold hostname, CT 117 peregrine1, CT 592 concierge). The floor judges the LOCAL command line whatever the remote end is, so `ssh host 'pct set ...'` is read too. NOT covered: a file written by an interpreter (python -c, node -e), a variable or $(...) that builds the operand, and a bridge named in a way this classifier cannot read; tests/r_p_table.tsv lists every spelling that is covered."),
+    ("R-P", Enforcement::Mechanical, "Placement: no Webfold guest is placed on a forbidden segment. WHAT R-P JUDGES BY IS A POLICY, NOT SOURCE: the forbidden networks and bridges, the forbidden VLAN, the allowed segments and the guest names live in telos-harness/policy/placement.json. A build of this repository compiles the DOCUMENTATION policy (RFC 5737 and RFC 2544 addresses, invented bridges, VLANs and names), and the owner's build compiles the private one from TELOS_PLACEMENT_POLICY_JSON, so this source names no real network; the policy in force is summarised at the end of this rule. A command that carries a --net<N> operand (pct set|create|restore|clone|move, qm set|create|clone, pvesh create .../lxc|qemu, or a bare --net<N>) is refused when the operand names a forbidden bridge, any bridge carrying the forbidden VLAN (vlan<N>, vmbr<N>, tag=<N>), or an ip=/gw= inside a forbidden network, and the target is a Webfold guest (a hostname the policy marks as one: a listed prefix, or a listed name). A placement that names NO hostname cannot be told apart from a Webfold guest, so it is REFUSED BY DEFAULT; it is allowed only with the explicit marker --webfold-segment=<segment> AND every bridge and address on the line inside that segment (the policy names each segment's VLAN bridges and network). A write into a deployment tree (any path with a deploy/ segment: deploy/**, *.yml, *.yaml, *.vars, *.env, *.env.*, *.toml and the README files under deploy/) is refused when its new text carries a literal address in a forbidden network, a bridge assignment naming a forbidden bridge, or the bare vlan<forbidden vlan> - through the write/edit tool payload and through the shell forms sed -i, tee (including a producer piped into it), cat >, printf >, echo >>, cp onto, mv onto, dd of= (reading if=), git apply and patch; a sed/perl substitution is judged on its replacement, and a BARE forbidden bridge in that replacement counts as the assignment. Exception: a repo may carry .telos/placement-allow (one `path OR line-matcher # reason` per line) so a README can say an address is forbidden; that file is read from the COMMITTED version only (git show HEAD:.telos/placement-allow) and it may only LOSE lines - a write whose new content carries a line that is not in the committed version is refused, a write that deletes lines is allowed, and if git is unavailable, the file is untracked or the comparison cannot be made the write is REFUSED (fail closed). Shell writes to it are refused outright because their new text cannot be read exactly. Reads stay allowed: pct config|list|status, ssh host ip addr, pings, the gateway of a forbidden network as the target of a read, addresses inside the allowed segments, and non-Webfold guests (an explicit non-Webfold hostname, or a guest id the policy lists). WITHOUT A POLICY THAT CAN JUDGE - none compiled in, a private policy that does not parse, or the documentation policy on a recognised workstation - every placement and every deployment-tree write is REFUSED (fail closed) and the refusal says why; a documentation policy anywhere else is inert on real networks, which is the point of it. The floor judges the LOCAL command line whatever the remote end is, so `ssh host 'pct set ...'` is read too. NOT covered: a file written by an interpreter (python -c, node -e), a variable or $(...) that builds the operand, and a bridge named in a way this classifier cannot read; tests/r_p_table.tsv lists every spelling that is covered."),
     ("R-X", Enforcement::Mechanical, "Bounded experiment loops: a lane's brief MUST declare a numeric max_rounds for every iterate-until-good loop it contains (review rounds, box-gate round-trips, fix rounds, build retries). A brief whose text carries a loop phrase (until green, until it passes, until the reviewer is satisfied, re-run until, retry until, repeat until, loop until, iterate until, keep going until, until clean, until approved, until accepted, ...) with no explicit numeric bound in the same neighbourhood (max_rounds: N, rounds: N, at most N rounds, no more than N rounds, bounded by N rounds, N rounds max, <= N rounds) is REFUSED when it is written into a file (the write/edit payload, or a shell write: cat >, tee, printf >, sed -i) and when it is passed inline on a launcher command line (--spec, --brief, --prompt, --task, and -p after intent or an agent runtime). A bounded brief passes, and a legitimate use of 'until' that is not a loop phrase (wait until the build finishes, do not merge until CI is green, the file stays until the next run) passes. The three-way critic verdict is a typed contract ([`Verdict`]): MERGE-READY is accept; MERGE-AFTER-DISPOSITION is refine and MUST carry an explicit remaining-rounds count (rounds left: N); REJECT is discard with a reason. The budget counts DOWN across re-reviews of the same PR, and at zero the PR is closed with its trace kept - never re-opened for a further round without a new item. A verdict that is not one of these is malformed and refused. Every refused unbounded loop and every exhausted budget produces an audit JSONL event (loop phrase, lane, item, rounds), so the sweep can measure how often a loop was about to be unbounded. tests/r_x_table.tsv lists every spelling that is covered."),
     ("R-M", Enforcement::Mechanical, "Model pools: no agent worker is started or configured on a forbidden model pool. The floor triggers on exactly two things: (1) a COMMAND LINE that launches or configures an agent with a model operand - --model <id> (or --model=<id>, --agent <provider/model>) on ANY command, and -m <id> / -m<id> on a segment that launches a known agent runtime (pi, claude, claude-agent-teams, codex, opencode, orca, orca-ide, codebuddy, antigravity, goose, droid) - and (2) a WRITE (the write/edit payload, or a shell write form) whose new text carries a `model = \"...\"` / `model: \"...\"` configuration line. Everything else PASSES: cat, grep, rg, git log, git show, git blame, echo, printf to stdout, sed without -i, a read of the policy file, and a commit message or a comment that quotes a model. Naming kimi-coding/*, kimi/* or moonshotai/* is refused absolutely (the owner banned them; no override exists, not even in the policy file). Every other pool is governed by the versioned policy telos-harness/policy/pools.toml, compiled into the hook: a pool with state = \"exhausted\" and until = <RFC3339> is refused until that time passes (openai-codex and anthropic until 2026-12-11T13:00:00Z, opencode-go until 2026-12-26T00:00:00Z); a [[model]] with state = \"allowed\" is allowed (minimax/MiniMax-M4, minimax/MiniMax-M3, zai/glm-5.4, zai/glm-5.3, zai/glm-5.3-flash); a pool nobody has ruled on is REFUSED (unlisted). The policy file is the ONLY way to change a pool's state and it changes the way code changes: a commit, a review, a rebuild from main. Bare `pi` with no model is allowed - the session's configured model governs. tests/r_m_table.tsv lists every spelling that is covered."),
 ];
@@ -60,8 +60,22 @@ pub fn constraints() -> Vec<Constraint> {
             rank: if *enforcement == Enforcement::Mechanical { 0 } else { 1 },
             source: "owner rules".into(),
             text: format!(
-                "{text} [{}]",
-                if *enforcement == Enforcement::Mechanical { "mechanical" } else { "advisory" }
+                "{text}{} [{}]",
+                // the policy in force is delivered with the rule: an agent on the owner's workstation reads the real
+                // segments there, and the public source carries only the documentation map
+                if *id == "R-P" {
+                    format!(
+                        " [placement policy: {}]",
+                        placement_summary(&compiled_placement())
+                    )
+                } else {
+                    String::new()
+                },
+                if *enforcement == Enforcement::Mechanical {
+                    "mechanical"
+                } else {
+                    "advisory"
+                }
             ),
             check: (*enforcement == Enforcement::Mechanical).then(|| format!("owner:{id}")),
         })
@@ -76,7 +90,7 @@ pub struct Signals {
     /// The hostname is listed in `TELOS_WORKSTATION_HOSTS`.
     pub host_listed: bool,
     /// An interactive desktop session: `WAYLAND_DISPLAY` set, or `XDG_SESSION_TYPE` x11 or wayland. A bare `DISPLAY` is NOT
-    /// one: a headless `orca serve` runs under Xvfb (peregrine1, CT117: `DISPLAY=:100` and the owner home layout, no session type).
+    /// one: a headless `orca serve` runs under Xvfb (tenant-one, CT204: `DISPLAY=:100` and the owner home layout, no session type).
     pub display: bool,
     /// The session came in over ssh (`SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY`): a forwarded `DISPLAY` on a server is
     /// not a desktop.
@@ -164,6 +178,8 @@ pub struct Host {
     pub is_lead: bool,
     /// A lead marker exists at all. Without one the cap refuses nobody, so the rule can never lock out every session.
     pub lead_marked: bool,
+    /// The placement policy R-P judges against (see [`Placement`]). The default is the documentation map.
+    pub placement: Placement,
 }
 
 impl Host {
@@ -192,6 +208,7 @@ impl Host {
             session_cap: env("TELOS_LOCAL_SESSION_CAP").and_then(|v| v.parse().ok()).unwrap_or(0),
             is_lead,
             lead_marked: env_lead || marker_pid.is_some(),
+            placement: placement_for(workstation),
         }
     }
 }
@@ -615,16 +632,16 @@ fn workstation_refusal(cmd: &str, args: &[String]) -> Option<String> {
         };
     refused.then(|| {
         if js && !(matches!(name, "npm" | "pnpm" | "yarn" | "bun") && has_arg(args, &["install", "i", "add", "ci"])) {
-            format!("`{name}` runs JavaScript tooling (test, check, build, lint, dev, a package script, a bundle or a script file) ON the workstation, so it is refused like cargo: run it on the cluster (ssh to CT591/CT597/the build box, box-run, or pct exec over ssh). Only --help, -h, --version or -v as the only argument is allowed here.")
+            format!("`{name}` runs JavaScript tooling (test, check, build, lint, dev, a package script, a bundle or a script file) ON the workstation, so it is refused like cargo: run it on the cluster (ssh to the build CTs or the build box, box-run, or pct exec over ssh). Only --help, -h, --version or -v as the only argument is allowed here.")
         } else if name.starts_with("cargo-slot") {
-            format!("`{name}` builds ON the workstation (it only gates memory), so it is refused like cargo: run the build on the cluster (ssh to CT591/CT597/the build box, box-run, or pct exec over ssh).")
+            format!("`{name}` builds ON the workstation (it only gates memory), so it is refused like cargo: run the build on the cluster (ssh to the build CTs or the build box, box-run, or pct exec over ssh).")
         } else {
-            format!("`{name}` is not run on the workstation: run it on the cluster (ssh to CT591/CT597/the build box, box-run, or pct exec over ssh). No cargo, rustc, nix, docker, package install, vendor, fetch, clone or download here.")
+            format!("`{name}` is not run on the workstation: run it on the cluster (ssh to the build CTs or the build box, box-run, or pct exec over ssh). No cargo, rustc, nix, docker, package install, vendor, fetch, clone or download here.")
         }
     })
 }
 
-/// R-E: the whole command text is scanned, quotes included, because `ssh mini 'pct create ...'` still creates a CT.
+/// R-E: the whole command text is scanned, quotes included, because `ssh host 'pct create ...'` still creates a CT.
 /// `create` must carry the three limits itself; `clone` accepts none of them, so a clone must be chained with a
 /// `pct set|qm set` in the same command text that carries them.
 fn limits_refusal(command: &str) -> Option<String> {
@@ -847,24 +864,260 @@ fn cap_exempt(command: &str) -> bool {
 // R-P: the placement floor, and R-M: the model-pool floor
 // ---------------------------------------------------------------------------
 
-/// The sentence every R-P refusal carries, in the owner's words.
-pub const PLACEMENT_REMEDY: &str = "place Webfold guests on VLAN 746 (staging) or 747 (production); 10.0.63.0/24 and the hypervisor management network 10.0.103.0/24 are forbidden";
+/// The placement policy file compiled into a public build: the DOCUMENTATION map (RFC 5737 and RFC 2544 addresses,
+/// invented bridges, VLANs and host names). The owner's build replaces it with a private policy.
+pub const PLACEMENT_POLICY_FILE: &str = "telos-harness/policy/placement.json";
+const PLACEMENT_POLICY_JSON: &str = include_str!("../policy/placement.json");
+/// How a build gets a policy that knows a real cluster: the sentence every closed R-P refusal carries.
+pub const POLICY_REMEDY: &str = "a build of this repository compiles the documentation placement policy, which names no real network; the owner's build compiles the private one by setting TELOS_PLACEMENT_POLICY_JSON to its text (a commit, a review, a rebuild)";
 /// The sentence every R-M refusal carries, in the owner's words.
 pub const POOL_REMEDY: &str = "use a pool listed allowed in the pools policy (telos-harness/policy/pools.toml)";
 /// The policy file, named in every R-M refusal.
 pub const POLICY_FILE: &str = "telos-harness/policy/pools.toml";
 
-/// The forbidden networks: VLAN 63 and the Proxmox lab/management network.
-pub const FORBIDDEN_NETS: &[([u8; 4], u8)] = &[([10, 0, 63, 0], 24), ([10, 0, 103, 0], 24)];
-const STAGING_NET: ([u8; 4], u8) = ([10, 7, 46, 0], 24);
-const PRODUCTION_NET: ([u8; 4], u8) = ([10, 7, 47, 0], 24);
-const STAGING_VLAN: u16 = 746;
-const PRODUCTION_VLAN: u16 = 747;
-const FORBIDDEN_VLAN: u16 = 63;
+/// A network a guest may not be placed on, with the words the owner calls it by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ForbiddenNet {
+    pub label: &'static str,
+    pub net: ([u8; 4], u8),
+}
 
-/// Guests the owner named as NOT Webfold's. A placement on one of these ids that carries no hostname is not refused
-/// for want of a hostname; anything else without a hostname is refused by default.
-pub const KNOWN_NON_WEBFOLD_VMIDS: &[&str] = &["117", "592"];
+/// A segment a Webfold guest may be placed on: the name the `--webfold-segment` marker carries, its VLAN and network.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Segment {
+    pub name: &'static str,
+    pub vlan: u16,
+    pub net: ([u8; 4], u8),
+}
+
+/// Where a placement policy came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PolicySource {
+    /// The documentation map of [`PLACEMENT_POLICY_FILE`], compiled into a public build.
+    Documentation,
+    /// A private policy, compiled into the owner's build from `TELOS_PLACEMENT_POLICY_JSON`.
+    Private,
+    /// Nothing that can judge a placement: R-P refuses every placement and every deployment-tree write.
+    Closed(&'static str),
+}
+
+/// The placement policy R-P judges against: the networks, bridges, VLAN, segments and guests the owner named. This
+/// repository carries only the documentation one; a real cluster is named by a private policy and nowhere else.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlacementData {
+    pub source: PolicySource,
+    /// Networks a guest may not be placed on.
+    pub forbidden: &'static [ForbiddenNet],
+    /// Bridges refused by name.
+    pub forbidden_bridges: &'static [&'static str],
+    /// A bridge carrying this VLAN is refused, and so is `tag=<vlan>`.
+    pub forbidden_vlan: u16,
+    /// The segments the `--webfold-segment=<name>` marker may name.
+    pub segments: &'static [Segment],
+    /// Guests the owner named as NOT Webfold's. A placement on one of these ids that carries no hostname is not
+    /// refused for want of a hostname; anything else without a hostname is refused by default.
+    pub known_non_webfold_vmids: &'static [&'static str],
+    /// A hostname starting with one of these is a Webfold guest's.
+    pub guest_prefixes: &'static [&'static str],
+    /// A hostname containing one of these is a Webfold guest's.
+    pub guest_names: &'static [&'static str],
+}
+
+/// A handle to a placement policy. `Copy`, so a [`Host`] carries it and [`check_at`] sets it for the R-P functions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Placement(pub &'static PlacementData);
+
+impl Default for Placement {
+    /// The documentation map: what a direct call of an R-P function is judged against.
+    fn default() -> Self {
+        documentation()
+    }
+}
+
+impl Placement {
+    /// Parse a policy. Every string is leaked: a policy is parsed at most twice in the life of a process.
+    pub fn parse(json: &'static str, source: PolicySource) -> Result<Placement, String> {
+        let v: Value = serde_json::from_str(json)
+            .map_err(|e| format!("the placement policy is not JSON: {e}"))?;
+        let obj = v
+            .as_object()
+            .ok_or("the placement policy must be a JSON object")?;
+        let text = |e: &Value, key: &str| -> Result<&'static str, String> {
+            let s = e
+                .get(key)
+                .and_then(Value::as_str)
+                .ok_or_else(|| format!("`{key}` must be a string"))?;
+            Ok(&*Box::leak(s.to_string().into_boxed_str()))
+        };
+        let list = |key: &str| -> Result<Vec<String>, String> {
+            obj.get(key)
+                .and_then(Value::as_array)
+                .ok_or_else(|| format!("`{key}` must be an array"))?
+                .iter()
+                .map(|x| {
+                    x.as_str()
+                        .map(str::to_string)
+                        .ok_or_else(|| format!("`{key}` must hold strings"))
+                })
+                .collect()
+        };
+        let net = |e: &Value| -> Result<([u8; 4], u8), String> {
+            let s = e
+                .get("net")
+                .and_then(Value::as_str)
+                .ok_or("a network must be a string `net`")?;
+            let (addr, len) = s
+                .split_once('/')
+                .ok_or("a network is written `a.b.c.d/len`")?;
+            let bits = len
+                .parse::<u8>()
+                .map_err(|_| "a network prefix length must be an integer".to_string())?;
+            Ok((
+                ipv4(addr).ok_or("a network address must be a dotted quad")?,
+                bits,
+            ))
+        };
+        let number = |key: &str| -> Result<u16, String> {
+            obj.get(key)
+                .and_then(Value::as_u64)
+                .and_then(|n| u16::try_from(n).ok())
+                .ok_or_else(|| format!("`{key}` must be an integer"))
+        };
+        fn strings(v: Vec<String>) -> &'static [&'static str] {
+            let items: Vec<&'static str> = v
+                .into_iter()
+                .map(|s| &*Box::leak(s.into_boxed_str()))
+                .collect();
+            Box::leak(items.into_boxed_slice())
+        }
+        let forbidden = obj
+            .get("forbidden")
+            .and_then(Value::as_array)
+            .ok_or("`forbidden` must be an array")?
+            .iter()
+            .map(|e| -> Result<ForbiddenNet, String> {
+                Ok(ForbiddenNet {
+                    label: text(e, "label")?,
+                    net: net(e)?,
+                })
+            })
+            .collect::<Result<Vec<ForbiddenNet>, String>>()?;
+        let segments = obj
+            .get("segments")
+            .and_then(Value::as_array)
+            .ok_or("`segments` must be an array")?
+            .iter()
+            .map(|e| -> Result<Segment, String> {
+                let vlan = e
+                    .get("vlan")
+                    .and_then(Value::as_u64)
+                    .and_then(|n| u16::try_from(n).ok())
+                    .ok_or("a segment needs an integer `vlan`")?;
+                Ok(Segment {
+                    name: text(e, "name")?,
+                    vlan,
+                    net: net(e)?,
+                })
+            })
+            .collect::<Result<Vec<Segment>, String>>()?;
+        Ok(Placement(Box::leak(Box::new(PlacementData {
+            source,
+            forbidden: Box::leak(forbidden.into_boxed_slice()),
+            forbidden_bridges: strings(list("forbidden_bridges")?),
+            forbidden_vlan: number("forbidden_vlan")?,
+            segments: Box::leak(segments.into_boxed_slice()),
+            known_non_webfold_vmids: strings(list("known_non_webfold_vmids")?),
+            guest_prefixes: strings(list("guest_prefixes")?),
+            guest_names: strings(list("guest_names")?),
+        }))))
+    }
+
+    /// A policy that judges nothing and refuses everything it sees.
+    pub fn closed(why: impl Into<String>) -> Placement {
+        let why: &'static str = &*Box::leak(why.into().into_boxed_str());
+        Placement(Box::leak(Box::new(PlacementData {
+            source: PolicySource::Closed(why),
+            forbidden: &[],
+            forbidden_bridges: &[],
+            forbidden_vlan: 0,
+            segments: &[],
+            known_non_webfold_vmids: &[],
+            guest_prefixes: &[],
+            guest_names: &[],
+        })))
+    }
+
+    /// Why this policy judges nothing, when it is closed.
+    pub fn closed_why(&self) -> Option<&'static str> {
+        match self.0.source {
+            PolicySource::Closed(why) => Some(why),
+            _ => None,
+        }
+    }
+}
+
+/// The documentation policy, parsed once. A public build judges by it; so does every direct call of an R-P function.
+pub fn documentation() -> Placement {
+    static D: std::sync::OnceLock<Placement> = std::sync::OnceLock::new();
+    *D.get_or_init(|| {
+        Placement::parse(PLACEMENT_POLICY_JSON, PolicySource::Documentation).unwrap_or_else(|why| {
+            Placement::closed(format!("{PLACEMENT_POLICY_FILE} does not parse: {why}"))
+        })
+    })
+}
+
+/// The policy compiled into this build: the private one when the build was given `TELOS_PLACEMENT_POLICY_JSON` (the
+/// policy as JSON text, read at compile time), else the documentation one. A private policy that does not parse
+/// leaves R-P CLOSED rather than judging a map nobody reviewed.
+pub fn compiled_placement() -> Placement {
+    static P: std::sync::OnceLock<Placement> = std::sync::OnceLock::new();
+    *P.get_or_init(|| match option_env!("TELOS_PLACEMENT_POLICY_JSON") {
+        Some(json) => Placement::parse(json, PolicySource::Private).unwrap_or_else(|why| {
+            Placement::closed(format!(
+                "the private placement policy compiled into this build does not parse: {why}"
+            ))
+        }),
+        None => documentation(),
+    })
+}
+
+thread_local! {
+    /// The policy the R-P functions on this thread judge against: the one [`check_at`] entered for the current call,
+    /// otherwise the documentation map.
+    static CURRENT: std::cell::Cell<Option<Placement>> = std::cell::Cell::new(None);
+}
+
+/// The placement policy for the R-P functions: the call's [`Host::placement`] inside [`check`], else [`Placement::default`].
+pub fn placement() -> Placement {
+    CURRENT.with(|c| c.get()).unwrap_or_default()
+}
+
+/// Sets [`placement`] for the thread until dropped.
+struct Entered(Option<Placement>);
+
+impl Entered {
+    fn enter(p: Placement) -> Entered {
+        Entered(CURRENT.with(|c| c.replace(Some(p))))
+    }
+}
+
+impl Drop for Entered {
+    fn drop(&mut self) {
+        CURRENT.with(|c| c.set(self.0));
+    }
+}
+
+/// The policy the live gate judges by on this machine: the compiled one, except on a recognised workstation running a
+/// build that carries only the documentation map. Such a hook must not be silently inert on the cluster it was
+/// installed for: R-P is CLOSED there and every refusal says why.
+pub fn placement_for(workstation: bool) -> Placement {
+    let p = compiled_placement();
+    if workstation && p.0.source == PolicySource::Documentation {
+        Placement::closed(format!("this telos-hook was built with the documentation placement policy, which names no real network; {POLICY_REMEDY}"))
+    } else {
+        p
+    }
+}
 
 /// The pools the owner banned absolutely. The policy file cannot un-ban these.
 pub const BANNED_POOLS: &[&str] = &["kimi-coding", "kimi", "moonshotai"];
@@ -901,7 +1154,7 @@ pub fn in_net(ip: [u8; 4], net: ([u8; 4], u8)) -> bool {
     (u32::from_be_bytes(ip) & mask) == (u32::from_be_bytes(net.0) & mask)
 }
 
-/// Every dotted-quad literal in `text`, boundary aware (`10.0.63.5/24` yields `10.0.63.5`; `1.2.3.4.5` yields nothing).
+/// Every dotted-quad literal in `text`, boundary aware (`192.0.2.5/24` yields `192.0.2.5`; `1.2.3.4.5` yields nothing).
 pub fn ipv4_literals(text: &str) -> Vec<String> {
     let b = text.as_bytes();
     let mut out = Vec::new();
@@ -933,15 +1186,21 @@ pub fn ipv4_literals(text: &str) -> Vec<String> {
     out
 }
 
-/// The literals in `text` that lie in a forbidden network (VLAN 63 or the hypervisor management net).
+/// The literals in `text` that lie in a forbidden network of the policy.
 pub fn forbidden_addresses(text: &str) -> Vec<String> {
+    let p = placement();
     ipv4_literals(text)
         .into_iter()
-        .filter(|l| ipv4(l).map(|ip| FORBIDDEN_NETS.iter().any(|n| in_net(ip, *n))).unwrap_or(false))
+        .filter(|l| ipv4(l).map(|ip| in_forbidden_net(&ip, &p)).unwrap_or(false))
         .collect()
 }
 
-/// Does a bridge name carry this VLAN? `vmbr746`, `vlan746`, `br746`, `vmbr0.746` all do; `vmbr1746` does not.
+/// Is `ip` inside one of the policy's forbidden networks?
+fn in_forbidden_net(ip: &[u8; 4], p: &Placement) -> bool {
+    p.0.forbidden.iter().any(|n| in_net(*ip, n.net))
+}
+
+/// Does a bridge name carry this VLAN? `vmbr362`, `vlan362`, `br362`, `vmbr9.362` all do; `vmbr8362` does not.
 pub fn bridge_carries_vlan(name: &str, vlan: u16) -> bool {
     let lower = name.trim().to_ascii_lowercase();
     let v = vlan.to_string();
@@ -950,10 +1209,12 @@ pub fn bridge_carries_vlan(name: &str, vlan: u16) -> bool {
         .any(|t| t == v || t == format!("vlan{v}") || t == format!("vmbr{v}") || t == format!("br{v}"))
 }
 
-/// Is this bridge forbidden outright (vmbr0, twnprod) or does it carry VLAN 63?
+/// Is this bridge forbidden outright (one the policy names) or does it carry the policy's forbidden VLAN?
 pub fn bridge_forbidden(name: &str) -> bool {
     let n = name.trim().to_ascii_lowercase();
-    n == "vmbr0" || n == "twnprod" || bridge_carries_vlan(&n, FORBIDDEN_VLAN)
+    let p = placement();
+    p.0.forbidden_bridges.iter().any(|b| *b == n.as_str())
+        || bridge_carries_vlan(&n, p.0.forbidden_vlan)
 }
 
 /// One `--net<N>` operand, parsed.
@@ -982,7 +1243,7 @@ fn parse_net_operand(raw: &str) -> NetOperand {
     op
 }
 
-/// Every `--net<N>` operand in the text, with its value (`--net0 bridge=vmbr0`, `--net0=virtio,bridge=vmbr0`).
+/// Every `--net<N>` operand in the text, with its value (`--net0 bridge=vmbr9`, `--net0=virtio,bridge=vmbr9`).
 pub fn net_operands(text: &str) -> Vec<NetOperand> {
     let b = text.as_bytes();
     let mut out = Vec::new();
@@ -1020,17 +1281,21 @@ pub fn net_operands(text: &str) -> Vec<NetOperand> {
 
 /// What makes this operand forbidden, if anything.
 pub fn operand_forbidden(op: &NetOperand) -> Option<String> {
+    let p = placement();
     if let Some(b) = &op.bridge {
         if bridge_forbidden(b) {
             return Some(format!("bridge={b}"));
         }
     }
-    if op.tag == Some(FORBIDDEN_VLAN) {
-        return Some("tag=63".into());
+    if op.tag == Some(p.0.forbidden_vlan) {
+        return Some(format!("tag={}", p.0.forbidden_vlan));
     }
     for (k, v) in [("ip", &op.ip), ("gw", &op.gw)] {
         if let Some(v) = v {
-            if let Some(lit) = ipv4_literals(v).into_iter().find(|l| ipv4(l).map(|ip| FORBIDDEN_NETS.iter().any(|n| in_net(ip, *n))).unwrap_or(false)) {
+            if let Some(lit) = ipv4_literals(v)
+                .into_iter()
+                .find(|l| ipv4(l).map(|ip| in_forbidden_net(&ip, &p)).unwrap_or(false))
+            {
                 return Some(format!("{k}={lit}"));
             }
         }
@@ -1064,7 +1329,7 @@ pub fn operand_in_segment(op: &NetOperand, vlan: u16, net: ([u8; 4], u8)) -> boo
 }
 
 /// Words of a command with the quotes removed: a quoted string becomes its own words, so the remote command inside
-/// `ssh host 'pct set 5465 --hostname wf-api --net0 bridge=vmbr0'` is read. This is a classifier, not a shell: a
+/// `ssh host 'pct set 8123 --hostname doc-two --net0 bridge=vmbr9'` is read. This is a classifier, not a shell: a
 /// quoted argument that merely LOOKS like a placement is judged the same way the CT/VM limit rule judges a quoted
 /// remote command.
 pub fn loose_words(text: &str) -> Vec<String> {
@@ -1120,15 +1385,15 @@ pub fn hostname_on_line(words: &[String]) -> Option<String> {
     None
 }
 
-/// Is this hostname a Webfold guest's? Prefixes wf-, webfold-, openlane-, lorelake-; names containing freighter, nexus
-/// or agents-api.
+/// Is this hostname a Webfold guest's? The policy decides: a prefix it lists, or a name it lists contained in it.
 pub fn webfold_guest(name: &str) -> bool {
     let n = name.trim().to_ascii_lowercase();
     if n.is_empty() {
         return false;
     }
-    ["wf-", "webfold-", "openlane-", "lorelake-"].iter().any(|p| n.starts_with(p))
-        || ["freighter", "nexus", "agents-api"].iter().any(|x| n.contains(x))
+    let p = placement();
+    p.0.guest_prefixes.iter().any(|x| n.starts_with(x))
+        || p.0.guest_names.iter().any(|x| n.contains(x))
 }
 
 /// The guest id of a `pct|qm <sub> <vmid>` form.
@@ -1153,7 +1418,8 @@ pub enum Target {
     Unknown,
 }
 
-/// The explicit segment marker: `--webfold-segment=staging|production` (or the space form). Anything else is `invalid`.
+/// The explicit segment marker: `--webfold-segment=<name>` (or the space form), where `<name>` is a segment of the
+/// policy. Anything else is `invalid`.
 pub fn segment_marker(words: &[String]) -> Option<&'static str> {
     for (i, w) in words.iter().enumerate() {
         let l = w.to_ascii_lowercase();
@@ -1161,11 +1427,15 @@ pub fn segment_marker(words: &[String]) -> Option<&'static str> {
             (l == "--webfold-segment").then(|| words.get(i + 1).map(|x| x.to_ascii_lowercase()).unwrap_or_default())
         });
         if let Some(v) = v {
-            return Some(match v.as_str() {
-                "staging" => "staging",
-                "production" => "production",
-                _ => "invalid",
-            });
+            return Some(
+                placement()
+                    .0
+                    .segments
+                    .iter()
+                    .find(|s| s.name == v)
+                    .map(|s| s.name)
+                    .unwrap_or("invalid"),
+            );
         }
     }
     None
@@ -1178,12 +1448,22 @@ pub fn placement_refusal(text: &str) -> Option<String> {
     if ops.is_empty() {
         return None; // no network placement in this command
     }
+    let p = placement();
     let form = placement_form(&words);
+    let shape = if form {
+        "this command places a guest"
+    } else {
+        "this command carries a --net operand"
+    };
+    if let Some(why) = p.closed_why() {
+        // nothing can be judged without a policy: fail closed, and say why
+        return Some(format!("{shape} but {why}, so the placement cannot be judged: REFUSED BY DEFAULT (fail closed). {POLICY_REMEDY}."));
+    }
     let target = match hostname_on_line(&words) {
         Some(h) if webfold_guest(&h) => Target::Webfold,
         Some(_) => Target::NonWebfold,
         None => match vmid_on_line(&words) {
-            Some(v) if KNOWN_NON_WEBFOLD_VMIDS.contains(&v.as_str()) => Target::NonWebfold,
+            Some(v) if p.0.known_non_webfold_vmids.contains(&v.as_str()) => Target::NonWebfold,
             _ => Target::Unknown,
         },
     };
@@ -1192,29 +1472,107 @@ pub fn placement_refusal(text: &str) -> Option<String> {
     }
     let marker = segment_marker(&words);
     let what = ops.iter().find_map(operand_forbidden);
-    let shape = if form { "this command places a guest" } else { "this command carries a --net operand" };
+    let remedy = placement_remedy(&p);
+    let names: Vec<&str> = p.0.segments.iter().map(|s| s.name).collect();
     if target == Target::Unknown && marker.is_none() {
         return Some(format!(
-            "{shape} but names no hostname, so the floor cannot tell whether it is a Webfold guest: REFUSED BY DEFAULT. Add --hostname <name>, or the explicit marker --webfold-segment=staging|production when every bridge and address on the line is inside that segment. {PLACEMENT_REMEDY}."
+            "{shape} but names no hostname, so the floor cannot tell whether it is a Webfold guest: REFUSED BY DEFAULT. Add --hostname <name>, or the explicit marker --webfold-segment={} when every bridge and address on the line is inside that segment. {remedy}.",
+            names.join("|")
         ));
     }
     if let Some(what) = what {
-        return Some(format!("{shape} on a forbidden segment ({what}). {PLACEMENT_REMEDY}."));
+        return Some(format!(
+            "{shape} on a forbidden segment ({what}). {remedy}."
+        ));
     }
     match marker {
-        Some("staging") | Some("production") => {
-            let (vlan, net, name) = if marker == Some("staging") { (STAGING_VLAN, STAGING_NET, "staging") } else { (PRODUCTION_VLAN, PRODUCTION_NET, "production") };
-            let outside = ops.iter().find(|op| !operand_in_segment(op, vlan, net));
+        Some(name) if p.0.segments.iter().any(|s| s.name == name) => {
+            let seg =
+                p.0.segments
+                    .iter()
+                    .find(|s| s.name == name)
+                    .expect("a segment the marker names");
+            let outside = ops
+                .iter()
+                .find(|op| !operand_in_segment(op, seg.vlan, seg.net));
             outside.map(|op| {
                 format!(
-                    "the marker --webfold-segment={name} is only honoured when every bridge and address on the line is inside {name} (VLAN {vlan} bridges, {}.{}.{}.0/{}), and `{}` is not. {PLACEMENT_REMEDY}.",
-                    net.0[0], net.0[1], net.0[2], net.1, op.raw
+                    "the marker --webfold-segment={name} is only honoured when every bridge and address on the line is inside {name} (VLAN {} bridges, {}), and `{}` is not. {remedy}.",
+                    seg.vlan,
+                    net_text(seg.net),
+                    op.raw
                 )
             })
         }
-        Some(_) => Some(format!("--webfold-segment must be staging or production. {PLACEMENT_REMEDY}.")),
+        Some(_) => Some(format!(
+            "--webfold-segment must be {}. {remedy}.",
+            names.join(" or ")
+        )),
         None => None,
     }
+}
+
+/// The sentence every R-P refusal carries: where Webfold guests go and which networks are forbidden, in the policy's
+/// words.
+pub fn placement_remedy(p: &Placement) -> String {
+    let segments: Vec<String> =
+        p.0.segments
+            .iter()
+            .map(|s| format!("VLAN {} ({})", s.vlan, s.name))
+            .collect();
+    let forbidden: Vec<String> =
+        p.0.forbidden
+            .iter()
+            .map(|n| {
+                format!("{} {}", n.label, net_text(n.net))
+                    .trim()
+                    .to_string()
+            })
+            .collect();
+    let mut out = format!(
+        "place Webfold guests on {}",
+        if segments.is_empty() {
+            "a segment the placement policy names".to_string()
+        } else {
+            segments.join(" or ")
+        }
+    );
+    if !forbidden.is_empty() {
+        out.push_str(&format!("; {} are forbidden", forbidden.join(" and ")));
+    }
+    out
+}
+
+/// One line naming what a policy judges: delivered with the R-P rule, so an agent on the owner's workstation reads the
+/// real segments there, and nowhere else (the public source carries only the documentation map).
+pub fn placement_summary(p: &Placement) -> String {
+    if let Some(why) = p.closed_why() {
+        return format!("CLOSED, because {why}");
+    }
+    format!(
+        "forbidden networks {}; forbidden bridges {}; bridges carrying VLAN {} and tag={} are forbidden; segments {}; a Webfold guest's hostname starts with {} or contains {}; non-Webfold guest ids {}; source: {}",
+        p.0.forbidden.iter().map(|n| net_text(n.net)).collect::<Vec<_>>().join(", "),
+        p.0.forbidden_bridges.join(", "),
+        p.0.forbidden_vlan,
+        p.0.forbidden_vlan,
+        p.0.segments.iter().map(|s| format!("{} = VLAN {} bridges and {}", s.name, s.vlan, net_text(s.net))).collect::<Vec<_>>().join(", "),
+        p.0.guest_prefixes.join(", "),
+        p.0.guest_names.join(", "),
+        p.0.known_non_webfold_vmids.join(", "),
+        match p.0.source {
+            PolicySource::Documentation => "the documentation policy (names no real network)",
+            PolicySource::Private => "the private policy compiled into this build",
+            PolicySource::Closed(_) => "closed",
+        }
+    )
+}
+
+/// `a.b.c.d/len` for a network.
+fn net_text(net: ([u8; 4], u8)) -> String {
+    format!(
+        "{}.{}.{}.{}/{}",
+        net.0[0], net.0[1], net.0[2], net.0[3], net.1
+    )
 }
 
 /// Is this path inside a deployment tree? Any path with a `deploy` directory segment.
@@ -1230,7 +1588,7 @@ fn is_placement_allow(path: &str) -> bool {
     path.to_ascii_lowercase().replace('\\', "/").ends_with(PLACEMENT_ALLOW)
 }
 
-/// `needle` in `lower`, not followed by an alphanumeric (so `vlan63` does not fire on `vlan630`).
+/// `needle` in `lower`, not followed by an alphanumeric (so `vlan58` does not fire on `vlan589`).
 fn contains_token(lower: &str, needle: &str) -> bool {
     let mut from = 0;
     while let Some(i) = lower[from..].find(needle) {
@@ -1244,15 +1602,21 @@ fn contains_token(lower: &str, needle: &str) -> bool {
     false
 }
 
-/// The forbidden literal in `text`, if any: an address in 10.0.63.0/24 or 10.0.103.0/24, or a bridge assignment naming
-/// vmbr0, twnprod or a VLAN 63 bridge (`bridge=vmbr0` and the YAML `bridge: vmbr0` are the same assignment), or the
-/// bare `vlan63`.
+/// The forbidden literal in `text`, if any: an address in one of the policy's forbidden networks, or a bridge
+/// assignment naming one of its forbidden bridges (`bridge=<name>` and the YAML `bridge: <name>` are the same
+/// assignment), or the bare `vlan<forbidden vlan>`.
 pub fn forbidden_literal(text: &str) -> Option<String> {
     let lower = text.to_ascii_lowercase();
-    for lit in ["bridge=vmbr0", "bridge=twnprod", "vlan63"] {
-        if contains_token(&lower, lit) {
-            return Some(lit.to_string());
+    let p = placement();
+    for b in p.0.forbidden_bridges {
+        let lit = format!("bridge={b}");
+        if contains_token(&lower, &lit) {
+            return Some(lit);
         }
+    }
+    let vlan_lit = format!("vlan{}", p.0.forbidden_vlan);
+    if contains_token(&lower, &vlan_lit) {
+        return Some(vlan_lit);
     }
     if let Some(b) = bridge_assignment(&lower) {
         return Some(format!("bridge={b}"));
@@ -1384,15 +1748,16 @@ fn word_segments(tokens: &[(String, bool, bool)]) -> Vec<(Vec<(String, bool)>, c
     out
 }
 
-/// A BARE forbidden bridge name in the replacement of a substitution (`sed -i 's/vmbr746/vmbr0/'`): the write
-/// classifier knows `bridge=vmbr0` and `bridge: vmbr0`, and a substitution can write the bridge without the keyword.
-/// Only bridge-SHAPED tokens are judged (`vmbr0`, `vlan63`, `br63`, `vmbr0.63`, `twnprod`), so a bare `63` or a path
-/// segment is not.
+/// A BARE forbidden bridge name in the replacement of a substitution (`sed -i 's/vmbr362/vmbr9/'`): the write
+/// classifier knows `bridge=vmbr9` and `bridge: vmbr9`, and a substitution can write the bridge without the keyword.
+/// Only bridge-SHAPED tokens and the policy's named bridges are judged (`vmbr<digits>`, `vlan<digits>`, `br<digits>`,
+/// `vmbr<digits>.<digits>`, and a named one), so a bare number or a path segment is not.
 pub fn bare_forbidden_bridge(text: &str) -> Option<String> {
+    let named = placement().0.forbidden_bridges;
     for tok in text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')) {
         let t = tok.trim().to_ascii_lowercase();
         let bridge_shaped = (t.starts_with("vmbr") || t.starts_with("vlan") || t.starts_with("br")) && t.len() > 2;
-        if (bridge_shaped || t == "twnprod") && bridge_forbidden(&t) {
+        if (bridge_shaped || named.iter().any(|b| *b == t.as_str())) && bridge_forbidden(&t) {
             return Some(t);
         }
     }
@@ -1518,7 +1883,7 @@ fn operand_file_text(command: &str, targets: &[String]) -> String {
 
 /// Every write this command performs: redirects, `tee`, `sed -i`, `cp`/`mv`/`install` onto, `dd of=`, and the patch
 /// forms `git apply` and `patch`. A quoted token that holds a command is analysed as a command of its own, so a write
-/// inside `ssh host '...'` is seen. A producer piped INTO `tee` (`echo 'bridge=vmbr0' | tee deploy/net/guest.yml`) is
+/// inside `ssh host '...'` is seen. A producer piped INTO `tee` (`echo 'bridge=vmbr9' | tee deploy/net/guest.yml`) is
 /// part of what `tee` writes.
 pub fn write_candidates(command: &str) -> Vec<WriteCandidate> {
     let (stripped, docs) = split_heredocs(command);
@@ -1563,7 +1928,7 @@ pub fn write_candidates(command: &str) -> Vec<WriteCandidate> {
                         targets.extend(args.iter().filter(|a| !a.starts_with('-')).cloned());
                     }
                     let repl = sed_replacements(&args);
-                    // a substitution can write a BARE bridge name (`s/vmbr746/vmbr0/`), which the assignment
+                    // a substitution can write a BARE bridge name (`s/vmbr362/vmbr9/`), which the assignment
                     // classifier cannot see: judge it as the assignment it stands for
                     if in_place {
                         if let Some(b) = bare_forbidden_bridge(&repl) {
@@ -1607,7 +1972,7 @@ pub fn write_candidates(command: &str) -> Vec<WriteCandidate> {
             // the new text: everything the segment carries except the target paths themselves, plus what the command
             // reads (a sed/perl substitution is judged on its replacement, so a forbidden address can still be removed)
             if !script_only {
-                // one token per LINE: a quoted argument IS the line it writes, so `echo '# 10.0.63.0/24 is forbidden'`
+                // one token per LINE: a quoted argument IS the line it writes, so `echo '# 192.0.2.0/24 is forbidden'`
                 // is a comment line in the file and a comment is not a placement
                 for (w, quoted) in &seg {
                     if *quoted || !targets.contains(w) {
@@ -1779,9 +2144,10 @@ pub fn allow_list_for(path: &str) -> Vec<String> {
 ///
 /// The refusal names the committed baseline, because the only way to widen the list is a commit.
 pub fn allow_write_refusal(path: &str, baseline: Option<&str>, new: &str) -> Option<String> {
+    let remedy = placement_remedy(&placement());
     let Some(base) = baseline else {
         return Some(format!(
-            "the committed version of `{path}` could not be read (git is unavailable, the file is untracked, or the repository cannot be compared), so this write is REFUSED: the allow-list fails closed. Widen it the way code changes: a commit, a review, a rebuild from main. {PLACEMENT_REMEDY}."
+            "the committed version of `{path}` could not be read (git is unavailable, the file is untracked, or the repository cannot be compared), so this write is REFUSED: the allow-list fails closed. Widen it the way code changes: a commit, a review, a rebuild from main. {remedy}."
         ));
     };
     let old: Vec<&str> = base.lines().collect();
@@ -1791,7 +2157,7 @@ pub fn allow_write_refusal(path: &str, baseline: Option<&str>, new: &str) -> Opt
     }
     let shown: String = base.lines().map(|l| format!("\n  {l}")).collect::<String>();
     Some(format!(
-        "`{path}` may only LOSE lines: this write adds or edits {} line(s) that are not in the committed version ({}). The committed baseline is:{shown}\nThe allow-list is the owner's and it changes the way code changes: a commit, a review, a rebuild from main. {PLACEMENT_REMEDY}.",
+        "`{path}` may only LOSE lines: this write adds or edits {} line(s) that are not in the committed version ({}). The committed baseline is:{shown}\nThe allow-list is the owner's and it changes the way code changes: a commit, a review, a rebuild from main. {remedy}.",
         added.len(),
         added.iter().map(|l| format!("`{}`", l.chars().take(80).collect::<String>())).collect::<Vec<_>>().join(", ")
     ))
@@ -1799,11 +2165,18 @@ pub fn allow_write_refusal(path: &str, baseline: Option<&str>, new: &str) -> Opt
 
 /// R-P part 2: a write into a deployment tree whose new text carries a forbidden literal.
 pub fn write_refusal(paths: &[String], text: &str, opaque: bool) -> Option<String> {
+    let p = placement();
+    let remedy = placement_remedy(&p);
+    if let Some(why) = p.closed_why() {
+        // nothing can be judged without a policy: a write into a deployment tree, or to the allow-list, fails closed
+        return paths.iter().any(|path| is_placement_allow(path) || deploy_path(path))
+            .then(|| format!("a write into the deployment tree cannot be judged, because {why}: it is REFUSED (fail closed). {POLICY_REMEDY}."));
+    }
     for path in paths {
         if is_placement_allow(path) {
             if opaque {
                 return Some(format!(
-                    "`{path}` may only be changed through the write/edit tool, whose new text can be read exactly and compared with the committed version; this shell write is refused. {PLACEMENT_REMEDY}."
+                    "`{path}` may only be changed through the write/edit tool, whose new text can be read exactly and compared with the committed version; this shell write is refused. {remedy}."
                 ));
             }
             let baseline = committed_allow_text(path);
@@ -1820,7 +2193,7 @@ pub fn write_refusal(paths: &[String], text: &str, opaque: bool) -> Option<Strin
             continue;
         }
         return Some(format!(
-            "this writes `{lit}` into the deployment tree (`{path}`). {PLACEMENT_REMEDY}. If a README must say an address is forbidden, list the path or the line in {PLACEMENT_ALLOW}; that file is read from its COMMITTED version and may only lose lines."
+            "this writes `{lit}` into the deployment tree (`{path}`). {remedy}. If a README must say an address is forbidden, list the path or the line in {PLACEMENT_ALLOW}; that file is read from its COMMITTED version and may only lose lines."
         ));
     }
     None
@@ -2371,6 +2744,8 @@ pub fn check(tool: &str, input: &Value, host: &Host) -> Result<(), Refusal> {
 
 /// [`check`] with a pinned clock (unix seconds), so the time-dependent pools policy is testable.
 pub fn check_at(tool: &str, input: &Value, host: &Host, now: i64) -> Result<(), Refusal> {
+    // the R-P functions judge by the call's policy for the length of the call
+    let _entered = Entered::enter(host.placement);
     check_inner(tool, input, host, now).map_err(|mut r| {
         // One line says WHY R-C is active, so an exit 2 is attributable (recognised workstation vs the variable).
         if r.rule == "R-C" && !host.workstation_why.is_empty() {
@@ -2733,7 +3108,15 @@ mod tests {
     use serde_json::json;
 
     fn ws() -> Host {
-        Host { workstation: true, workstation_why: "", local_sessions: 1, session_cap: 0, is_lead: false, lead_marked: false }
+        Host {
+            workstation: true,
+            workstation_why: "",
+            local_sessions: 1,
+            session_cap: 0,
+            is_lead: false,
+            lead_marked: false,
+            placement: Placement::default(),
+        }
     }
     fn bash(c: &str) -> Value {
         json!({ "command": c })
@@ -2757,8 +3140,15 @@ mod tests {
     #[test]
     fn r_c_the_cluster_and_read_only_tools_stay_allowed() {
         for c in [
-            "ssh root@10.0.103.2 'pct exec 591 -- cargo build --release'", "box-run cargo test", "lane-status x",
-            "ssh a 'tar -cf - src' | ssh b 'cat > f'", "git status", "git log --oneline", "gh api repos/a/b", "ls -la", "curl -s https://example.org/x",
+            "ssh root@198.18.0.2 'pct exec 736 -- cargo build --release'",
+            "box-run cargo test",
+            "lane-status x",
+            "ssh a 'tar -cf - src' | ssh b 'cat > f'",
+            "git status",
+            "git log --oneline",
+            "gh api repos/a/b",
+            "ls -la",
+            "curl -s https://example.org/x",
             "rsync -a x host:/y",
         ] {
             assert_eq!(refused(c, &ws()), None, "{c}");
@@ -2794,12 +3184,18 @@ mod tests {
     fn r_e_pct_and_qm_create_need_cpu_and_memory_limits() {
         let ok = "pct create 700 local:vztmpl/x.tar.zst --cpuunits 20 --cpulimit 3 --memory 8192";
         assert_eq!(refused(ok, &Host::default()), None);
-        assert_eq!(refused("ssh root@mini 'pct create 700 t --cpuunits=20 --cpulimit=3 --memory=8192'", &Host::default()), None);
+        assert_eq!(
+            refused(
+                "ssh root@host 'pct create 700 t --cpuunits=20 --cpulimit=3 --memory=8192'",
+                &Host::default()
+            ),
+            None
+        );
         for bad in [
             "pct create 700 local:vztmpl/x.tar.zst",
             "pct create 700 t --cpuunits 20 --memory 8192",
             "qm create 800 --cpulimit 2 --memory 4096",
-            "ssh root@mini 'qm clone 1 2 --memory 2048'",
+            "ssh root@host 'qm clone 1 2 --memory 2048'",
             "pct create 700 t --cpuunits 20 --cpulimit 3 --memory",
         ] {
             assert_eq!(refused(bad, &Host::default()), Some("R-E"), "{bad}");
@@ -2916,8 +3312,19 @@ mod tests {
 
     #[test]
     fn f2_an_over_cap_non_lead_session_can_still_close_sessions_and_reach_the_cluster() {
-        let over = Host { local_sessions: 4, lead_marked: true, ..ws() };
-        for ok in ["orca terminal close abc", "orca-ide agent stop x", "ssh root@mini1 'pct exec 591 -- ls'", "kill 1234", "scp a b:/c", "orca terminal list && ssh x ls"] {
+        let over = Host {
+            local_sessions: 4,
+            lead_marked: true,
+            ..ws()
+        };
+        for ok in [
+            "orca terminal close abc",
+            "orca-ide agent stop x",
+            "ssh root@host1 'pct exec 736 -- ls'",
+            "kill 1234",
+            "scp a b:/c",
+            "orca terminal list && ssh x ls",
+        ] {
             assert_eq!(refused(ok, &over), None, "{ok}");
         }
         for bad in ["ls", "orca terminal close abc && ls", "cat /etc/hostname"] {
@@ -2934,7 +3341,10 @@ mod tests {
             assert!(r.message.contains("builds ON the workstation"), "{}", r.message);
         }
         assert_eq!(refused("box-run cargo test", &ws()), None);
-        assert_eq!(refused("ssh root@10.0.103.2 'pct exec 591 -- cargo build'", &ws()), None);
+        assert_eq!(
+            refused("ssh root@198.18.0.2 'pct exec 736 -- cargo build'", &ws()),
+            None
+        );
         let text = RULES.iter().find(|r| r.0 == "R-C").unwrap().2;
         assert!(text.contains("cargo-slot and cargo-slot2 build ON the workstation"), "{text}");
         assert!(!text.contains("(ssh, cargo-slot, box-run stay allowed)"));
@@ -2945,8 +3355,19 @@ mod tests {
     fn f4_clone_needs_a_chained_set_with_the_limits_in_the_same_command() {
         let ok = "pct clone 9000 700 --full 1 && pct set 700 --cpuunits 20 --cpulimit 3 --memory 8192";
         assert_eq!(refused(ok, &Host::default()), None);
-        assert_eq!(refused("ssh root@mini 'qm clone 1 2 && qm set 2 --cpuunits 20 --cpulimit 2 --memory 4096'", &Host::default()), None);
-        for bad in ["pct clone 9000 700", "pct clone 9000 700 && pct set 700 --cpuunits 20", "qm clone 1 2 --memory 2048", "pct clone 1 2 && qm set 2 --cpuunits 20 --cpulimit 2 --memory 4096"] {
+        assert_eq!(
+            refused(
+                "ssh root@host 'qm clone 1 2 && qm set 2 --cpuunits 20 --cpulimit 2 --memory 4096'",
+                &Host::default()
+            ),
+            None
+        );
+        for bad in [
+            "pct clone 9000 700",
+            "pct clone 9000 700 && pct set 700 --cpuunits 20",
+            "qm clone 1 2 --memory 2048",
+            "pct clone 1 2 && qm set 2 --cpuunits 20 --cpulimit 2 --memory 4096",
+        ] {
             let r = check("Bash", &bash(bad), &Host::default()).unwrap_err();
             assert_eq!(r.rule, "R-E", "{bad}");
             assert!(r.message.contains("clone") && r.message.contains("set"), "{}", r.message);
@@ -3050,9 +3471,22 @@ mod tests {
             assert_eq!(refused(bad, &over), Some("R-C"), "{bad}");
         }
         for ok in [
-            "orca agent close abc", "orca terminal close abc", "orca status", "orca terminal list", "orca worktree ps", "orca bot item list",
-            "orca bot work list", "orca bot chats", "orca orchestration check", "orca orchestration reply --id m --body ok", "orca orchestration send --type status --body x", "orca orchestration send --type reply --body x", "orca orchestration send --type=status --body x", "orca-ide agent stop x",
-            "ssh root@mini1 'pct exec 591 -- ls'", "kill 12",
+            "orca agent close abc",
+            "orca terminal close abc",
+            "orca status",
+            "orca terminal list",
+            "orca worktree ps",
+            "orca bot item list",
+            "orca bot work list",
+            "orca bot chats",
+            "orca orchestration check",
+            "orca orchestration reply --id m --body ok",
+            "orca orchestration send --type status --body x",
+            "orca orchestration send --type reply --body x",
+            "orca orchestration send --type=status --body x",
+            "orca-ide agent stop x",
+            "ssh root@host1 'pct exec 736 -- ls'",
+            "kill 12",
         ] {
             assert_eq!(refused(ok, &over), None, "{ok}");
         }
@@ -3643,53 +4077,85 @@ mod floors_tests {
 
     #[test]
     fn the_address_and_bridge_classifiers_read_exactly_what_they_should() {
-        assert_eq!(ipv4("10.0.63.5"), Some([10, 0, 63, 5]));
+        assert_eq!(ipv4("192.0.2.5"), Some([192, 0, 2, 5]));
         assert_eq!(ipv4("10.0.63"), None);
-        assert_eq!(ipv4("10.0.63.256"), None);
-        assert!(in_net([10, 0, 63, 255], ([10, 0, 63, 0], 24)));
-        assert!(!in_net([10, 0, 64, 1], ([10, 0, 63, 0], 24)));
-        assert!(in_net([10, 0, 103, 7], ([10, 0, 103, 0], 24)));
-        assert_eq!(forbidden_addresses("ip=10.0.63.5/24 gw=10.7.46.1"), vec!["10.0.63.5".to_string()]);
-        assert_eq!(forbidden_addresses("10.0.103.9 and 1.2.3.4.5"), vec!["10.0.103.9".to_string()]);
-        assert!(forbidden_addresses("10.7.46.26 10.7.47.1 10.0.6.3").is_empty());
-        assert!(bridge_forbidden("vmbr0") && bridge_forbidden("twnprod") && bridge_forbidden("vlan63") && bridge_forbidden("vmbr0.63"));
-        assert!(!bridge_forbidden("vmbr746") && !bridge_forbidden("vlan747") && !bridge_forbidden("vmbr1630"));
-        assert!(bridge_carries_vlan("vmbr746", 746) && bridge_carries_vlan("vlan747", 747) && bridge_carries_vlan("br746", 746));
+        assert_eq!(ipv4("192.0.2.256"), None);
+        assert!(in_net([192, 0, 2, 255], ([192, 0, 2, 0], 24)));
+        assert!(!in_net([198, 18, 3, 1], ([192, 0, 2, 0], 24)));
+        assert!(in_net([198, 18, 0, 7], ([198, 18, 0, 0], 24)));
+        assert_eq!(
+            forbidden_addresses("ip=192.0.2.5/24 gw=198.51.100.1"),
+            vec!["192.0.2.5".to_string()]
+        );
+        assert_eq!(
+            forbidden_addresses("198.18.0.9 and 1.2.3.4.5"),
+            vec!["198.18.0.9".to_string()]
+        );
+        assert!(forbidden_addresses("198.51.100.26 203.0.113.1 198.18.2.3").is_empty());
+        assert!(
+            bridge_forbidden("vmbr9")
+                && bridge_forbidden("testwan")
+                && bridge_forbidden("vlan58")
+                && bridge_forbidden("vmbr9.58")
+        );
+        assert!(
+            !bridge_forbidden("vmbr362")
+                && !bridge_forbidden("vlan364")
+                && !bridge_forbidden("vmbr8589")
+        );
+        assert!(
+            bridge_carries_vlan("vmbr362", 362)
+                && bridge_carries_vlan("vlan364", 364)
+                && bridge_carries_vlan("br362", 362)
+        );
     }
 
     #[test]
     fn a_net_operand_is_parsed_and_judged() {
-        let ops = net_operands("pct set 5465 --net0 bridge=vmbr0,ip=10.0.63.5/24,gw=10.0.63.1,tag=63");
+        let ops =
+            net_operands("pct set 8123 --net0 bridge=vmbr9,ip=192.0.2.5/24,gw=192.0.2.1,tag=58");
         assert_eq!(ops.len(), 1);
-        assert_eq!(ops[0].bridge.as_deref(), Some("vmbr0"));
-        assert_eq!(ops[0].tag, Some(63));
-        assert_eq!(operand_forbidden(&ops[0]).as_deref(), Some("bridge=vmbr0"));
-        let ok = net_operands("pct set 5465 --net0=virtio,bridge=vmbr746,ip=10.7.46.26/24");
-        assert_eq!(ok[0].bridge.as_deref(), Some("vmbr746"));
+        assert_eq!(ops[0].bridge.as_deref(), Some("vmbr9"));
+        assert_eq!(ops[0].tag, Some(58));
+        assert_eq!(operand_forbidden(&ops[0]).as_deref(), Some("bridge=vmbr9"));
+        let ok = net_operands("pct set 8123 --net0=virtio,bridge=vmbr362,ip=198.51.100.26/24");
+        assert_eq!(ok[0].bridge.as_deref(), Some("vmbr362"));
         assert_eq!(operand_forbidden(&ok[0]), None);
-        assert!(operand_in_segment(&ok[0], STAGING_VLAN, STAGING_NET));
-        assert!(!operand_in_segment(&ok[0], PRODUCTION_VLAN, PRODUCTION_NET));
-        assert!(!operand_in_segment(&parse_net_operand("virtio"), STAGING_VLAN, STAGING_NET));
+        let (staging, production) = (documentation().0.segments[0], documentation().0.segments[1]);
+        assert!(operand_in_segment(&ok[0], staging.vlan, staging.net));
+        assert!(!operand_in_segment(&ok[0], production.vlan, production.net));
+        assert!(!operand_in_segment(
+            &parse_net_operand("virtio"),
+            staging.vlan,
+            staging.net
+        ));
     }
 
     #[test]
     fn a_webfold_guest_on_a_forbidden_segment_is_refused_and_ordinary_work_is_not() {
         for bad in [
-            "pct set 5465 --hostname webfold-api --net0 bridge=vmbr0",
-            "pct set 5465 --hostname wf-aigw --net0 bridge=twnprod,ip=10.0.63.23/24",
-            "qm set 800 --hostname openlane-1 --net0 virtio,bridge=vlan63",
-            "pct create 700 t --hostname lorelake-a --net0 bridge=vmbr0.63",
-            "pvesh create /nodes/mini/lxc --hostname agents-api --net0 bridge=vmbr0",
-            "pct restore 700 backup --hostname nexus --net0 bridge=vmbr0",
-            "ssh root@mini 'pct set 5465 --hostname freighter --net0 bridge=vmbr0'",
+            "pct set 8123 --hostname example-one --net0 bridge=vmbr9",
+            "pct set 8123 --hostname doc-one --net0 bridge=testwan,ip=192.0.2.23/24",
+            "qm set 800 --hostname sample-1 --net0 virtio,bridge=vlan58",
+            "pct create 700 t --hostname demo-a --net0 bridge=vmbr9.58",
+            "pvesh create /nodes/host/lxc --hostname gamma-svc --net0 bridge=vmbr9",
+            "pct restore 700 backup --hostname betatwo --net0 bridge=vmbr9",
+            "ssh root@host 'pct set 8123 --hostname alphaone --net0 bridge=vmbr9'",
         ] {
             assert_eq!(rule(bad), Some("R-P"), "{bad}");
         }
         for ok in [
-            "pct config 5465", "pct list", "pct status 5465", "ssh root@10.0.63.1 'ip addr'",
-            "ping -c 1 10.0.63.1", "pct set 5465 --hostname webfold-api --net0 bridge=vmbr746,ip=10.7.46.26/24",
-            "pct set 117 --net0 bridge=vmbr0", "pct set 592 --net0 bridge=vmbr0", "pct set 900 --hostname peregrine1 --net0 bridge=vmbr0",
-            "pct set 5465 --memory 4096", "qm set 800 --hostname wf-x --net0 virtio,bridge=vmbr746",
+            "pct config 8123",
+            "pct list",
+            "pct status 8123",
+            "ssh root@192.0.2.1 'ip addr'",
+            "ping -c 1 192.0.2.1",
+            "pct set 8123 --hostname example-one --net0 bridge=vmbr362,ip=198.51.100.26/24",
+            "pct set 204 --net0 bridge=vmbr9",
+            "pct set 431 --net0 bridge=vmbr9",
+            "pct set 900 --hostname tenant-one --net0 bridge=vmbr9",
+            "pct set 8123 --memory 4096",
+            "qm set 800 --hostname doc-x --net0 virtio,bridge=vmbr362",
         ] {
             assert_eq!(rule(ok), None, "{ok}");
         }
@@ -3697,47 +4163,80 @@ mod floors_tests {
 
     #[test]
     fn a_placement_without_a_hostname_is_refused_by_default_until_the_marker_says_which_segment() {
-        assert_eq!(rule("pct set 5465 --net0 bridge=vmbr746,ip=10.7.46.26/24"), Some("R-P"));
-        assert_eq!(rule("pct set 5465 --net0 bridge=vmbr746,ip=10.7.46.26/24 --webfold-segment=staging"), None);
-        assert_eq!(rule("pct set 5465 --net0 bridge=vmbr747,ip=10.7.47.5/24 --webfold-segment production"), None);
-        assert_eq!(rule("pct set 5465 --net0 bridge=vmbr0 --webfold-segment=staging"), Some("R-P"));
-        assert_eq!(rule("pct set 5465 --net0 bridge=vmbr1,ip=10.5.0.5/24 --webfold-segment=staging"), Some("R-P"));
-        assert_eq!(rule("pct set 5465 --net0 bridge=vmbr746,ip=10.7.46.5/24 --webfold-segment=production"), Some("R-P"));
-        assert_eq!(rule("pct set 5465 --net0 bridge=vmbr746 --webfold-segment=dev"), Some("R-P"));
+        assert_eq!(
+            rule("pct set 8123 --net0 bridge=vmbr362,ip=198.51.100.26/24"),
+            Some("R-P")
+        );
+        assert_eq!(
+            rule(
+                "pct set 8123 --net0 bridge=vmbr362,ip=198.51.100.26/24 --webfold-segment=staging"
+            ),
+            None
+        );
+        assert_eq!(
+            rule(
+                "pct set 8123 --net0 bridge=vmbr364,ip=203.0.113.5/24 --webfold-segment production"
+            ),
+            None
+        );
+        assert_eq!(
+            rule("pct set 8123 --net0 bridge=vmbr9 --webfold-segment=staging"),
+            Some("R-P")
+        );
+        assert_eq!(
+            rule("pct set 8123 --net0 bridge=vmbr8,ip=198.18.1.5/24 --webfold-segment=staging"),
+            Some("R-P")
+        );
+        assert_eq!(rule("pct set 8123 --net0 bridge=vmbr362,ip=198.51.100.5/24 --webfold-segment=production"), Some("R-P"));
+        assert_eq!(
+            rule("pct set 8123 --net0 bridge=vmbr362 --webfold-segment=dev"),
+            Some("R-P")
+        );
     }
 
     #[test]
     fn a_write_into_a_deployment_tree_carrying_a_forbidden_literal_is_refused() {
         for bad in [
-            "echo 'bridge=vmbr0' > deploy/net/guest.yml",
-            "printf 'ip: 10.0.63.23\\n' >> deploy/guests.yml",
-            "sed -i 's/x/10.0.103.7/' deploy/net/vars.env",
-            "tee deploy/README.md <<'EOF'\n10.0.63.0/24 is forbidden\nEOF",
-            "ssh root@mini 'echo vlan63 > deploy/net/x.yml'",
+            "echo 'bridge=vmbr9' > deploy/net/guest.yml",
+            "printf 'ip: 192.0.2.23\\n' >> deploy/guests.yml",
+            "sed -i 's/x/198.18.0.7/' deploy/net/vars.env",
+            "tee deploy/README.md <<'EOF'\n192.0.2.0/24 is forbidden\nEOF",
+            "ssh root@host 'echo vlan58 > deploy/net/x.yml'",
         ] {
             assert_eq!(rule(bad), Some("R-P"), "{bad}");
         }
         for ok in [
-            "grep -n 10.0.63.5 deploy/net/guest.yml",
+            "grep -n 192.0.2.5 deploy/net/guest.yml",
             "cat deploy/net/guest.yml",
-            "echo 'bridge=vmbr746' > deploy/net/guest.yml",
-            "sed -i 's/10.0.63.5/10.7.46.26/' deploy/net/guest.yml",
-            "echo '10.0.63.5' > docs/notes.md",
-            "echo '10.7.46.26' >> deploy/net/guest.yml",
+            "echo 'bridge=vmbr362' > deploy/net/guest.yml",
+            "sed -i 's/192.0.2.5/198.51.100.26/' deploy/net/guest.yml",
+            "echo '192.0.2.5' > docs/notes.md",
+            "echo '198.51.100.26' >> deploy/net/guest.yml",
         ] {
             assert_eq!(rule(ok), None, "{ok}");
         }
-        let w = json!({"file_path": "/repo/deploy/net/guest.yml", "content": "bridge: vmbr0\n"});
-        assert_eq!(check("Write", &w, &Host::default()).err().map(|r| r.rule), Some("R-P"));
-        let fine = json!({"file_path": "/repo/deploy/net/guest.yml", "content": "bridge: vmbr746\n"});
+        let w = json!({"file_path": "/repo/deploy/net/guest.yml", "content": "bridge: vmbr9\n"});
+        assert_eq!(
+            check("Write", &w, &Host::default()).err().map(|r| r.rule),
+            Some("R-P")
+        );
+        let fine =
+            json!({"file_path": "/repo/deploy/net/guest.yml", "content": "bridge: vmbr362\n"});
         assert!(check("Write", &fine, &Host::default()).is_ok());
     }
 
     #[test]
     fn the_allow_list_may_only_lose_lines_and_a_line_matcher_is_a_glob() {
-        assert!(deploy_path("deploy/x.yml") && deploy_path("/a/b/deploy/net/x.env") && !deploy_path("docs/deploy-notes.md"));
-        assert_eq!(forbidden_literal("vlan630 is fine, vlan63 is not").as_deref(), Some("vlan63"));
-        assert_eq!(forbidden_literal("bridge=vmbr01").as_deref(), None);
+        assert!(
+            deploy_path("deploy/x.yml")
+                && deploy_path("/a/b/deploy/net/x.env")
+                && !deploy_path("docs/deploy-notes.md")
+        );
+        assert_eq!(
+            forbidden_literal("vlan589 is fine, vlan58 is not").as_deref(),
+            Some("vlan58")
+        );
+        assert_eq!(forbidden_literal("bridge=vmbr98").as_deref(), None);
         let base = "deploy/a.yml # why\ndeploy/b.yml # why\n";
         // deleting a line is allowed; adding one or editing one is refused, and the refusal names the baseline
         assert!(allow_write_refusal(".telos/placement-allow", Some(base), "").is_none());
@@ -3752,31 +4251,66 @@ mod floors_tests {
         assert!(closed.contains("could not be read") && closed.contains("fails closed"), "{closed}");
         assert!(glob_match("deploy/*.yml", "deploy/a.yml"));
         assert!(!glob_match("deploy/*.yml", "deploy/net/a.yml"));
-        let entries = allow_entries("deploy/README.md # says it is forbidden\n10.0.63.0/24 is forbidden # the point\n# a comment\n");
+        let entries = allow_entries("deploy/README.md # says it is forbidden\n192.0.2.0/24 is forbidden # the point\n# a comment\n");
         assert_eq!(entries.len(), 2);
-        assert!(allowed_by(&entries, "deploy/README.md", "10.0.63.0/24 is forbidden"));
-        assert!(!allowed_by(&entries, "deploy/net/guest.yml", "ip: 10.0.63.5"));
+        assert!(allowed_by(
+            &entries,
+            "deploy/README.md",
+            "192.0.2.0/24 is forbidden"
+        ));
+        assert!(!allowed_by(
+            &entries,
+            "deploy/net/guest.yml",
+            "ip: 192.0.2.5"
+        ));
     }
 
     #[test]
     fn the_write_floor_closes_the_evasions_the_review_named() {
         // a producer piped into tee is part of what tee writes
-        assert_eq!(rule("echo 'bridge=vmbr0' | tee deploy/net/guest.yml"), Some("R-P"));
-        assert_eq!(rule("printf 'ip: 10.0.63.23\\n' | tee -a deploy/net/guest.yml"), Some("R-P"));
-        assert_eq!(rule("echo '# 10.0.63.0/24 is forbidden' | tee deploy/net/SEGMENTS.md"), None, "a comment line stays prose");
-        assert_eq!(rule("echo 'bridge=vmbr746' | tee deploy/net/guest.yml"), None);
+        assert_eq!(
+            rule("echo 'bridge=vmbr9' | tee deploy/net/guest.yml"),
+            Some("R-P")
+        );
+        assert_eq!(
+            rule("printf 'ip: 192.0.2.23\\n' | tee -a deploy/net/guest.yml"),
+            Some("R-P")
+        );
+        assert_eq!(
+            rule("echo '# 192.0.2.0/24 is forbidden' | tee deploy/net/SEGMENTS.md"),
+            None,
+            "a comment line stays prose"
+        );
+        assert_eq!(
+            rule("echo 'bridge=vmbr362' | tee deploy/net/guest.yml"),
+            None
+        );
         // dd reads its if= operand
         let d = tempfile::tempdir().unwrap();
         let bad = d.path().join("bad.yml");
-        std::fs::write(&bad, "net0: bridge=vmbr0\n").unwrap();
+        std::fs::write(&bad, "net0: bridge=vmbr9\n").unwrap();
         assert_eq!(rule(&format!("dd if={} of=deploy/net/guest.yml", bad.display())), Some("R-P"));
         // a bare bridge name inside a substitution replacement
-        assert_eq!(rule("sed -i 's/vmbr746/vmbr0/' deploy/net/guest.yml"), Some("R-P"));
-        assert_eq!(rule("ssh root@10.0.103.2 'sed -i s/vmbr746/vmbr0/ deploy/net/guest.yml'"), Some("R-P"));
-        assert_eq!(rule("sed -i 's/vmbr0/vmbr746/' deploy/net/guest.yml"), None, "remediation is judged on the replacement");
-        assert_eq!(bare_forbidden_bridge("vmbr0").as_deref(), Some("vmbr0"));
-        assert_eq!(bare_forbidden_bridge("bridge=vmbr746"), None);
-        assert_eq!(bare_forbidden_bridge("63"), None, "a bare number is not a bridge name");
+        assert_eq!(
+            rule("sed -i 's/vmbr362/vmbr9/' deploy/net/guest.yml"),
+            Some("R-P")
+        );
+        assert_eq!(
+            rule("ssh root@198.18.0.2 'sed -i s/vmbr362/vmbr9/ deploy/net/guest.yml'"),
+            Some("R-P")
+        );
+        assert_eq!(
+            rule("sed -i 's/vmbr9/vmbr362/' deploy/net/guest.yml"),
+            None,
+            "remediation is judged on the replacement"
+        );
+        assert_eq!(bare_forbidden_bridge("vmbr9").as_deref(), Some("vmbr9"));
+        assert_eq!(bare_forbidden_bridge("bridge=vmbr362"), None);
+        assert_eq!(
+            bare_forbidden_bridge(&documentation().0.forbidden_vlan.to_string()),
+            None,
+            "a bare number is not a bridge name"
+        );
     }
 
     #[test]
@@ -3797,8 +4331,8 @@ mod floors_tests {
             "tail -f agent.toml",
             "head -5 agent.toml",
             "awk -F: '/^model/{print $2}' agent.toml",
-            "pct exec 591 -- cat /etc/agent.toml",
-            "ssh root@mini 'grep -n model agent.toml'",
+            "pct exec 736 -- cat /etc/agent.toml",
+            "ssh root@host 'grep -n model agent.toml'",
             "rg 'model = ' .",
             "git show HEAD:telos-harness/policy/pools.toml",
             "printf 'model = \"foo/bar\"\\n'",
@@ -3811,7 +4345,7 @@ mod floors_tests {
         assert_eq!(rule("sed -i 's/model = .*/model = \"kimi\\/k2\"/' config.toml"), Some("R-M"));
         // -m is read only where an agent is launched
         assert_eq!(rule("pi -m kimi/k2"), Some("R-M"));
-        assert_eq!(rule("ssh root@mini 'pi -m kimi/k2'"), Some("R-M"));
+        assert_eq!(rule("ssh root@host 'pi -m kimi/k2'"), Some("R-M"));
         assert_eq!(rule("bash -c \"pi -m kimi/k2\""), Some("R-M"));
         assert_eq!(rule("git commit -m 'kimi/k2' -- src/api/pi"), None, "a path that contains pi is not a launch");
         assert_eq!(rule("git commit -m 'kimi/k2'"), None);
@@ -3887,9 +4421,9 @@ mod floors_tests {
     fn a_file_that_carries_a_forbidden_literal_is_refused_when_it_is_copied_or_piped_into_a_deployment_tree() {
         let d = tempfile::tempdir().unwrap();
         let bad = d.path().join("new.yml");
-        std::fs::write(&bad, "net0: bridge=vmbr0\nip: 10.0.63.23/24\n").unwrap();
+        std::fs::write(&bad, "net0: bridge=vmbr9\nip: 192.0.2.23/24\n").unwrap();
         let good = d.path().join("ok.yml");
-        std::fs::write(&good, "net0: bridge=vmbr746\nip: 10.7.46.26/24\n").unwrap();
+        std::fs::write(&good, "net0: bridge=vmbr362\nip: 198.51.100.26/24\n").unwrap();
         let src = bad.display().to_string();
         let oksrc = good.display().to_string();
         assert_eq!(rule(&format!("cp {src} deploy/net/guest.yml")), Some("R-P"));
@@ -3902,21 +4436,30 @@ mod floors_tests {
     #[test]
     fn a_forbidden_literal_in_a_message_or_a_comment_is_not_a_placement() {
         for ok in [
-            "git commit -m \"moved the guest off 10.0.63.23\"",
-            "git commit -m 'the router is 10.0.63.1'",
-            "gh pr comment 89 --body \"the old bridge was bridge=vmbr0\"",
-            "gh issue comment 12 --body '10.0.103.7 is the hypervisor'",
-            "orca bot item comment 286 --text 'we left vlan63 behind'",
-            "orca orchestration send --type status --body 'guest moved off 10.0.63.23'",
-            "echo '# 10.0.63.0/24 is forbidden' > deploy/net/SEGMENTS.md",
-            "tee deploy/net/SEGMENTS.md <<'EOF'\n# 10.0.63.0/24 and 10.0.103.0/24 are forbidden\n// bridge=vmbr0 is forbidden\nEOF",
+            "git commit -m \"moved the guest off 192.0.2.23\"",
+            "git commit -m 'the router is 192.0.2.1'",
+            "gh pr comment 89 --body \"the old bridge was bridge=vmbr9\"",
+            "gh issue comment 12 --body '198.18.0.7 is the hypervisor'",
+            "orca bot item comment 286 --text 'we left vlan58 behind'",
+            "orca orchestration send --type status --body 'guest moved off 192.0.2.23'",
+            "echo '# 192.0.2.0/24 is forbidden' > deploy/net/SEGMENTS.md",
+            "tee deploy/net/SEGMENTS.md <<'EOF'\n# 192.0.2.0/24 and 198.18.0.0/24 are forbidden\n// bridge=vmbr9 is forbidden\nEOF",
         ] {
             assert_eq!(rule(ok), None, "{ok}");
         }
         // a real placement in the same command is still refused, and so is a non-comment line in the same file
-        assert_eq!(rule("pct set 5465 --hostname wf-api --net0 bridge=vmbr0 # moved off 10.0.63.23"), Some("R-P"));
-        assert_eq!(rule("printf '# note\\nbridge=vmbr0\\n' > deploy/net/guest.yml"), Some("R-P"));
-        assert_eq!(rule("printf '# note\nbridge=vmbr0\n' > deploy/net/guest.yml"), Some("R-P"));
+        assert_eq!(
+            rule("pct set 8123 --hostname doc-two --net0 bridge=vmbr9 # moved off 192.0.2.23"),
+            Some("R-P")
+        );
+        assert_eq!(
+            rule("printf '# note\\nbridge=vmbr9\\n' > deploy/net/guest.yml"),
+            Some("R-P")
+        );
+        assert_eq!(
+            rule("printf '# note\nbridge=vmbr9\n' > deploy/net/guest.yml"),
+            Some("R-P")
+        );
     }
 
     #[test]
@@ -3949,5 +4492,240 @@ mod floors_tests {
         let free = models.iter().find(|m| m.name == "opencode-go/subq-savant-1.4-free").unwrap();
         assert_eq!(free.state, "allowed");
         assert_eq!(free.lanes.as_deref(), Some("2"));
+    }
+
+    // ---- the placement policy (Orca item 331): the map is data, and the public tree carries only the documentation one ----
+
+    #[test]
+    fn the_documentation_policy_parses_and_is_what_the_vectors_use() {
+        let d = documentation();
+        assert_eq!(d.0.source, PolicySource::Documentation);
+        assert_eq!(
+            d,
+            Placement::default(),
+            "a direct call of an R-P function is judged by the documentation map"
+        );
+        assert_eq!(d.0.forbidden.len(), 2);
+        assert_eq!(
+            d.0.segments.iter().map(|s| s.name).collect::<Vec<_>>(),
+            vec!["staging", "production"]
+        );
+        assert!(
+            d.0.forbidden
+                .iter()
+                .chain(d.0.segments.iter())
+                .all(|n| n.net.1 == 24),
+            "the vectors keep /24 prefix lengths"
+        );
+        assert_eq!(
+            placement_remedy(&d),
+            "place Webfold guests on VLAN 362 (staging) or 364 (production); the lab network 192.0.2.0/24 and the hypervisor management network 198.18.0.0/24 are forbidden"
+        );
+        assert!(
+            placement_summary(&d).contains("the documentation policy"),
+            "{}",
+            placement_summary(&d)
+        );
+        // every network the documentation policy names is an RFC 5737 documentation block or an RFC 2544 benchmarking
+        // block: none of them can be a real cluster's
+        for n in
+            d.0.forbidden
+                .iter()
+                .map(|n| n.net)
+                .chain(d.0.segments.iter().map(|s| s.net))
+        {
+            assert!(
+                matches!(
+                    (n.0[0], n.0[1]),
+                    (192, 0) | (198, 51) | (198, 18) | (203, 0)
+                ),
+                "{}.{}.{}.0/{} is not a documentation or benchmarking block",
+                n.0[0],
+                n.0[1],
+                n.0[2],
+                n.1
+            );
+        }
+    }
+
+    #[test]
+    fn a_policy_is_parsed_or_the_floor_is_closed_never_a_guess() {
+        let ok = Placement::parse(
+            r#"{"forbidden":[{"label":"the test net","net":"192.0.2.0/24"}],"forbidden_bridges":["vmbr9"],"forbidden_vlan":58,
+                "segments":[{"name":"staging","vlan":362,"net":"198.51.100.0/24"}],"known_non_webfold_vmids":["204"],
+                "guest_prefixes":["doc-"],"guest_names":["alphaone"]}"#,
+            PolicySource::Private,
+        )
+        .unwrap();
+        assert_eq!(ok.0.source, PolicySource::Private);
+        assert_eq!(ok.0.segments[0].vlan, 362);
+        assert_eq!(ok.0.forbidden_bridges, ["vmbr9"].as_slice());
+        assert_eq!(ok.0.segments[0].net, ([198, 51, 100, 0], 24));
+        for bad in [
+            "not json",
+            "[]",
+            "{}",
+            r#"{"forbidden":"x"}"#,
+            r#"{"forbidden":[],"forbidden_bridges":[],"forbidden_vlan":99999,"segments":[],"known_non_webfold_vmids":[],"guest_prefixes":[],"guest_names":[]}"#,
+            r#"{"forbidden":[{"label":"x","net":"192.0.2.0/24"}],"forbidden_bridges":[],"forbidden_vlan":58,"segments":[{"name":"s","vlan":362,"net":"300.0.0.0/24"}],"known_non_webfold_vmids":[],"guest_prefixes":[],"guest_names":[]}"#,
+        ] {
+            assert!(
+                Placement::parse(bad, PolicySource::Private).is_err(),
+                "{bad} must not parse"
+            );
+        }
+        let closed = Placement::closed("test: why");
+        assert_eq!(closed.closed_why(), Some("test: why"));
+        assert_eq!(documentation().closed_why(), None);
+    }
+
+    #[test]
+    fn without_a_policy_that_can_judge_the_placement_floor_fails_closed() {
+        let closed = Host {
+            placement: Placement::closed("test: no policy"),
+            ..Host::default()
+        };
+        let place = json!({ "command": "pct set 8123 --net0 bridge=vmbr362,ip=198.51.100.26/24 --webfold-segment=staging" });
+        let r = check("Bash", &place, &closed).unwrap_err();
+        assert_eq!(r.rule, "R-P");
+        assert!(
+            r.message.contains("[owner-floor R-P]")
+                && r.message.contains("test: no policy")
+                && r.message.contains("REFUSED BY DEFAULT (fail closed)")
+                && r.message.contains("TELOS_PLACEMENT_POLICY_JSON"),
+            "{}",
+            r.message
+        );
+        assert_eq!(
+            check(
+                "Bash",
+                &json!({ "command": "pct set 8123 --net0 bridge=vmbr9" }),
+                &closed
+            )
+            .err()
+            .map(|r| r.rule),
+            Some("R-P")
+        );
+        // what carries no --net operand is not a placement and is not R-P's to judge
+        assert!(check("Bash", &json!({ "command": "pct config 8123" }), &closed).is_ok());
+        // a write into a deployment tree, or to the allow-list, cannot be judged either: refused
+        let w = check(
+            "Write",
+            &json!({"file_path": "/repo/deploy/net/guest.yml", "content": "bridge: vmbr362\n"}),
+            &closed,
+        )
+        .unwrap_err();
+        assert_eq!(w.rule, "R-P");
+        assert!(
+            w.message.contains("cannot be judged") && w.message.contains("test: no policy"),
+            "{}",
+            w.message
+        );
+        assert_eq!(
+            check(
+                "Write",
+                &json!({"file_path": "/repo/.telos/placement-allow", "content": ""}),
+                &closed
+            )
+            .err()
+            .map(|r| r.rule),
+            Some("R-P")
+        );
+        // while a write anywhere else, and a read, are not R-P's to judge
+        assert!(check(
+            "Write",
+            &json!({"file_path": "/repo/src/main.rs", "content": "fn main() {}\n"}),
+            &closed
+        )
+        .is_ok());
+        assert!(check(
+            "Bash",
+            &json!({ "command": "cat deploy/net/guest.yml" }),
+            &closed
+        )
+        .is_ok());
+        // and the control: the same calls with the documentation policy judge as the table says
+        assert!(check("Bash", &place, &Host::default()).is_ok());
+        assert!(check(
+            "Write",
+            &json!({"file_path": "/repo/deploy/net/guest.yml", "content": "bridge: vmbr362\n"}),
+            &Host::default()
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn a_workstation_running_the_documentation_policy_is_closed_not_inert() {
+        // the tripwire lives where the host is built from the environment, not in the floor: an injected Host with
+        // the documentation policy still judges the documentation vectors (the table runs on one)
+        let ws = Host {
+            workstation: true,
+            ..Host::default()
+        };
+        assert!(check("Bash", &json!({ "command": "pct set 8123 --net0 bridge=vmbr362,ip=198.51.100.26/24 --webfold-segment=staging" }), &ws).is_ok());
+        let p = placement_for(true);
+        assert!(
+            p.closed_why().is_some()
+                && p.closed_why()
+                    .unwrap()
+                    .contains("documentation placement policy"),
+            "{}",
+            p.closed_why().unwrap_or("")
+        );
+        assert_eq!(placement_for(false), documentation());
+        // and the policy of the host is what is judged, not the documentation default
+        let other = Host {
+            placement: Placement::parse(
+                r#"{"forbidden":[{"label":"the other net","net":"192.0.2.0/24"}],"forbidden_bridges":["vmbr8"],"forbidden_vlan":58,"segments":[{"name":"staging","vlan":362,"net":"198.51.100.0/24"}],"known_non_webfold_vmids":[],"guest_prefixes":["doc-"],"guest_names":[]}"#,
+                PolicySource::Private,
+            )
+            .unwrap(),
+            ..Host::default()
+        };
+        // the untagged bridge is forbidden under the other policy; the vmbr-shaped forbidden one is not
+        assert_eq!(
+            check(
+                "Bash",
+                &json!({ "command": "pct set 8123 --hostname doc-one --net0 bridge=vmbr8" }),
+                &other
+            )
+            .err()
+            .map(|r| r.rule),
+            Some("R-P")
+        );
+        assert_eq!(
+            check(
+                "Bash",
+                &json!({ "command": "pct set 8123 --hostname doc-one --net0 bridge=vmbr9" }),
+                &other
+            )
+            .err()
+            .map(|r| r.rule),
+            None
+        );
+        // after those calls the thread is back on the documentation map
+        assert_eq!(placement(), documentation());
+        assert_eq!(
+            bridge_forbidden("vmbr9") && !bridge_forbidden("vmbr8"),
+            true
+        );
+    }
+
+    #[test]
+    fn the_r_p_rule_is_delivered_with_the_policy_in_force() {
+        let c = constraints();
+        let r = c.iter().find(|x| x.id == "R-P").unwrap();
+        assert!(
+            r.text.contains("telos-harness/policy/placement.json")
+                && r.text
+                    .contains("WHAT R-P JUDGES BY IS A POLICY, NOT SOURCE"),
+            "{}",
+            r.text
+        );
+        assert!(
+            r.text.contains("[placement policy: ") && r.text.ends_with("[mechanical]"),
+            "{}",
+            r.text
+        );
     }
 }

@@ -216,20 +216,20 @@
 0	ssh root@host bun test
 0	ssh root@host 'bun test'
 0	ssh root@host "npm run build"
-0	ssh -A ctown-admin@10.0.63.10 'cd x && npm run build'
+0	ssh -A admin@192.0.2.10 'cd x && npm run build'
 0	ssh host sh -c 'bun test'
 0	ssh host bash -lc 'node build.js'
 0	sudo ssh host bun test
 0	timeout 60 ssh host npm test
 0	env CI=1 ssh host yarn build
 0	ssh host 'bun test' | tee out.log
-0	ssh root@10.0.103.2 'pct exec 591 -- bun test'
-0	ssh root@10.0.103.2 'pct exec 591 -- cargo build --release'
+0	ssh root@198.18.0.2 'pct exec 736 -- bun test'
+0	ssh root@198.18.0.2 'pct exec 736 -- cargo build --release'
 0	ssh host cargo build
 0	box-run bun test
 0	box-run npm run build
 0	box-run cargo test
-0	pct exec 591 -- bun test
+0	pct exec 736 -- bun test
 0	bash -c "ssh root@host 'bun test'"
 0	cd web && ssh host bun test
 # ===== help and version forms stay allowed =====
@@ -658,8 +658,8 @@
 0	ssh box 'env -i codex exec x'
 0	box-run cargo build
 0	box-run env -i claude -p x
-0	pct exec 591 -- env -i claude -p x
-0	pct exec 591 -- cargo build
+0	pct exec 736 -- env -i claude -p x
+0	pct exec 736 -- cargo build
 2	SSH_CLIENT=1 claude -p hi
 2	SSH_TTY=/dev/pts/1 codex exec x
 2	env -uWAYLAND_DISPLAY claude -p hi
