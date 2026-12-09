@@ -67,7 +67,7 @@ struct LaunchFixture {
     ///
     /// `launch_policy`'s byte floor is 64 GiB free on the sampled root, and the
     /// `/tmp` tmpfs on this host holds ~31 GB free (`AGENTS.md` §10: disposable
-    /// copies live under `/home/socol/oc-tmp`), so a gate root under `/tmp`
+    /// copies live under `/home/user/oc-tmp`), so a gate root under `/tmp`
     /// refuses every launch with `bytes_below_floor` — a fact about the tmpfs,
     /// not about the deploy. `$HOME` is the same filesystem as the tree.
     gate_root: PathBuf,

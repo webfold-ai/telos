@@ -28,7 +28,7 @@ takes (`src/mcp_config.rs` shape, server name `telos`):
   "mcp": {
     "telos": {
       "type": "local",
-      "command": ["/home/ctown/.local/bin/telos-hook", "harness-mcp"],
+      "command": ["/home/user/.local/bin/telos-hook", "harness-mcp"],
       "enabled": true,
       "timeout": 30000
     }
@@ -64,7 +64,7 @@ server.
 
 ```json
 { "hooks": { "PreToolUse": [ { "matcher": "Bash|Edit|Write|NotebookEdit",
-  "hooks": [ { "type": "command", "command": "/home/ctown/.local/bin/telos-hook gate", "timeout": 10 } ] } ] } }
+  "hooks": [ { "type": "command", "command": "/home/user/.local/bin/telos-hook gate", "timeout": 10 } ] } ] } }
 ```
 
 `telos-hook gate` reads the hook payload on stdin and answers with the engine's own

@@ -12,7 +12,7 @@ if [[ -n "$MODE" && "$MODE" != "--check" ]]; then
   exit 2
 fi
 
-source /home/socol/.local/share/intent-toolchain/env.sh
+source $HOME/.local/share/intent-toolchain/env.sh
 export CARGO_TARGET_DIR=/tmp/intent-evaluation-target
 export TMPDIR=/tmp/intent-evaluation-tmp
 mkdir -p "$CARGO_TARGET_DIR" "$TMPDIR"

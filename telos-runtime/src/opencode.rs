@@ -959,7 +959,7 @@ impl OpenCodeRoute {
     ///
     /// **Measured on opencode 2.0.22** (`127.0.0.1:49374`): the parameter is
     /// accepted but does not scope the answer — the returned
-    /// `location.directory` is the server's own (`/home/socol`) whatever is
+    /// `location.directory` is the server's own (`/home/user`) whatever is
     /// asked, and a directory carrying its own `opencode.json` added no row. So
     /// this is the server's registered set, not a per-directory one; the receipt
     /// records that, and it bounds what the pre-flight can promise.

@@ -193,11 +193,11 @@ mod tests {
 
     #[test]
     fn a_path_field_survives() {
-        let input = r#"{"file_path":"/Users/nafiz/Development/atlas/src/lib.rs"}"#;
+        let input = r#"{"file_path":"/home/user/Development/atlas/src/lib.rs"}"#;
         let out = redact_json(input);
         assert!(out
             .text
-            .contains("/Users/nafiz/Development/atlas/src/lib.rs"));
+            .contains("/home/user/Development/atlas/src/lib.rs"));
     }
 
     #[test]
@@ -257,7 +257,7 @@ mod tests {
         for input in [
             r#"{"url":"https://example.com/very/long/path"}"#,
             r#"{"url":"https://cdn.example.com/build/artifacts/2026-07-27/bundle.min.js?version=1720000000"}"#,
-            r#"{"uri":"file:///Users/nafiz/Development/atlas/src/lib.rs"}"#,
+            r#"{"uri":"file:///home/user/Development/atlas/src/lib.rs"}"#,
         ] {
             let out = redact_json(input);
             assert_eq!(out.counts.total(), 0, "over-redacted: {}", out.text);

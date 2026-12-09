@@ -461,7 +461,7 @@ fn intent_launch_refuses_every_malformed_request_by_name_before_any_provider_cal
         (
             "an absent directory",
             json!({"task": "T-RUN", "prompt": "go",
-                   "directory": "/home/socol/oc-tmp/intent-launch/no-such-dir"}),
+                   "directory": "/home/user/oc-tmp/intent-launch/no-such-dir"}),
             "does not exist",
             "the agent's working directory is `session.create`'s `location.directory`",
         ),

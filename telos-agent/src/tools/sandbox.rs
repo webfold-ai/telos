@@ -340,7 +340,7 @@ fn evaluation_argv(
         OsString::from("--tmpfs"),
         OsString::from("/home"),
         OsString::from("--dir"),
-        OsString::from("/home/intent"),
+        OsString::from("/home/user"),
         OsString::from("--dir"),
         OsString::from("/etc"),
     ];
@@ -372,7 +372,7 @@ fn evaluation_argv(
         OsString::from("/usr/bin:/bin"),
         OsString::from("--setenv"),
         OsString::from("HOME"),
-        OsString::from("/home/intent"),
+        OsString::from("/home/user"),
         OsString::from("--setenv"),
         OsString::from("TMPDIR"),
         OsString::from("/tmp"),

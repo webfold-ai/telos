@@ -194,7 +194,7 @@ The same admitted resource ceiling was applied to:
 
 ```sh
 prlimit --as=268435456 --cpu=60 --fsize=1048576 -- timeout 60s taskset -c 0 \
-  /home/ctown/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustfmt \
+  ~/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustfmt \
   --edition 2021 --check telos-agent/src/prompt/assemble.rs
 ```
 
