@@ -28,10 +28,14 @@ gate. Raw receipts: `docs/receipts/2026-12-09-rx-install/`.
 | `cargo build --release -p telos-hook` | 0  | 21.42 s| 77 crates compiled                                                | `box-build.txt`   |
 | `cargo test --release -p telos-hook`  | 0  | 31 s   | **88 passed / 0 failed** over 13 test binaries; `r_x_table` **6 / 0** | `box-test.txt`    |
 
-The two logs are committed as `.txt` (`box-build.txt` 2713 bytes, `box-test.txt` 10040 bytes) because the repository
+The two logs are committed as `.txt` (`box-build.txt` 2617 bytes, `box-test.txt` 9632 bytes) because the repository
 ignores `*.log`. They are MASKED copies: any `[gate] host=<name> cwd=<path>` banner field is masked (no such banner
 line is present in either log - `host` becomes `the build box` and an absolute path `<mirror>` wherever one appears),
-and every absolute user path is masked to `~`. Nothing else is changed; the counts above are read from them.
+and, in the logs themselves, two directories are masked by name: `<mirror>` is the build-mirror directory (the
+directory under a home directory where the sources were mirrored on the build box) and `<target>` is the cargo target
+directory under the same home; any other home-directory prefix is masked to `~`. `<mirror>` stands on 5 lines (4 in
+`box-build.txt`, 1 in `box-test.txt`) and `<target>` on 12 (all in `box-test.txt`); no line was added or removed (78
+and 174 before and after). Nothing else is changed; the counts above are read from them.
 
 Parity with the #95 gate line recorded on item 308 (whole hook 88 / 0, `r_x_table` 6 / 0). `ldd` on the box and on
 the workstation (glibc 2.41) resolves `libc.so.6`, `ld-linux-x86-64.so.2` and `libgcc_s.so.1`; no other library.

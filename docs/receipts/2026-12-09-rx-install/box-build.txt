@@ -70,9 +70,9 @@
    Compiling cpufeatures v0.2.17
    Compiling sha2 v0.10.9
    Compiling iotadb-log v0.1.0 (https://github.com/webfold-ai/iotadb?tag=v0.1.0#cf16755b)
-   Compiling telos-harness v0.1.0 (~/factory/sweep-308-hook-install/telos-harness)
-   Compiling telos-window v0.1.0 (~/factory/sweep-308-hook-install/telos-window)
+   Compiling telos-harness v0.1.0 (<mirror>/telos-harness)
+   Compiling telos-window v0.1.0 (<mirror>/telos-window)
    Compiling ureq v2.12.1
-   Compiling conduit-mcp v0.1.0 (~/factory/sweep-308-hook-install/conduit/mcp)
-   Compiling telos-hook v0.1.0 (~/factory/sweep-308-hook-install/telos-hook)
+   Compiling conduit-mcp v0.1.0 (<mirror>/conduit/mcp)
+   Compiling telos-hook v0.1.0 (<mirror>/telos-hook)
     Finished `release` profile [optimized] target(s) in 21.42s

@@ -4,9 +4,9 @@
    Compiling linux-raw-sys v0.12.1
    Compiling fastrand v2.5.0
    Compiling tempfile v3.27.0
-   Compiling telos-hook v0.1.0 (~/factory/sweep-308-hook-install/telos-hook)
+   Compiling telos-hook v0.1.0 (<mirror>/telos-hook)
     Finished `release` profile [optimized] target(s) in 5.77s
-     Running unittests src/lib.rs (~/factory/.target/sweep-308-hook-install/release/deps/telos_hook-53ec842b5fdd6edb)
+     Running unittests src/lib.rs (<target>/release/deps/telos_hook-53ec842b5fdd6edb)
 
 running 20 tests
 test harness::completion::tests::log_is_task_and_repo_keyed_and_never_the_harness_log ... ok
@@ -32,7 +32,7 @@ test harness::edit_target_tests::pi_aliases_are_supported_exclusively_and_wrong_
 
 test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
 
-     Running unittests src/main.rs (~/factory/.target/sweep-308-hook-install/release/deps/telos_hook-05278dbbbd4e2c46)
+     Running unittests src/main.rs (<target>/release/deps/telos_hook-05278dbbbd4e2c46)
 
 running 17 tests
 test tests::a_different_session_is_added_alongside ... ok
@@ -55,7 +55,7 @@ test tests::the_file_round_trip_is_idempotent ... ok
 
 test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running unittests src/telos_mcp.rs (~/factory/.target/sweep-308-hook-install/release/deps/telos_mcp-35c6e0f4546fc4c4)
+     Running unittests src/telos_mcp.rs (<target>/release/deps/telos_mcp-35c6e0f4546fc4c4)
 
 running 20 tests
 test memory_tools::tests::a_missing_key_file_variable_is_named ... ok
@@ -81,14 +81,14 @@ test memory_tools::tests::one_total_deadline_covers_a_server_that_dribbles_bytes
 
 test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.90s
 
-     Running tests/completion_lifecycle.rs (~/factory/.target/sweep-308-hook-install/release/deps/completion_lifecycle-ee1e8452ba735868)
+     Running tests/completion_lifecycle.rs (<target>/release/deps/completion_lifecycle-ee1e8452ba735868)
 
 running 1 test
 test normal_phase_and_successful_verify_reconcile_the_bound_key ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
 
-     Running tests/harness_concurrency.rs (~/factory/.target/sweep-308-hook-install/release/deps/harness_concurrency-ccc3285858e3d1b9)
+     Running tests/harness_concurrency.rs (<target>/release/deps/harness_concurrency-ccc3285858e3d1b9)
 
 running 3 tests
 test a_third_task_does_not_reuse_another_tasks_key_and_a_missing_identity_is_refused ... ok
@@ -97,21 +97,21 @@ test the_gate_allows_reads_and_refuses_a_mutating_command_until_a_harness_is_fre
 
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
 
-     Running tests/r_c_hosts.rs (~/factory/.target/sweep-308-hook-install/release/deps/r_c_hosts-3f47a9ec57fbaf0a)
+     Running tests/r_c_hosts.rs (<target>/release/deps/r_c_hosts-3f47a9ec57fbaf0a)
 
 running 1 test
 test every_host_row_through_the_gate_binary ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
 
-     Running tests/r_c_shapes.rs (~/factory/.target/sweep-308-hook-install/release/deps/r_c_shapes-d61966e14bcf6d50)
+     Running tests/r_c_shapes.rs (<target>/release/deps/r_c_shapes-d61966e14bcf6d50)
 
 running 1 test
 test every_shape_row_through_the_gate_binary_and_the_pi_seam ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.97s
 
-     Running tests/r_c_table.rs (~/factory/.target/sweep-308-hook-install/release/deps/r_c_table-d2a5e0af358102eb)
+     Running tests/r_c_table.rs (<target>/release/deps/r_c_table-d2a5e0af358102eb)
 
 running 5 tests
 test a_stateful_layer_cannot_masquerade_as_the_rule ... ok
@@ -122,7 +122,7 @@ test off_the_workstation_every_row_exits_0_through_both_entry_points ... ok
 
 test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.50s
 
-     Running tests/r_m_table.rs (~/factory/.target/sweep-308-hook-install/release/deps/r_m_table-dab312fa13bf40ce)
+     Running tests/r_m_table.rs (<target>/release/deps/r_m_table-dab312fa13bf40ce)
 
 running 3 tests
 test an_exhausted_pool_refuses_through_the_binary_until_its_until_time_passes ... ok
@@ -131,7 +131,7 @@ test gate_pi_and_in_process_check_agree_on_every_row ... ok
 
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.63s
 
-     Running tests/r_p_table.rs (~/factory/.target/sweep-308-hook-install/release/deps/r_p_table-15314564b71be38e)
+     Running tests/r_p_table.rs (<target>/release/deps/r_p_table-15314564b71be38e)
 
 running 10 tests
 test coverage_is_read_from_the_committed_version_not_the_working_tree ... ok
@@ -147,7 +147,7 @@ test gate_pi_and_in_process_check_agree_on_every_row ... ok
 
 test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.67s
 
-     Running tests/r_x_table.rs (~/factory/.target/sweep-308-hook-install/release/deps/r_x_table-31742264a3679ef9)
+     Running tests/r_x_table.rs (<target>/release/deps/r_x_table-31742264a3679ef9)
 
 running 6 tests
 test an_exhausted_verdict_budget_writes_an_audit_line_and_exits_2 ... ok
@@ -159,7 +159,7 @@ test gate_pi_and_in_process_check_agree_on_every_row ... ok
 
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.00s
 
-     Running tests/read_floor_cases.rs (~/factory/.target/sweep-308-hook-install/release/deps/read_floor_cases-d3e2e67ee473aa4d)
+     Running tests/read_floor_cases.rs (<target>/release/deps/read_floor_cases-d3e2e67ee473aa4d)
 
 running 1 test
 test the_table_against_the_real_binary ... ok
