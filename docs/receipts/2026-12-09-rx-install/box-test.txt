@@ -1,0 +1,174 @@
+   Compiling rustix v1.1.6
+   Compiling getrandom v0.4.3
+   Compiling bitflags v2.13.2
+   Compiling linux-raw-sys v0.12.1
+   Compiling fastrand v2.5.0
+   Compiling tempfile v3.27.0
+   Compiling telos-hook v0.1.0 (~/factory/sweep-308-hook-install/telos-hook)
+    Finished `release` profile [optimized] target(s) in 5.77s
+     Running unittests src/lib.rs (~/factory/.target/sweep-308-hook-install/release/deps/telos_hook-53ec842b5fdd6edb)
+
+running 20 tests
+test harness::completion::tests::log_is_task_and_repo_keyed_and_never_the_harness_log ... ok
+test harness::completion::tests::mismatched_binding_is_refused_before_transport ... ok
+test harness::edit_target_tests::claude_tools_require_their_authoritative_field_and_reject_competing_keys ... ok
+test harness::edit_target_tests::valid_relative_github_and_notebook_targets_use_the_request_base ... ok
+test harness::mcp::tests::a_notification_gets_no_reply ... ok
+test harness::mcp::tests::an_unknown_tool_is_a_protocol_error_not_a_tool_failure ... ok
+test harness::mcp::tests::every_harness_tool_is_listed_with_a_schema ... ok
+test harness::mcp::tests::initialize_answers_with_the_protocol_core_and_says_whose_harness_it_is ... ok
+test harness::tests::a_git_dash_c_moves_the_repository_too ... ok
+test harness::tests::a_leading_cd_moves_the_repository_the_command_is_judged_in ... ok
+test harness::tests::positionals_do_not_eat_flag_values ... ok
+test harness::edit_target_tests::different_process_and_tool_cwd_cannot_hide_git_aliases ... ok
+test harness::tests::the_usage_names_the_store_rather_than_a_repo_slot ... ok
+test harness::workspace_tests::managed_tools_cannot_bypass_atomic_edit_authority ... ok
+test harness::edit_target_tests::absolute_github_targets_need_no_cwd_in_either_edit_entrypoint ... ok
+test harness::edit_target_tests::caller_contract_keeps_other_floors_and_unresolvable_paths_closed ... ok
+test harness::edit_target_tests::relative_edits_require_an_explicit_unambiguous_request_base ... ok
+test harness::edit_target_tests::protected_cwd_substrings_apply_to_relative_leaves_but_not_outside_absolute_targets ... ok
+test harness::edit_target_tests::absent_empty_and_malformed_edit_targets_refuse_instead_of_abstaining ... ok
+test harness::edit_target_tests::pi_aliases_are_supported_exclusively_and_wrong_or_competing_keys_refuse ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
+     Running unittests src/main.rs (~/factory/.target/sweep-308-hook-install/release/deps/telos_hook-05278dbbbd4e2c46)
+
+running 17 tests
+test tests::a_different_session_is_added_alongside ... ok
+test tests::a_small_window_keeps_absolute_headroom ... ok
+test tests::a_second_run_changes_nothing ... ok
+test tests::an_empty_message_is_left_alone ... ok
+test tests::an_unmeasured_context_is_roomy_rather_than_empty ... ok
+test tests::each_runtime_is_named ... ok
+test tests::no_calls_yet_means_no_projection ... ok
+test tests::no_session_means_no_trailer ... ok
+test tests::pi_own_rule_would_have_compacted_at_98_4_percent ... ok
+test tests::the_compaction_threshold_is_a_policy_not_a_leftover_constant ... ok
+test tests::the_context_line_says_running_out_is_impossible ... ok
+test tests::the_context_line_states_the_room_not_just_a_percentage ... ok
+test tests::the_per_mille_constant_is_the_fraction_constant ... ok
+test tests::the_rules_carry_the_binding_and_both_rule_sets ... ok
+test tests::the_threshold_command_agrees_with_compaction_due ... ok
+test tests::the_trailer_is_appended_once_with_one_blank_line ... ok
+test tests::the_file_round_trip_is_idempotent ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/telos_mcp.rs (~/factory/.target/sweep-308-hook-install/release/deps/telos_mcp-35c6e0f4546fc4c4)
+
+running 20 tests
+test memory_tools::tests::a_missing_key_file_variable_is_named ... ok
+test memory_tools::tests::a_non_loopback_host_and_https_are_refused_before_any_connection_or_key_read ... ok
+test memory_tools::tests::a_key_file_readable_by_group_or_other_is_refused_naming_only_the_path ... ok
+test memory_tools::tests::ids_are_stable_scoped_and_json_safe ... ok
+test memory_tools::tests::a_scoped_recall_asks_for_the_faces_maximum_and_finds_scope_a_below_200_of_scope_b ... ok
+test memory_tools::tests::forget_by_id_needs_a_scope_and_echoes_it_and_the_two_forms_do_not_mix ... ok
+test memory_tools::tests::a_refused_key_and_oversize_arguments_are_tool_errors ... ok
+test memory_tools::tests::the_three_specs_state_the_limits ... ok
+test tests::an_unknown_tool_is_a_protocol_error ... ok
+test memory_tools::tests::record_sends_the_key_as_a_bearer_and_never_echoes_it ... ok
+test tests::a_forwarded_tool_whose_child_is_missing_is_a_tool_error_not_a_crash ... ok
+test memory_tools::tests::forget_by_text_recomputes_the_id_in_the_named_scope ... ok
+test tests::lists_harness_session_and_search_tools_without_spawning_a_child ... ok
+test memory_tools::tests::recall_without_a_scope_asks_for_four_per_hit_caps_the_reply_and_cuts_long_text ... ok
+test tests::f2_the_path_policy_allows_roots_and_refuses_secrets_transcripts_and_escapes ... ok
+test tests::f2_a_refused_path_never_reaches_the_child_and_index_update_is_not_offered ... ok
+test tests::r4_denied_paths_are_dropped_from_results_with_a_count ... ok
+test memory_tools::tests::a_full_window_note_names_the_top_1000 ... ok
+test tests::r4_end_to_end_a_proj_env_file_inside_an_allowed_root_never_reaches_the_model ... ok
+test memory_tools::tests::one_total_deadline_covers_a_server_that_dribbles_bytes ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.90s
+
+     Running tests/completion_lifecycle.rs (~/factory/.target/sweep-308-hook-install/release/deps/completion_lifecycle-ee1e8452ba735868)
+
+running 1 test
+test normal_phase_and_successful_verify_reconcile_the_bound_key ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/harness_concurrency.rs (~/factory/.target/sweep-308-hook-install/release/deps/harness_concurrency-ccc3285858e3d1b9)
+
+running 3 tests
+test a_third_task_does_not_reuse_another_tasks_key_and_a_missing_identity_is_refused ... ok
+test two_simultaneous_tasks_in_one_repo_are_isolated_and_leave_zero_harness_artifacts ... ok
+test the_gate_allows_reads_and_refuses_a_mutating_command_until_a_harness_is_fresh ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/r_c_hosts.rs (~/factory/.target/sweep-308-hook-install/release/deps/r_c_hosts-3f47a9ec57fbaf0a)
+
+running 1 test
+test every_host_row_through_the_gate_binary ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+     Running tests/r_c_shapes.rs (~/factory/.target/sweep-308-hook-install/release/deps/r_c_shapes-d61966e14bcf6d50)
+
+running 1 test
+test every_shape_row_through_the_gate_binary_and_the_pi_seam ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.97s
+
+     Running tests/r_c_table.rs (~/factory/.target/sweep-308-hook-install/release/deps/r_c_table-d2a5e0af358102eb)
+
+running 5 tests
+test a_stateful_layer_cannot_masquerade_as_the_rule ... ok
+test unset_workstation_flag_is_a_canary ... ok
+test every_row_has_the_expected_exit_through_the_gate_binary_with_the_rc_tag ... ok
+test gate_pi_and_in_process_check_agree_on_every_row ... ok
+test off_the_workstation_every_row_exits_0_through_both_entry_points ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.50s
+
+     Running tests/r_m_table.rs (~/factory/.target/sweep-308-hook-install/release/deps/r_m_table-dab312fa13bf40ce)
+
+running 3 tests
+test an_exhausted_pool_refuses_through_the_binary_until_its_until_time_passes ... ok
+test every_row_has_the_expected_exit_through_the_gate_binary_with_the_r_m_tag ... ok
+test gate_pi_and_in_process_check_agree_on_every_row ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.63s
+
+     Running tests/r_p_table.rs (~/factory/.target/sweep-308-hook-install/release/deps/r_p_table-15314564b71be38e)
+
+running 10 tests
+test coverage_is_read_from_the_committed_version_not_the_working_tree ... ok
+test an_untracked_allow_list_fails_closed ... ok
+test the_floor_is_on_without_the_workstation_variable ... ok
+test a_line_matcher_covers_only_the_line_it_matches ... ok
+test the_allow_list_permits_the_one_forbidden_mention_and_nothing_else ... ok
+test an_allowed_row_is_allowed_through_both_entry_points ... ok
+test without_git_on_the_path_the_allow_list_write_fails_closed ... ok
+test the_allow_list_may_only_lose_lines_through_the_gate ... ok
+test every_row_has_the_expected_exit_through_the_gate_binary_with_the_r_p_tag ... ok
+test gate_pi_and_in_process_check_agree_on_every_row ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.67s
+
+     Running tests/r_x_table.rs (~/factory/.target/sweep-308-hook-install/release/deps/r_x_table-31742264a3679ef9)
+
+running 6 tests
+test an_exhausted_verdict_budget_writes_an_audit_line_and_exits_2 ... ok
+test a_refused_unbounded_loop_writes_one_audit_line ... ok
+test the_floor_is_on_without_the_workstation_variable ... ok
+test an_allowed_row_is_allowed_through_both_entry_points ... ok
+test every_row_has_the_expected_exit_through_the_gate_binary_with_the_r_x_tag ... ok
+test gate_pi_and_in_process_check_agree_on_every_row ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.00s
+
+     Running tests/read_floor_cases.rs (~/factory/.target/sweep-308-hook-install/release/deps/read_floor_cases-d3e2e67ee473aa4d)
+
+running 1 test
+test the_table_against_the_real_binary ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.19s
+
+   Doc-tests telos_hook
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

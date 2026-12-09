@@ -1,3 +1,8 @@
+# pre-swap probe, re-run 2026-12-10 with the committed driver, from the repository root (rows byte-identical to the original run).
+# command: python3 tools/owner-floors/rx_probe.py table --bin live=$HOME/.local/bin/telos-hook.bak-pre-rx --bin next=$HOME/.local/bin/telos-hook
+# --bin labels: live = the pre-R-X hook (now kept at ~/.local/bin/telos-hook.bak-pre-rx), sha256 8129d64c74c87b922c65141b192ec2451cf4cd98334598c4a3ede29c15a015a4 (1879120 bytes)
+#               next = the R-X hook (now installed at ~/.local/bin/telos-hook), sha256 752c5917e0cc852be0e184fc255b45a63873a3fcfd643e58d7a19bc146092949 (1917640 bytes)
+# result: gate live 30/64, next 64/64; Pi live 30/64, next 64/64. The live column is the OLD binary by construction.
 == seam gate: rows from telos-harness/tests/r_x_table.tsv (64 rows)
 row 1: want=2 live=0 next=2 tag=yes livetag=no tool=Write
 row 2: want=2 live=0 next=2 tag=yes livetag=no tool=Write

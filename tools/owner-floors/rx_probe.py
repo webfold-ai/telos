@@ -22,7 +22,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 TSV = ROOT / "telos-harness" / "tests" / "r_x_table.tsv"
 TAG = "[owner-floor R-X]"
 FIXTURE_CONFIG = '[core]\n bare = false\n[remote "origin"]\n url = https://example.invalid/synthetic/r-x-table.git\n'

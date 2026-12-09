@@ -1,6 +1,6 @@
 # Hook install receipts
 
-Append-only. One section per install of the workstation hook `/home/ctown/.local/bin/telos-hook`, the one file every
+Append-only. One section per install of the workstation hook `~/.local/bin/telos-hook`, the one file every
 harness on the owner's workstation invokes as a fresh process per tool call (Claude Code's `PreToolUse`, Pi's
 `peregrine-governance` seam `harness check --runtime pi`, codex). A binary's identity is the sha256 of the file, never
 the version line: `telos-hook 0.1.0 (read-floor 1)` names no commit. Each section states the commit it describes and
@@ -25,8 +25,13 @@ gate. Raw receipts: `docs/receipts/2026-12-09-rx-install/`.
 
 | step                                  | rc | wall   | count                                                            | log               |
 |---------------------------------------|----|--------|------------------------------------------------------------------|-------------------|
-| `cargo build --release -p telos-hook` | 0  | 21.42 s| 77 crates compiled                                                | `box-build.log`   |
-| `cargo test --release -p telos-hook`  | 0  | 31 s   | **88 passed / 0 failed** over 13 test binaries; `r_x_table` **6 / 0** | `box-test.log`    |
+| `cargo build --release -p telos-hook` | 0  | 21.42 s| 77 crates compiled                                                | `box-build.txt`   |
+| `cargo test --release -p telos-hook`  | 0  | 31 s   | **88 passed / 0 failed** over 13 test binaries; `r_x_table` **6 / 0** | `box-test.txt`    |
+
+The two logs are committed as `.txt` (`box-build.txt` 2713 bytes, `box-test.txt` 10040 bytes) because the repository
+ignores `*.log`. They are MASKED copies: any `[gate] host=<name> cwd=<path>` banner field is masked (no such banner
+line is present in either log - `host` becomes `the build box` and an absolute path `<mirror>` wherever one appears),
+and every absolute user path is masked to `~`. Nothing else is changed; the counts above are read from them.
 
 Parity with the #95 gate line recorded on item 308 (whole hook 88 / 0, `r_x_table` 6 / 0). `ldd` on the box and on
 the workstation (glibc 2.41) resolves `libc.so.6`, `ld-linux-x86-64.so.2` and `libgcc_s.so.1`; no other library.
@@ -45,8 +50,14 @@ HOME holding `work/.git/config`. Rows are cited by number; the driver holds no r
 
 ### Re-probe at the live path after the swap (`r-x-probe-after.txt`)
 
-Same driver, the live path in the `next` column: the 128 row lines (64 rows x 2 seams) are identical to the pre-swap
-run. One audit line (`unbounded_loop_refused`) is written per refusal through either seam, none for an allowed call
+Regenerated 2026-12-10 (fix round 1) with the committed driver, run from the repository root:
+`python3 tools/owner-floors/rx_probe.py table --bin live=$HOME/.local/bin/telos-hook`. The file's header records that
+command, the one `--bin` label (`live`, so the driver reports the same binary in both columns) and both sha256 values
+(live `752c5917...2949`, rollback backup `8129d64c...015a4`). Result: the live column is **64 / 64 on the gate seam
+and 64 / 64 on the Pi seam** - the 34 refused rows exit 2 with `[owner-floor R-X]`, the 30 allowed rows exit 0. This is
+a genuine post-swap probe: the pre-swap `r-x-probe.txt` (header added, rows byte-identical to the original) has two
+`--bin` labels, and its `live` column is the OLD binary (30 / 64) by construction, with only its `next` column at
+64 / 64. One audit line (`unbounded_loop_refused`) is written per refusal through either seam, none for an allowed call
 (measured directly: gate 1, Pi 1, allow 0); the default audit path is `~/.local/state/telos/audit.jsonl`.
 
 ### The false-positive sets
@@ -70,7 +81,7 @@ with the old (the file was written). Seam latency 10-20 ms per call against the 
 
 ### Rollback
 
-`mv -f /home/ctown/.local/bin/telos-hook.bak-pre-rx /home/ctown/.local/bin/telos-hook` (also in
+`mv -f ~/.local/bin/telos-hook.bak-pre-rx ~/.local/bin/telos-hook` (also in
 `~/.local/bin/telos-hook.ROLLBACK.txt`). Measured before the swap: the new binary allows that exact command with the
 backup in place. sha256 values: old `8129d64c74c87b922c65141b192ec2451cf4cd98334598c4a3ede29c15a015a4`, new
 `752c5917e0cc852be0e184fc255b45a63873a3fcfd643e58d7a19bc146092949`.
@@ -88,7 +99,7 @@ live binary:
 | `wc -l <that file> > out`                                     | R-X deny     | the operand's content is judged, not the line count    |
 | `cat <that file>`                                             | allow        | no write target                                        |
 | `cp docs/OWNER-FLOORS.md <anywhere>`                          | R-M deny     | the doc carries an example model-assignment line, and R-M reads any copied line of that shape |
-| `grep ... /home/ctown/.codex/config.toml 2>/dev/null`         | R-M deny     | that config's model-assignment line names a model not in the pools policy |
+| `grep ... ~/.codex/config.toml 2>/dev/null`                  | R-M deny     | that config's model-assignment line names a model not in the pools policy |
 | `diff -q a telos-harness/src/owner_floor.rs > /dev/null`      | R-M deny     | a model-assignment shape in the floor's own source     |
 
 The last three are identical on the old binary (`telos-hook.bak-pre-rx`), so they are pre-existing R-M false
@@ -96,19 +107,19 @@ positives, not a regression of this install. Practical rule for every lane: do n
 operand that is `docs/OWNER-FLOORS.md`, the floor's sources or tests, or the codex config; drop the redirect, or
 write through a tool the floor reads directly.
 
-### Findings owed to telos (none fixed in this install; the install lane builds, installs and re-probes)
+### Findings owed to telos (none fixed in this install; the install lane builds, installs and re-probes; all four are OPEN)
 
-1. **The comma-clause bound fix is not in merged #95.** Item 308's events e7576 and e7588 record a fix round (three
+1. **OPEN - the comma-clause bound fix is not in merged #95.** Item 308's events e7576 and e7588 record a fix round (three
    new rows; a number read across a comma no longer bounds; an unbounded qualifier after the number withdraws the
    bound; a bound in an earlier clause no longer bounds a later loop). The merged head, in the old repository
    (`3ed7b757`) and in the rewritten main, has 64 rows (34 / 30) and `line_has_round_bound` still reads `max <digits>
    rounds` across a comma, so the two phrasings e7588 lists as refused are allowed. The floor installed today is
    strictly stronger than the one it replaced (34 rows newly refused) and weaker than that record claims.
-2. **A stale count in the doc.** `docs/OWNER-FLOORS.md` line 312 says the table has 62 rows, 34 refused, 28 allowed;
-   the table has 64 / 34 / 30.
-3. **R-M and R-X judge operand-file content on any write target** (the table above). Pre-existing for R-M, new for
+2. **OPEN - a stale count in the doc.** `docs/OWNER-FLOORS.md` line 312 says the table has 62 rows, 34 refused, 28
+   allowed; the table has 64 / 34 / 30. 62 / 34 / 28 is the document's stale count - the follow-up PR corrects it.
+3. **OPEN - R-M and R-X judge operand-file content on any write target** (the table above). Pre-existing for R-M, new for
    R-X because R-X reads the same candidate text.
-4. **The Pi `edit` tool is outside the write seam.** `edit_text` reads `new_string`, `content`, `new_str`, `patch`,
+4. **OPEN - the Pi `edit` tool is outside the write seam.** `edit_text` reads `new_string`, `content`, `new_str`, `patch`,
    `input` and `text`; Pi spells its fields `oldText` / `newText`, so an `edit` carrying a refused row is allowed
    through the Pi seam while the same text as a `write` is refused. Claude Code's `Edit` (`old_string` / `new_string`)
    and `apply_patch` are covered.

@@ -5,7 +5,7 @@
 set -u
 W="${BOXRUN_WORK:-.box}"
 mkdir -p "$W"
-echo "[gate] host=$(hostname) cwd=$(pwd) target=${CARGO_TARGET_DIR:-?} jobs=${CARGO_BUILD_JOBS:-?} nice=$(ps -o ni= -p $$ | tr -d ' ')"
+echo "[gate] host=the-build-box cwd=$(basename "$(pwd)") target=${CARGO_TARGET_DIR:-?} jobs=${CARGO_BUILD_JOBS:-?} nice=$(ps -o ni= -p $$ | tr -d ' ')"
 echo "[gate] start=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 cargo --version
 rustc --version
