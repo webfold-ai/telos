@@ -3384,6 +3384,7 @@ pub fn line_has_round_bound(line: &str) -> bool {
         || number_between(&l, "no more than ", " rounds")
         || number_between(&l, "bounded by ", " rounds")
         || number_between(&l, "up to ", " rounds")
+        || number_between(&l, "max ", " rounds")
         || digit_before(&l, " rounds max")
         || digit_before(&l, " rounds maximum")
         || ((l.contains("<=") || l.contains('≤')) && l.contains("round"))

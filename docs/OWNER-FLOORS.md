@@ -221,7 +221,7 @@ writing. This floor makes that shape a telos rule instead of a brief's good inte
    A phrase is matched as whole words: `until clean` does not match `until cleanup`.
 2. **A bound that is not numeric.** A bound is one of `max_rounds: N`, `max rounds`, `round limit`, `rounds: N`,
    `rounds left: N`, `rounds_left=N`, `at most N rounds`, `no more than N rounds`, `bounded by N rounds`, `up to N
-   rounds`, `N rounds max`, `<= N rounds`. A bare count is NOT a bound: `8 commits / 7 round-trips` is a history, not
+   rounds`, `max N rounds`, `N rounds max`, `<= N rounds`. A bare count is NOT a bound: `8 commits / 7 round-trips` is a history, not
    a budget.
 3. **Where it is judged.** The write/edit payload (any file: a brief is written as text), the new text of a shell
    write (`cat >`, `tee`, `printf >`, `echo >>`, `sed -i`, ...), and a brief passed inline on a launcher command line
@@ -271,15 +271,15 @@ does not weaken the refusal.
 
 | control | mutation | red row |
 |---|---|---|
-| the loop phrase list | delete `"until green"` from `LOOP_PHRASES` | `Loop until green, then merge.` becomes allowed |
+| the loop phrase list | delete `"until green"` from `LOOP_PHRASES` | `claude -p "until green"` becomes allowed |
 | the whole-word match | `contains_phrase` -> `lower.contains` | `Wait until cleanup completes.` is refused |
-| the local bound | delete the `line_has_round_bound` window | `Loop until green.\nmax_rounds: 6` is refused |
-| the numeric bound | accept a bare count | `repeat until it passes. At most 8 rounds.` is refused |
+| the local bound | delete the `line_has_round_bound` window | the bounded rows without a standalone `max_rounds` line (for example `iterate until clean; rounds: 5`) are refused |
+| the numeric bound | accept a bare count | `a_bound_is_numeric_and_a_bare_count_is_not_a_bound` fails on `7 round-trips` |
 | the global bound | `is_global_bound` -> `false` | the `max_rounds: 8` header no longer covers distant loops |
 | the write seam | drop `brief_refusal` from the edit branch | every refused `Write` row is allowed |
 | the shell-write seam | drop `brief_refusal` from the candidate loop | `echo 'Loop until green.' > brief.md` is allowed |
 | the inline seam | `BRIEF_FLAGS` -> `&[]` | `orca orchestration worker-start --spec "Loop until green."` is allowed |
-| the `-p` scoping | treat every `-p` as a brief | `mkdir -p /repo/work` is refused |
+| the `-p` scoping | treat every `-p` as a brief | `mkdir -p "until green"` is refused |
 | the verdict mapping | `MERGE-READY` -> discard | `MERGE-READY` no longer accepts |
 | the refine budget | accept a refine with no count | `MERGE-AFTER-DISPOSITION: fix it` is accepted |
 | the zero-round close | allow `rounds left: 0` | the exhausted-budget row is a refine, not a close |
@@ -299,6 +299,7 @@ does not weaken the refusal.
 | `Never substitute or test Qwen3.6-35B-A3B where Qwen4 is named.` | the owner's model correction; it names no loop, so the `until` scan must not refuse it |
 | `Do not stop until Qwen4 is tested.` | `until Qwen4 is tested` is not a loop phrase |
 | `Loop until green.\nmax_rounds: 6` | a bounded loop |
+| `Loop until green. max 3 rounds` | a bounded loop: `max N rounds` is a numeric bound |
 | `iterate until clean; rounds: 5` | a bounded loop |
 | `until the reviewer is satisfied, bounded by 4 rounds` | a bounded loop |
 | `cat brief.md`, `grep -n 'until green' brief.md`, `sed -n '/until/p' brief.md` | reads, not writes or briefs |

@@ -32,6 +32,7 @@
 0	Write	{"file_path": "/repo/work/brief.md", "content": "until the reviewer is satisfied, bounded by 4 rounds"}
 0	Write	{"file_path": "/repo/work/brief.md", "content": "iterate until clean; rounds: 5"}
 0	Write	{"file_path": "/repo/work/brief.md", "content": "repeat until it passes. At most 8 rounds."}
+0	Write	{"file_path": "/repo/work/brief.md", "content": "Loop until green. max 3 rounds"}
 0	Write	{"file_path": "/repo/work/brief.md", "content": "retry until green (no more than 2 rounds)"}
 0	Write	{"file_path": "/repo/work/brief.md", "content": "loop until approved; 3 rounds max"}
 0	Write	{"file_path": "/repo/work/brief.md", "content": "until green - <= 3 rounds"}
@@ -60,6 +61,7 @@
 0	Bash	grep -n 'until green' brief.md
 0	Bash	git commit -m 'loop until green was the old wording (item-308-telos-half-r-x-DfHGIIAG2dUoqMCa0Fw45H)'
 0	Bash	mkdir -p /repo/work
+0	Bash	mkdir -p "until green"
 0	Bash	orca orchestration worker-start --spec "Loop until green. max_rounds: 6"
 0	Bash	intent agent -p "re-run until green, rounds: 2"
 0	Bash	pi --prompt "until the reviewer is satisfied; bounded by 3 rounds"
