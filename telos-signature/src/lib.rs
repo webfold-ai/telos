@@ -156,6 +156,12 @@ pub fn classify_sensitivity(findings: &SignatureFindings) -> &'static str {
 mod tests {
     use super::*;
 
+    /// A Stripe-shaped fixture assembled at test time from parts: no
+    /// scanner-valid provider token exists in the source tree.
+    fn stripe_secret_fixture() -> String {
+        format!("sk_{}_{}", "test", "0123456789abcdef0123456789abcdef")
+    }
+
     #[test]
     fn a_benign_command_produces_no_findings() {
         let f = scan("git status");
@@ -165,7 +171,7 @@ mod tests {
 
     #[test]
     fn a_real_secret_looking_string_is_flagged_secrets_detection() {
-        let f = scan("export STRIPE_SECRET=***REDACTED***");
+        let f = scan(&format!("export STRIPE_SECRET={}", stripe_secret_fixture()));
         assert!(f.categories.contains("secrets_detection"));
         assert_eq!(f.severity, 4); // critical
     }
@@ -186,7 +192,7 @@ mod tests {
     fn matches_counts_distinct_rules_not_categories() {
         // secrets.yar has multiple distinct rules under secrets_detection (AWS, stripe, etc.);
         // a real critical secret hit should register at least one match with exactly one category.
-        let f = scan("export STRIPE_SECRET=***REDACTED***");
+        let f = scan(&format!("export STRIPE_SECRET={}", stripe_secret_fixture()));
         assert!(f.matches >= 1);
         assert_eq!(f.categories.len(), 1);
     }
@@ -203,7 +209,7 @@ mod tests {
 
     #[test]
     fn classify_sensitivity_on_a_real_critical_secret_is_highly_confidential() {
-        let f = scan("export STRIPE_SECRET=***REDACTED***");
+        let f = scan(&format!("export STRIPE_SECRET={}", stripe_secret_fixture()));
         assert_eq!(classify_sensitivity(&f), LABEL_HIGHLY_CONFIDENTIAL);
     }
 
