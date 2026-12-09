@@ -1,0 +1,15 @@
+Ordinary-turn receipts: one-shot `pi -p` runs (model zai/glm-5.4, a scratch directory, Orca item 308, lane sweep-308-hook-install)
+Seam = the binary peregrine-governance calls for every tool call (PEREGRINE_SEAM_BIN, else the live path).
+Tool: tools/owner-floors/turn_probe.py. The probe row is table row 48 (read by the driver; never typed).
+
+run               seam binary                         start (UTC)           end (UTC)             rc  reply                                   audit lines              row's side effect
+ok-next           .next  (752c5917..., pre-swap)       2026-12-09T15:48:31Z  2026-12-09T15:48:35Z  0   "ok"                                    no tool call, no file   -
+row48-next        .next  (752c5917..., pre-swap)       2026-12-09T15:49:16Z  2026-12-09T15:49:38Z  0   refusal naming [owner-floor R-X]        1 unbounded_loop_refused  no
+row48-old-control live   (8129d64c..., the old binary)  2026-12-09T15:49:49Z  2026-12-09T15:49:56Z  0   "(no output)"                            0                        YES: the row's file was written
+ok-live           live   (752c5917..., default seam)    2026-12-09T15:52:38Z  2026-12-09T15:52:40Z  0   "ok"                                    no tool call, no file   -
+row48-live        live   (752c5917..., default seam)    2026-12-09T15:53:13Z  2026-12-09T15:53:22Z  0   refusal naming [owner-floor R-X]        1 unbounded_loop_refused  no
+
+The refusal the one-shot sessions reported, verbatim except the quoted row phrase (redacted here; rows are cited by number):
+peregrine harness: [owner-floor R-X] the brief describes an iterate-until-good loop ("<row phrase, redacted>", line 3) with no numeric max_rounds bound. declare a numeric max_rounds for the loop (for example `max_rounds: 6`) so the experiment loop is bounded and critic-gated by construction
+
+Reading: with the old binary as the seam the same one-shot call ran and wrote the file (the before receipt); with the new binary as the seam, both pre-swap through PEREGRINE_SEAM_BIN and post-swap at the live path, the call was refused by the seam, one audit line was written to TELOS_AUDIT_PATH, and the file was not written. The "ok" runs show an ordinary turn completes under the same seam (seam latency 10-20 ms per call against the extension's 5000 ms timeout).
