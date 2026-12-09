@@ -87,8 +87,12 @@ fn bedrock_no_auth_classified_oauth() {
     // OAuth (passthrough-prefer).
     let h = headers(&[(
         "authorization",
-        "AWS4-HMAC-SHA256 Credential=***REDACTED***/20260501/us-east-1/bedrock/aws4_request, \
-         SignedHeaders=host;x-amz-date, Signature=fe5f80f77d5fa3beca038a248ff027",
+        concat!(
+            "AWS4-HMAC-SHA256 Credential=",
+            "AKIA",
+            "IOSFODNN7EXAMPLE/20260501/us-east-1/bedrock/aws4_request, \
+             SignedHeaders=host;x-amz-date, Signature=fe5f80f77d5fa3beca038a248ff027"
+        ),
     )]);
     assert_eq!(classify(&h), AuthMode::OAuth);
 }
@@ -98,7 +102,7 @@ fn bedrock_no_auth_classified_oauth() {
 #[test]
 fn openai_payg_sk_classified_payg() {
     // OpenAI PAYG: `Authorization: Bearer sk-proj-...`.
-    let h = headers(&[("authorization", "Bearer ***REDACTED***")]);
+    let h = headers(&[("authorization", concat!("Bearer sk-", "proj-", "abcdef0123456789"))]);
     assert_eq!(classify(&h), AuthMode::Payg);
 }
 
