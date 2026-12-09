@@ -35,7 +35,7 @@ worktrunk = { git = "https://github.com/webfold-ai/worktrunk", rev = "fc86fa87b3
 tempfile = { version = "3", optional = true }
 # Optional concrete receipt adapter; AgentVFS owns snapshot bytes and native
 # Lorelake/codeface history. This pin is the owner's tested item-139 delivery.
-agentvfs = { git = "https://github.com/webfold-ai/agentvfs", tag = "v0.1.0", default-features = false, features = ["native-history"], optional = true }
+agentvfs = { git = "https://github.com/webfold-ai/agentvfs", tag = "v0.1.1", default-features = false, features = ["native-history"], optional = true }
 tokio = { version = "1", features = ["macros", "rt"], optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
