@@ -1,0 +1,68 @@
+# R-X bounded-experiment-loop floor regression table (Orca item 308).
+# Columns: expected exit code TAB tool TAB payload. \n stands for a newline. Shared by
+# telos-harness/tests/r_x_table.rs (in process) and telos-hook/tests/r_x_table.rs (the real gate binary,
+# the pi seam and the in-process check must agree).
+# Refused rows: an iterate-until-good loop phrase with no numeric max_rounds, in a written brief and inline.
+# Allowed rows: a bounded loop, ordinary prose with 'until', and a correction that names a model.
+2	Write	{"file_path": "/repo/work/brief.md", "content": "Loop until green, then merge."}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "re-run until the tests pass"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "until the reviewer is satisfied"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "loop until the box build is clean"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "iterate until"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "repeat until"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "retry until"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "until it passes"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "until they pass"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "until tests pass"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "until the suite passes"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "until the build passes"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "until review passes"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "until the review passes"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "until clean"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "until approved"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "until accepted"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "keep going until"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "keep iterating until"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "keep re-running until"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "keep rerunning until"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "rerun until"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "until reviewer is satisfied"}
+0	Write	{"file_path": "/repo/work/brief.md", "content": "Loop until green.\nmax_rounds: 6"}
+0	Write	{"file_path": "/repo/work/brief.md", "content": "re-run until the tests pass (max_rounds = 3)"}
+0	Write	{"file_path": "/repo/work/brief.md", "content": "until the reviewer is satisfied, bounded by 4 rounds"}
+0	Write	{"file_path": "/repo/work/brief.md", "content": "iterate until clean; rounds: 5"}
+0	Write	{"file_path": "/repo/work/brief.md", "content": "repeat until it passes. At most 8 rounds."}
+0	Write	{"file_path": "/repo/work/brief.md", "content": "retry until green (no more than 2 rounds)"}
+0	Write	{"file_path": "/repo/work/brief.md", "content": "loop until approved; 3 rounds max"}
+0	Write	{"file_path": "/repo/work/brief.md", "content": "until green - <= 3 rounds"}
+0	Write	{"file_path": "/repo/work/brief.md", "content": "Wait until the build finishes before reading the log."}
+0	Write	{"file_path": "/repo/work/brief.md", "content": "Do not merge until CI is green."}
+0	Write	{"file_path": "/repo/work/brief.md", "content": "The allow-list stays until the next release."}
+0	Write	{"file_path": "/repo/work/brief.md", "content": "Until further notice the pool is exhausted."}
+0	Write	{"file_path": "/repo/work/brief.md", "content": "# the guard remains until the next run"}
+0	Write	{"file_path": "/repo/work/brief.md", "content": "// we talked until late"}
+0	Write	{"file_path": "/repo/work/brief.md", "content": "Never substitute or test Qwen3.6-35B-A3B where Qwen4 is named."}
+0	Write	{"file_path": "/repo/work/brief.md", "content": "Do not stop until Qwen4 is tested."}
+0	Write	{"file_path": "/repo/work/brief.md", "content": "Wait until cleanup completes."}
+2	Bash	orca orchestration worker-start --spec "Loop until green."
+2	Bash	orca orchestration send --brief "re-run until the tests pass"
+2	Bash	intent agent -p "keep going until it works"
+2	Bash	pi --prompt "until the reviewer is satisfied"
+2	Bash	telos worker spawn --task "retry until green"
+2	Bash	claude -p "until green"
+2	Bash	echo 'Loop until green.' > brief.md
+2	Bash	printf 're-run until the tests pass\n' > brief.md
+2	Bash	cat > brief.md <<'EOF'\nuntil the reviewer is satisfied\nEOF
+2	Bash	echo 'iterate until clean' | tee brief.md
+2	Bash	sed -i 's/wait/Loop until green./' brief.md
+0	Bash	echo 'Wait until the build finishes.'
+0	Bash	cat brief.md
+0	Bash	grep -n 'until green' brief.md
+0	Bash	git commit -m 'loop until green was the old wording (item-308-telos-half-r-x-DfHGIIAG2dUoqMCa0Fw45H)'
+0	Bash	mkdir -p /repo/work
+0	Bash	orca orchestration worker-start --spec "Loop until green. max_rounds: 6"
+0	Bash	intent agent -p "re-run until green, rounds: 2"
+0	Bash	pi --prompt "until the reviewer is satisfied; bounded by 3 rounds"
+0	Bash	echo 'Never substitute or test Qwen3.6-35B-A3B where Qwen4 is named.' > brief.md
+0	Bash	sed -n '/until/p' brief.md
+0	Bash	cat > brief.md <<'EOF'\nWe wait until the box is free.\nEOF
