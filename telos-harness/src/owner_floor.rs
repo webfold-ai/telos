@@ -2841,14 +2841,14 @@ mod tests {
     #[test]
     fn the_rules_are_delivered_as_constraints_and_say_which_are_advisory() {
         let c = constraints();
-        assert_eq!(c.len(), 8);
+        assert_eq!(c.len(), 9);
         for id in ["R-B", "R-D"] {
             let r = c.iter().find(|x| x.id == id).unwrap();
             assert_eq!(r.rank, 1);
             assert!(r.check.is_none());
             assert!(r.text.contains("[advisory]"), "{}", r.text);
         }
-        for id in ["R-A", "R-C", "R-E", "R-F", "R-P", "R-M"] {
+        for id in ["R-A", "R-C", "R-E", "R-F", "R-P", "R-M", "R-X"] {
             let r = c.iter().find(|x| x.id == id).unwrap();
             assert_eq!(r.rank, 0);
             assert_eq!(r.check.as_deref(), Some(format!("owner:{id}").as_str()));
