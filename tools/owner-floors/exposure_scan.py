@@ -60,7 +60,7 @@ ID_CONTEXTS = [re.compile(r"(?i)\b(?:pct|qm) (?:set|create|restore|clone|move|co
 NODE = re.compile(r"/nodes/([A-Za-z0-9_-]+)/")
 ROOT_AT = re.compile(r"(?<![\w.-])root@([A-Za-z][A-Za-z0-9-]*)")
 HOSTNAME = re.compile(r"--hostname[= ]([A-Za-z0-9_-]+)")
-SSH_USER = re.compile(r"(?:\bssh\b[^\n'|;&]*?\s)([A-Za-z][A-Za-z0-9_]*)@")
+SSH_USER = re.compile(r"(?:\bssh\b[^\n'|;&]*?\s)([A-Za-z][A-Za-z0-9_-]*)@")
 HOME = re.compile(r"/(?:home|Users)/([A-Za-z][A-Za-z0-9_-]*)")
 SEGMENT = re.compile(r"(?i)\b(staging|production|hypervisor|management|build[- ]box|gateway|lab)\b")
 
