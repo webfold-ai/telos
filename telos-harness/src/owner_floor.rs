@@ -1515,10 +1515,18 @@ pub fn placement_refusal(text: &str) -> Option<String> {
 /// The sentence every R-P refusal carries: where Webfold guests go and which networks are forbidden, in the policy's
 /// words.
 pub fn placement_remedy(p: &Placement) -> String {
+    // the owner's sentence shape: `VLAN <n> (staging) or <m> (production)` - the word once, before the first VLAN
     let segments: Vec<String> =
         p.0.segments
             .iter()
-            .map(|s| format!("VLAN {} ({})", s.vlan, s.name))
+            .enumerate()
+            .map(|(i, s)| {
+                if i == 0 {
+                    format!("VLAN {} ({})", s.vlan, s.name)
+                } else {
+                    format!("{} ({})", s.vlan, s.name)
+                }
+            })
             .collect();
     let forbidden: Vec<String> =
         p.0.forbidden
