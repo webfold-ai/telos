@@ -75,7 +75,7 @@ rule secrets_gcp_credentials {
         $gcp_json = /"type"\s*:\s*"service_account"/
         $gcp_json2 = /"private_key"/
 
-        $gcp_key = /"private_key"\s*:\s*"***REDACTED***/
+        $gcp_key = /"private_key"\s*:\s*"-{5}BEGIN PRIVATE KEY-{5}/
 
         // GCP API Key
         $gcp_api = /AIza[0-9A-Za-z_\-]{35}/
@@ -122,22 +122,22 @@ rule secrets_private_keys {
 
     strings:
         // RSA Private Key
-        $rsa = "***REDACTED***"
+        $rsa = /-{5}BEGIN RSA PRIVATE KEY-{5}/
 
         // EC Private Key
-        $ec = "***REDACTED***"
+        $ec = /-{5}BEGIN EC PRIVATE KEY-{5}/
 
         // Generic Private Key
-        $private = "***REDACTED***"
+        $private = /-{5}BEGIN PRIVATE KEY-{5}/
 
         // Encrypted Private Key
-        $encrypted = "***REDACTED***"
+        $encrypted = /-{5}BEGIN ENCRYPTED PRIVATE KEY-{5}/
 
         // OpenSSH Private Key
-        $openssh = "***REDACTED***"
+        $openssh = /-{5}BEGIN OPENSSH PRIVATE KEY-{5}/
 
         // DSA Private Key
-        $dsa = "***REDACTED***"
+        $dsa = /-{5}BEGIN DSA PRIVATE KEY-{5}/
 
     condition:
         any of them
