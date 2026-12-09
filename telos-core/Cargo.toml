@@ -29,5 +29,5 @@ toml_edit = "0.25"
 
 # Durable derived state (the stats store, the memory index) lives in iotadb-log, the same
 # crate telos-harness keeps keyed harnesses in. No SQLite is linked: RUSTSEC-2026-0459.
-# Pinned to the same rev as telos-harness so one iotadb-log is in the graph.
-iotadb-log = { git = "https://github.com/webfold-ai/iotadb", rev = "d3b8214895e55d2e802be27a9a1aabf293271fb7", package = "iotadb-log" }
+# Pinned to the same live rev as telos-harness.
+iotadb-log = { git = "https://github.com/webfold-ai/iotadb", rev = "deb7b7ad472ad5d3540c5e913e69f6f375e5cd8d", package = "iotadb-log" }

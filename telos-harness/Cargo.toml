@@ -44,10 +44,10 @@ sha2 = "0.10"
 tree-sitter = { version = "0.26", optional = true }
 tree-sitter-rust = { version = "0.24", optional = true }
 # Durable, versioned, CRC-framed record storage: the append-only log member of the iotadb workspace
-# (std only, no second dependency). Pinned to the same rev conduit pins, so exactly one iotadb-log
-# resolves across the graph. The `iotadb` engine itself is NOT a dependency: this crate runs on every
+# (std only, no second dependency). Pinned to the same live rev as telos-core.
+# The `iotadb` engine itself is NOT a dependency: this crate runs on every
 # PreToolUse, so the path has to stay std-only.
-iotadb-log = { git = "https://github.com/webfold-ai/iotadb", rev = "d3b8214895e55d2e802be27a9a1aabf293271fb7", package = "iotadb-log" }
+iotadb-log = { git = "https://github.com/webfold-ai/iotadb", rev = "deb7b7ad472ad5d3540c5e913e69f6f375e5cd8d", package = "iotadb-log" }
 
 [dev-dependencies]
 tempfile = "3"

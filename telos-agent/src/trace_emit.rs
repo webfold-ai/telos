@@ -37,7 +37,7 @@ use crate::types::{
 
 /// Re-export the memoryfold substrate so the intent side does not duplicate the taxonomy.
 /// This is the only Webfold dependency this file introduces.
-pub use memoryfold::trace_ontology::{
+pub use iotadb::memory::trace_ontology::{
     Actor, Confidence, NodeStatus, TraceEventInput, TraceKind,
 };
 
