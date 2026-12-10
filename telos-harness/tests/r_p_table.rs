@@ -116,6 +116,39 @@ fn every_row_has_the_expected_exit_in_process() {
 }
 
 #[test]
+fn a_host_policy_judges_the_table_row_for_row() {
+    // Orca item 331 follow-up: the placement policy is read at run time from a host path. The documentation map read
+    // from a FILE must judge exactly as the compiled one does - every row, same exit - or the two paths have drifted.
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("r-p-host-policy");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join(telos_harness::owner_floor::POLICY_FILE_NAME);
+    std::fs::write(&path, telos_harness::owner_floor::documentation_policy_json()).unwrap();
+    let policy = telos_harness::owner_floor::policy_on_host(&[path])
+        .expect("the documentation policy at a host path parses");
+    let host = Host {
+        placement: policy,
+        ..Host::default()
+    };
+    let bad: Vec<String> = rows()
+        .into_iter()
+        .filter_map(|(want, tool, payload)| {
+            let got = match check(tool, &input_of(tool, &payload), &host) {
+                Ok(()) => 0,
+                Err(_) => 2,
+            };
+            (got != want).then(|| format!("want {want} got {got} :: {tool} :: {}", payload.replace('\n', "\\n")))
+        })
+        .collect();
+    assert!(
+        bad.is_empty(),
+        "{} row(s) differ between the compiled policy and the same map read from a host path:\n{}",
+        bad.len(),
+        bad.join("\n")
+    );
+}
+
+#[test]
 fn every_refused_row_carries_the_r_p_tag_and_the_remedy() {
     let bad: Vec<String> = rows()
         .into_iter()

@@ -21,7 +21,7 @@ with the owner floors work.
 **Tag** `[owner-floor R-P]` · **rank** 0 · **always on** (not a workstation rule: the segment a guest lands on is the
 owner's decision wherever the command is typed).
 
-### The policy: documentation in public, private in the owner's build
+### The policy: documentation in public, private where the owner deploys it
 
 R-P judges by a **policy**, never by source: `telos-harness/policy/placement.json` names the forbidden networks and
 bridges, the forbidden VLAN, the segments the marker may name, the guest ids known not to be Webfold's, and the
@@ -30,18 +30,31 @@ hostname markers that make a guest a Webfold guest. **This repository carries on
 names no real network, bridge, CT id or host — not in code, not in the docs, not in a test vector. Every address,
 bridge, VLAN and hostname in this file and in `r_p_table.tsv` is that documentation map.
 
-A build of this repository compiles the documentation policy. **The owner's build compiles the private one** by
-setting `TELOS_PLACEMENT_POLICY_JSON` to the private file's text at compile time. There is no run-time override, no
-environment variable an agent could set for a running hook and no file on the workstation to edit: the policy
-changes the way code changes (a commit in the private repository, a review, a rebuild).
+A hook resolves the policy it judges by at run time, in this order:
+
+1. `TELOS_PLACEMENT_POLICY_JSON`, when it is set: the private policy's JSON text. It wins over everything else (a
+   build given it compiles it in; a running hook also reads it from the environment).
+2. `$XDG_CONFIG_HOME/telos/placement-policy.json` (`$HOME/.config/telos/placement-policy.json` when
+   `XDG_CONFIG_HOME` is unset or empty).
+3. `/etc/telos/placement-policy.json`.
+
+The first path that holds a file is the policy in force; a later path is never tried once a file was found. With no
+environment at all, a hook therefore reads the config file and then the system one. **Who deploys it:** the owner, or
+SRE acting for the owner, by placing the private policy on the host from the private repository that holds it — never
+an agent and never a hook. The committed IaC under `peregrine-sre` `infra/proxmox` is the PROPOSAL for that
+deployment; nothing in this repository creates it.
+
+**PLACE THE PRIVATE POLICY BEFORE INSTALLING A HOOK BUILT FROM THIS MAIN.**
 
 What a hook does when its policy cannot judge:
 
-* **No policy, or a private policy that does not parse:** every placement and every deployment-tree write is
-  REFUSED (fail closed), and the refusal says why. A read is never R-P's to judge.
-* **The documentation policy on a recognised workstation** (the owner's desktop, by R-C's own recognition): the
-  same — closed, not silently inert on the cluster the hook was installed for. A hook rebuilt from the public source
-  and installed on the workstation refuses every placement until it is rebuilt with the private policy.
+* **No policy at any host path, or a policy that is present but does not parse** (or cannot be read): every placement
+  and every deployment-tree write is REFUSED (fail closed), and the refusal names the paths it looked in. A read is
+  never R-P's to judge.
+* **The documentation policy on a recognised workstation** (the owner's desktop, by R-C's own recognition), whether
+  it was compiled in or read from a host file: the same — closed, not silently inert on the cluster the hook was
+  installed for. A hook rebuilt from the public source and installed on the workstation refuses every placement
+  until the private policy is placed at one of the paths above.
 * **The documentation policy anywhere else** (CI, the build box, a contributor's machine): it judges the
   documentation vectors, which is what the table is made of; it is inert on real networks, which is the point of it.
 

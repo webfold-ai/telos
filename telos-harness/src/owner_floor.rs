@@ -1,6 +1,8 @@
 //! The owner's corrections, compiled into the machine floor (Orca item 189).
 //!
-//! Pure functions over a tool call and a [`Host`]: no I/O, so every rule is tested with an injected host. The hook
+//! Pure functions over a tool call and a [`Host`]: no I/O, so every rule is tested with an injected host -- with one
+//! exception, the placement policy ([`policy_on_host`]): R-P's policy is read from the host's config dir or `/etc` (or
+//! given by `TELOS_PLACEMENT_POLICY_JSON`), because the private one is never compiled into a public build. The hook
 //! (`telos-hook gate`, `telos-hook check-for-pi`) builds the host from the environment and calls [`check`] before any
 //! harness state is read, so the verdict does not depend on a task key, a repository or `TELOS_HARNESS_GATE`.
 //!
@@ -46,7 +48,7 @@ pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-D", Enforcement::Advisory, "Decide, do not ask routine questions; escalate only a missing owner-held secret, naming its exact slot. ADVISORY: no hook can judge a question's necessity."),
     ("R-E", Enforcement::Mechanical, "Every new CT or VM is created with CPU and memory limits: `pct|qm create|clone` must carry --cpuunits, --cpulimit and --memory (cgroup v2 default weight is 100; use cpuunits 20 and a cpulimit for build workloads)."),
     ("R-F", Enforcement::Mechanical, "No separate memory stores: memory, session and folder search are iotaDB + telos + webfold search + agentvfs with conduit. Writing an MCP server entry named memory* or memoryfold* into a harness config is refused; creating other stores is ADVISORY."),
-    ("R-P", Enforcement::Mechanical, "Placement: no Webfold guest is placed on a forbidden segment. WHAT R-P JUDGES BY IS A POLICY, NOT SOURCE: the forbidden networks and bridges, the forbidden VLAN, the allowed segments and the guest names live in telos-harness/policy/placement.json. A build of this repository compiles the DOCUMENTATION policy (RFC 5737 and RFC 2544 addresses, invented bridges, VLANs and names), and the owner's build compiles the private one from TELOS_PLACEMENT_POLICY_JSON, so this source names no real network; the policy in force is summarised at the end of this rule. A command that carries a --net<N> operand (pct set|create|restore|clone|move, qm set|create|clone, pvesh create .../lxc|qemu, or a bare --net<N>) is refused when the operand names a forbidden bridge, any bridge carrying the forbidden VLAN (vlan<N>, vmbr<N>, tag=<N>), or an ip=/gw= inside a forbidden network, and the target is a Webfold guest (a hostname the policy marks as one: a listed prefix, or a listed name). A placement that names NO hostname cannot be told apart from a Webfold guest, so it is REFUSED BY DEFAULT; it is allowed only with the explicit marker --webfold-segment=<segment> AND every bridge and address on the line inside that segment (the policy names each segment's VLAN bridges and network). A write into a deployment tree (any path with a deploy/ segment: deploy/**, *.yml, *.yaml, *.vars, *.env, *.env.*, *.toml and the README files under deploy/) is refused when its new text carries a literal address in a forbidden network, a bridge assignment naming a forbidden bridge, or the bare vlan<forbidden vlan> - through the write/edit tool payload and through the shell forms sed -i, tee (including a producer piped into it), cat >, printf >, echo >>, cp onto, mv onto, dd of= (reading if=), git apply and patch; a sed/perl substitution is judged on its replacement, and a BARE forbidden bridge in that replacement counts as the assignment. Exception: a repo may carry .telos/placement-allow (one `path OR line-matcher # reason` per line) so a README can say an address is forbidden; that file is read from the COMMITTED version only (git show HEAD:.telos/placement-allow) and it may only LOSE lines - a write whose new content carries a line that is not in the committed version is refused, a write that deletes lines is allowed, and if git is unavailable, the file is untracked or the comparison cannot be made the write is REFUSED (fail closed). Shell writes to it are refused outright because their new text cannot be read exactly. Reads stay allowed: pct config|list|status, ssh host ip addr, pings, the gateway of a forbidden network as the target of a read, addresses inside the allowed segments, and non-Webfold guests (an explicit non-Webfold hostname, or a guest id the policy lists). WITHOUT A POLICY THAT CAN JUDGE - none compiled in, a private policy that does not parse, or the documentation policy on a recognised workstation - every placement and every deployment-tree write is REFUSED (fail closed) and the refusal says why; a documentation policy anywhere else is inert on real networks, which is the point of it. The floor judges the LOCAL command line whatever the remote end is, so `ssh host 'pct set ...'` is read too. NOT covered: a file written by an interpreter (python -c, node -e), a variable or $(...) that builds the operand, and a bridge named in a way this classifier cannot read; tests/r_p_table.tsv lists every spelling that is covered."),
+    ("R-P", Enforcement::Mechanical, "Placement: no Webfold guest is placed on a forbidden segment. WHAT R-P JUDGES BY IS A POLICY, NOT SOURCE: the forbidden networks and bridges, the forbidden VLAN, the allowed segments and the guest names live in telos-harness/policy/placement.json. A build of this repository carries the DOCUMENTATION policy (RFC 5737 and RFC 2544 addresses, invented bridges, VLANs and names) as its fallback, and the hook reads the private one at run time from $XDG_CONFIG_HOME/telos/placement-policy.json (or /etc/telos/placement-policy.json) - or TELOS_PLACEMENT_POLICY_JSON when it is set (at build time it is compiled in; at run time it overrides the files), which wins. This source names no real network; the policy in force is summarised at the end of this rule. A command that carries a --net<N> operand (pct set|create|restore|clone|move, qm set|create|clone, pvesh create .../lxc|qemu, or a bare --net<N>) is refused when the operand names a forbidden bridge, any bridge carrying the forbidden VLAN (vlan<N>, vmbr<N>, tag=<N>), or an ip=/gw= inside a forbidden network, and the target is a Webfold guest (a hostname the policy marks as one: a listed prefix, or a listed name). A placement that names NO hostname cannot be told apart from a Webfold guest, so it is REFUSED BY DEFAULT; it is allowed only with the explicit marker --webfold-segment=<segment> AND every bridge and address on the line inside that segment (the policy names each segment's VLAN bridges and network). A write into a deployment tree (any path with a deploy/ segment: deploy/**, *.yml, *.yaml, *.vars, *.env, *.env.*, *.toml and the README files under deploy/) is refused when its new text carries a literal address in a forbidden network, a bridge assignment naming a forbidden bridge, or the bare vlan<forbidden vlan> - through the write/edit tool payload and through the shell forms sed -i, tee (including a producer piped into it), cat >, printf >, echo >>, cp onto, mv onto, dd of= (reading if=), git apply and patch; a sed/perl substitution is judged on its replacement, and a BARE forbidden bridge in that replacement counts as the assignment. Exception: a repo may carry .telos/placement-allow (one `path OR line-matcher # reason` per line) so a README can say an address is forbidden; that file is read from the COMMITTED version only (git show HEAD:.telos/placement-allow) and it may only LOSE lines - a write whose new content carries a line that is not in the committed version is refused, a write that deletes lines is allowed, and if git is unavailable, the file is untracked or the comparison cannot be made the write is REFUSED (fail closed). Shell writes to it are refused outright because their new text cannot be read exactly. Reads stay allowed: pct config|list|status, ssh host ip addr, pings, the gateway of a forbidden network as the target of a read, addresses inside the allowed segments, and non-Webfold guests (an explicit non-Webfold hostname, or a guest id the policy lists). WITHOUT A POLICY THAT CAN JUDGE - no policy at the host paths and none compiled in, a policy that is present but does not parse, or the documentation policy on a recognised workstation - every placement and every deployment-tree write is REFUSED (fail closed) and the refusal says why; a documentation policy anywhere else is inert on real networks, which is the point of it. The floor judges the LOCAL command line whatever the remote end is, so `ssh host 'pct set ...'` is read too. NOT covered: a file written by an interpreter (python -c, node -e), a variable or $(...) that builds the operand, and a bridge named in a way this classifier cannot read; tests/r_p_table.tsv lists every spelling that is covered."),
     ("R-X", Enforcement::Mechanical, "Bounded experiment loops: a lane's brief MUST declare a numeric max_rounds for every iterate-until-good loop it contains (review rounds, box-gate round-trips, fix rounds, build retries). A brief whose text carries a loop phrase (until green, until it passes, until the reviewer is satisfied, re-run until, retry until, repeat until, loop until, iterate until, keep going until, until clean, until approved, until accepted, ...) with no explicit numeric bound in the same neighbourhood (max_rounds: N, rounds: N, at most N rounds, no more than N rounds, bounded by N rounds, N rounds max, <= N rounds) is REFUSED when it is written into a file (the write/edit payload, or a shell write: cat >, tee, printf >, sed -i) and when it is passed inline on a launcher command line (--spec, --brief, --prompt, --task, and -p after intent or an agent runtime). A bounded brief passes, and a legitimate use of 'until' that is not a loop phrase (wait until the build finishes, do not merge until CI is green, the file stays until the next run) passes. The three-way critic verdict is a typed contract ([`Verdict`]): MERGE-READY is accept; MERGE-AFTER-DISPOSITION is refine and MUST carry an explicit remaining-rounds count (rounds left: N); REJECT is discard with a reason. The budget counts DOWN across re-reviews of the same PR, and at zero the PR is closed with its trace kept - never re-opened for a further round without a new item. A verdict that is not one of these is malformed and refused. Every refused unbounded loop and every exhausted budget produces an audit JSONL event (loop phrase, lane, item, rounds), so the sweep can measure how often a loop was about to be unbounded. tests/r_x_table.tsv lists every spelling that is covered."),
     ("R-M", Enforcement::Mechanical, "Model pools: no agent worker is started or configured on a forbidden model pool. The floor triggers on exactly two things: (1) a COMMAND LINE that launches or configures an agent with a model operand - --model <id> (or --model=<id>, --agent <provider/model>) on ANY command, and -m <id> / -m<id> on a segment that launches a known agent runtime (pi, claude, claude-agent-teams, codex, opencode, orca, orca-ide, codebuddy, antigravity, goose, droid) - and (2) a WRITE (the write/edit payload, or a shell write form) whose new text carries a `model = \"...\"` / `model: \"...\"` configuration line. Everything else PASSES: cat, grep, rg, git log, git show, git blame, echo, printf to stdout, sed without -i, a read of the policy file, and a commit message or a comment that quotes a model. Naming kimi-coding/*, kimi/* or moonshotai/* is refused absolutely (the owner banned them; no override exists, not even in the policy file). Every other pool is governed by the versioned policy telos-harness/policy/pools.toml, compiled into the hook: a pool with state = \"exhausted\" and until = <RFC3339> is refused until that time passes (openai-codex and anthropic until 2026-12-11T13:00:00Z, opencode-go until 2026-12-26T00:00:00Z); a [[model]] with state = \"allowed\" is allowed (minimax/MiniMax-M4, minimax/MiniMax-M3, zai/glm-5.4, zai/glm-5.3, zai/glm-5.3-flash); a pool nobody has ruled on is REFUSED (unlisted). The policy file is the ONLY way to change a pool's state and it changes the way code changes: a commit, a review, a rebuild from main. Bare `pi` with no model is allowed - the session's configured model governs. tests/r_m_table.tsv lists every spelling that is covered."),
 ];
@@ -66,7 +68,7 @@ pub fn constraints() -> Vec<Constraint> {
                 if *id == "R-P" {
                     format!(
                         " [placement policy: {}]",
-                        placement_summary(&compiled_placement())
+                        placement_summary(&delivered_placement())
                     )
                 } else {
                     String::new()
@@ -864,12 +866,18 @@ fn cap_exempt(command: &str) -> bool {
 // R-P: the placement floor, and R-M: the model-pool floor
 // ---------------------------------------------------------------------------
 
-/// The placement policy file compiled into a public build: the DOCUMENTATION map (RFC 5737 and RFC 2544 addresses,
-/// invented bridges, VLANs and host names). The owner's build replaces it with a private policy.
+/// The placement policy file carried by this repository: the DOCUMENTATION map (RFC 5737 and RFC 2544 addresses,
+/// invented bridges, VLANs and host names). The private policy is read from a host path at run time.
 pub const PLACEMENT_POLICY_FILE: &str = "telos-harness/policy/placement.json";
 const PLACEMENT_POLICY_JSON: &str = include_str!("../policy/placement.json");
+/// The directory (under the config dir and under `/etc`) that holds a host's placement policy.
+pub const POLICY_DIR: &str = "telos";
+/// The placement policy's file name at a host path.
+pub const POLICY_FILE_NAME: &str = "placement-policy.json";
+/// The system-wide placement policy, the second path a hook looks in.
+pub const SYSTEM_POLICY_PATH: &str = "/etc/telos/placement-policy.json";
 /// How a build gets a policy that knows a real cluster: the sentence every closed R-P refusal carries.
-pub const POLICY_REMEDY: &str = "a build of this repository compiles the documentation placement policy, which names no real network; the owner's build compiles the private one by setting TELOS_PLACEMENT_POLICY_JSON to its text (a commit, a review, a rebuild)";
+pub const POLICY_REMEDY: &str = "a build of this repository carries the documentation placement policy, which names no real network; the owner's hook reads the private one from $XDG_CONFIG_HOME/telos/placement-policy.json (or /etc/telos/placement-policy.json), or compiles it by setting TELOS_PLACEMENT_POLICY_JSON (a commit, a review, a rebuild)";
 /// The sentence every R-M refusal carries, in the owner's words.
 pub const POOL_REMEDY: &str = "use a pool listed allowed in the pools policy (telos-harness/policy/pools.toml)";
 /// The policy file, named in every R-M refusal.
@@ -897,6 +905,10 @@ pub enum PolicySource {
     Documentation,
     /// A private policy, compiled into the owner's build from `TELOS_PLACEMENT_POLICY_JSON`.
     Private,
+    /// A private policy in the run-time `TELOS_PLACEMENT_POLICY_JSON` (it wins over the host paths).
+    Environment,
+    /// A policy read from a file on this host; the path it was read from.
+    Host(&'static str),
     /// Nothing that can judge a placement: R-P refuses every placement and every deployment-tree write.
     Closed(&'static str),
 }
@@ -935,7 +947,7 @@ impl Default for Placement {
 }
 
 impl Placement {
-    /// Parse a policy. Every string is leaked: a policy is parsed at most twice in the life of a process.
+    /// Parse a policy. Every string is leaked: a policy is parsed a bounded number of times in a process.
     pub fn parse(json: &'static str, source: PolicySource) -> Result<Placement, String> {
         let v: Value = serde_json::from_str(json)
             .map_err(|e| format!("the placement policy is not JSON: {e}"))?;
@@ -1054,6 +1066,19 @@ impl Placement {
             _ => None,
         }
     }
+
+    /// Is this the same MAP as `other`, whatever each came from? Used to recognise the documentation map when it is
+    /// read from a host file rather than compiled in.
+    pub fn same_map(&self, other: &Placement) -> bool {
+        let (a, b) = (self.0, other.0);
+        a.forbidden == b.forbidden
+            && a.forbidden_bridges == b.forbidden_bridges
+            && a.forbidden_vlan == b.forbidden_vlan
+            && a.segments == b.segments
+            && a.known_non_webfold_vmids == b.known_non_webfold_vmids
+            && a.guest_prefixes == b.guest_prefixes
+            && a.guest_names == b.guest_names
+    }
 }
 
 /// The documentation policy, parsed once. A public build judges by it; so does every direct call of an R-P function.
@@ -1079,6 +1104,83 @@ pub fn compiled_placement() -> Placement {
         }),
         None => documentation(),
     })
+}
+
+/// The documentation map's JSON text, for a test or a tool that needs to place it somewhere.
+pub fn documentation_policy_json() -> &'static str {
+    PLACEMENT_POLICY_JSON
+}
+
+/// The paths a host placement policy is read from, in order: `<config dir>/telos/placement-policy.json`, then
+/// `/etc/telos/placement-policy.json`. The config dir is `$XDG_CONFIG_HOME` when it is set and not empty, else
+/// `$HOME/.config`; with neither, only the system path is looked in.
+pub fn policy_paths(xdg_config_home: Option<&str>, home: Option<&str>) -> Vec<std::path::PathBuf> {
+    let nonempty = |v: Option<&str>| v.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let config = match nonempty(xdg_config_home) {
+        Some(x) => Some(std::path::PathBuf::from(x)),
+        None => nonempty(home).map(|h| std::path::Path::new(&h).join(".config")),
+    };
+    let mut out = Vec::new();
+    if let Some(c) = config {
+        out.push(c.join(POLICY_DIR).join(POLICY_FILE_NAME));
+    }
+    out.push(std::path::PathBuf::from(SYSTEM_POLICY_PATH));
+    out
+}
+
+/// Read a placement policy from the first of `paths` that exists.
+///
+/// `Ok` is a policy that parses, carrying the path it came from. `Err` is a CLOSED policy: a file that is present but
+/// does not parse (or cannot be read) closes the floor, and no file at all closes it too, with every path it looked in
+/// named in the reason. It never falls through to a later path once a file was found, and never guesses.
+pub fn policy_on_host(paths: &[std::path::PathBuf]) -> Result<Placement, Placement> {
+    let looked: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+    let all = looked.join(" or ");
+    for path in paths {
+        match std::fs::read_to_string(path) {
+            Ok(text) => {
+                let text: &'static str = Box::leak(text.into_boxed_str());
+                let at: &'static str = Box::leak(path.display().to_string().into_boxed_str());
+                return Placement::parse(text, PolicySource::Host(at)).map_err(|why| {
+                    Placement::closed(format!(
+                        "the placement policy at {at} does not parse: {why} (looked in: {all}); {POLICY_REMEDY}"
+                    ))
+                });
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                let at = path.display();
+                return Err(Placement::closed(format!(
+                    "the placement policy at {at} cannot be read: {e} (looked in: {all}); {POLICY_REMEDY}"
+                )));
+            }
+        }
+    }
+    Err(Placement::closed(format!(
+        "no placement policy was found at {all}, and this build carries the documentation placement policy, which names no real network; {POLICY_REMEDY}"
+    )))
+}
+
+/// The placement policy this machine judges by, from `paths` and the run-time `TELOS_PLACEMENT_POLICY_JSON`:
+/// a policy compiled into the build from that variable wins; else the run-time variable, when set, wins over the
+/// files; else the first host path that exists. Anything that cannot judge leaves R-P CLOSED.
+pub fn live_placement(paths: &[std::path::PathBuf], env_json: Option<&str>) -> Placement {
+    let compiled = compiled_placement();
+    if compiled.0.source == PolicySource::Private {
+        return compiled;
+    }
+    if let Some(json) = env_json.map(str::trim).filter(|s| !s.is_empty()) {
+        let json: &'static str = Box::leak(json.to_string().into_boxed_str());
+        return Placement::parse(json, PolicySource::Environment).unwrap_or_else(|why| {
+            Placement::closed(format!(
+                "the placement policy in TELOS_PLACEMENT_POLICY_JSON does not parse: {why}; {POLICY_REMEDY}"
+            ))
+        });
+    }
+    match policy_on_host(paths) {
+        Ok(p) => p,
+        Err(closed) => closed,
+    }
 }
 
 thread_local! {
@@ -1107,13 +1209,37 @@ impl Drop for Entered {
     }
 }
 
-/// The policy the live gate judges by on this machine: the compiled one, except on a recognised workstation running a
-/// build that carries only the documentation map. Such a hook must not be silently inert on the cluster it was
-/// installed for: R-P is CLOSED there and every refusal says why.
+/// The policy the live gate judges by on this machine, from the environment and the host paths.
 pub fn placement_for(workstation: bool) -> Placement {
-    let p = compiled_placement();
-    if workstation && p.0.source == PolicySource::Documentation {
-        Placement::closed(format!("this telos-hook was built with the documentation placement policy, which names no real network; {POLICY_REMEDY}"))
+    let env = |k: &str| std::env::var(k).ok();
+    let paths = policy_paths(env("XDG_CONFIG_HOME").as_deref(), env("HOME").as_deref());
+    let override_json = env("TELOS_PLACEMENT_POLICY_JSON");
+    placement_for_dirs(workstation, &paths, override_json.as_deref())
+}
+
+/// [`placement_for`] with the paths and the override given: what the gate judges by on this machine. On a recognised
+/// workstation running the documentation map -- compiled in OR read from a host file -- R-P is CLOSED rather than
+/// silently inert on the cluster the hook was installed for, and the reason names the paths.
+pub fn placement_for_dirs(workstation: bool, paths: &[std::path::PathBuf], env_json: Option<&str>) -> Placement {
+    let p = live_placement(paths, env_json);
+    if workstation && p.closed_why().is_none() && p.same_map(&documentation()) {
+        let all = paths.iter().map(|x| x.display().to_string()).collect::<Vec<_>>().join(" or ");
+        return Placement::closed(format!(
+            "this telos-hook runs on a recognised workstation and the placement policy in force is the documentation placement policy, which names no real network and cannot judge the real cluster; place the private policy at {all}; {POLICY_REMEDY}"
+        ));
+    }
+    p
+}
+
+/// The policy summarised with the R-P rule: the private one when the build or this host has one that parses, else the
+/// documentation map (a closed policy's reason is carried by the refusals themselves).
+pub fn delivered_placement() -> Placement {
+    let env = |k: &str| std::env::var(k).ok();
+    let paths = policy_paths(env("XDG_CONFIG_HOME").as_deref(), env("HOME").as_deref());
+    let override_json = env("TELOS_PLACEMENT_POLICY_JSON");
+    let p = live_placement(&paths, override_json.as_deref());
+    if p.closed_why().is_some() {
+        documentation()
     } else {
         p
     }
@@ -1570,6 +1696,8 @@ pub fn placement_summary(p: &Placement) -> String {
         match p.0.source {
             PolicySource::Documentation => "the documentation policy (names no real network)",
             PolicySource::Private => "the private policy compiled into this build",
+            PolicySource::Environment => "the private policy in TELOS_PLACEMENT_POLICY_JSON",
+            PolicySource::Host(path) => path,
             PolicySource::Closed(_) => "closed",
         }
     )
@@ -4669,22 +4797,29 @@ mod floors_tests {
             ..Host::default()
         };
         assert!(check("Bash", &json!({ "command": "pct set 8123 --net0 bridge=vmbr362,ip=198.51.100.26/24 --webfold-segment=staging" }), &ws).is_ok());
-        let p = placement_for(true);
-        // closed exactly when the build carries the documentation policy (these tests also run on an owner's build)
-        let documented = matches!(compiled_placement().0.source, PolicySource::Documentation);
-        assert_eq!(
-            p.closed_why().is_some(),
-            documented,
-            "closed on a workstation iff the policy is the documentation one: {}",
-            p.closed_why().unwrap_or("")
-        );
-        if documented {
-            assert!(p
-                .closed_why()
-                .unwrap()
-                .contains("documentation placement policy"));
+        // the live gate judges by the host policy: the documentation map AT A HOST PATH is closed on a workstation
+        // (by its map, not by its source) and judges anywhere else; a private policy compiled into the build wins
+        let dir = policy_dir("workstation");
+        let path = dir.join(POLICY_FILE_NAME);
+        std::fs::write(&path, documentation_policy_json()).unwrap();
+        let paths = [path.clone()];
+        let on = placement_for_dirs(true, &paths, None);
+        let off = placement_for_dirs(false, &paths, None);
+        if compiled_placement().0.source == PolicySource::Private {
+            // an owner's build: the compiled private policy wins over the host file, on and off the workstation
+            assert_eq!(on.0.source, PolicySource::Private);
+            assert_eq!(off.0.source, PolicySource::Private);
+        } else {
+            assert!(
+                on.closed_why().unwrap().contains("documentation placement policy"),
+                "{}",
+                on.closed_why().unwrap()
+            );
+            assert!(on.closed_why().unwrap().contains(&path.display().to_string()));
+            assert_eq!(off.closed_why(), None);
+            assert!(off.same_map(&documentation()));
+            assert!(matches!(off.0.source, PolicySource::Host(p) if p == path.to_str().unwrap()));
         }
-        assert_eq!(placement_for(false), compiled_placement());
         // and the policy of the host is what is judged, not the documentation default
         let other = Host {
             placement: Placement::parse(
@@ -4720,6 +4855,121 @@ mod floors_tests {
         assert_eq!(
             bridge_forbidden("vmbr9") && !bridge_forbidden("vmbr8"),
             true
+        );
+    }
+
+    /// A fresh scratch directory for a policy file (under the workspace target dir, never a real config dir).
+    fn policy_dir(name: &str) -> std::path::PathBuf {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../target/tmp")
+            .join(format!("placement-policy-{name}"));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn the_host_policy_is_looked_for_in_the_config_dir_then_etc() {
+        let etc = std::path::PathBuf::from(SYSTEM_POLICY_PATH);
+        assert_eq!(
+            policy_paths(Some("/x"), Some("/h")),
+            vec![std::path::PathBuf::from("/x/telos/placement-policy.json"), etc.clone()]
+        );
+        // XDG unset (or empty) falls back to ~/.config
+        let home = vec![std::path::PathBuf::from("/h/.config/telos/placement-policy.json"), etc.clone()];
+        assert_eq!(policy_paths(None, Some("/h")), home);
+        assert_eq!(policy_paths(Some("  "), Some("/h")), home);
+        // with neither, only the system path is looked in
+        assert_eq!(policy_paths(None, None), vec![etc]);
+    }
+
+    #[test]
+    fn no_policy_on_the_host_closes_the_floor_and_the_refusal_names_every_path() {
+        let root = policy_dir("absent");
+        let first = root.join("config").join(POLICY_FILE_NAME);
+        let second = root.join("etc").join(POLICY_FILE_NAME);
+        let closed = policy_on_host(&[first.clone(), second.clone()]).unwrap_err();
+        let why = closed.closed_why().unwrap();
+        for p in [&first, &second] {
+            assert!(why.contains(&p.display().to_string()), "{why}");
+        }
+        assert!(
+            why.contains("documentation placement policy") && why.contains("TELOS_PLACEMENT_POLICY_JSON"),
+            "{why}"
+        );
+        // the R-P refusal carries the same reason, and so the paths, to the agent
+        let host = Host {
+            placement: closed,
+            ..Host::default()
+        };
+        let r = check("Bash", &json!({ "command": "pct set 8123 --net0 bridge=vmbr9" }), &host).unwrap_err();
+        assert_eq!(r.rule, "R-P");
+        assert!(
+            r.message.contains(&first.display().to_string())
+                && r.message.contains(&second.display().to_string()),
+            "{}",
+            r.message
+        );
+    }
+
+    #[test]
+    fn a_host_policy_is_read_from_the_first_path_that_exists_and_never_falls_through() {
+        let root = policy_dir("read");
+        let first = root.join("config");
+        let second = root.join("etc");
+        std::fs::create_dir_all(&first).unwrap();
+        std::fs::create_dir_all(&second).unwrap();
+        let f = first.join(POLICY_FILE_NAME);
+        let s = second.join(POLICY_FILE_NAME);
+        // only the second exists: it is read, and it is the documentation map row for row
+        std::fs::write(&s, documentation_policy_json()).unwrap();
+        let p = policy_on_host(&[f.clone(), s.clone()]).unwrap();
+        assert_eq!(p.closed_why(), None);
+        assert!(p.same_map(&documentation()));
+        assert!(matches!(p.0.source, PolicySource::Host(at) if at == s.to_str().unwrap()));
+        // the first exists too now: it wins
+        let other = r#"{"forbidden":[{"label":"the other net","net":"192.0.2.0/24"}],"forbidden_bridges":["vmbr8"],"forbidden_vlan":58,"segments":[{"name":"staging","vlan":362,"net":"198.51.100.0/24"}],"known_non_webfold_vmids":[],"guest_prefixes":["doc-"],"guest_names":[]}"#;
+        std::fs::write(&f, other).unwrap();
+        let p = policy_on_host(&[f.clone(), s.clone()]).unwrap();
+        assert!(matches!(p.0.source, PolicySource::Host(at) if at == f.to_str().unwrap()));
+        assert!(!p.same_map(&documentation()));
+        assert_eq!(p.0.forbidden_bridges, ["vmbr8"].as_slice());
+        // a file that is present but does not parse CLOSES the floor: the second path is not tried
+        std::fs::write(&f, "not json").unwrap();
+        let closed = policy_on_host(&[f.clone(), s.clone()]).unwrap_err();
+        let why = closed.closed_why().unwrap();
+        assert!(why.contains(&f.display().to_string()) && why.contains("does not parse"), "{why}");
+        // present but not readable as a file (a directory) is closed too
+        std::fs::remove_file(&f).unwrap();
+        std::fs::create_dir_all(&f).unwrap();
+        let closed = policy_on_host(&[f.clone(), s.clone()]).unwrap_err();
+        assert!(
+            closed.closed_why().unwrap().contains("cannot be read"),
+            "{}",
+            closed.closed_why().unwrap()
+        );
+    }
+
+    #[test]
+    fn the_runtime_override_wins_over_the_host_paths_and_a_bad_one_closes() {
+        let root = policy_dir("override");
+        let path = root.join(POLICY_FILE_NAME);
+        std::fs::write(&path, documentation_policy_json()).unwrap();
+        let paths = [path];
+        // no override, or an empty one, is the file
+        assert!(matches!(live_placement(&paths, None).0.source, PolicySource::Host(_)));
+        assert!(matches!(live_placement(&paths, Some("  ")).0.source, PolicySource::Host(_)));
+        // the override wins, and is the private policy in the environment
+        let other = r#"{"forbidden":[{"label":"the other net","net":"192.0.2.0/24"}],"forbidden_bridges":["vmbr8"],"forbidden_vlan":58,"segments":[{"name":"staging","vlan":362,"net":"198.51.100.0/24"}],"known_non_webfold_vmids":[],"guest_prefixes":["doc-"],"guest_names":[]}"#;
+        let p = live_placement(&paths, Some(other));
+        assert_eq!(p.0.source, PolicySource::Environment);
+        assert_eq!(p.0.forbidden_bridges, ["vmbr8"].as_slice());
+        // one that does not parse closes, it does not fall back to the file
+        let closed = live_placement(&paths, Some("not json"));
+        assert!(
+            closed.closed_why().unwrap().contains("TELOS_PLACEMENT_POLICY_JSON"),
+            "{}",
+            closed.closed_why().unwrap()
         );
     }
 

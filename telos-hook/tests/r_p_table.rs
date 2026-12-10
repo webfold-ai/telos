@@ -108,6 +108,21 @@ fn fixture() -> PathBuf {
     let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("r-p-table-home");
     std::fs::create_dir_all(home.join("work/.git")).unwrap();
     std::fs::write(home.join("work/.git/config"), "[core]\n bare = false\n[remote \"origin\"]\n url = https://example.invalid/synthetic/r-p-table.git\n").unwrap();
+    // Orca item 331 follow-up: the live gate reads its placement policy from the host paths, so the fixture installs
+    // the DOCUMENTATION policy there (HOME/.config/telos/placement-policy.json) and the rows are judged as the table
+    // expects. A hook with no policy at all is closed; `without_a_policy...` below is that state.
+    let config = home.join("work/.config/telos");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(config.join("placement-policy.json"), telos_harness::owner_floor::documentation_policy_json()).unwrap();
+    home
+}
+
+/// A HOME with a repository and NO placement policy anywhere under it.
+fn empty_fixture() -> PathBuf {
+    let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("r-p-table-home-empty");
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(home.join("work/.git")).unwrap();
+    std::fs::write(home.join("work/.git/config"), "[core]\n bare = false\n").unwrap();
     home
 }
 
@@ -197,6 +212,35 @@ fn run_on_workstation(dir: &Path, args: &[&str], stdin: Option<&str>) -> Out {
 }
 
 const TAG: &str = "[owner-floor R-P]";
+
+#[test]
+fn without_a_policy_on_the_host_the_placement_floor_is_closed_and_names_the_paths() {
+    // Orca item 331 follow-up: no policy at any host path and none compiled in that can judge -> R-P refuses every
+    // placement, and the refusal names every path it looked in. An owner's build with a compiled private policy
+    // judges instead, so the closed assertions are made only of a documentation build on a host with no system policy.
+    if matches!(
+        telos_harness::owner_floor::compiled_placement().0.source,
+        telos_harness::owner_floor::PolicySource::Private
+    ) || std::path::Path::new(telos_harness::owner_floor::SYSTEM_POLICY_PATH).exists()
+    {
+        return;
+    }
+    let home = empty_fixture();
+    let dir = home.join("work");
+    let body = json!({
+        "tool_name": "Bash",
+        "tool_input": { "command": "pct set 8123 --net0 bridge=vmbr9" },
+        "cwd": &dir,
+        "session_id": "r-p-empty"
+    })
+    .to_string();
+    let o = run_in(&dir, &["gate"], Some(&body));
+    assert_eq!(o.code, 2, "{}", o.text);
+    assert!(o.text.contains(TAG), "{}", o.text);
+    for p in ["/.config/telos/placement-policy.json", "/etc/telos/placement-policy.json"] {
+        assert!(o.text.contains(p), "{p} is not named in: {}", o.text);
+    }
+}
 
 #[test]
 fn every_row_has_the_expected_exit_through_the_gate_binary_with_the_r_p_tag() {

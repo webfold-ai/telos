@@ -1,6 +1,6 @@
 {
   "policy": "placement",
-  "note": "The DOCUMENTATION placement policy. A build of this repository compiles this file into R-P, so the public tree names no real network, bridge, VLAN, CT id or host. The owner's build replaces it with the private policy by setting TELOS_PLACEMENT_POLICY_JSON to the private file's text (see docs/OWNER-FLOORS.md). Addresses are RFC 5737 documentation blocks and RFC 2544 benchmarking blocks; every name is invented.",
+  "note": "The DOCUMENTATION placement policy. A build of this repository compiles this file into R-P, so the public tree names no real network, bridge, VLAN, CT id or host. The private policy is not in this repository: a hook reads it at run time from $XDG_CONFIG_HOME/telos/placement-policy.json (or /etc/telos/placement-policy.json), and TELOS_PLACEMENT_POLICY_JSON overrides both when set (see docs/OWNER-FLOORS.md). Addresses are RFC 5737 documentation blocks and RFC 2544 benchmarking blocks; every name is invented.",
   "forbidden": [
     { "label": "the lab network", "net": "192.0.2.0/24" },
     { "label": "the hypervisor management network", "net": "198.18.0.0/24" }
