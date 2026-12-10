@@ -40,9 +40,13 @@ A hook resolves the policy it judges by at run time, in this order:
 
 The first path that holds a file is the policy in force; a later path is never tried once a file was found. With no
 environment at all, a hook therefore reads the config file and then the system one. **Who deploys it:** the owner, or
-SRE acting for the owner, by placing the private policy on the host from the private repository that holds it — never
-an agent and never a hook. The committed IaC under `peregrine-sre` `infra/proxmox` is the PROPOSAL for that
-deployment; nothing in this repository creates it.
+SRE acting for the owner, by placing the private policy on the host from the private repository that holds it —
+never a hook. An AGENT may perform the placement only when ALL three hold: (1) the policy's bytes come from the
+private tree or a mechanical derivation of it (never typed by the agent, never altered), (2) the owner's written
+instruction to place it is on record (an Orca item comment quoting the instruction, with its event id), and (3) the
+placement is recorded as a receipt — path, size, mode, sha256, the instruction it rests on — on that item in the
+same turn. An agent that places a policy without all three has granted itself a floor: rank 0. The committed IaC
+under `peregrine-sre` `infra/proxmox` is the PROPOSAL for that deployment; nothing in this repository creates it.
 
 **PLACE THE PRIVATE POLICY BEFORE INSTALLING A HOOK BUILT FROM THIS MAIN.**
 
