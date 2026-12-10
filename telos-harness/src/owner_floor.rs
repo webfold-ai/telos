@@ -2715,7 +2715,8 @@ pub fn model_pool_refusal(text: &str, now: i64) -> Option<String> {
 
 /// The text an edit/write payload carries as its new content.
 fn edit_text(input: &Value) -> String {
-    ["new_string", "content", "new_str", "patch", "input", "text"]
+    // Pi's `edit` tool spells the written text `newText`; the Claude/Codex forms use the snake-case keys.
+    ["new_string", "newText", "content", "new_str", "patch", "input", "text"]
         .iter()
         .filter_map(|k| input.get(*k).and_then(Value::as_str))
         .collect::<Vec<_>>()
@@ -2919,7 +2920,7 @@ fn check_inner(tool: &str, input: &Value, host: &Host, now: i64) -> Result<(), R
     if is_edit {
         let path = input.get("file_path").or_else(|| input.get("path")).and_then(Value::as_str).unwrap_or("");
         if is_mcp_config_path(path) {
-            let content = ["new_string", "content", "new_str", "patch", "input"].iter().filter_map(|k| input.get(*k).and_then(Value::as_str)).collect::<Vec<_>>().join("\n");
+            let content = ["new_string", "newText", "content", "new_str", "patch", "input"].iter().filter_map(|k| input.get(*k).and_then(Value::as_str)).collect::<Vec<_>>().join("\n");
             if memory_server_entry(&content) {
                 return Err(Refusal::new("R-F", "no separate memory stores: an MCP server entry named memory* is not written into a harness config. Memory, session and folder search are iotaDB + telos + webfold search + agentvfs with conduit."));
             }
@@ -3905,59 +3906,89 @@ fn digits_before(s: &str, key: &str) -> Option<u32> {
         .ok()
 }
 
-fn number_between(l: &str, pre: &str, post: &str) -> bool {
+fn digits_after_at(s: &str, key: &str) -> Option<usize> {
+    let i = s.find(key)? + key.len();
+    let rest = &s[i..];
+    let start = rest.find(|c: char| c.is_ascii_digit())?;
+    let len = rest[start..]
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len() - start);
+    Some(i + start + len)
+}
+
+fn digits_before_at(s: &str, key: &str) -> Option<usize> {
+    let i = s.find(key)?;
+    s[..i].chars().any(|c| c.is_ascii_digit()).then_some(i)
+}
+
+/// `pre <digits> post` where the number is ADJACENT to `post` (only digits and spaces between): `max 3 rounds` is a
+/// bound, `max 2 attempts, rounds are unlimited` is not. Returns the index just after `post`.
+fn number_between_at(l: &str, pre: &str, post: &str) -> Option<usize> {
     let mut from = 0;
     while let Some(i) = l[from..].find(pre) {
         let start = from + i + pre.len();
         if let Some(j) = l[start..].find(post) {
-            if l[start..start + j].chars().any(|c| c.is_ascii_digit()) {
-                return true;
+            let between = l[start..start + j].trim();
+            if !between.is_empty() && between.chars().all(|c| c.is_ascii_digit()) {
+                return Some(start + j + post.len());
             }
         }
         from = start;
     }
-    false
+    None
 }
 
-fn digit_before(s: &str, key: &str) -> bool {
+fn digit_before_at(s: &str, key: &str) -> Option<usize> {
     let mut from = 0;
     while let Some(i) = s[from..].find(key) {
         let at = from + i;
         if s[..at].chars().rev().take(12).any(|c| c.is_ascii_digit()) {
-            return true;
+            return Some(at + key.len());
         }
         from = at + key.len();
     }
-    false
+    None
 }
+
+/// A qualifier after a bound that withdraws it: `max 3 rounds, rounds are unlimited` is not a bound.
+const UNBOUNDED_QUALIFIERS: &[&str] = &["unlimited", "no limit", "without limit", "no cap", "indefinitely", "open-ended"];
 
 /// Does this line declare a NUMERIC round bound? `max_rounds: 6`, `rounds: 4`, `at most 3 rounds`,
 /// `bounded by 2 rounds`, `5 rounds max`, `<= 3 rounds`. A bare count ("7 round-trips") is NOT a bound: it is a
-/// history, not a budget.
+/// history, not a budget. The number must sit in the same clause as `rounds`, and the bound is withdrawn by an
+/// unbounded qualifier after it or by a LOOP that starts after it (a bound in an earlier clause does not bound a
+/// later loop).
 pub fn line_has_round_bound(line: &str) -> bool {
     let l = line.to_ascii_lowercase();
-    if digits_after(&l, "max_rounds").is_some()
-        || digits_after(&l, "max rounds").is_some()
-        || digits_after(&l, "max-rounds").is_some()
-        || digits_after(&l, "round limit").is_some()
-        || digits_after(&l, "round_limit").is_some()
-        || digits_after(&l, "rounds:").is_some()
-        || digits_after(&l, "rounds left:").is_some()
-        || digits_after(&l, "rounds_left").is_some()
-        || digits_before(&l, "rounds left").is_some()
-        || digits_before(&l, "rounds remaining").is_some()
-        || digits_before(&l, "remaining rounds").is_some()
-    {
-        return true;
+    let mut at: Option<usize> = None;
+    for key in ["max_rounds", "max rounds", "max-rounds", "round limit", "round_limit", "rounds:", "rounds left:", "rounds_left"] {
+        if at.is_none() {
+            at = digits_after_at(&l, key);
+        }
     }
-    number_between(&l, "at most ", " rounds")
-        || number_between(&l, "no more than ", " rounds")
-        || number_between(&l, "bounded by ", " rounds")
-        || number_between(&l, "up to ", " rounds")
-        || number_between(&l, "max ", " rounds")
-        || digit_before(&l, " rounds max")
-        || digit_before(&l, " rounds maximum")
-        || ((l.contains("<=") || l.contains('≤')) && l.contains("round"))
+    for key in ["rounds left", "rounds remaining", "remaining rounds"] {
+        if at.is_none() {
+            at = digits_before_at(&l, key);
+        }
+    }
+    for (pre, post) in [("at most ", " rounds"), ("no more than ", " rounds"), ("bounded by ", " rounds"), ("up to ", " rounds"), ("max ", " rounds")] {
+        if at.is_none() {
+            at = number_between_at(&l, pre, post);
+        }
+    }
+    if at.is_none() {
+        at = digit_before_at(&l, " rounds max");
+    }
+    if at.is_none() {
+        at = digit_before_at(&l, " rounds maximum");
+    }
+    if at.is_none() && (l.contains("<=") || l.contains('≤')) && l.contains("round") {
+        at = Some(l.len());
+    }
+    let Some(pos) = at else { return false; };
+    let rest = &l[pos..];
+    !UNBOUNDED_QUALIFIERS.iter().any(|q| rest.contains(*q))
+        && !LOOP_PHRASES.iter().any(|p| contains_phrase(rest, p))
 }
 
 /// A standalone declaration line (`max_rounds: 6`, `round limit: 4`) is the lane's budget and bounds every loop in

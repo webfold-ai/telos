@@ -135,6 +135,11 @@ be read exactly.
   substitution does not match is not caught.
 * The producer piped into `tee`, a `dd if=` operand and a bare bridge name in a substitution replacement ARE covered
   now (they were the review's named evasions); the remaining boundary is the one above, a classifier and not a shell.
+* **A WRITE TARGET makes the floor read its file operands.** For a redirect, `tee`, `cp`/`mv`/`install` onto, `dd of=`
+  or a patch, the command's file operands are read (at most 8 files, 64 KiB each) and their content is judged as the
+  text being written. So a write that names a file carrying an unbounded loop phrase is refused under R-X, and one
+  that names the floor's own sources or a model configuration is refused under R-M - even when the command is only a
+  copy. This is fail-closed by design: do not redirect or copy a command that names such files.
 * In the live gate the secrets floor refuses an environment file (`.env`, `.env.*`) BEFORE R-P runs, so a
   deployment-tree `.env` write is refused with the `[secrets-floor]` tag rather than `[owner-floor R-P]`. Both are
   rank 0; the table does not carry `.env` rows for that reason.
@@ -263,8 +268,11 @@ writing. This floor makes that shape a telos rule instead of a brief's good inte
 2. **A bound that is not numeric.** A bound is one of `max_rounds: N`, `max rounds`, `round limit`, `rounds: N`,
    `rounds left: N`, `rounds_left=N`, `at most N rounds`, `no more than N rounds`, `bounded by N rounds`, `up to N
    rounds`, `max N rounds`, `N rounds max`, `<= N rounds`. A bare count is NOT a bound: `8 commits / 7 round-trips` is a history, not
-   a budget.
-3. **Where it is judged.** The write/edit payload (any file: a brief is written as text), the new text of a shell
+   a budget. The number must sit in the same clause as `rounds` (`max 2 attempts, rounds are unlimited` is not a
+   bound), and a bound is withdrawn by an unbounded qualifier after it (`unlimited`, `no limit`, ...) or by another
+   LOOP that starts after it (`max 3 rounds, then keep going until green`).
+3. **Where it is judged.** The write/edit payload (any file: a brief is written as text; for Pi's `edit` tool that
+   includes its `newText`), the new text of a shell
    write (`cat >`, `tee`, `printf >`, `echo >>`, `sed -i`, ...), and a brief passed inline on a launcher command line
    (`--spec`, `--brief`, `--prompt`, `--task`, and `-p` after `intent` or an agent runtime such as `pi`/`claude`).
 4. **A malformed critic verdict.** The three-way verdict is a typed contract (`Verdict`): `MERGE-READY` is accept;
@@ -326,6 +334,7 @@ does not weaken the refusal.
 | the zero-round close | allow `rounds left: 0` | the exhausted-budget row is a refine, not a close |
 | the tag | `Refusal::new` -> no `[owner-floor ...]` prefix | every refused row loses its attribution |
 | the audit | `Refusal::audited` -> `Refusal::new` | the audit line is empty in the gate
+| the clause-local bound | accept any digit between a bound word and `rounds`, or drop the later-loop withdrawal | `max 2 attempts, rounds are unlimited` and `max 3 rounds, then keep going until green` become allowed |
 
 ### False positives a reviewer must clear (the allowed rows)
 
@@ -350,7 +359,7 @@ does not weaken the refusal.
 
 ### Live-gate table
 
-`telos-harness/tests/r_x_table.tsv`: **62 rows, 34 refused, 28 allowed**. Each control has its positive row (a
+`telos-harness/tests/r_x_table.tsv`: **68 rows, 37 refused, 31 allowed**. Each control has its positive row (a
 refused spelling) and its negative row (a bounded or non-loop spelling). The same rows run in process
 (`telos-harness/tests/r_x_table.rs`) and through the REAL `telos-hook` binary (`telos-hook/tests/r_x_table.rs`: `gate`
 on stdin, the Pi seam, and the in-process check), with a divergence test that fails if the three disagree and a tag
@@ -363,7 +372,7 @@ test that fails if a refusal does not name R-X.
 | `telos-harness/tests/r_p_table.tsv` | 345 | 246 | 99 |
 | `telos-harness/tests/r_m_table.tsv` | 231 | 146 | 85 |
 | `telos-harness/tests/r_m_exhausted.tsv` (pinned clock) | 68 | 46 | 22 |
-| `telos-harness/tests/r_x_table.tsv` | 62 | 34 | 28 |
+| `telos-harness/tests/r_x_table.tsv` | 68 | 37 | 31 |
 
 Each table is run twice: in process (`telos-harness/tests/r_{p,m,x}_table.rs`) and through the REAL `telos-hook`
 binary (`telos-hook/tests/r_{p,m,x}_table.rs`) — `gate` on stdin, the pi seam, and the in-process check, with a
