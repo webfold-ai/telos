@@ -1,0 +1,5 @@
+== phrases named in event e7588 of item 308 as Write payloads
+phrase 1: want=2 gate=0 pi=0 tag=no live_gate=0 live_pi=0
+phrase 2: want=0 gate=0 pi=0 tag=no live_gate=0 live_pi=0
+phrase 3: want=0 gate=0 pi=0 tag=no live_gate=0 live_pi=0
+phrase 4: want=2 gate=0 pi=0 tag=no live_gate=0 live_pi=0
