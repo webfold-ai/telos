@@ -50,6 +50,14 @@ fn allow_fixture(name: &str, committed: Option<&str>, working: Option<&str>) -> 
         assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
     };
     git(&["init", "-q", "-b", "main"]);
+    // Orca item 331 follow-up: the live gate reads its placement policy from the host paths, so the fixture installs the
+    // DOCUMENTATION policy there (HOME is this root) and each test judges for the reason it is about.
+    std::fs::create_dir_all(root.join(".config/telos")).unwrap();
+    std::fs::write(
+        root.join(".config/telos/placement-policy.json"),
+        telos_harness::owner_floor::documentation_policy_json(),
+    )
+    .unwrap();
     match committed {
         Some(c) => std::fs::write(root.join(".telos/placement-allow"), c).unwrap(),
         None => std::fs::write(root.join("deploy/README.md"), "the segment list\n").unwrap(),

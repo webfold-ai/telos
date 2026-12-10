@@ -1143,7 +1143,7 @@ pub fn policy_on_host(paths: &[std::path::PathBuf]) -> Result<Placement, Placeme
                 let at: &'static str = Box::leak(path.display().to_string().into_boxed_str());
                 return Placement::parse(text, PolicySource::Host(at)).map_err(|why| {
                     Placement::closed(format!(
-                        "the placement policy at {at} does not parse: {why} (looked in: {all}); {POLICY_REMEDY}"
+                        "the placement policy at {at} does not parse: {why} (looked in: {all})"
                     ))
                 });
             }
@@ -1151,7 +1151,7 @@ pub fn policy_on_host(paths: &[std::path::PathBuf]) -> Result<Placement, Placeme
             Err(e) => {
                 let at = path.display();
                 return Err(Placement::closed(format!(
-                    "the placement policy at {at} cannot be read: {e} (looked in: {all}); {POLICY_REMEDY}"
+                    "the placement policy at {at} cannot be read: {e} (looked in: {all})"
                 )));
             }
         }
@@ -1173,7 +1173,7 @@ pub fn live_placement(paths: &[std::path::PathBuf], env_json: Option<&str>) -> P
         let json: &'static str = Box::leak(json.to_string().into_boxed_str());
         return Placement::parse(json, PolicySource::Environment).unwrap_or_else(|why| {
             Placement::closed(format!(
-                "the placement policy in TELOS_PLACEMENT_POLICY_JSON does not parse: {why}; {POLICY_REMEDY}"
+                "the placement policy in TELOS_PLACEMENT_POLICY_JSON does not parse: {why}"
             ))
         });
     }
@@ -1225,7 +1225,7 @@ pub fn placement_for_dirs(workstation: bool, paths: &[std::path::PathBuf], env_j
     if workstation && p.closed_why().is_none() && p.same_map(&documentation()) {
         let all = paths.iter().map(|x| x.display().to_string()).collect::<Vec<_>>().join(" or ");
         return Placement::closed(format!(
-            "this telos-hook runs on a recognised workstation and the placement policy in force is the documentation placement policy, which names no real network and cannot judge the real cluster; place the private policy at {all}; {POLICY_REMEDY}"
+            "this telos-hook runs on a recognised workstation and the placement policy in force is the documentation placement policy, which names no real network and cannot judge the real cluster; place the private policy at {all}"
         ));
     }
     p
