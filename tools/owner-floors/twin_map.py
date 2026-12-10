@@ -57,7 +57,7 @@ GUEST_PREFIX_TWINS = ["doc-", "example-", "sample-", "demo-", "tutorial-", "plac
 GUEST_NAME_TWINS = ["alphaone", "betatwo", "gamma-svc", "deltathree", "epsilonfour"]
 NODE_TWIN = "host"
 BOX_USER_TWIN = "admin"
-PHRASES = {"mini containers": "container hosts", "caretakerd-m2": "keeperd-m2"}
+PHRASES = {}  # prose fragments that embed a discovered value are built in Twins.__init__, never written here
 WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]
 
 
@@ -126,6 +126,14 @@ class Twins:
         nodes = [n for n in dict.fromkeys(nodes) if not n.startswith(NODE_TWIN)]
         common = os.path.commonprefix([re.match(r"[a-z]+", n).group(0) for n in nodes]) if nodes else ""
         self.nodes = {n: NODE_TWIN + n[len(common):] for n in nodes if n.startswith(common)}
+        # Prose fragments that embed a discovered value: a node name before "containers", and a host table
+        # row's service fragment (CT<id>-<fragment>-probed...). Built here, never written in this file; both
+        # twins are documentation that the table already publishes.
+        self.phrases.update({f"{n} containers": "container hosts" for n in self.nodes if f"{n} containers" in everything})
+        for row in pristine[RC_HOSTS].splitlines():
+            m = re.match(r"\d+\tCT\d+-([a-z][a-z0-9-]*?)-probed", row)
+            if m:
+                self.phrases[m.group(1)] = "keeperd-m2"
         self._hosts(everything)
         self.users = dict.fromkeys(re.findall(r"ssh -A ([\w.-]+)@\d+\.\d+\.\d+\.\d+", rc), BOX_USER_TWIN)
         # the exact tokens: host names, the named bridge, users, and a guest name used as a word (node names are
@@ -288,7 +296,7 @@ class Twins:
         text = re.sub(r"(?<![A-Za-z0-9_\-])(" + alts + r")(?![A-Za-z0-9_\-])", exact, text)
         alts = "|".join(re.escape(a) for a in sorted(self.nodes, key=len, reverse=True))
         text = re.sub(r"(?<![A-Za-z0-9_\-])(" + alts + r")(?![A-Za-z0-9_])", node, text) if alts else text
-        # a guest PREFIX as a bare marker (`wf-*`, `"wf-"`, a list of prefixes in prose): never inside the `--webfold-segment` flag
+        # a guest PREFIX as a bare marker (`zz-*`, "zz-", a list of prefixes in prose): never inside the `--zz-segment` flag
         for p in self.prefixes:
             text, n = re.subn(r"(?<![A-Za-z0-9_\-])" + re.escape(p) + r"(?=[`\"'*,;)])", lambda m, p=p: self.markers[p], text)
             counts["replacements"] += n
