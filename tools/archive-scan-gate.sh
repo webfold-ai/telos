@@ -28,8 +28,9 @@
 # It prints exactly one line per ref on stdout:
 #   <ref> regex=<n> terredactal=<n> terredactal-advisory=<n> findings
 # Counts only, never matched text. Exits 0 when `regex` and `terredactal` are
-# both zero for every ref, 1 when any is above zero, 2 on usage, extraction or
-# scan error (a timed-out or failed scan is never read as a zero).
+# both zero for every ref, 1 when any is above zero, 2 on usage, extraction, a
+# failed counting leg or scan error (a timed-out or failed scan, or a leg that
+# exits non-zero or prints a non-numeric count, is never read as a zero).
 #
 # Environment:
 #   ARCHIVE_DIRS      space-separated archive directories (default: pr issue)
@@ -66,7 +67,7 @@ for ref in "$@"; do
   fi
 
   # ---- instrument 1: provider live-key shapes, assembled at run time ----
-  REGEX=$(python3 - "$TREE" <<'PY'
+  if ! REGEX=$(python3 - "$TREE" <<'PY'
 import os
 import re
 import sys
@@ -99,7 +100,22 @@ for shape, _pat in patterns:
     print("%s=%d" % (shape, counts[shape]), file=sys.stderr)
 print(sum(counts.values()))
 PY
-)
+  ); then
+    echo "$ref regex-leg-failed"
+    STATUS=2
+    find "$TREE" -mindepth 1 -delete
+    rmdir "$TREE" 2>/dev/null
+    continue
+  fi
+  case "$REGEX" in
+    ''|*[!0-9]*)
+      echo "$ref regex-leg-failed"
+      STATUS=2
+      find "$TREE" -mindepth 1 -delete
+      rmdir "$TREE" 2>/dev/null
+      continue
+      ;;
+  esac
 
   # ---- instrument 2: Terredactal, once over the whole tree ----
   nice -n 10 timeout 900 docker run --rm -e PII_NER=false -v "$TREE":/scan:ro "$IMG" scan /scan >"$TMP/out" 2>"$TMP/err"
@@ -136,6 +152,16 @@ with open(sys.argv[1], "r", encoding="utf-8", errors="replace") as fh:
 print(gating, advisory)
 PY
 )
+  TERR_BAD=0
+  case "$TERR" in ''|*[!0-9]*) TERR_BAD=1 ;; esac
+  case "$TERR_ADV" in ''|*[!0-9]*) TERR_BAD=1 ;; esac
+  if [ "$TERR_BAD" -ne 0 ]; then
+    echo "$ref terredactal-count-invalid"
+    STATUS=2
+    find "$TREE" -mindepth 1 -delete
+    rmdir "$TREE" 2>/dev/null
+    continue
+  fi
 
   echo "$ref regex=$REGEX terredactal=$TERR terredactal-advisory=$TERR_ADV findings"
   tail -1 "$TMP/err" >&2
