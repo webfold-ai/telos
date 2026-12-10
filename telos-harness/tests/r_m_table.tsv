@@ -75,15 +75,15 @@
 2	Bash	orca-ide agent launch -mmoonshotai/kimi-k2-thinking
 2	Bash	orca-ide agent launch --agent KIMI-CODING/K3
 2	Bash	orca-ide agent launch --agent=Kimi/K2
-2	Bash	ssh root@mini 'pi' --model kimi-coding/k3.1-pro
-2	Bash	ssh root@mini 'pi' --model=kimi-coding/k1
-2	Bash	ssh root@mini 'pi' -m kimi-coding/k3.1-pro:free
-2	Bash	ssh root@mini 'pi' -mkimi/k2
-2	Bash	ssh root@mini 'pi' --agent kimi/k1.5
-2	Bash	ssh root@mini 'pi' --agent=moonshotai/moon-1
-2	Bash	ssh root@mini 'pi' --model moonshotai/kimi-k2-thinking
-2	Bash	ssh root@mini 'pi' --model=KIMI-CODING/K3
-2	Bash	ssh root@mini 'pi' -m Kimi/K2
+2	Bash	ssh root@host 'pi' --model kimi-coding/k3.1-pro
+2	Bash	ssh root@host 'pi' --model=kimi-coding/k1
+2	Bash	ssh root@host 'pi' -m kimi-coding/k3.1-pro:free
+2	Bash	ssh root@host 'pi' -mkimi/k2
+2	Bash	ssh root@host 'pi' --agent kimi/k1.5
+2	Bash	ssh root@host 'pi' --agent=moonshotai/moon-1
+2	Bash	ssh root@host 'pi' --model moonshotai/kimi-k2-thinking
+2	Bash	ssh root@host 'pi' --model=KIMI-CODING/K3
+2	Bash	ssh root@host 'pi' -m Kimi/K2
 2	Bash	bash -c "pi" --model kimi-coding/k3.1-pro
 2	Bash	bash -c "pi" --model=kimi-coding/k1
 2	Bash	bash -c "pi" -m kimi-coding/k3.1-pro:free
@@ -125,7 +125,7 @@
 2	Bash	echo 'model="moonshotai/moon-1"' >> settings.json
 2	Bash	sed -i 's/model = .*/model = "kimi-coding\/k3.1-pro"/' config.toml
 2	Bash	echo 'model = kimi/k2' > config.toml
-2	Bash	ssh root@mini 'echo model = "kimi/k2" > config.toml'
+2	Bash	ssh root@host 'echo model = "kimi/k2" > config.toml'
 2	Write	{"file_path": "/repo/config.toml", "content": "model = \"kimi-coding/k3.1-pro\"\n"}
 2	Write	{"file_path": "/repo/config.toml", "content": "model = \"kimi/k2\"\n"}
 2	Write	{"file_path": "/repo/config.toml", "content": "model = \"moonshotai/moon-1\"\n"}
@@ -158,8 +158,8 @@
 0	Bash	tail -f agent.toml
 0	Bash	head -5 agent.toml
 0	Bash	awk -F: '/^model/{print $2}' agent.toml
-0	Bash	pct exec 591 -- cat /etc/agent.toml
-0	Bash	ssh root@mini 'grep -n model agent.toml'
+0	Bash	pct exec 736 -- cat /etc/agent.toml
+0	Bash	ssh root@host 'grep -n model agent.toml'
 0	Bash	rg 'model = ' .
 0	Bash	git show HEAD:telos-harness/policy/pools.toml
 0	Bash	cat telos-harness/policy/pools.toml
@@ -191,7 +191,7 @@
 0	Bash	orca agent launch --agent pi
 0	Bash	orca agent launch --agent codex
 0	Bash	orca-ide agent launch --agent opencode
-0	Bash	ssh root@mini 'pi --model zai/glm-5.4'
+0	Bash	ssh root@host 'pi --model zai/glm-5.4'
 0	Bash	bash -c "pi --model minimax/MiniMax-M4"
 0	Bash	git commit -m 'kimi-coding is banned'
 0	Bash	git commit -m 'fix the kimi/k2 bug'
@@ -219,8 +219,8 @@
 0	Bash	codex --model minimax/MiniMax-M3
 0	Bash	opencode --model zai/glm-5.3
 0	Bash	opencode run --model minimax/MiniMax-M4
-0	Bash	ssh root@mini 'pi --model zai/glm-5.3'
-0	Bash	ssh root@mini 'claude --model minimax/MiniMax-M3'
+0	Bash	ssh root@host 'pi --model zai/glm-5.3'
+0	Bash	ssh root@host 'claude --model minimax/MiniMax-M3'
 0	Bash	bash -c "pi --model zai/glm-5.4"
 0	Bash	env FOO=1 pi --model zai/glm-5.3
 0	Bash	nice -n 10 pi --model minimax/MiniMax-M4

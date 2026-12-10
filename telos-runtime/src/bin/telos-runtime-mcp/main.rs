@@ -33,7 +33,7 @@
 //!
 //! **`intent_decide` is the one tool here that dials outward, and it opens no
 //! fleet record.** It `POST`s a caller-supplied label schema to the local
-//! decision service (`/home/socol/Workspace/gliner-local/`, contract in its
+//! decision service (`/home/user/Workspace/gliner-local/`, contract in its
 //! `SCHEMA.md`) and answers with what the service said. It reaches no provider,
 //! spends no budget, writes no file and takes no fleet lock; its only effect is
 //! the inference the service performs. That is a different shape from the two

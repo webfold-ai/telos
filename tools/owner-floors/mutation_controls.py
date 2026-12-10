@@ -17,47 +17,47 @@ policy_original = open(POLICY).read()
 MUTATIONS = [
     # ---------------- R-P ----------------
     ("R-P 1  drop the CIDR test (no forbidden network at all)", "forbidden_addresses",
-     "pub const FORBIDDEN_NETS: &[([u8; 4], u8)] = &[([10, 0, 63, 0], 24), ([10, 0, 103, 0], 24)];",
-     "pub const FORBIDDEN_NETS: &[([u8; 4], u8)] = &[];"),
-    ("R-P 2  drop the 10.0.103.0/24 half of the CIDR test", "management net",
-     "pub const FORBIDDEN_NETS: &[([u8; 4], u8)] = &[([10, 0, 63, 0], 24), ([10, 0, 103, 0], 24)];",
-     "pub const FORBIDDEN_NETS: &[([u8; 4], u8)] = &[([10, 0, 63, 0], 24)];"),
-    ("R-P 3  allow twnprod", "twnprod",
-     'n == "vmbr0" || n == "twnprod" || bridge_carries_vlan(&n, FORBIDDEN_VLAN)',
-     'n == "vmbr0" || bridge_carries_vlan(&n, FORBIDDEN_VLAN)'),
-    ("R-P 4  allow vmbr0", "vmbr0",
-     'n == "vmbr0" || n == "twnprod" || bridge_carries_vlan(&n, FORBIDDEN_VLAN)',
-     'n == "twnprod" || bridge_carries_vlan(&n, FORBIDDEN_VLAN)'),
-    ("R-P 5  drop the VLAN 63 bridge test", "vlan63 bridge",
-     "n == \"vmbr0\" || n == \"twnprod\" || bridge_carries_vlan(&n, FORBIDDEN_VLAN)",
-     'n == "vmbr0" || n == "twnprod"'),
-    ("R-P 6  drop the tag=63 test", "tag=63",
-     '    if op.tag == Some(FORBIDDEN_VLAN) {\n        return Some("tag=63".into());\n    }\n',
+     "    p.0.forbidden.iter().any(|n| in_net(*ip, n.net))",
+     "    p.0.forbidden[..0].iter().any(|n| in_net(*ip, n.net))"),
+    ("R-P 2  drop the second forbidden network of the CIDR test", "second forbidden net",
+     "    p.0.forbidden.iter().any(|n| in_net(*ip, n.net))",
+     "    p.0.forbidden[..1].iter().any(|n| in_net(*ip, n.net))"),
+    ("R-P 3  allow the named bridge", "named bridge",
+     "    p.0.forbidden_bridges.iter().any(|b| *b == n.as_str())\n        || bridge_carries_vlan(&n, p.0.forbidden_vlan)",
+     "    p.0.forbidden_bridges.iter().take(1).any(|b| *b == n.as_str())\n        || bridge_carries_vlan(&n, p.0.forbidden_vlan)"),
+    ("R-P 4  allow the vmbr-shaped bridge", "vmbr-shaped bridge",
+     "    p.0.forbidden_bridges.iter().any(|b| *b == n.as_str())\n        || bridge_carries_vlan(&n, p.0.forbidden_vlan)",
+     "    p.0.forbidden_bridges.iter().skip(1).any(|b| *b == n.as_str())\n        || bridge_carries_vlan(&n, p.0.forbidden_vlan)"),
+    ("R-P 5  drop the forbidden-VLAN bridge test", "forbidden vlan bridge",
+     "    p.0.forbidden_bridges.iter().any(|b| *b == n.as_str())\n        || bridge_carries_vlan(&n, p.0.forbidden_vlan)",
+     "    p.0.forbidden_bridges.iter().any(|b| *b == n.as_str())"),
+    ("R-P 6  drop the tag= test", "tag",
+     '    if op.tag == Some(p.0.forbidden_vlan) {\n        return Some(format!("tag={}", p.0.forbidden_vlan));\n    }\n',
      ""),
     ("R-P 7  ignore gw= (only ip= is judged)", "gw",
      'for (k, v) in [("ip", &op.ip), ("gw", &op.gw)] {',
      'for (k, v) in [("ip", &op.ip)] {'),
     ("R-P 8  invert the Webfold hostname match", "hostname",
-     '["wf-", "webfold-", "openlane-", "lorelake-"].iter().any(|p| n.starts_with(p))',
-     '["wf-", "webfold-", "openlane-", "lorelake-"].iter().all(|p| !n.starts_with(p))'),
+     "p.0.guest_prefixes.iter().any(|x| n.starts_with(x))",
+     "p.0.guest_prefixes.iter().all(|x| !n.starts_with(x))"),
     ("R-P 9  drop the unknown-target default refusal", "default refuse",
      "    if target == Target::Unknown && marker.is_none() {",
      "    if false && target == Target::Unknown && marker.is_none() {"),
     ("R-P 10 let the marker buy a forbidden segment", "marker",
-     "    if let Some(what) = what {\n        return Some(format!(\"{shape} on a forbidden segment ({what}). {PLACEMENT_REMEDY}.\"));\n    }",
+     "    if let Some(what) = what {\n        return Some(format!(\n            \"{shape} on a forbidden segment ({what}). {remedy}.\"\n        ));\n    }",
      "    let _ = what;"),
-    ("R-P 11 forget the two known non-Webfold ids", "known ids",
-     'pub const KNOWN_NON_WEBFOLD_VMIDS: &[&str] = &["117", "592"];',
-     'pub const KNOWN_NON_WEBFOLD_VMIDS: &[&str] = &[];'),
+    ("R-P 11 forget the known non-Webfold ids", "known ids",
+     "Some(v) if p.0.known_non_webfold_vmids.contains(&v.as_str()) => Target::NonWebfold,",
+     "Some(v) if p.0.known_non_webfold_vmids[..0].contains(&v.as_str()) => Target::NonWebfold,"),
     ("R-P 12 the deployment tree is never recognised", "deploy tree",
      '    p.split(\'/\').any(|seg| seg == "deploy")',
      '    let _ = &p;\n    false'),
     ("R-P 13 the forbidden literal is never found", "literal",
      "pub fn forbidden_literal(text: &str) -> Option<String> {\n    let lower = text.to_ascii_lowercase();",
      "pub fn forbidden_literal(text: &str) -> Option<String> {\n    if !text.is_empty() { return None; }\n    let lower = text.to_ascii_lowercase();"),
-    ("R-P 14 drop the vlan63 literal", "vlan63 literal",
-     'for lit in ["bridge=vmbr0", "bridge=twnprod", "vlan63"] {',
-     'for lit in ["bridge=vmbr0", "bridge=twnprod"] {'),
+    ("R-P 14 drop the vlan58 literal", "vlan58 literal",
+     "    if contains_token(&lower, &vlan_lit) {",
+     "    if contains_token(&lower, &vlan_lit) && false {"),
     ("R-P 15 the allow-list permits everything", "allow-list",
      "pub fn allowed_by(entries: &[String], path: &str, text: &str) -> bool {\n    if entries.is_empty() {\n        return false;\n    }",
      "pub fn allowed_by(entries: &[String], path: &str, text: &str) -> bool {\n    let _ = (entries, path, text);\n    return true;\n    #[allow(unreachable_code)]\n    if entries.is_empty() {\n        return false;\n    }"),
@@ -68,8 +68,8 @@ MUTATIONS = [
      "    for cand in write_candidates(command) {",
      "    for cand in write_candidates(command).into_iter().take(0) {"),
     ("R-P 18 the marker accepts any segment name", "marker value",
-     '                "staging" => "staging",\n                "production" => "production",\n                _ => "invalid",',
-     '                "staging" => "staging",\n                "production" => "production",\n                _ => "staging",'),
+     '.unwrap_or("invalid"),',
+     '.unwrap_or(placement().0.segments[0].name),'),
     # ---------------- R-M ----------------
     ("R-M 1  accept a banned pool with a suffix (code + policy, unlisted relaxed)", "banned suffix",
      [('if let Some(banned) = BANNED_POOLS.iter().find(|b| op == **b || op.starts_with(&format!("{b}/"))) {', 'if let Some(banned) = BANNED_POOLS.iter().find(|b| op == **b) {'),
@@ -138,6 +138,9 @@ MUTATIONS = [
     ("R-M 18 --agent is read even when it is an agent name", "--agent shape",
      "                if flag == \"--model\" || looks_like_model_id(&v) {",
      "                if true {"),
+    ("R-P 22 no bridge form carries the forbidden VLAN", "vlan bridge forms",
+     '        .any(|t| t == v || t == format!("vlan{v}") || t == format!("vmbr{v}") || t == format!("br{v}"))',
+     '        .any(|t| false)'),
     ("R-P 19 a message value is judged as a command", "message",
      "                        let is_flag = MESSAGE_FLAGS.contains(&w.as_str()) || (short_m_is_a_message && w == \"-m\");",
      "                        let is_flag = false;"),
@@ -169,6 +172,17 @@ def run_tests():
 
 results = []
 ONLY = sys.argv[1] if len(sys.argv) > 1 else None
+if ONLY == "--check-anchors":
+    # no cargo: every mutation's source text must still be in the source, exactly once, or the control is no control
+    applied = 0
+    for m in MUTATIONS:
+        pairs = m[2] if isinstance(m[2], list) else [(m[2], m[3])]
+        if all(original.count(o) == 1 for o, _ in pairs):
+            applied += 1
+        else:
+            print(f"  DOES NOT APPLY (or is not unique): {m[0]}")
+    print(f"{applied} of {len(MUTATIONS)} mutation anchors apply, each exactly once")
+    sys.exit(0 if applied == len(MUTATIONS) else 1)
 for m in MUTATIONS:
     if ONLY and ONLY not in m[0]:
         continue

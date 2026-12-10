@@ -1,0 +1,17 @@
+{
+  "policy": "placement",
+  "note": "The DOCUMENTATION placement policy. A build of this repository compiles this file into R-P, so the public tree names no real network, bridge, VLAN, CT id or host. The private policy is not in this repository: a hook reads it at run time from $XDG_CONFIG_HOME/telos/placement-policy.json (or /etc/telos/placement-policy.json), and TELOS_PLACEMENT_POLICY_JSON overrides both when set (see docs/OWNER-FLOORS.md). Addresses are RFC 5737 documentation blocks and RFC 2544 benchmarking blocks; every name is invented.",
+  "forbidden": [
+    { "label": "the lab network", "net": "192.0.2.0/24" },
+    { "label": "the hypervisor management network", "net": "198.18.0.0/24" }
+  ],
+  "forbidden_bridges": ["vmbr9", "testwan"],
+  "forbidden_vlan": 58,
+  "segments": [
+    { "name": "staging", "vlan": 362, "net": "198.51.100.0/24" },
+    { "name": "production", "vlan": 364, "net": "203.0.113.0/24" }
+  ],
+  "known_non_webfold_vmids": ["204", "431"],
+  "guest_prefixes": ["doc-", "example-", "sample-", "demo-"],
+  "guest_names": ["alphaone", "betatwo", "gamma-svc"]
+}

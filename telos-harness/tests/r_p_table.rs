@@ -116,13 +116,52 @@ fn every_row_has_the_expected_exit_in_process() {
 }
 
 #[test]
+fn a_host_policy_judges_the_table_row_for_row() {
+    // Orca item 331 follow-up: the placement policy is read at run time from a host path. The documentation map read
+    // from a FILE must judge exactly as the compiled one does - every row, same exit - or the two paths have drifted.
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("r-p-host-policy");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let path = root.join(telos_harness::owner_floor::POLICY_FILE_NAME);
+    std::fs::write(&path, telos_harness::owner_floor::documentation_policy_json()).unwrap();
+    let policy = telos_harness::owner_floor::policy_on_host(&[path])
+        .expect("the documentation policy at a host path parses");
+    let host = Host {
+        placement: policy,
+        ..Host::default()
+    };
+    let bad: Vec<String> = rows()
+        .into_iter()
+        .filter_map(|(want, tool, payload)| {
+            let got = match check(tool, &input_of(tool, &payload), &host) {
+                Ok(()) => 0,
+                Err(_) => 2,
+            };
+            (got != want).then(|| format!("want {want} got {got} :: {tool} :: {}", payload.replace('\n', "\\n")))
+        })
+        .collect();
+    assert!(
+        bad.is_empty(),
+        "{} row(s) differ between the compiled policy and the same map read from a host path:\n{}",
+        bad.len(),
+        bad.join("\n")
+    );
+}
+
+#[test]
 fn every_refused_row_carries_the_r_p_tag_and_the_remedy() {
     let bad: Vec<String> = rows()
         .into_iter()
         .filter(|(want, _, _)| *want == 2)
         .filter_map(|(want, tool, payload)| {
             let why = match check(tool, &input_of(tool, &payload), &Host::default()) {
-                Err(r) if r.rule == "R-P" && r.message.contains("[owner-floor R-P]") && r.message.contains("VLAN 746") => return None,
+                Err(r)
+                    if r.rule == "R-P"
+                        && r.message.contains("[owner-floor R-P]")
+                        && r.message.contains("VLAN 362") =>
+                {
+                    return None
+                }
                 Err(r) => format!("wrong rule or message ({}): {}", r.rule, r.message),
                 Ok(()) => "allowed".to_string(),
             };
@@ -160,6 +199,24 @@ fn the_table_is_not_trivial() {
     assert!(refused >= 120 && allowed >= 60, "{refused} refused / {allowed} allowed rows");
 }
 
+#[test]
+fn the_table_and_the_policy_name_no_private_network() {
+    // Orca item 331: the vectors are documentation-grade, and so is the policy the floor judges by. A private
+    // address in either would put a real cluster into this repository.
+    let policy =
+        telos_harness::owner_floor::placement_summary(&telos_harness::owner_floor::documentation());
+    for text in [TABLE, policy.as_str()] {
+        for lit in telos_harness::owner_floor::ipv4_literals(text) {
+            let o = telos_harness::owner_floor::ipv4(&lit)
+                .expect("a literal the floor read is an address");
+            assert!(
+                matches!((o[0], o[1]), (192, 0) | (198, 51) | (198, 18) | (203, 0)),
+                "{lit} is not an RFC 5737 documentation or RFC 2544 benchmarking address"
+            );
+        }
+    }
+}
+
 
 
 // ---------------------------------------------------------------------------
@@ -171,19 +228,23 @@ fn the_allow_list_permits_the_one_forbidden_mention_and_nothing_else() {
     let root = allow_fixture("r-p-allow-inproc", Some("deploy/README.md # says the address is forbidden\n"), None);
     let readme = root.join("deploy/README.md").display().to_string();
     let guest = root.join("deploy/net/guest.yml").display().to_string();
-    let covered = json!({"file_path": readme, "content": "10.0.63.0/24 is forbidden\n"});
+    let covered = json!({"file_path": readme, "content": "192.0.2.0/24 is forbidden\n"});
     assert!(check("Write", &covered, &Host::default()).is_ok(), "the allow-list must cover the README");
-    let uncovered = json!({"file_path": guest, "content": "bridge=vmbr0\n"});
+    let uncovered = json!({"file_path": guest, "content": "bridge=vmbr9\n"});
     assert_eq!(check("Write", &uncovered, &Host::default()).err().map(|r| r.rule), Some("R-P"));
 }
 
 #[test]
 fn a_line_matcher_covers_only_the_line_it_matches() {
-    let root = allow_fixture("r-p-allow-line-inproc", Some("10.0.63.0/24 is forbidden # the point of the README\n"), None);
+    let root = allow_fixture(
+        "r-p-allow-line-inproc",
+        Some("192.0.2.0/24 is forbidden # the point of the README\n"),
+        None,
+    );
     let readme = root.join("deploy/README.md").display().to_string();
-    let covered = json!({"file_path": readme.clone(), "content": "10.0.63.0/24 is forbidden\n"});
+    let covered = json!({"file_path": readme.clone(), "content": "192.0.2.0/24 is forbidden\n"});
     assert!(check("Write", &covered, &Host::default()).is_ok());
-    let uncovered = json!({"file_path": readme, "content": "guest at 10.0.63.23\n"});
+    let uncovered = json!({"file_path": readme, "content": "guest at 192.0.2.23\n"});
     assert_eq!(check("Write", &uncovered, &Host::default()).err().map(|r| r.rule), Some("R-P"));
 }
 
@@ -228,11 +289,11 @@ fn coverage_is_read_from_the_committed_version_not_the_working_tree() {
     // the reviewer's exploit, closed: an entry that exists only in the working tree grants nothing
     let root = allow_fixture("r-p-allow-wide-inproc", Some("deploy/README.md # why\n"), Some("deploy/README.md # why\ndeploy/net/guest.yml # smuggled\n"));
     let guest = root.join("deploy/net/guest.yml").display().to_string();
-    let w = json!({"file_path": guest, "content": "bridge=vmbr0\n"});
+    let w = json!({"file_path": guest, "content": "bridge=vmbr9\n"});
     assert_eq!(check("Write", &w, &Host::default()).err().map(|r| r.rule), Some("R-P"));
     // while the committed entry still covers what it names
     let readme = root.join("deploy/README.md").display().to_string();
-    let covered = json!({"file_path": readme, "content": "10.0.63.0/24 is forbidden\n"});
+    let covered = json!({"file_path": readme, "content": "192.0.2.0/24 is forbidden\n"});
     assert!(check("Write", &covered, &Host::default()).is_ok());
 }
 

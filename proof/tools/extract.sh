@@ -15,7 +15,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$HERE/.." && pwd)"
-CODE_REPO="${1:-/home/socol/Workspace/intent}"
+CODE_REPO="${1:-$HOME/Workspace/intent}"
 
 # shellcheck disable=SC1090
 source "$HOME/.local/share/intent-toolchain/env.sh"

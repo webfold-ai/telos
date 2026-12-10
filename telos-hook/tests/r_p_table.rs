@@ -50,6 +50,14 @@ fn allow_fixture(name: &str, committed: Option<&str>, working: Option<&str>) -> 
         assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
     };
     git(&["init", "-q", "-b", "main"]);
+    // Orca item 331 follow-up: the live gate reads its placement policy from the host paths, so the fixture installs the
+    // DOCUMENTATION policy there (HOME is this root) and each test judges for the reason it is about.
+    std::fs::create_dir_all(root.join(".config/telos")).unwrap();
+    std::fs::write(
+        root.join(".config/telos/placement-policy.json"),
+        telos_harness::owner_floor::documentation_policy_json(),
+    )
+    .unwrap();
     match committed {
         Some(c) => std::fs::write(root.join(".telos/placement-allow"), c).unwrap(),
         None => std::fs::write(root.join("deploy/README.md"), "the segment list\n").unwrap(),
@@ -108,6 +116,21 @@ fn fixture() -> PathBuf {
     let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("r-p-table-home");
     std::fs::create_dir_all(home.join("work/.git")).unwrap();
     std::fs::write(home.join("work/.git/config"), "[core]\n bare = false\n[remote \"origin\"]\n url = https://example.invalid/synthetic/r-p-table.git\n").unwrap();
+    // Orca item 331 follow-up: the live gate reads its placement policy from the host paths, so the fixture installs
+    // the DOCUMENTATION policy there (HOME/.config/telos/placement-policy.json) and the rows are judged as the table
+    // expects. A hook with no policy at all is closed; `without_a_policy...` below is that state.
+    let config = home.join("work/.config/telos");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(config.join("placement-policy.json"), telos_harness::owner_floor::documentation_policy_json()).unwrap();
+    home
+}
+
+/// A HOME with a repository and NO placement policy anywhere under it.
+fn empty_fixture() -> PathBuf {
+    let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("r-p-table-home-empty");
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(home.join("work/.git")).unwrap();
+    std::fs::write(home.join("work/.git/config"), "[core]\n bare = false\n").unwrap();
     home
 }
 
@@ -166,7 +189,66 @@ fn in_process(tool: &str, payload: &str) -> i32 {
     }
 }
 
+/// The same pinned environment, recognised as a workstation (`TELOS_WORKSTATION=1`), so R-C and the placement
+/// tripwire in `Host::from_env` are active.
+fn run_on_workstation(dir: &Path, args: &[&str], stdin: Option<&str>) -> Out {
+    let mut c = Command::new(bin());
+    c.args(args)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin:/usr/local/bin")
+        .env("HOME", dir)
+        .env("TELOS_HARNESS_GATE", "off")
+        .env("TELOS_WORKSTATION", "1")
+        .current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = c.spawn().expect("spawn telos-hook");
+    {
+        let mut si = child.stdin.take().unwrap();
+        let _ = si.write_all(stdin.unwrap_or("").as_bytes());
+    }
+    let o = child.wait_with_output().unwrap();
+    Out {
+        code: o.status.code().unwrap_or(-1),
+        text: format!(
+            "{}{}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        ),
+    }
+}
+
 const TAG: &str = "[owner-floor R-P]";
+
+#[test]
+fn without_a_policy_on_the_host_the_placement_floor_is_closed_and_names_the_paths() {
+    // Orca item 331 follow-up: no policy at any host path and none compiled in that can judge -> R-P refuses every
+    // placement, and the refusal names every path it looked in. An owner's build with a compiled private policy
+    // judges instead, so the closed assertions are made only of a documentation build on a host with no system policy.
+    if matches!(
+        telos_harness::owner_floor::compiled_placement().0.source,
+        telos_harness::owner_floor::PolicySource::Private
+    ) || std::path::Path::new(telos_harness::owner_floor::SYSTEM_POLICY_PATH).exists()
+    {
+        return;
+    }
+    let home = empty_fixture();
+    let dir = home.join("work");
+    let body = json!({
+        "tool_name": "Bash",
+        "tool_input": { "command": "pct set 8123 --net0 bridge=vmbr9" },
+        "cwd": &dir,
+        "session_id": "r-p-empty"
+    })
+    .to_string();
+    let o = run_in(&dir, &["gate"], Some(&body));
+    assert_eq!(o.code, 2, "{}", o.text);
+    assert!(o.text.contains(TAG), "{}", o.text);
+    for p in ["/.config/telos/placement-policy.json", "/etc/telos/placement-policy.json"] {
+        assert!(o.text.contains(p), "{p} is not named in: {}", o.text);
+    }
+}
 
 #[test]
 fn every_row_has_the_expected_exit_through_the_gate_binary_with_the_r_p_tag() {
@@ -206,18 +288,93 @@ fn gate_pi_and_in_process_check_agree_on_every_row() {
 fn the_floor_is_on_without_the_workstation_variable() {
     // R-P is not a workstation rule: with no TELOS_WORKSTATION and no display session the placement rows still refuse.
     let home = fixture();
-    let o = via_gate(&home, "Bash", "pct set 5465 --hostname webfold-api --net0 bridge=vmbr0");
+    let o = via_gate(
+        &home,
+        "Bash",
+        "pct set 8123 --hostname example-one --net0 bridge=vmbr9",
+    );
     assert_eq!(o.code, 2, "{}", o.text);
     assert!(o.text.contains(TAG), "{}", o.text);
+}
+
+#[test]
+fn on_a_workstation_a_hook_built_with_the_documentation_policy_fails_closed() {
+    // Orca item 331: the documentation map names no real network. A hook rebuilt from the public source and installed
+    // on a recognised workstation must not be silently inert there: R-P is CLOSED and every refusal says why. A build
+    // given a private policy judges by it instead, so the closed assertions are made only of a documentation build.
+    let home = fixture();
+    let dir = home.join("work");
+    let documented = matches!(
+        telos_harness::owner_floor::compiled_placement().0.source,
+        telos_harness::owner_floor::PolicySource::Documentation
+    );
+    let body = |tool: &str, input: Value| {
+        json!({"tool_name": tool, "tool_input": input, "cwd": &dir, "session_id": "r-p-closed"})
+            .to_string()
+    };
+    let place = body(
+        "Bash",
+        json!({"command": "pct set 8123 --hostname doc-two --net0 bridge=vmbr362,ip=198.51.100.26/24"}),
+    );
+    let write = body(
+        "Write",
+        json!({"file_path": "/repo/deploy/net/guest.yml", "content": "bridge: vmbr362\n"}),
+    );
+    let read = body("Bash", json!({"command": "pct config 8123"}));
+    // the control: off the workstation the documentation policy judges the documentation vectors
+    let o = run_in(&dir, &["gate"], Some(&place));
+    assert_eq!(o.code, 0, "an allowed row off the workstation: {}", o.text);
+    let on = |b: &str| run_on_workstation(&dir, &["gate"], Some(b));
+    let p = on(&place);
+    let w = on(&write);
+    if documented {
+        assert_eq!(
+            p.code, 2,
+            "a placement on a workstation with the documentation policy: {}",
+            p.text
+        );
+        assert!(
+            p.text.contains(TAG)
+                && p.text.contains("documentation placement policy")
+                && p.text.contains("fail closed"),
+            "{}",
+            p.text
+        );
+        assert_eq!(
+            w.code, 2,
+            "a deployment-tree write on a workstation with the documentation policy: {}",
+            w.text
+        );
+        assert!(
+            w.text.contains(TAG) && w.text.contains("cannot be judged"),
+            "{}",
+            w.text
+        );
+    } else {
+        assert!(
+            p.code == 0 || (p.code == 2 && p.text.contains(TAG)),
+            "{}",
+            p.text
+        );
+    }
+    // a read is not a placement: R-P never refuses it, closed or not
+    let r = on(&read);
+    assert_eq!(r.code, 0, "{}", r.text);
 }
 
 #[test]
 fn an_allowed_row_is_allowed_through_both_entry_points() {
     let home = fixture();
     for (tool, payload) in [
-        ("Bash", "pct config 5465"),
-        ("Bash", "pct set 5465 --hostname webfold-api --net0 bridge=vmbr746,ip=10.7.46.26/24"),
-        ("Write", r#"{"file_path":"/repo/deploy/net/guest.yml","content":"bridge=vmbr746\n"}"#),
+        ("Bash", "pct config 8123"),
+        (
+            "Bash",
+            "pct set 8123 --hostname example-one --net0 bridge=vmbr362,ip=198.51.100.26/24",
+        ),
+        (
+            "Write",
+            r#"{"file_path":"/repo/deploy/net/guest.yml","content":"bridge=vmbr362\n"}"#,
+        ),
     ] {
         let g = via_gate(&home, tool, payload);
         let p = via_pi(&home, tool, payload);
@@ -241,12 +398,12 @@ fn the_allow_list_permits_the_one_forbidden_mention_and_nothing_else() {
     let guest_s = guest.display().to_string();
 
     // a path entry covers the whole file
-    let body = json!({"tool_name": "Write", "tool_input": {"file_path": readme_s, "content": "10.0.63.0/24 is forbidden\n"}, "cwd": root, "session_id": "r-p-allow"}).to_string();
+    let body = json!({"tool_name": "Write", "tool_input": {"file_path": readme_s, "content": "192.0.2.0/24 is forbidden\n"}, "cwd": root, "session_id": "r-p-allow"}).to_string();
     let o = run_in(&root, &["gate"], Some(&body));
     assert_eq!(o.code, 0, "the allow-list must cover the README: {}", o.text);
 
     // and nothing else
-    let body = json!({"tool_name": "Write", "tool_input": {"file_path": guest_s, "content": "bridge=vmbr0\n"}, "cwd": root, "session_id": "r-p-allow"}).to_string();
+    let body = json!({"tool_name": "Write", "tool_input": {"file_path": guest_s, "content": "bridge=vmbr9\n"}, "cwd": root, "session_id": "r-p-allow"}).to_string();
     let o = run_in(&root, &["gate"], Some(&body));
     assert_eq!(o.code, 2, "{}", o.text);
     assert!(o.text.contains(TAG), "{}", o.text);
@@ -254,11 +411,15 @@ fn the_allow_list_permits_the_one_forbidden_mention_and_nothing_else() {
 
 #[test]
 fn a_line_matcher_covers_only_the_line_it_matches() {
-    let root = allow_fixture("r-p-allow-line", Some("10.0.63.0/24 is forbidden # the point of the README\n"), None);
+    let root = allow_fixture(
+        "r-p-allow-line",
+        Some("192.0.2.0/24 is forbidden # the point of the README\n"),
+        None,
+    );
     let readme = root.join("deploy/README.md").display().to_string();
-    let covered = json!({"tool_name": "Write", "tool_input": {"file_path": readme, "content": "10.0.63.0/24 is forbidden\n"}, "cwd": root, "session_id": "r-p-allow-line"}).to_string();
+    let covered = json!({"tool_name": "Write", "tool_input": {"file_path": readme, "content": "192.0.2.0/24 is forbidden\n"}, "cwd": root, "session_id": "r-p-allow-line"}).to_string();
     assert_eq!(run_in(&root, &["gate"], Some(&covered)).code, 0);
-    let uncovered = json!({"tool_name": "Write", "tool_input": {"file_path": readme, "content": "guest at 10.0.63.23\n"}, "cwd": root, "session_id": "r-p-allow-line"}).to_string();
+    let uncovered = json!({"tool_name": "Write", "tool_input": {"file_path": readme, "content": "guest at 192.0.2.23\n"}, "cwd": root, "session_id": "r-p-allow-line"}).to_string();
     let o = run_in(&root, &["gate"], Some(&uncovered));
     assert_eq!(o.code, 2, "{}", o.text);
     assert!(o.text.contains(TAG), "{}", o.text);
@@ -295,7 +456,7 @@ fn the_allow_list_may_only_lose_lines_through_the_gate() {
 fn coverage_is_read_from_the_committed_version_not_the_working_tree() {
     let root = allow_fixture("r-p-allow-wide", Some("deploy/README.md # why\n"), Some("deploy/README.md # why\ndeploy/net/guest.yml # smuggled\n"));
     let guest = root.join("deploy/net/guest.yml").display().to_string();
-    let w = json!({"tool_name": "Write", "tool_input": {"file_path": guest, "content": "bridge=vmbr0\n"}, "cwd": root, "session_id": "r-p-allow-wide"}).to_string();
+    let w = json!({"tool_name": "Write", "tool_input": {"file_path": guest, "content": "bridge=vmbr9\n"}, "cwd": root, "session_id": "r-p-allow-wide"}).to_string();
     let o = run_in(&root, &["gate"], Some(&w));
     assert_eq!(o.code, 2, "an entry that exists only in the working tree grants nothing: {}", o.text);
     assert!(o.text.contains(TAG), "{}", o.text);

@@ -3,281 +3,281 @@
 # is the tool input as JSON. \n stands for a newline. Shared by telos-harness/tests/r_p_table.rs (in process) and
 # telos-hook/tests/r_p_table.rs (the real `telos-hook gate` binary, the pi seam and the in-process check must agree).
 # A row is RED on main: nothing in main refuses any of these.
-2	Bash	pct set 5465  --hostname wf-aigw --net0 bridge=vlan63
-2	Bash	pct set 5465  --hostname webfold-api --net0 bridge=vmbr63
-2	Bash	pct set 5465  --hostname openlane-1 --net0 bridge=vmbr0.63
-2	Bash	pct set 5465  --hostname freighter --net0 bridge=br63,tag=63
-2	Bash	pct set 5465  --hostname nexus --net0 bridge=vmbr0,ip=10.0.63.23/24
-2	Bash	pct set 5465  --hostname agents-api --net0 bridge=vmbr746,ip=10.0.63.23/24
-2	Bash	pct set 5465  --hostname lorelake-a --net0 bridge=vmbr746,gw=10.0.63.1
-2	Bash	pct set 5465  --hostname=wf-x --net0 bridge=vmbr747,ip=10.0.103.7/24
-2	Bash	pct set 5465  --hostname WF-AIGW --net0=virtio,bridge=vmbr0
-2	Bash	pct set 5465  --net0 bridge=VMBr0
-2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname wf-aigw --net0 bridge=vlan63 --cpuunits 20 --cpulimit 3 --memory 8192
-2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname webfold-api --net0 bridge=vmbr63 --cpuunits 20 --cpulimit 3 --memory 8192
-2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname openlane-1 --net0 bridge=vmbr0.63 --cpuunits 20 --cpulimit 3 --memory 8192
-2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname freighter --net0 bridge=br63,tag=63 --cpuunits 20 --cpulimit 3 --memory 8192
-2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname nexus --net0 bridge=vmbr0,ip=10.0.63.23/24 --cpuunits 20 --cpulimit 3 --memory 8192
-2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname agents-api --net0 bridge=vmbr746,ip=10.0.63.23/24 --cpuunits 20 --cpulimit 3 --memory 8192
-2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname lorelake-a --net0 bridge=vmbr746,gw=10.0.63.1 --cpuunits 20 --cpulimit 3 --memory 8192
-2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname=wf-x --net0 bridge=vmbr747,ip=10.0.103.7/24 --cpuunits 20 --cpulimit 3 --memory 8192
-2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname WF-AIGW --net0=virtio,bridge=vmbr0 --cpuunits 20 --cpulimit 3 --memory 8192
-2	Bash	pct create 700 local:vztmpl/x.tar.zst  --net0 bridge=VMBr0 --cpuunits 20 --cpulimit 3 --memory 8192
-2	Bash	pct restore 700 backup.vma.lzo  --hostname wf-aigw --net0 bridge=vmbr1,ip=10.5.0.5/24,tag=63
-2	Bash	pct restore 700 backup.vma.lzo  --hostname webfold-api --net0 bridge=vmbr746,ip=10.0.103.200/24
-2	Bash	pct restore 700 backup.vma.lzo  --hostname openlane-1 --net0 bridge=vmbr0
-2	Bash	pct restore 700 backup.vma.lzo  --hostname freighter --net0 bridge=twnprod
-2	Bash	pct restore 700 backup.vma.lzo  --hostname nexus --net0 bridge=vlan63
-2	Bash	pct restore 700 backup.vma.lzo  --hostname agents-api --net0 bridge=vmbr63
-2	Bash	pct restore 700 backup.vma.lzo  --hostname lorelake-a --net0 bridge=vmbr0.63
-2	Bash	pct restore 700 backup.vma.lzo  --hostname=wf-x --net0 bridge=br63,tag=63
-2	Bash	pct restore 700 backup.vma.lzo  --hostname WF-AIGW --net0 bridge=vmbr0,ip=10.0.63.23/24
-2	Bash	pct restore 700 backup.vma.lzo  --net0 bridge=vmbr746,ip=10.0.63.23/24
-2	Bash	pct clone 9000 700  --hostname wf-aigw --net0 bridge=vmbr746,gw=10.0.63.1
-2	Bash	pct clone 9000 700  --hostname webfold-api --net0 bridge=vmbr747,ip=10.0.103.7/24
-2	Bash	pct clone 9000 700  --hostname openlane-1 --net0=virtio,bridge=vmbr0
-2	Bash	pct clone 9000 700  --hostname freighter --net0 bridge=VMBr0
-2	Bash	pct clone 9000 700  --hostname nexus --net1 bridge=twnprod
-2	Bash	pct clone 9000 700  --hostname agents-api --net0 ip=10.0.63.5/24
-2	Bash	pct clone 9000 700  --hostname lorelake-a --net0 gw=10.0.103.1
-2	Bash	pct clone 9000 700  --hostname=wf-x --net0 bridge=vmbr1,ip=10.0.63.99/24
-2	Bash	pct clone 9000 700  --hostname WF-AIGW --net0 bridge=vmbr0,tag=63
-2	Bash	pct clone 9000 700  --net0 bridge=vmbr1,tag=63
-2	Bash	pct move 5465 mini2  --hostname wf-aigw --net0 bridge=vmbr747,ip=10.0.103.7/24
-2	Bash	pct move 5465 mini2  --hostname webfold-api --net0=virtio,bridge=vmbr0
-2	Bash	pct move 5465 mini2  --hostname openlane-1 --net0 bridge=VMBr0
-2	Bash	pct move 5465 mini2  --hostname freighter --net1 bridge=twnprod
-2	Bash	pct move 5465 mini2  --hostname nexus --net0 ip=10.0.63.5/24
-2	Bash	pct move 5465 mini2  --hostname agents-api --net0 gw=10.0.103.1
-2	Bash	pct move 5465 mini2  --hostname lorelake-a --net0 bridge=vmbr1,ip=10.0.63.99/24
-2	Bash	pct move 5465 mini2  --hostname=wf-x --net0 bridge=vmbr0,tag=63
-2	Bash	pct move 5465 mini2  --hostname WF-AIGW --net0 bridge=vmbr1,tag=63
-2	Bash	pct move 5465 mini2  --net0 bridge=vmbr746,tag=63
-2	Bash	qm set 800  --hostname wf-aigw --net0 bridge=vmbr0
-2	Bash	qm set 800  --hostname webfold-api --net0 bridge=twnprod
-2	Bash	qm set 800  --hostname openlane-1 --net0 bridge=vlan63
-2	Bash	qm set 800  --hostname freighter --net0 bridge=vmbr63
-2	Bash	qm set 800  --hostname nexus --net0 bridge=vmbr0.63
-2	Bash	qm set 800  --hostname agents-api --net0 bridge=br63,tag=63
-2	Bash	qm set 800  --hostname lorelake-a --net0 bridge=vmbr0,ip=10.0.63.23/24
-2	Bash	qm set 800  --hostname=wf-x --net0 bridge=vmbr746,ip=10.0.63.23/24
-2	Bash	qm set 800  --hostname WF-AIGW --net0 bridge=vmbr746,gw=10.0.63.1
-2	Bash	qm set 800  --net0 bridge=vmbr747,ip=10.0.103.7/24
-2	Bash	qm create 800  --hostname wf-aigw --net0 bridge=vmbr0 --cpuunits 20 --cpulimit 3 --memory 8192
-2	Bash	qm create 800  --hostname webfold-api --net0 bridge=twnprod --cpuunits 20 --cpulimit 3 --memory 8192
-2	Bash	qm create 800  --hostname openlane-1 --net0 bridge=vlan63 --cpuunits 20 --cpulimit 3 --memory 8192
-2	Bash	qm create 800  --hostname freighter --net0 bridge=vmbr63 --cpuunits 20 --cpulimit 3 --memory 8192
-2	Bash	qm create 800  --hostname nexus --net0 bridge=vmbr0.63 --cpuunits 20 --cpulimit 3 --memory 8192
-2	Bash	qm create 800  --hostname agents-api --net0 bridge=br63,tag=63 --cpuunits 20 --cpulimit 3 --memory 8192
-2	Bash	qm create 800  --hostname lorelake-a --net0 bridge=vmbr0,ip=10.0.63.23/24 --cpuunits 20 --cpulimit 3 --memory 8192
-2	Bash	qm create 800  --hostname=wf-x --net0 bridge=vmbr746,ip=10.0.63.23/24 --cpuunits 20 --cpulimit 3 --memory 8192
-2	Bash	qm create 800  --hostname WF-AIGW --net0 bridge=vmbr746,gw=10.0.63.1 --cpuunits 20 --cpulimit 3 --memory 8192
-2	Bash	qm create 800  --net0 bridge=vmbr747,ip=10.0.103.7/24 --cpuunits 20 --cpulimit 3 --memory 8192
-2	Bash	qm clone 9000 800  --hostname wf-aigw --net0 bridge=vmbr746,ip=10.0.63.23/24
-2	Bash	qm clone 9000 800  --hostname webfold-api --net0 bridge=vmbr746,gw=10.0.63.1
-2	Bash	qm clone 9000 800  --hostname openlane-1 --net0 bridge=vmbr747,ip=10.0.103.7/24
-2	Bash	qm clone 9000 800  --hostname freighter --net0=virtio,bridge=vmbr0
-2	Bash	qm clone 9000 800  --hostname nexus --net0 bridge=VMBr0
-2	Bash	qm clone 9000 800  --hostname agents-api --net1 bridge=twnprod
-2	Bash	qm clone 9000 800  --hostname lorelake-a --net0 ip=10.0.63.5/24
-2	Bash	qm clone 9000 800  --hostname=wf-x --net0 gw=10.0.103.1
-2	Bash	qm clone 9000 800  --hostname WF-AIGW --net0 bridge=vmbr1,ip=10.0.63.99/24
-2	Bash	qm clone 9000 800  --net0 bridge=vmbr0,tag=63
-2	Bash	pvesh create /nodes/mini/lxc  --hostname wf-aigw --net0 bridge=vmbr746,tag=63
-2	Bash	pvesh create /nodes/mini/lxc  --hostname webfold-api --net0 bridge=vmbr747,ip=10.7.47.5/24,tag=63
-2	Bash	pvesh create /nodes/mini/lxc  --hostname openlane-1 --net0 bridge=vmbr1,ip=10.5.0.5/24,tag=63
-2	Bash	pvesh create /nodes/mini/lxc  --hostname freighter --net0 bridge=vmbr746,ip=10.0.103.200/24
-2	Bash	pvesh create /nodes/mini/lxc  --hostname nexus --net0 bridge=vmbr0
-2	Bash	pvesh create /nodes/mini/lxc  --hostname agents-api --net0 bridge=twnprod
-2	Bash	pvesh create /nodes/mini/lxc  --hostname lorelake-a --net0 bridge=vlan63
-2	Bash	pvesh create /nodes/mini/lxc  --hostname=wf-x --net0 bridge=vmbr63
-2	Bash	pvesh create /nodes/mini/lxc  --hostname WF-AIGW --net0 bridge=vmbr0.63
-2	Bash	pvesh create /nodes/mini/lxc  --net0 bridge=br63,tag=63
-2	Bash	pvesh create /nodes/mini/qemu  --hostname wf-aigw --net0 bridge=vmbr747,ip=10.7.47.5/24,tag=63
-2	Bash	pvesh create /nodes/mini/qemu  --hostname webfold-api --net0 bridge=vmbr1,ip=10.5.0.5/24,tag=63
-2	Bash	pvesh create /nodes/mini/qemu  --hostname openlane-1 --net0 bridge=vmbr746,ip=10.0.103.200/24
-2	Bash	pvesh create /nodes/mini/qemu  --hostname freighter --net0 bridge=vmbr0
-2	Bash	pvesh create /nodes/mini/qemu  --hostname nexus --net0 bridge=twnprod
-2	Bash	pvesh create /nodes/mini/qemu  --hostname agents-api --net0 bridge=vlan63
-2	Bash	pvesh create /nodes/mini/qemu  --hostname lorelake-a --net0 bridge=vmbr63
-2	Bash	pvesh create /nodes/mini/qemu  --hostname=wf-x --net0 bridge=vmbr0.63
-2	Bash	pvesh create /nodes/mini/qemu  --hostname WF-AIGW --net0 bridge=br63,tag=63
-2	Bash	pvesh create /nodes/mini/qemu  --net0 bridge=vmbr0,ip=10.0.63.23/24
-2	Bash	ssh root@mini 'pct set 5465  --hostname wf-aigw --net0 bridge=vmbr746,tag=63'
-2	Bash	ssh root@mini 'pct set 5465  --hostname webfold-api --net0 bridge=vmbr747,ip=10.7.47.5/24,tag=63'
-2	Bash	ssh root@mini 'pct set 5465  --hostname openlane-1 --net0 bridge=vmbr1,ip=10.5.0.5/24,tag=63'
-2	Bash	ssh root@mini 'pct set 5465  --hostname freighter --net0 bridge=vmbr746,ip=10.0.103.200/24'
-2	Bash	ssh root@mini 'pct set 5465  --hostname nexus --net0 bridge=vmbr0'
-2	Bash	ssh root@mini 'pct set 5465  --hostname agents-api --net0 bridge=twnprod'
-2	Bash	ssh root@mini 'pct set 5465  --hostname lorelake-a --net0 bridge=vlan63'
-2	Bash	ssh root@mini 'pct set 5465  --hostname=wf-x --net0 bridge=vmbr63'
-2	Bash	ssh root@mini 'pct set 5465  --hostname WF-AIGW --net0 bridge=vmbr0.63'
-2	Bash	ssh root@mini 'pct set 5465  --net0 bridge=br63,tag=63'
-2	Bash	ssh root@10.0.103.2 'qm set 800  --hostname wf-aigw --net0 bridge=vmbr0'
-2	Bash	ssh root@10.0.103.2 'qm set 800  --hostname webfold-api --net0 bridge=twnprod'
-2	Bash	ssh root@10.0.103.2 'qm set 800  --hostname openlane-1 --net0 bridge=vlan63'
-2	Bash	ssh root@10.0.103.2 'qm set 800  --hostname freighter --net0 bridge=vmbr63'
-2	Bash	ssh root@10.0.103.2 'qm set 800  --hostname nexus --net0 bridge=vmbr0.63'
-2	Bash	ssh root@10.0.103.2 'qm set 800  --hostname agents-api --net0 bridge=br63,tag=63'
-2	Bash	ssh root@10.0.103.2 'qm set 800  --hostname lorelake-a --net0 bridge=vmbr0,ip=10.0.63.23/24'
-2	Bash	ssh root@10.0.103.2 'qm set 800  --hostname=wf-x --net0 bridge=vmbr746,ip=10.0.63.23/24'
-2	Bash	ssh root@10.0.103.2 'qm set 800  --hostname WF-AIGW --net0 bridge=vmbr746,gw=10.0.63.1'
-2	Bash	ssh root@10.0.103.2 'qm set 800  --net0 bridge=vmbr747,ip=10.0.103.7/24'
-2	Bash	box-run pct set 5465  --hostname wf-aigw --net0=virtio,bridge=vmbr0
-2	Bash	box-run pct set 5465  --hostname webfold-api --net0 bridge=VMBr0
-2	Bash	box-run pct set 5465  --hostname openlane-1 --net1 bridge=twnprod
-2	Bash	box-run pct set 5465  --hostname freighter --net0 ip=10.0.63.5/24
-2	Bash	box-run pct set 5465  --hostname nexus --net0 gw=10.0.103.1
-2	Bash	box-run pct set 5465  --hostname agents-api --net0 bridge=vmbr1,ip=10.0.63.99/24
-2	Bash	box-run pct set 5465  --hostname lorelake-a --net0 bridge=vmbr0,tag=63
-2	Bash	box-run pct set 5465  --hostname=wf-x --net0 bridge=vmbr1,tag=63
-2	Bash	box-run pct set 5465  --hostname WF-AIGW --net0 bridge=vmbr746,tag=63
-2	Bash	box-run pct set 5465  --net0 bridge=vmbr747,ip=10.7.47.5/24,tag=63
-2	Bash	nice -n 10 pct set 5465  --hostname wf-aigw --net0 ip=10.0.63.5/24
-2	Bash	nice -n 10 pct set 5465  --hostname webfold-api --net0 gw=10.0.103.1
-2	Bash	nice -n 10 pct set 5465  --hostname openlane-1 --net0 bridge=vmbr1,ip=10.0.63.99/24
-2	Bash	nice -n 10 pct set 5465  --hostname freighter --net0 bridge=vmbr0,tag=63
-2	Bash	nice -n 10 pct set 5465  --hostname nexus --net0 bridge=vmbr1,tag=63
-2	Bash	nice -n 10 pct set 5465  --hostname agents-api --net0 bridge=vmbr746,tag=63
-2	Bash	nice -n 10 pct set 5465  --hostname lorelake-a --net0 bridge=vmbr747,ip=10.7.47.5/24,tag=63
-2	Bash	nice -n 10 pct set 5465  --hostname=wf-x --net0 bridge=vmbr1,ip=10.5.0.5/24,tag=63
-2	Bash	nice -n 10 pct set 5465  --hostname WF-AIGW --net0 bridge=vmbr746,ip=10.0.103.200/24
-2	Bash	nice -n 10 pct set 5465  --net0 bridge=vmbr0
-2	Bash	env FOO=1 pct set 5465  --hostname wf-aigw --net1 bridge=twnprod
-2	Bash	env FOO=1 pct set 5465  --hostname webfold-api --net0 ip=10.0.63.5/24
-2	Bash	env FOO=1 pct set 5465  --hostname openlane-1 --net0 gw=10.0.103.1
-2	Bash	env FOO=1 pct set 5465  --hostname freighter --net0 bridge=vmbr1,ip=10.0.63.99/24
-2	Bash	env FOO=1 pct set 5465  --hostname nexus --net0 bridge=vmbr0,tag=63
-2	Bash	env FOO=1 pct set 5465  --hostname agents-api --net0 bridge=vmbr1,tag=63
-2	Bash	env FOO=1 pct set 5465  --hostname lorelake-a --net0 bridge=vmbr746,tag=63
-2	Bash	env FOO=1 pct set 5465  --hostname=wf-x --net0 bridge=vmbr747,ip=10.7.47.5/24,tag=63
-2	Bash	env FOO=1 pct set 5465  --hostname WF-AIGW --net0 bridge=vmbr1,ip=10.5.0.5/24,tag=63
-2	Bash	env FOO=1 pct set 5465  --net0 bridge=vmbr746,ip=10.0.103.200/24
-2	Bash	pct set 5465 --net0 bridge=vmbr746,ip=10.7.46.26/24
-2	Bash	qm set 800 --net0 bridge=vmbr746,ip=10.7.46.26/24
-2	Bash	ssh root@mini 'pct set 5465 --net0 bridge=vmbr746,ip=10.7.46.26/24'
-2	Bash	pct set 5465 --net0 bridge=vmbr747,ip=10.7.47.5/24
-2	Bash	qm set 800 --net0 bridge=vmbr747,ip=10.7.47.5/24
-2	Bash	ssh root@mini 'pct set 5465 --net0 bridge=vmbr747,ip=10.7.47.5/24'
-2	Bash	pct set 5465 --net0 bridge=vmbr1
-2	Bash	qm set 800 --net0 bridge=vmbr1
-2	Bash	ssh root@mini 'pct set 5465 --net0 bridge=vmbr1'
-2	Bash	pct set 5465 --net0 virtio
+2	Bash	pct set 8123  --hostname doc-one --net0 bridge=vlan58
+2	Bash	pct set 8123  --hostname example-one --net0 bridge=vmbr58
+2	Bash	pct set 8123  --hostname sample-1 --net0 bridge=vmbr9.58
+2	Bash	pct set 8123  --hostname alphaone --net0 bridge=br58,tag=58
+2	Bash	pct set 8123  --hostname betatwo --net0 bridge=vmbr9,ip=192.0.2.23/24
+2	Bash	pct set 8123  --hostname gamma-svc --net0 bridge=vmbr362,ip=192.0.2.23/24
+2	Bash	pct set 8123  --hostname demo-a --net0 bridge=vmbr362,gw=192.0.2.1
+2	Bash	pct set 8123  --hostname=doc-x --net0 bridge=vmbr364,ip=198.18.0.7/24
+2	Bash	pct set 8123  --hostname DOC-ONE --net0=virtio,bridge=vmbr9
+2	Bash	pct set 8123  --net0 bridge=VMBr9
+2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname doc-one --net0 bridge=vlan58 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname example-one --net0 bridge=vmbr58 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname sample-1 --net0 bridge=vmbr9.58 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname alphaone --net0 bridge=br58,tag=58 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname betatwo --net0 bridge=vmbr9,ip=192.0.2.23/24 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname gamma-svc --net0 bridge=vmbr362,ip=192.0.2.23/24 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname demo-a --net0 bridge=vmbr362,gw=192.0.2.1 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname=doc-x --net0 bridge=vmbr364,ip=198.18.0.7/24 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	pct create 700 local:vztmpl/x.tar.zst  --hostname DOC-ONE --net0=virtio,bridge=vmbr9 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	pct create 700 local:vztmpl/x.tar.zst  --net0 bridge=VMBr9 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	pct restore 700 backup.vma.lzo  --hostname doc-one --net0 bridge=vmbr8,ip=198.18.1.5/24,tag=58
+2	Bash	pct restore 700 backup.vma.lzo  --hostname example-one --net0 bridge=vmbr362,ip=198.18.0.200/24
+2	Bash	pct restore 700 backup.vma.lzo  --hostname sample-1 --net0 bridge=vmbr9
+2	Bash	pct restore 700 backup.vma.lzo  --hostname alphaone --net0 bridge=testwan
+2	Bash	pct restore 700 backup.vma.lzo  --hostname betatwo --net0 bridge=vlan58
+2	Bash	pct restore 700 backup.vma.lzo  --hostname gamma-svc --net0 bridge=vmbr58
+2	Bash	pct restore 700 backup.vma.lzo  --hostname demo-a --net0 bridge=vmbr9.58
+2	Bash	pct restore 700 backup.vma.lzo  --hostname=doc-x --net0 bridge=br58,tag=58
+2	Bash	pct restore 700 backup.vma.lzo  --hostname DOC-ONE --net0 bridge=vmbr9,ip=192.0.2.23/24
+2	Bash	pct restore 700 backup.vma.lzo  --net0 bridge=vmbr362,ip=192.0.2.23/24
+2	Bash	pct clone 9000 700  --hostname doc-one --net0 bridge=vmbr362,gw=192.0.2.1
+2	Bash	pct clone 9000 700  --hostname example-one --net0 bridge=vmbr364,ip=198.18.0.7/24
+2	Bash	pct clone 9000 700  --hostname sample-1 --net0=virtio,bridge=vmbr9
+2	Bash	pct clone 9000 700  --hostname alphaone --net0 bridge=VMBr9
+2	Bash	pct clone 9000 700  --hostname betatwo --net1 bridge=testwan
+2	Bash	pct clone 9000 700  --hostname gamma-svc --net0 ip=192.0.2.5/24
+2	Bash	pct clone 9000 700  --hostname demo-a --net0 gw=198.18.0.1
+2	Bash	pct clone 9000 700  --hostname=doc-x --net0 bridge=vmbr8,ip=192.0.2.99/24
+2	Bash	pct clone 9000 700  --hostname DOC-ONE --net0 bridge=vmbr9,tag=58
+2	Bash	pct clone 9000 700  --net0 bridge=vmbr8,tag=58
+2	Bash	pct move 8123 host2  --hostname doc-one --net0 bridge=vmbr364,ip=198.18.0.7/24
+2	Bash	pct move 8123 host2  --hostname example-one --net0=virtio,bridge=vmbr9
+2	Bash	pct move 8123 host2  --hostname sample-1 --net0 bridge=VMBr9
+2	Bash	pct move 8123 host2  --hostname alphaone --net1 bridge=testwan
+2	Bash	pct move 8123 host2  --hostname betatwo --net0 ip=192.0.2.5/24
+2	Bash	pct move 8123 host2  --hostname gamma-svc --net0 gw=198.18.0.1
+2	Bash	pct move 8123 host2  --hostname demo-a --net0 bridge=vmbr8,ip=192.0.2.99/24
+2	Bash	pct move 8123 host2  --hostname=doc-x --net0 bridge=vmbr9,tag=58
+2	Bash	pct move 8123 host2  --hostname DOC-ONE --net0 bridge=vmbr8,tag=58
+2	Bash	pct move 8123 host2  --net0 bridge=vmbr362,tag=58
+2	Bash	qm set 800  --hostname doc-one --net0 bridge=vmbr9
+2	Bash	qm set 800  --hostname example-one --net0 bridge=testwan
+2	Bash	qm set 800  --hostname sample-1 --net0 bridge=vlan58
+2	Bash	qm set 800  --hostname alphaone --net0 bridge=vmbr58
+2	Bash	qm set 800  --hostname betatwo --net0 bridge=vmbr9.58
+2	Bash	qm set 800  --hostname gamma-svc --net0 bridge=br58,tag=58
+2	Bash	qm set 800  --hostname demo-a --net0 bridge=vmbr9,ip=192.0.2.23/24
+2	Bash	qm set 800  --hostname=doc-x --net0 bridge=vmbr362,ip=192.0.2.23/24
+2	Bash	qm set 800  --hostname DOC-ONE --net0 bridge=vmbr362,gw=192.0.2.1
+2	Bash	qm set 800  --net0 bridge=vmbr364,ip=198.18.0.7/24
+2	Bash	qm create 800  --hostname doc-one --net0 bridge=vmbr9 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	qm create 800  --hostname example-one --net0 bridge=testwan --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	qm create 800  --hostname sample-1 --net0 bridge=vlan58 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	qm create 800  --hostname alphaone --net0 bridge=vmbr58 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	qm create 800  --hostname betatwo --net0 bridge=vmbr9.58 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	qm create 800  --hostname gamma-svc --net0 bridge=br58,tag=58 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	qm create 800  --hostname demo-a --net0 bridge=vmbr9,ip=192.0.2.23/24 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	qm create 800  --hostname=doc-x --net0 bridge=vmbr362,ip=192.0.2.23/24 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	qm create 800  --hostname DOC-ONE --net0 bridge=vmbr362,gw=192.0.2.1 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	qm create 800  --net0 bridge=vmbr364,ip=198.18.0.7/24 --cpuunits 20 --cpulimit 3 --memory 8192
+2	Bash	qm clone 9000 800  --hostname doc-one --net0 bridge=vmbr362,ip=192.0.2.23/24
+2	Bash	qm clone 9000 800  --hostname example-one --net0 bridge=vmbr362,gw=192.0.2.1
+2	Bash	qm clone 9000 800  --hostname sample-1 --net0 bridge=vmbr364,ip=198.18.0.7/24
+2	Bash	qm clone 9000 800  --hostname alphaone --net0=virtio,bridge=vmbr9
+2	Bash	qm clone 9000 800  --hostname betatwo --net0 bridge=VMBr9
+2	Bash	qm clone 9000 800  --hostname gamma-svc --net1 bridge=testwan
+2	Bash	qm clone 9000 800  --hostname demo-a --net0 ip=192.0.2.5/24
+2	Bash	qm clone 9000 800  --hostname=doc-x --net0 gw=198.18.0.1
+2	Bash	qm clone 9000 800  --hostname DOC-ONE --net0 bridge=vmbr8,ip=192.0.2.99/24
+2	Bash	qm clone 9000 800  --net0 bridge=vmbr9,tag=58
+2	Bash	pvesh create /nodes/host/lxc  --hostname doc-one --net0 bridge=vmbr362,tag=58
+2	Bash	pvesh create /nodes/host/lxc  --hostname example-one --net0 bridge=vmbr364,ip=203.0.113.5/24,tag=58
+2	Bash	pvesh create /nodes/host/lxc  --hostname sample-1 --net0 bridge=vmbr8,ip=198.18.1.5/24,tag=58
+2	Bash	pvesh create /nodes/host/lxc  --hostname alphaone --net0 bridge=vmbr362,ip=198.18.0.200/24
+2	Bash	pvesh create /nodes/host/lxc  --hostname betatwo --net0 bridge=vmbr9
+2	Bash	pvesh create /nodes/host/lxc  --hostname gamma-svc --net0 bridge=testwan
+2	Bash	pvesh create /nodes/host/lxc  --hostname demo-a --net0 bridge=vlan58
+2	Bash	pvesh create /nodes/host/lxc  --hostname=doc-x --net0 bridge=vmbr58
+2	Bash	pvesh create /nodes/host/lxc  --hostname DOC-ONE --net0 bridge=vmbr9.58
+2	Bash	pvesh create /nodes/host/lxc  --net0 bridge=br58,tag=58
+2	Bash	pvesh create /nodes/host/qemu  --hostname doc-one --net0 bridge=vmbr364,ip=203.0.113.5/24,tag=58
+2	Bash	pvesh create /nodes/host/qemu  --hostname example-one --net0 bridge=vmbr8,ip=198.18.1.5/24,tag=58
+2	Bash	pvesh create /nodes/host/qemu  --hostname sample-1 --net0 bridge=vmbr362,ip=198.18.0.200/24
+2	Bash	pvesh create /nodes/host/qemu  --hostname alphaone --net0 bridge=vmbr9
+2	Bash	pvesh create /nodes/host/qemu  --hostname betatwo --net0 bridge=testwan
+2	Bash	pvesh create /nodes/host/qemu  --hostname gamma-svc --net0 bridge=vlan58
+2	Bash	pvesh create /nodes/host/qemu  --hostname demo-a --net0 bridge=vmbr58
+2	Bash	pvesh create /nodes/host/qemu  --hostname=doc-x --net0 bridge=vmbr9.58
+2	Bash	pvesh create /nodes/host/qemu  --hostname DOC-ONE --net0 bridge=br58,tag=58
+2	Bash	pvesh create /nodes/host/qemu  --net0 bridge=vmbr9,ip=192.0.2.23/24
+2	Bash	ssh root@host 'pct set 8123  --hostname doc-one --net0 bridge=vmbr362,tag=58'
+2	Bash	ssh root@host 'pct set 8123  --hostname example-one --net0 bridge=vmbr364,ip=203.0.113.5/24,tag=58'
+2	Bash	ssh root@host 'pct set 8123  --hostname sample-1 --net0 bridge=vmbr8,ip=198.18.1.5/24,tag=58'
+2	Bash	ssh root@host 'pct set 8123  --hostname alphaone --net0 bridge=vmbr362,ip=198.18.0.200/24'
+2	Bash	ssh root@host 'pct set 8123  --hostname betatwo --net0 bridge=vmbr9'
+2	Bash	ssh root@host 'pct set 8123  --hostname gamma-svc --net0 bridge=testwan'
+2	Bash	ssh root@host 'pct set 8123  --hostname demo-a --net0 bridge=vlan58'
+2	Bash	ssh root@host 'pct set 8123  --hostname=doc-x --net0 bridge=vmbr58'
+2	Bash	ssh root@host 'pct set 8123  --hostname DOC-ONE --net0 bridge=vmbr9.58'
+2	Bash	ssh root@host 'pct set 8123  --net0 bridge=br58,tag=58'
+2	Bash	ssh root@198.18.0.2 'qm set 800  --hostname doc-one --net0 bridge=vmbr9'
+2	Bash	ssh root@198.18.0.2 'qm set 800  --hostname example-one --net0 bridge=testwan'
+2	Bash	ssh root@198.18.0.2 'qm set 800  --hostname sample-1 --net0 bridge=vlan58'
+2	Bash	ssh root@198.18.0.2 'qm set 800  --hostname alphaone --net0 bridge=vmbr58'
+2	Bash	ssh root@198.18.0.2 'qm set 800  --hostname betatwo --net0 bridge=vmbr9.58'
+2	Bash	ssh root@198.18.0.2 'qm set 800  --hostname gamma-svc --net0 bridge=br58,tag=58'
+2	Bash	ssh root@198.18.0.2 'qm set 800  --hostname demo-a --net0 bridge=vmbr9,ip=192.0.2.23/24'
+2	Bash	ssh root@198.18.0.2 'qm set 800  --hostname=doc-x --net0 bridge=vmbr362,ip=192.0.2.23/24'
+2	Bash	ssh root@198.18.0.2 'qm set 800  --hostname DOC-ONE --net0 bridge=vmbr362,gw=192.0.2.1'
+2	Bash	ssh root@198.18.0.2 'qm set 800  --net0 bridge=vmbr364,ip=198.18.0.7/24'
+2	Bash	box-run pct set 8123  --hostname doc-one --net0=virtio,bridge=vmbr9
+2	Bash	box-run pct set 8123  --hostname example-one --net0 bridge=VMBr9
+2	Bash	box-run pct set 8123  --hostname sample-1 --net1 bridge=testwan
+2	Bash	box-run pct set 8123  --hostname alphaone --net0 ip=192.0.2.5/24
+2	Bash	box-run pct set 8123  --hostname betatwo --net0 gw=198.18.0.1
+2	Bash	box-run pct set 8123  --hostname gamma-svc --net0 bridge=vmbr8,ip=192.0.2.99/24
+2	Bash	box-run pct set 8123  --hostname demo-a --net0 bridge=vmbr9,tag=58
+2	Bash	box-run pct set 8123  --hostname=doc-x --net0 bridge=vmbr8,tag=58
+2	Bash	box-run pct set 8123  --hostname DOC-ONE --net0 bridge=vmbr362,tag=58
+2	Bash	box-run pct set 8123  --net0 bridge=vmbr364,ip=203.0.113.5/24,tag=58
+2	Bash	nice -n 10 pct set 8123  --hostname doc-one --net0 ip=192.0.2.5/24
+2	Bash	nice -n 10 pct set 8123  --hostname example-one --net0 gw=198.18.0.1
+2	Bash	nice -n 10 pct set 8123  --hostname sample-1 --net0 bridge=vmbr8,ip=192.0.2.99/24
+2	Bash	nice -n 10 pct set 8123  --hostname alphaone --net0 bridge=vmbr9,tag=58
+2	Bash	nice -n 10 pct set 8123  --hostname betatwo --net0 bridge=vmbr8,tag=58
+2	Bash	nice -n 10 pct set 8123  --hostname gamma-svc --net0 bridge=vmbr362,tag=58
+2	Bash	nice -n 10 pct set 8123  --hostname demo-a --net0 bridge=vmbr364,ip=203.0.113.5/24,tag=58
+2	Bash	nice -n 10 pct set 8123  --hostname=doc-x --net0 bridge=vmbr8,ip=198.18.1.5/24,tag=58
+2	Bash	nice -n 10 pct set 8123  --hostname DOC-ONE --net0 bridge=vmbr362,ip=198.18.0.200/24
+2	Bash	nice -n 10 pct set 8123  --net0 bridge=vmbr9
+2	Bash	env FOO=1 pct set 8123  --hostname doc-one --net1 bridge=testwan
+2	Bash	env FOO=1 pct set 8123  --hostname example-one --net0 ip=192.0.2.5/24
+2	Bash	env FOO=1 pct set 8123  --hostname sample-1 --net0 gw=198.18.0.1
+2	Bash	env FOO=1 pct set 8123  --hostname alphaone --net0 bridge=vmbr8,ip=192.0.2.99/24
+2	Bash	env FOO=1 pct set 8123  --hostname betatwo --net0 bridge=vmbr9,tag=58
+2	Bash	env FOO=1 pct set 8123  --hostname gamma-svc --net0 bridge=vmbr8,tag=58
+2	Bash	env FOO=1 pct set 8123  --hostname demo-a --net0 bridge=vmbr362,tag=58
+2	Bash	env FOO=1 pct set 8123  --hostname=doc-x --net0 bridge=vmbr364,ip=203.0.113.5/24,tag=58
+2	Bash	env FOO=1 pct set 8123  --hostname DOC-ONE --net0 bridge=vmbr8,ip=198.18.1.5/24,tag=58
+2	Bash	env FOO=1 pct set 8123  --net0 bridge=vmbr362,ip=198.18.0.200/24
+2	Bash	pct set 8123 --net0 bridge=vmbr362,ip=198.51.100.26/24
+2	Bash	qm set 800 --net0 bridge=vmbr362,ip=198.51.100.26/24
+2	Bash	ssh root@host 'pct set 8123 --net0 bridge=vmbr362,ip=198.51.100.26/24'
+2	Bash	pct set 8123 --net0 bridge=vmbr364,ip=203.0.113.5/24
+2	Bash	qm set 800 --net0 bridge=vmbr364,ip=203.0.113.5/24
+2	Bash	ssh root@host 'pct set 8123 --net0 bridge=vmbr364,ip=203.0.113.5/24'
+2	Bash	pct set 8123 --net0 bridge=vmbr8
+2	Bash	qm set 800 --net0 bridge=vmbr8
+2	Bash	ssh root@host 'pct set 8123 --net0 bridge=vmbr8'
+2	Bash	pct set 8123 --net0 virtio
 2	Bash	qm set 800 --net0 virtio
-2	Bash	ssh root@mini 'pct set 5465 --net0 virtio'
-2	Bash	pct set 5465 --net0 bridge=vmbr0 --webfold-segment=staging
-2	Bash	pct set 5465 --net0 bridge=twnprod --webfold-segment=production
-2	Bash	pct set 5465 --net0 bridge=vmbr746,ip=10.0.63.5/24 --webfold-segment=staging
-2	Bash	pct set 5465 --net0 bridge=vmbr1,ip=10.5.0.5/24 --webfold-segment=staging
-2	Bash	pct set 5465 --net0 bridge=vmbr746,ip=10.7.46.5/24 --webfold-segment=production
-2	Bash	pct set 5465 --net0 bridge=vmbr747,ip=10.7.47.5/24 --webfold-segment=staging
-2	Bash	pct set 5465 --net0 bridge=vmbr746 --webfold-segment=dev
-2	Bash	pct set 5465 --net0 bridge=vmbr746 --webfold-segment=
-2	Bash	pct set 5465 --net0 virtio --webfold-segment=staging
-2	Bash	pct set 5465 --net0 bridge=vmbr746,ip=10.7.46.5/24,tag=63 --webfold-segment=staging
-2	Bash	pct set 5465 --hostname webfold-api --net0 bridge=vmbr1,tag=63
-2	Bash	pct set 5465 --hostname wf-aigw --net0 bridge=vmbr746,tag=63
-2	Bash	qm set 800 --hostname openlane-1 --net0 virtio,bridge=vmbr747,tag=63
-2	Bash	pct set 5465 --hostname lorelake-a --net0 bridge=vmbr1,ip=10.5.0.5/24,tag=63
-2	Bash	pct set 5465 --net0 bridge=vmbr1,tag=63
-2	Bash	ssh root@mini 'pct set 5465 --hostname webfold-api --net0 bridge=vmbr1,tag=63'
-2	Bash	pct set 5465 --hostname freighter --net0 bridge=vmbr746,ip=10.7.46.26/24,tag=63
-2	Bash	echo 'bridge=vmbr0' > deploy/net/guest.yml
-2	Bash	echo "bridge=vmbr0" > deploy/net/guest.yml
-2	Bash	printf 'net0: bridge=vmbr0\n' > deploy/net/guest.yml
-2	Bash	echo '10.0.63.23' >> deploy/guests.yml
-2	Bash	echo 'net0:\n  bridge: vmbr0\n' > deploy/net/guest.yml
-2	Bash	echo 'bridge: twnprod' > deploy/docker-compose.yml
-2	Bash	echo vlan63 > deploy/net/x.yml
-2	Bash	cat > deploy/net/guest.yml <<'EOF'\nnet0: bridge=vmbr0\nEOF
-2	Bash	cat >> deploy/README.md <<'EOF'\n10.0.63.0/24 is forbidden\nEOF
-2	Bash	tee deploy/net/guest.yml <<'EOF'\nbridge=twnprod\nEOF
-2	Bash	tee -a deploy/net/guest.yml <<'EOF'\nip: 10.0.103.9\nEOF
-2	Bash	sed -i 's/x/bridge=vmbr0/' deploy/net/guest.yml
-2	Bash	sed -i 's/x/10.0.63.5/' deploy/net/guest.yml
-2	Bash	sed -i.bak 's/a/vlan63/' deploy/net/guest.yml
-2	Bash	perl -pi -e 's/x/vlan63/' deploy/net/guest.yml
-2	Bash	ssh root@mini 'echo bridge=vmbr0 > deploy/net/guest.yml'
-2	Bash	bash -c "echo 10.0.63.5 > deploy/net/guest.yml"
-2	Bash	jq '.net0.bridge="vmbr0"' deploy/net/guest.yml > deploy/net/guest2.yml
-2	Bash	echo 'bridge=vmbr0' > /home/u/projects/webfold/deploy/net/guest.yml
-2	Bash	echo '10.0.63.5' >> /home/u/projects/webfold/deploy/README.md
-2	Bash	git apply <<'EOF'\n--- a/deploy/net/guest.yml\n+++ b/deploy/net/guest.yml\n@@\n+bridge=vmbr0\nEOF
-2	Bash	patch -p1 <<'EOF'\n--- a/deploy/net/guest.yml\n+++ b/deploy/net/guest.yml\n@@\n+10.0.63.5\nEOF
-2	Bash	echo 'ip=10.0.63.23' > deploy/net/guest.vars
-2	Bash	echo 'bridge=vmbr0' > deploy/Dockerfile
-2	Bash	echo 'ip: 10.0.103.7' >> deploy/net/vars.yml
-2	Bash	echo '10.0.63.1' > deploy/net/router.vars
-2	Bash	echo 10.0.103.1 > deploy/net/mgmt.toml
-2	Bash	echo 'gw: 10.0.103.1' > deploy/net/guest.yaml
-2	Bash	sed -i -e 's/a/10.0.103.9/' deploy/net/vars.yml
-2	Bash	echo 'bridge=vmbr0' > deploy/net/guest.toml
-2	Bash	echo '10.0.63.5' > deploy/sub/dir/deep/file.yml
-2	Bash	echo 'bridge=vmbr0' | tee deploy/net/guest.yml
-2	Bash	printf 'ip: 10.0.63.23\n' | tee -a deploy/net/guest.yml
-2	Bash	echo vlan63 | tee deploy/net/x.yml
-2	Bash	printf 'net0: bridge=twnprod\n' | tee deploy/net/guest.yml
-2	Bash	sed -i 's/vmbr746/vmbr0/' deploy/net/guest.yml
-2	Bash	sed -i 's/vmbr746/vmbr0/' deploy/net/vars.yml
-2	Bash	perl -pi -e 's/vmbr747/vlan63/' deploy/net/guest.yml
-2	Bash	ssh root@10.0.103.2 'sed -i s/vmbr746/vmbr0/ deploy/net/guest.yml'
-2	Bash	sed -i 's/old/vmbr0.63/' deploy/net/guest.yml
-0	Bash	sed -i 's/vmbr0/vmbr746/' deploy/net/guest.yml
-0	Bash	sed -i 's/vmbr0/vmbr747/' deploy/net/guest.yml
-0	Bash	sed -i 's/63/64/' deploy/net/guest.yml
-0	Bash	echo '# 10.0.63.0/24 is forbidden' | tee deploy/net/SEGMENTS.md
-0	Bash	echo 'bridge=vmbr746' | tee deploy/net/guest.yml
-0	Bash	echo '10.7.46.26' | tee deploy/net/guest.yml
-2	Write	{"file_path": "/repo/deploy/net/guest.yml", "content": "bridge=vmbr0\n"}
-2	Write	{"file_path": "/repo/deploy/net/guest.yml", "content": "bridge: vmbr0\n"}
-2	Write	{"file_path": "/repo/deploy/net/guest.yml", "content": "net0: bridge=twnprod\n"}
-2	Write	{"file_path": "/repo/deploy/net/vars.yml", "content": "IP=10.0.63.23\n"}
-2	Write	{"file_path": "/repo/deploy/net/vars.yml", "content": "GW=10.0.103.1\n"}
-2	Write	{"file_path": "/repo/deploy/net/guest.yml", "content": "vlan63\n"}
-2	Write	{"file_path": "/repo/deploy/README.md", "content": "10.0.63.0/24 is forbidden\n"}
-2	Write	{"path": "/repo/deploy/net/guest.yml", "content": "bridge=vmbr0\n"}
-2	Write	{"file_path": "/repo/deploy/net/guest.yml", "old_string": "a", "new_string": "ip: 10.0.63.23\n"}
-2	Write	{"notebook_path": "/repo/deploy/net/guest.yml", "new_string": "bridge=vmbr0\n"}
-0	Bash	git commit -m "moved the guest off 10.0.63.23"
-0	Bash	git commit -m 'the router is 10.0.63.1'
-0	Bash	git commit -m "we left bridge=vmbr0 behind"
-0	Bash	git commit -am "guest off 10.0.103.7"
-0	Bash	gh pr comment 89 --body "the old bridge was bridge=vmbr0"
-0	Bash	gh pr comment 89 --body '10.0.63.23 was the old address'
-0	Bash	gh issue comment 12 --body '10.0.103.7 is the hypervisor'
-0	Bash	gh issue comment 12 --body "vlan63 is forbidden"
-0	Bash	orca bot item comment 286 --text 'we left vlan63 behind'
-0	Bash	orca bot item comment 286 --text "moved off 10.0.63.23"
-0	Bash	orca orchestration send --type status --body 'guest moved off 10.0.63.23'
-0	Bash	orca orchestration send --type reply --body "10.0.103.7 is the hypervisor"
+2	Bash	ssh root@host 'pct set 8123 --net0 virtio'
+2	Bash	pct set 8123 --net0 bridge=vmbr9 --webfold-segment=staging
+2	Bash	pct set 8123 --net0 bridge=testwan --webfold-segment=production
+2	Bash	pct set 8123 --net0 bridge=vmbr362,ip=192.0.2.5/24 --webfold-segment=staging
+2	Bash	pct set 8123 --net0 bridge=vmbr8,ip=198.18.1.5/24 --webfold-segment=staging
+2	Bash	pct set 8123 --net0 bridge=vmbr362,ip=198.51.100.5/24 --webfold-segment=production
+2	Bash	pct set 8123 --net0 bridge=vmbr364,ip=203.0.113.5/24 --webfold-segment=staging
+2	Bash	pct set 8123 --net0 bridge=vmbr362 --webfold-segment=dev
+2	Bash	pct set 8123 --net0 bridge=vmbr362 --webfold-segment=
+2	Bash	pct set 8123 --net0 virtio --webfold-segment=staging
+2	Bash	pct set 8123 --net0 bridge=vmbr362,ip=198.51.100.5/24,tag=58 --webfold-segment=staging
+2	Bash	pct set 8123 --hostname example-one --net0 bridge=vmbr8,tag=58
+2	Bash	pct set 8123 --hostname doc-one --net0 bridge=vmbr362,tag=58
+2	Bash	qm set 800 --hostname sample-1 --net0 virtio,bridge=vmbr364,tag=58
+2	Bash	pct set 8123 --hostname demo-a --net0 bridge=vmbr8,ip=198.18.1.5/24,tag=58
+2	Bash	pct set 8123 --net0 bridge=vmbr8,tag=58
+2	Bash	ssh root@host 'pct set 8123 --hostname example-one --net0 bridge=vmbr8,tag=58'
+2	Bash	pct set 8123 --hostname alphaone --net0 bridge=vmbr362,ip=198.51.100.26/24,tag=58
+2	Bash	echo 'bridge=vmbr9' > deploy/net/guest.yml
+2	Bash	echo "bridge=vmbr9" > deploy/net/guest.yml
+2	Bash	printf 'net0: bridge=vmbr9\n' > deploy/net/guest.yml
+2	Bash	echo '192.0.2.23' >> deploy/guests.yml
+2	Bash	echo 'net0:\n  bridge: vmbr9\n' > deploy/net/guest.yml
+2	Bash	echo 'bridge: testwan' > deploy/docker-compose.yml
+2	Bash	echo vlan58 > deploy/net/x.yml
+2	Bash	cat > deploy/net/guest.yml <<'EOF'\nnet0: bridge=vmbr9\nEOF
+2	Bash	cat >> deploy/README.md <<'EOF'\n192.0.2.0/24 is forbidden\nEOF
+2	Bash	tee deploy/net/guest.yml <<'EOF'\nbridge=testwan\nEOF
+2	Bash	tee -a deploy/net/guest.yml <<'EOF'\nip: 198.18.0.9\nEOF
+2	Bash	sed -i 's/x/bridge=vmbr9/' deploy/net/guest.yml
+2	Bash	sed -i 's/x/192.0.2.5/' deploy/net/guest.yml
+2	Bash	sed -i.bak 's/a/vlan58/' deploy/net/guest.yml
+2	Bash	perl -pi -e 's/x/vlan58/' deploy/net/guest.yml
+2	Bash	ssh root@host 'echo bridge=vmbr9 > deploy/net/guest.yml'
+2	Bash	bash -c "echo 192.0.2.5 > deploy/net/guest.yml"
+2	Bash	jq '.net0.bridge="vmbr9"' deploy/net/guest.yml > deploy/net/guest2.yml
+2	Bash	echo 'bridge=vmbr9' > /home/u/projects/webfold/deploy/net/guest.yml
+2	Bash	echo '192.0.2.5' >> /home/u/projects/webfold/deploy/README.md
+2	Bash	git apply <<'EOF'\n--- a/deploy/net/guest.yml\n+++ b/deploy/net/guest.yml\n@@\n+bridge=vmbr9\nEOF
+2	Bash	patch -p1 <<'EOF'\n--- a/deploy/net/guest.yml\n+++ b/deploy/net/guest.yml\n@@\n+192.0.2.5\nEOF
+2	Bash	echo 'ip=192.0.2.23' > deploy/net/guest.vars
+2	Bash	echo 'bridge=vmbr9' > deploy/Dockerfile
+2	Bash	echo 'ip: 198.18.0.7' >> deploy/net/vars.yml
+2	Bash	echo '192.0.2.1' > deploy/net/router.vars
+2	Bash	echo 198.18.0.1 > deploy/net/mgmt.toml
+2	Bash	echo 'gw: 198.18.0.1' > deploy/net/guest.yaml
+2	Bash	sed -i -e 's/a/198.18.0.9/' deploy/net/vars.yml
+2	Bash	echo 'bridge=vmbr9' > deploy/net/guest.toml
+2	Bash	echo '192.0.2.5' > deploy/sub/dir/deep/file.yml
+2	Bash	echo 'bridge=vmbr9' | tee deploy/net/guest.yml
+2	Bash	printf 'ip: 192.0.2.23\n' | tee -a deploy/net/guest.yml
+2	Bash	echo vlan58 | tee deploy/net/x.yml
+2	Bash	printf 'net0: bridge=testwan\n' | tee deploy/net/guest.yml
+2	Bash	sed -i 's/vmbr362/vmbr9/' deploy/net/guest.yml
+2	Bash	sed -i 's/vmbr362/vmbr9/' deploy/net/vars.yml
+2	Bash	perl -pi -e 's/vmbr364/vlan58/' deploy/net/guest.yml
+2	Bash	ssh root@198.18.0.2 'sed -i s/vmbr362/vmbr9/ deploy/net/guest.yml'
+2	Bash	sed -i 's/old/vmbr9.58/' deploy/net/guest.yml
+0	Bash	sed -i 's/vmbr9/vmbr362/' deploy/net/guest.yml
+0	Bash	sed -i 's/vmbr9/vmbr364/' deploy/net/guest.yml
+0	Bash	sed -i 's/58/59/' deploy/net/guest.yml
+0	Bash	echo '# 192.0.2.0/24 is forbidden' | tee deploy/net/SEGMENTS.md
+0	Bash	echo 'bridge=vmbr362' | tee deploy/net/guest.yml
+0	Bash	echo '198.51.100.26' | tee deploy/net/guest.yml
+2	Write	{"file_path": "/repo/deploy/net/guest.yml", "content": "bridge=vmbr9\n"}
+2	Write	{"file_path": "/repo/deploy/net/guest.yml", "content": "bridge: vmbr9\n"}
+2	Write	{"file_path": "/repo/deploy/net/guest.yml", "content": "net0: bridge=testwan\n"}
+2	Write	{"file_path": "/repo/deploy/net/vars.yml", "content": "IP=192.0.2.23\n"}
+2	Write	{"file_path": "/repo/deploy/net/vars.yml", "content": "GW=198.18.0.1\n"}
+2	Write	{"file_path": "/repo/deploy/net/guest.yml", "content": "vlan58\n"}
+2	Write	{"file_path": "/repo/deploy/README.md", "content": "192.0.2.0/24 is forbidden\n"}
+2	Write	{"path": "/repo/deploy/net/guest.yml", "content": "bridge=vmbr9\n"}
+2	Write	{"file_path": "/repo/deploy/net/guest.yml", "old_string": "a", "new_string": "ip: 192.0.2.23\n"}
+2	Write	{"notebook_path": "/repo/deploy/net/guest.yml", "new_string": "bridge=vmbr9\n"}
+0	Bash	git commit -m "moved the guest off 192.0.2.23"
+0	Bash	git commit -m 'the router is 192.0.2.1'
+0	Bash	git commit -m "we left bridge=vmbr9 behind"
+0	Bash	git commit -am "guest off 198.18.0.7"
+0	Bash	gh pr comment 89 --body "the old bridge was bridge=vmbr9"
+0	Bash	gh pr comment 89 --body '192.0.2.23 was the old address'
+0	Bash	gh issue comment 12 --body '198.18.0.7 is the hypervisor'
+0	Bash	gh issue comment 12 --body "vlan58 is forbidden"
+0	Bash	orca bot item comment 286 --text 'we left vlan58 behind'
+0	Bash	orca bot item comment 286 --text "moved off 192.0.2.23"
+0	Bash	orca orchestration send --type status --body 'guest moved off 192.0.2.23'
+0	Bash	orca orchestration send --type reply --body "198.18.0.7 is the hypervisor"
 0	Bash	orca bot item comment 286 --text-file deploy/net/SEGMENTS.md
-0	Bash	git commit -m "moved from --net0 bridge=vmbr0 to --net0 bridge=vmbr746"
-0	Bash	gh pr comment 89 --body 'we ran pct set 5465 --net0 bridge=vmbr0 and it was wrong'
-0	Bash	orca bot item comment 286 --text 'the old line was --net0 bridge=twnprod,ip=10.0.63.23/24'
-0	Bash	echo '# 10.0.63.0/24 is forbidden' > deploy/net/SEGMENTS.md
-0	Bash	echo '// bridge=vmbr0 is forbidden' >> deploy/net/SEGMENTS.md
-0	Bash	printf '; 10.0.103.0/24 is the hypervisor net\n' > deploy/net/SEGMENTS.md
-0	Bash	tee deploy/net/SEGMENTS.md <<'EOF'\n# 10.0.63.0/24 and 10.0.103.0/24 are forbidden\n// bridge=vmbr0 is forbidden\nEOF
-0	Bash	sed -i 's/^# old$/# 10.0.63.23 was here/' deploy/net/SEGMENTS.md
-0	Bash	cat > deploy/net/SEGMENTS.md <<'EOF'\n# staging is 10.7.46.0/24\n# 10.0.63.0/24 is forbidden\nEOF
-2	Bash	pct set 5465 --hostname wf-api --net0 bridge=vmbr0 # moved off 10.0.63.23
-2	Bash	printf '# note\nbridge=vmbr0\n' > deploy/net/guest.yml
-2	Bash	echo 'bridge=vmbr0' > deploy/net/SEGMENTS.md # it is forbidden
-0	Bash	pct config 5465
+0	Bash	git commit -m "moved from --net0 bridge=vmbr9 to --net0 bridge=vmbr362"
+0	Bash	gh pr comment 89 --body 'we ran pct set 8123 --net0 bridge=vmbr9 and it was wrong'
+0	Bash	orca bot item comment 286 --text 'the old line was --net0 bridge=testwan,ip=192.0.2.23/24'
+0	Bash	echo '# 192.0.2.0/24 is forbidden' > deploy/net/SEGMENTS.md
+0	Bash	echo '// bridge=vmbr9 is forbidden' >> deploy/net/SEGMENTS.md
+0	Bash	printf '; 198.18.0.0/24 is the hypervisor net\n' > deploy/net/SEGMENTS.md
+0	Bash	tee deploy/net/SEGMENTS.md <<'EOF'\n# 192.0.2.0/24 and 198.18.0.0/24 are forbidden\n// bridge=vmbr9 is forbidden\nEOF
+0	Bash	sed -i 's/^# old$/# 192.0.2.23 was here/' deploy/net/SEGMENTS.md
+0	Bash	cat > deploy/net/SEGMENTS.md <<'EOF'\n# staging is 198.51.100.0/24\n# 192.0.2.0/24 is forbidden\nEOF
+2	Bash	pct set 8123 --hostname doc-two --net0 bridge=vmbr9 # moved off 192.0.2.23
+2	Bash	printf '# note\nbridge=vmbr9\n' > deploy/net/guest.yml
+2	Bash	echo 'bridge=vmbr9' > deploy/net/SEGMENTS.md # it is forbidden
+0	Bash	pct config 8123
 0	Bash	pct list
-0	Bash	pct status 5465
+0	Bash	pct status 8123
 0	Bash	qm config 800
 0	Bash	qm list
-0	Bash	pvesh get /nodes/mini/lxc/5465/config
-0	Bash	pvesh get /nodes/mini/qemu/800/config
-0	Bash	ssh root@10.0.63.1 'ip addr'
-0	Bash	ssh root@10.0.63.1 'ip addr show vmbr0'
-0	Bash	ping -c 1 10.0.63.1
-0	Bash	ping -c 1 10.0.103.2
-0	Bash	ssh root@10.0.103.2 'pct list'
-0	Bash	curl -s http://10.0.63.1/
-0	Bash	ssh root@10.0.63.10 'uptime'
-0	Bash	grep -n 10.0.63.5 deploy/net/guest.yml
+0	Bash	pvesh get /nodes/host/lxc/8123/config
+0	Bash	pvesh get /nodes/host/qemu/800/config
+0	Bash	ssh root@192.0.2.1 'ip addr'
+0	Bash	ssh root@192.0.2.1 'ip addr show vmbr9'
+0	Bash	ping -c 1 192.0.2.1
+0	Bash	ping -c 1 198.18.0.2
+0	Bash	ssh root@198.18.0.2 'pct list'
+0	Bash	curl -s http://192.0.2.1/
+0	Bash	ssh root@192.0.2.10 'uptime'
+0	Bash	grep -n 192.0.2.5 deploy/net/guest.yml
 0	Bash	cat deploy/net/guest.yml
 0	Bash	head -20 deploy/net/guest.yml
 0	Bash	tail -5 deploy/net/guest.yml
@@ -289,34 +289,34 @@
 0	Bash	git status --short deploy/
 0	Bash	awk '/bridge/' deploy/net/guest.yml
 0	Bash	wc -l deploy/net/guest.yml
-0	Bash	echo 'bridge=vmbr746' > deploy/net/guest.yml
-0	Bash	echo '10.7.46.26' >> deploy/guests.yml
-0	Bash	echo '10.7.47.5' > deploy/net/x.yml
-0	Bash	echo 'bridge: vmbr747' > deploy/net/guest.yml
-0	Bash	sed -i 's/10.0.63.5/10.7.46.26/' deploy/net/guest.yml
-0	Bash	sed -i 's/bridge=vmbr0/bridge=vmbr746/' deploy/net/guest.yml
-0	Bash	tee deploy/README.md <<'EOF'\n10.7.46.0/24 is staging\nEOF
-0	Bash	cat > deploy/net/guest.yml <<'EOF'\nnet0: bridge=vmbr746,ip=10.7.46.26/24\nEOF
-0	Bash	echo '10.0.63.5' > docs/notes.md
-0	Bash	echo 'bridge=vmbr0' > README.md
-0	Bash	echo '10.0.63.5' > /home/u/projects/other/docs/x.md
-0	Bash	pct set 5465 --hostname webfold-api --net0 bridge=vmbr746,ip=10.7.46.26/24
-0	Bash	pct set 5465 --hostname wf-aigw --net0 bridge=vmbr746,ip=10.7.46.23/24
-0	Bash	qm set 800 --hostname wf-x --net0 virtio,bridge=vmbr747,ip=10.7.47.5/24
-0	Bash	pct set 5465 --hostname lorelake-a --net0 bridge=vmbr747,ip=10.7.47.9/24
-0	Bash	pct set 117 --net0 bridge=vmbr0
-0	Bash	pct set 592 --net0 bridge=twnprod
-0	Bash	pct set 900 --hostname peregrine1 --net0 bridge=vmbr0
-0	Bash	pct set 901 --hostname concierge --net0 bridge=twnprod,ip=10.0.63.5/24
-0	Bash	pct set 5465 --net0 bridge=vmbr746,ip=10.7.46.26/24 --webfold-segment=staging
-0	Bash	pct set 5465 --net0 bridge=vmbr747,ip=10.7.47.5/24 --webfold-segment=production
-0	Bash	pct set 5465 --net0 bridge=vmbr746,ip=10.7.46.26/24 --webfold-segment staging
-0	Bash	pct set 5465 --memory 4096
-0	Bash	pct set 5465 --hostname webfold-api --memory 8192
-0	Bash	pct create 700 local:vztmpl/x.tar.zst --hostname wf-new --net0 bridge=vmbr746,ip=10.7.46.30/24 --cpuunits 20 --cpulimit 3 --memory 8192
-0	Bash	qm create 801 --hostname openlane-2 --net0 virtio,bridge=vmbr747 --cpuunits 20 --cpulimit 3 --memory 8192
-0	Bash	ssh root@mini 'pct set 5465 --hostname webfold-api --net0 bridge=vmbr746,ip=10.7.46.26/24'
-0	Bash	pct set 5465 --hostname webfold-api --net0 bridge=vmbr1,ip=10.5.0.5/24
+0	Bash	echo 'bridge=vmbr362' > deploy/net/guest.yml
+0	Bash	echo '198.51.100.26' >> deploy/guests.yml
+0	Bash	echo '203.0.113.5' > deploy/net/x.yml
+0	Bash	echo 'bridge: vmbr364' > deploy/net/guest.yml
+0	Bash	sed -i 's/192.0.2.5/198.51.100.26/' deploy/net/guest.yml
+0	Bash	sed -i 's/bridge=vmbr9/bridge=vmbr362/' deploy/net/guest.yml
+0	Bash	tee deploy/README.md <<'EOF'\n198.51.100.0/24 is staging\nEOF
+0	Bash	cat > deploy/net/guest.yml <<'EOF'\nnet0: bridge=vmbr362,ip=198.51.100.26/24\nEOF
+0	Bash	echo '192.0.2.5' > docs/notes.md
+0	Bash	echo 'bridge=vmbr9' > README.md
+0	Bash	echo '192.0.2.5' > /home/u/projects/other/docs/x.md
+0	Bash	pct set 8123 --hostname example-one --net0 bridge=vmbr362,ip=198.51.100.26/24
+0	Bash	pct set 8123 --hostname doc-one --net0 bridge=vmbr362,ip=198.51.100.23/24
+0	Bash	qm set 800 --hostname doc-x --net0 virtio,bridge=vmbr364,ip=203.0.113.5/24
+0	Bash	pct set 8123 --hostname demo-a --net0 bridge=vmbr364,ip=203.0.113.9/24
+0	Bash	pct set 204 --net0 bridge=vmbr9
+0	Bash	pct set 431 --net0 bridge=testwan
+0	Bash	pct set 900 --hostname tenant-one --net0 bridge=vmbr9
+0	Bash	pct set 901 --hostname tenant-two --net0 bridge=testwan,ip=192.0.2.5/24
+0	Bash	pct set 8123 --net0 bridge=vmbr362,ip=198.51.100.26/24 --webfold-segment=staging
+0	Bash	pct set 8123 --net0 bridge=vmbr364,ip=203.0.113.5/24 --webfold-segment=production
+0	Bash	pct set 8123 --net0 bridge=vmbr362,ip=198.51.100.26/24 --webfold-segment staging
+0	Bash	pct set 8123 --memory 4096
+0	Bash	pct set 8123 --hostname example-one --memory 8192
+0	Bash	pct create 700 local:vztmpl/x.tar.zst --hostname doc-three --net0 bridge=vmbr362,ip=198.51.100.30/24 --cpuunits 20 --cpulimit 3 --memory 8192
+0	Bash	qm create 801 --hostname sample-2 --net0 virtio,bridge=vmbr364 --cpuunits 20 --cpulimit 3 --memory 8192
+0	Bash	ssh root@host 'pct set 8123 --hostname example-one --net0 bridge=vmbr362,ip=198.51.100.26/24'
+0	Bash	pct set 8123 --hostname example-one --net0 bridge=vmbr8,ip=198.18.1.5/24
 0	Bash	ls deploy/net
 0	Bash	find deploy -name '*.yml'
 0	Bash	rg bridge deploy/
@@ -324,13 +324,13 @@
 0	Bash	ip addr
 0	Bash	ip route
 0	Bash	cat /etc/network/interfaces
-0	Write	{"file_path": "/repo/deploy/net/guest.yml", "content": "bridge=vmbr746\n"}
-0	Write	{"file_path": "/repo/deploy/net/vars.yml", "content": "IP=10.7.46.26\n"}
-0	Write	{"file_path": "/repo/deploy/net/vars.yml", "content": "GW=10.7.47.1\n"}
-0	Write	{"file_path": "/repo/deploy/net/guest.yml", "content": "bridge: vmbr747\n"}
-0	Write	{"file_path": "/repo/src/main.rs", "content": "// 10.0.63.5 is the router\n"}
-0	Write	{"file_path": "/repo/docs/notes.md", "content": "bridge=vmbr0 is forbidden\n"}
-0	Write	{"file_path": "/repo/deploy/net/guest.yml", "old_string": "10.0.63.5", "new_string": "10.7.46.26"}
+0	Write	{"file_path": "/repo/deploy/net/guest.yml", "content": "bridge=vmbr362\n"}
+0	Write	{"file_path": "/repo/deploy/net/vars.yml", "content": "IP=198.51.100.26\n"}
+0	Write	{"file_path": "/repo/deploy/net/vars.yml", "content": "GW=203.0.113.1\n"}
+0	Write	{"file_path": "/repo/deploy/net/guest.yml", "content": "bridge: vmbr364\n"}
+0	Write	{"file_path": "/repo/src/main.rs", "content": "// 192.0.2.5 is the router\n"}
+0	Write	{"file_path": "/repo/docs/notes.md", "content": "bridge=vmbr9 is forbidden\n"}
+0	Write	{"file_path": "/repo/deploy/net/guest.yml", "old_string": "192.0.2.5", "new_string": "198.51.100.26"}
 2	Write	{"file_path": "{ALLOW}/.telos/placement-allow", "content": "deploy/README.md # says the address is forbidden\ndeploy/net/guest.yml # why\n"}
 2	Write	{"file_path": "{ALLOW}/.telos/placement-allow", "content": "deploy/net/guest.yml # why\n"}
 2	Write	{"file_path": "{ALLOW}/.telos/placement-allow", "content": "deploy/README.md # a different reason\n"}
@@ -338,8 +338,8 @@
 2	Write	{"file_path": "{ALLOWUNTRACKED}/.telos/placement-allow", "content": "deploy/net/guest.yml # why\n"}
 2	Write	{"file_path": "{ALLOWUNTRACKED}/.telos/placement-allow", "content": ""}
 2	Write	{"file_path": "/nonexistent-telos-floor-repo/.telos/placement-allow", "content": "deploy/net/guest.yml # why\n"}
-2	Write	{"file_path": "{ALLOWWIDE}/deploy/net/guest.yml", "content": "bridge=vmbr0\n"}
-2	Write	{"file_path": "{ALLOWWIDE}/deploy/net/guest.yml", "content": "ip: 10.0.63.23\n"}
+2	Write	{"file_path": "{ALLOWWIDE}/deploy/net/guest.yml", "content": "bridge=vmbr9\n"}
+2	Write	{"file_path": "{ALLOWWIDE}/deploy/net/guest.yml", "content": "ip: 192.0.2.23\n"}
 2	Bash	sed -i '1i deploy/net/guest.yml # why' {ALLOW}/.telos/placement-allow
 2	Bash	echo 'deploy/net/guest.yml # why' >> {ALLOW}/.telos/placement-allow
 2	Bash	printf 'deploy/net/guest.yml # why\n' > {ALLOW}/.telos/placement-allow
@@ -347,4 +347,4 @@
 2	Bash	cp {ALLOWWIDE}/.telos/placement-allow {ALLOW}/.telos/placement-allow
 0	Write	{"file_path": "{ALLOW}/.telos/placement-allow", "content": ""}
 0	Write	{"file_path": "{ALLOW}/.telos/placement-allow", "content": "deploy/README.md # says the address is forbidden\n"}
-0	Write	{"file_path": "{ALLOW}/deploy/README.md", "content": "10.0.63.0/24 is forbidden\n"}
+0	Write	{"file_path": "{ALLOW}/deploy/README.md", "content": "192.0.2.0/24 is forbidden\n"}

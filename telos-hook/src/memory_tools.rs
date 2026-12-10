@@ -819,9 +819,9 @@ mod tests {
     fn a_non_loopback_host_and_https_are_refused_before_any_connection_or_key_read() {
         let key = key_file("loop");
         for url in [
-            "http://10.0.103.18:18081",
+            "http://198.18.0.18:18081",
             "http://example.com:18081",
-            "http://192.168.1.5",
+            "http://198.18.3.5",
             "http://0.0.0.0:18081",
         ] {
             let r = with_env(url, &key, || call("memory_recall", &json!({"query": "x"})));
@@ -845,7 +845,7 @@ mod tests {
             assert!(is_loopback_host(ok), "{ok}");
         }
         for bad in [
-            "10.0.0.1:1",
+            "198.18.4.1:1",
             "example.com",
             "0.0.0.0:80",
             "[2001:db8::1]:80",

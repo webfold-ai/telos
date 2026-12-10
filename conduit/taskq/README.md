@@ -58,7 +58,7 @@ Run:
 
 ```
 cd taskq/
-/home/ctown/.claude/bin/box-run . -- cargo test
+~/.claude/bin/box-run . -- cargo test
 ```
 
 ## Bench results (SYNTHETIC; 3 runs, mean and spread)
@@ -78,7 +78,7 @@ Run:
 
 ```
 cd taskq/
-/home/ctown/.claude/bin/box-run . -- cargo bench
+~/.claude/bin/box-run . -- cargo bench
 ```
 
 ## Usage (production)

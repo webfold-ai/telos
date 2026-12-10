@@ -36,7 +36,7 @@ fn circle_bin() -> String {
     if let Ok(p) = std::env::var("CIRCLE_BIN") {
         return p;
     }
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/home/hermes".into());
+    let home = std::env::var("HOME").unwrap_or_default();
     let installed = format!("{}/.npm-global/bin/circle", home);
     if std::path::Path::new(&installed).exists() {
         return installed;
@@ -58,8 +58,7 @@ pub(crate) fn run_circle(args: &[&str], timeout: Duration) -> Result<String, Arc
             "PATH",
             format!(
                 "{}:{}",
-                std::env::var("HOME").unwrap_or_else(|_| "/home/hermes".into())
-                    + "/.npm-global/bin",
+                std::env::var("HOME").unwrap_or_default() + "/.npm-global/bin",
                 std::env::var("PATH").unwrap_or_default()
             ),
         )

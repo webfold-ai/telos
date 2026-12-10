@@ -1,13 +1,13 @@
 //! INTENT-THINK-W1-T2 — the Intent side of `POST /decide`: the blocking client
-//! for the local decision service in `/home/socol/Workspace/gliner-local/`.
+//! for the local decision service in `/home/user/Workspace/gliner-local/`.
 //!
 //! **The contract is the service's own wire schema**, documented in
-//! `/home/socol/Workspace/gliner-local/SCHEMA.md` and served by `GET /schema`
+//! `/home/user/Workspace/gliner-local/SCHEMA.md` and served by `GET /schema`
 //! from the same constants the validator uses, so the documented and enforced
 //! forms cannot drift. The caller supplies the labels and their descriptions on
 //! every request; no task, question or vocabulary is built in here either. This
 //! module is the transport plus the two call-site defaults the service
-//! deliberately leaves to its caller (`/home/socol/oc-tmp/gliner-local/receipt.md`
+//! deliberately leaves to its caller (`/home/user/oc-tmp/gliner-local/receipt.md`
 //! §"Follow-up").
 //!
 //! **Blocking, over `std::net`: no async runtime, and no new dependency edge.**

@@ -79,7 +79,7 @@ fn repo() -> PathBuf {
 }
 
 fn dirs_home() -> PathBuf {
-    PathBuf::from("/home/hermes")
+    std::env::var_os("HOME").map_or_else(|| PathBuf::from("."), PathBuf::from)
 }
 
 fn out_dir() -> PathBuf {

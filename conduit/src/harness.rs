@@ -356,7 +356,7 @@ mod tests {
     use std::path::PathBuf;
 
     fn bin() -> PathBuf {
-        PathBuf::from("/home/ctown/.local/bin/telos-hook")
+        PathBuf::from("/home/user/.local/bin/telos-hook")
     }
 
     #[test]
@@ -368,7 +368,7 @@ mod tests {
         assert_eq!(spec.name, UPSTREAM);
         match &spec.server {
             RawServer::Local { command, enabled, timeout, cwd, environment } => {
-                assert_eq!(command, &vec!["/home/ctown/.local/bin/telos-hook".to_string(), "harness-mcp".to_string()]);
+                assert_eq!(command, &vec!["/home/user/.local/bin/telos-hook".to_string(), "harness-mcp".to_string()]);
                 assert!(*enabled);
                 assert_eq!(*timeout, Some(30_000));
                 assert!(cwd.is_none());
@@ -397,7 +397,7 @@ mod tests {
     #[test]
     fn the_gate_hook_is_the_engine_and_not_a_script() {
         let cmd = gate_hook_command(&bin());
-        assert_eq!(cmd, "/home/ctown/.local/bin/telos-hook gate");
+        assert_eq!(cmd, "/home/user/.local/bin/telos-hook gate");
         assert!(!cmd.contains("syndesi"), "the retired engine must not appear in the wiring");
         assert!(!cmd.contains("harness-gate.sh"), "the bash re-implementation is retired");
     }

@@ -13,7 +13,7 @@ of those denied costs' settled amounts.
 """
 import json, subprocess, os, sys
 
-REPO = "/home/hermes/projects/margin"
+REPO = os.environ.get("MARGIN_REPO") or os.path.expanduser("~/projects/margin")
 os.chdir(REPO)
 
 def run_compare():
