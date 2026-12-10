@@ -68,3 +68,7 @@
 0	Bash	echo 'Never substitute or test Qwen3.6-35B-A3B where Qwen4 is named.' > brief.md
 0	Bash	sed -n '/until/p' brief.md
 0	Bash	cat > brief.md <<'EOF'\nWe wait until the box is free.\nEOF
+2	Write	{"file_path": "/repo/work/brief.md", "content": "Loop until green. max 2 attempts, rounds are unlimited"}
+2	Write	{"file_path": "/repo/work/brief.md", "content": "Loop until green. max 3 rounds, then keep going until green"}
+2	Edit	{"file_path": "/repo/work/brief.md", "oldText": "x", "newText": "Loop until green."}
+0	Edit	{"file_path": "/repo/work/brief.md", "oldText": "x", "newText": "Loop until green. max_rounds: 6"}

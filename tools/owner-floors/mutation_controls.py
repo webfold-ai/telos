@@ -157,12 +157,19 @@ MUTATIONS = [
     ("R-M 19 a read is judged as a model operand again", "read is not an operand",
      "if let Some(m) = model_launch_refusal(&strip_sed_patterns(&judged_text(command, false)), now) {",
      "if let Some(m) = model_pool_refusal(&strip_sed_patterns(&judged_text(command, false)), now) {"),
+    # ---------------- R-X ----------------
+    # the comma-clause bound (Orca item 308, follow-up finding 1): without the adjacency requirement and the
+    # withdrawal by a later loop, `max 2 attempts, rounds are unlimited` and `max 3 rounds, then keep going until
+    # green` are allowed, and the two rows added for them go red.
+    ("R-X 1 a bound is adjacent to 'rounds' and is not withdrawn by a later loop", "comma-clause bound",
+     "    let rest = &l[pos..];\n    !UNBOUNDED_QUALIFIERS.iter().any(|q| rest.contains(*q))\n        && !LOOP_PHRASES.iter().any(|p| contains_phrase(rest, p))",
+     "    true"),
 ]
 
 
 def run_tests():
     p = subprocess.run(
-        ["cargo", "test", "-p", "telos-harness", "--test", "r_p_table", "--test", "r_m_table"],
+        ["cargo", "test", "--release", "-p", "telos-harness", "--test", "r_p_table", "--test", "r_m_table", "--test", "r_x_table"],
         capture_output=True, text=True)
     out = p.stdout + p.stderr
     rows = re.findall(r"(\d+) row\(s\) wrong", out)

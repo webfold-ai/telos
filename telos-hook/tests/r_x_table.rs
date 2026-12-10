@@ -91,7 +91,11 @@ fn via_pi(home: &Path, tool: &str, payload: &str) -> Out {
         m.insert("cwd".into(), json!(home.join("work")));
     }
     let input = input.to_string();
-    let tool_arg = if tool == "Bash" { "bash" } else { "write" };
+    let tool_arg = match tool {
+        "Bash" => "bash",
+        "Edit" => "edit",
+        _ => "write",
+    };
     run(home, &["harness", "check", "--runtime", "pi", "--tool", tool_arg, "--input", &input], None)
 }
 
