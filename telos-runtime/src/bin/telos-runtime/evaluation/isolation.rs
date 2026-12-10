@@ -81,13 +81,16 @@ impl Drop for TrialWork {
 /// Namespace support and the required mounts are mandatory: errors refuse the
 /// scored run instead of falling back to the host process environment.
 pub fn preflight(work: &Path) -> anyhow::Result<()> {
+    let host_home = std::env::var("HOME").unwrap_or_default();
+    let host_checkout = format!("{host_home}/Workspace/intent/Cargo.toml");
+    let script = format!(
+        "set -u; fail() {{ printf 'evaluation preflight failed: %s\\n' \"$1\" >&2; exit 97; }}; [ \"$HOME\" = \"{home}\" ] || fail 'HOME is not private'; [ \"$TMPDIR\" = /tmp ] || fail 'TMPDIR is not private'; [ \"$PATH\" = /usr/bin:/bin ] || fail 'PATH is not fixed'; [ -z \"${{INTENT_PREFLIGHT_SECRET+x}}\" ] || fail 'host environment reached child'; [ -w /work ] || fail 'trial bind is not writable'; [ -w /tmp ] || fail 'private temp is not writable'; [ ! -r \"$1\" ] || fail 'host checkout is visible'; printf isolated",
+        home = telos_agent::tools::sandbox::EVALUATION_HOME
+    );
     let mut command = telos_agent::tools::sandbox::evaluation_command(
         work,
         "sh",
-        &[
-            "-c",
-            "set -u; fail() { printf 'evaluation preflight failed: %s\\n' \"$1\" >&2; exit 97; }; [ \"$HOME\" = /home/intent ] || fail 'HOME is not private'; [ \"$TMPDIR\" = /tmp ] || fail 'TMPDIR is not private'; [ \"$PATH\" = /usr/bin:/bin ] || fail 'PATH is not fixed'; [ -z \"${INTENT_PREFLIGHT_SECRET+x}\" ] || fail 'host environment reached child'; [ -w /work ] || fail 'trial bind is not writable'; [ -w /tmp ] || fail 'private temp is not writable'; [ ! -r /home/socol/Workspace/intent/Cargo.toml ] || fail 'host checkout is visible'; printf isolated",
-        ],
+        &["-c", script.as_str(), "sh", host_checkout.as_str()],
     )
     .map_err(anyhow::Error::msg)?;
     command.env("INTENT_PREFLIGHT_SECRET", "must-not-enter-the-namespace");

@@ -29,6 +29,10 @@ use std::process::Command;
 
 use agent_loop::action::CodeAction;
 
+/// The HOME the evaluation namespace exports (a private tmpfs directory). The preflight of the
+/// evaluation namespace compares against it, so the value has one source of truth here.
+pub const EVALUATION_HOME: &str = "/home/user";
+
 /// The sandbox policy for a session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SandboxPolicy {
@@ -340,7 +344,7 @@ fn evaluation_argv(
         OsString::from("--tmpfs"),
         OsString::from("/home"),
         OsString::from("--dir"),
-        OsString::from("/home/user"),
+        OsString::from(EVALUATION_HOME),
         OsString::from("--dir"),
         OsString::from("/etc"),
     ];
@@ -372,7 +376,7 @@ fn evaluation_argv(
         OsString::from("/usr/bin:/bin"),
         OsString::from("--setenv"),
         OsString::from("HOME"),
-        OsString::from("/home/user"),
+        OsString::from(EVALUATION_HOME),
         OsString::from("--setenv"),
         OsString::from("TMPDIR"),
         OsString::from("/tmp"),

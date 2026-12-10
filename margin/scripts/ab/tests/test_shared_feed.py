@@ -8,7 +8,7 @@ import json, subprocess, sys, os
 
 def test_shared_feed_concordance():
     """Run A/B compare and verify arms share all events with meaningful concordance."""
-    repo = "/home/hermes/projects/margin"
+    repo = os.environ.get("MARGIN_REPO") or os.path.expanduser("~/projects/margin")
     os.chdir(repo)
     
     # Clean old runs
