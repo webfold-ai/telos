@@ -11,7 +11,6 @@ default = []
 plan-graph = ["native-workspace", "dep:apeiron", "dep:wirefold"]
 worktrunk-backend = ["dep:worktrunk", "dep:tempfile"]
 native-workspace = ["dep:tree-sitter", "dep:tree-sitter-rust"]
-agentvfs-history = ["native-workspace", "dep:agentvfs", "dep:tokio"]
 
 [[bin]]
 name = "telos-workspace"
@@ -23,20 +22,11 @@ name = "workspace"
 path = "tests/workspace.rs"
 required-features = ["native-workspace"]
 
-[[test]]
-name = "native_receipt"
-path = "tests/native_receipt.rs"
-required-features = ["agentvfs-history"]
-
 [dependencies]
 apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc", optional = true }
 wirefold = { git = "https://github.com/webfold-ai/wirefold", rev = "28d875794d4541eb952d23984be411348dc3f1c0", default-features = false, features = ["serde"], optional = true }
 worktrunk = { git = "https://github.com/webfold-ai/worktrunk", rev = "fc86fa87b38ede79dd3f17ee986736432f503c09", default-features = false, optional = true }
 tempfile = { version = "3", optional = true }
-# Optional concrete receipt adapter; AgentVFS owns snapshot bytes and native
-# Lorelake/codeface history. This pin is the owner's tested item-139 delivery.
-agentvfs = { git = "https://github.com/webfold-ai/agentvfs", tag = "v0.1.1", default-features = false, features = ["native-history"], optional = true }
-tokio = { version = "1", features = ["macros", "rt"], optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.10"
