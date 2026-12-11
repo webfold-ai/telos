@@ -18,6 +18,12 @@
 //
 // The rule below is the design's four clauses. Every permit is also bounded by
 // the hard forbids at the bottom, which no permit can override.
+//
+// Every permit compares the RESOURCE's own organization with the principal's,
+// not only the request context: a caller that builds the context from its own
+// session must not be able to reach a row that belongs to another
+// organization. Four-eyes compares subjects, so clause 3 also refuses a
+// proposal that carries no proposer subject at all.
 
 // 1. Who reads an agent's time entries: the owner, or someone with the
 //    all-timesheets feature.
@@ -30,6 +36,7 @@ when {
   resource.type == "time_entry" &&
   context.tenant_id == principal.tenant_id &&
   context.org_id == principal.org_id &&
+  resource.org_id == principal.org_id &&
   ( resource.owner_principal == principal.principal_id
     || principal.features.contains("staff.timesheets.manage_all") )
 };
@@ -45,6 +52,7 @@ when {
   principal.kind == "agent" &&
   context.tenant_id == principal.tenant_id &&
   context.org_id == principal.org_id &&
+  resource.org_id == principal.org_id &&
   context.required_feature != "" &&
   principal.features.contains(context.required_feature) &&
   resource.source == "nexus-work-record" &&
@@ -62,9 +70,11 @@ when {
   principal.kind == "human" &&
   context.tenant_id == principal.tenant_id &&
   context.org_id == principal.org_id &&
+  resource.org_id == principal.org_id &&
   context.required_feature != "" &&
   principal.features.contains(context.required_feature) &&
   context.proposed_by_kind == "agent" &&
+  context.proposed_by_principal != "" &&
   context.proposed_by_principal != principal.subject
 };
 

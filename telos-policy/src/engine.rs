@@ -693,7 +693,11 @@ impl PolicyEngine {
     /// Fail closed: a request that cannot be built is a denial here, carrying
     /// the error as its reason. [`Self::evaluate_staff_action`] is the same
     /// decision with the error kept distinct from a policy denial.
-    pub fn authorize_staff_action(&self, principal: &StaffPrincipal, action: &StaffAction) -> Decision {
+    pub fn authorize_staff_action(
+        &self,
+        principal: &StaffPrincipal,
+        action: &StaffAction,
+    ) -> Decision {
         match self.evaluate_staff_action(principal, action) {
             Ok(decision) => decision,
             Err(e) => {
@@ -708,13 +712,17 @@ impl PolicyEngine {
     /// [`Self::authorize_staff_action`], but a malformed request is an `Err` and
     /// **no** decision - so the receipt stream can tell "the request was
     /// malformed" from "the policy denied it". A write/approve/propose with no
-    /// required feature is malformed (nothing could ever grant it), and so is a
+    /// required feature is malformed (nothing could ever grant it), a principal
+    /// with no subject is malformed (four-eyes compares subjects), and so is a
     /// request the schema rejects.
     pub fn evaluate_staff_action(
         &self,
         principal: &StaffPrincipal,
         action: &StaffAction,
     ) -> Result<Decision, String> {
+        if !principal.has_subject() {
+            return Err("principal subject must be non-empty".to_string());
+        }
         if action.kind.is_employee_action() && action.required_feature.is_empty() {
             return Err(format!("{} requires a required_feature", action.kind));
         }
@@ -746,7 +754,11 @@ impl PolicyEngine {
         }
     }
 
-    fn eval_cedar_staff(&self, principal: &StaffPrincipal, action: &StaffAction) -> Result<bool, String> {
+    fn eval_cedar_staff(
+        &self,
+        principal: &StaffPrincipal,
+        action: &StaffAction,
+    ) -> Result<bool, String> {
         use cedar_policy::{
             Authorizer, Decision, Entities, Entity, EntityId, EntityTypeName, EntityUid, Request,
             RestrictedExpression,
@@ -778,10 +790,15 @@ impl PolicyEngine {
             attrs.insert(
                 "roles".into(),
                 RestrictedExpression::new_set(
-                    group.roles.iter().map(|r| rx(r.clone())).collect::<Vec<_>>(),
+                    group
+                        .roles
+                        .iter()
+                        .map(|r| rx(r.clone()))
+                        .collect::<Vec<_>>(),
                 ),
             );
-            group_entities.push(Entity::new(uid.clone(), attrs, HashSet::new()).map_err(|e| e.to_string())?);
+            group_entities
+                .push(Entity::new(uid.clone(), attrs, HashSet::new()).map_err(|e| e.to_string())?);
             group_uids.insert(uid);
         }
         let mut p_attrs: HashMap<String, RestrictedExpression> = HashMap::new();
@@ -798,7 +815,11 @@ impl PolicyEngine {
         p_attrs.insert(
             "features".into(),
             RestrictedExpression::new_set(
-                principal.features.iter().map(|f| rx(f.clone())).collect::<Vec<_>>(),
+                principal
+                    .features
+                    .iter()
+                    .map(|f| rx(f.clone()))
+                    .collect::<Vec<_>>(),
             ),
         );
         let principal_entity =
@@ -828,25 +849,35 @@ impl PolicyEngine {
             "staff_member_id".into(),
             rx(action.resource.staff_member_id.clone()),
         );
-        let resource = Entity::new(resource_uid.clone(), r_attrs, HashSet::new()).map_err(|e| e.to_string())?;
+        let resource = Entity::new(resource_uid.clone(), r_attrs, HashSet::new())
+            .map_err(|e| e.to_string())?;
 
         // Action: one of read/write/approve/propose.
         let action_uid = EntityUid::from_type_name_and_id(
-            "Action".parse::<EntityTypeName>().map_err(|e| e.to_string())?,
+            "Action"
+                .parse::<EntityTypeName>()
+                .map_err(|e| e.to_string())?,
             EntityId::new(action.kind.as_str()),
         );
         let action_entity = Entity::new_no_attrs(action_uid.clone(), HashSet::new());
 
         let mut all_entities = vec![principal_entity, resource, action_entity];
         all_entities.extend(group_entities);
-        let entities = Entities::from_entities(all_entities, Some(schema)).map_err(|e| e.to_string())?;
+        let entities =
+            Entities::from_entities(all_entities, Some(schema)).map_err(|e| e.to_string())?;
 
         let ctx = cedar_policy::Context::from_pairs([
             ("tenant_id".into(), rx(action.tenant_id.clone())),
             ("org_id".into(), rx(action.org_id.clone())),
             ("actor_kind".into(), rx(principal.kind.as_str().to_string())),
-            ("required_feature".into(), rx(action.required_feature.clone())),
-            ("proposed_by_kind".into(), rx(action.proposed_by_kind.clone())),
+            (
+                "required_feature".into(),
+                rx(action.required_feature.clone()),
+            ),
+            (
+                "proposed_by_kind".into(),
+                rx(action.proposed_by_kind.clone()),
+            ),
             (
                 "proposed_by_principal".into(),
                 rx(action.proposed_by_principal.clone()),

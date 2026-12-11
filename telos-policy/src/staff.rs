@@ -223,6 +223,14 @@ impl StaffPrincipal {
             .is_some_and(|id| !id.is_empty())
     }
 
+    /// Whether the principal carries an external identity. A whitespace-only
+    /// subject is no subject: the staff entry point refuses to decide on a
+    /// principal without one, because four-eyes approval compares subjects and
+    /// an empty subject would make that comparison meaningless.
+    pub fn has_subject(&self) -> bool {
+        !self.subject.trim().is_empty()
+    }
+
     /// The stable principal id: `<tenant>:<kind>:<user_id>`, the Cedar entity id.
     pub fn uid(&self) -> String {
         format!("{}:{}:{}", self.tenant_id, self.kind.as_str(), self.user_id)
@@ -233,6 +241,12 @@ impl StaffPrincipal {
     /// features to [`Self::features`]. A role name the catalog does not know is
     /// still recorded as a projected role, and grants nothing.
     ///
+    /// A role pinned to organizations (Open Mercato's `RoleAcl.organizationsJson`)
+    /// is enforced here: it is projected only when one of its organizations is
+    /// the principal's own, so a role scoped to another organization grants this
+    /// principal nothing at all. An unpinned role (an empty `organizations`)
+    /// projects everywhere.
+    ///
     /// This is the flattening a Cedar policy needs: the policy language can
     /// only read attributes of the request's principal, resource, context and
     /// action, so `Group.roles -> Role.features` has to be walked before the
@@ -240,10 +254,20 @@ impl StaffPrincipal {
     pub fn project_group_roles(&mut self, catalog: &[StaffRole]) {
         let mut projected: BTreeSet<String> = BTreeSet::new();
         for group in &self.groups {
-            for role in &group.roles {
-                projected.insert(role.clone());
-                if let Some(role) = catalog.iter().find(|r| &r.name == role) {
-                    self.features.extend(role.features.iter().cloned());
+            for role_name in &group.roles {
+                match catalog.iter().find(|r| &r.name == role_name) {
+                    Some(role) => {
+                        if !role.organizations.is_empty()
+                            && !role.organizations.contains(&self.org_id)
+                        {
+                            continue;
+                        }
+                        projected.insert(role_name.clone());
+                        self.features.extend(role.features.iter().cloned());
+                    }
+                    None => {
+                        projected.insert(role_name.clone());
+                    }
                 }
             }
         }

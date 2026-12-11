@@ -113,7 +113,9 @@ fn read_own_time_entry_is_allowed() {
 #[test]
 fn read_someone_elses_time_entry_is_denied() {
     let a = agent();
-    let other = StaffPrincipal::human(TENANT, ORG, "user-human-2").with_staff_member("staff-2");
+    let other = StaffPrincipal::human(TENANT, ORG, "user-human-2")
+        .with_subject("auth:human-2")
+        .with_staff_member("staff-2");
     let d = engine().authorize_staff_action(&other, &StaffAction::read(TENANT, entry(&a)));
     assert!(!d.allowed);
 }
@@ -130,10 +132,42 @@ fn read_across_organizations_is_denied() {
 fn read_with_manage_all_is_allowed_for_a_human() {
     let a = agent();
     let manager = StaffPrincipal::human(TENANT, ORG, "user-manager-1")
+        .with_subject("auth:manager-1")
         .with_staff_member("staff-manager-1")
         .with_feature("staff.timesheets.manage_all");
     let d = engine().authorize_staff_action(&manager, &StaffAction::read(TENANT, entry(&a)));
     assert!(d.allowed, "{}", d.reason);
+}
+
+// ── the resource's own organization, not only the request context ───────────
+
+#[test]
+fn write_to_a_row_in_another_organization_is_denied_even_when_the_context_matches() {
+    // `StaffAction::new` takes the context organization independently of the
+    // resource's, so this is the only shape that can diverge them: the context
+    // says org-1 (the principal's own org) and the row belongs to org-2. The
+    // permit compares the resource, so this is a policy denial, not an error.
+    let a = agent();
+    let foreign = StaffResource::time_entry("entry-2", "org-2", &a, "nexus-work-record");
+    let action = StaffAction::new(StaffActionKind::Write, TENANT, ORG, foreign)
+        .with_required_feature(OWN_FEATURE);
+    let d = engine().authorize_staff_action(&a, &action);
+    assert!(!d.allowed);
+    assert_eq!(d.reason, "cedar policy denies");
+}
+
+#[test]
+fn read_of_a_row_in_another_organization_is_denied_even_with_manage_all() {
+    let a = agent();
+    let manager = StaffPrincipal::human(TENANT, ORG, "user-manager-1")
+        .with_subject("auth:manager-1")
+        .with_staff_member("staff-manager-1")
+        .with_feature("staff.timesheets.manage_all");
+    let foreign = StaffResource::time_entry("entry-2", "org-2", &a, "nexus-work-record");
+    let action = StaffAction::new(StaffActionKind::Read, TENANT, ORG, foreign);
+    let d = engine().authorize_staff_action(&manager, &action);
+    assert!(!d.allowed);
+    assert_eq!(d.reason, "cedar policy denies");
 }
 
 // ── clause 2: an agent acting inside its scoped role ────────────────────────
@@ -202,6 +236,57 @@ fn agent_approving_is_denied() {
 fn self_approval_is_denied() {
     let h = human().with_subject("nexus:agent-1");
     let d = engine().authorize_staff_action(&h, &approve("nexus:agent-1"));
+    assert!(!d.allowed);
+}
+
+#[test]
+fn human_approving_a_human_proposal_is_denied() {
+    // Clause 3 is "a human approving an AGENT-proposed record": a human
+    // proposal is not this path, whoever holds the approve feature.
+    let h = human();
+    let action = StaffAction::approve(TENANT, entry(&agent()))
+        .with_required_feature(APPROVE_FEATURE)
+        .proposed_by(StaffPrincipalKind::Human, "auth:human-2");
+    let d = engine().authorize_staff_action(&h, &action);
+    assert!(!d.allowed);
+    assert_eq!(d.reason, "cedar policy denies");
+}
+
+#[test]
+fn approving_a_proposal_with_no_proposer_subject_is_denied() {
+    // Four-eyes compares subjects; a proposal that carries none can never be
+    // approved, so a producer that writes an empty subject fails closed.
+    let h = human();
+    let action = StaffAction::approve(TENANT, entry(&agent()))
+        .with_required_feature(APPROVE_FEATURE)
+        .proposed_by(StaffPrincipalKind::Agent, "");
+    let d = engine().authorize_staff_action(&h, &action);
+    assert!(!d.allowed);
+    assert_eq!(d.reason, "cedar policy denies");
+}
+
+// ── the principal's subject ─────────────────────────────────────────────────
+
+#[test]
+fn an_empty_subject_cannot_pass_authorization() {
+    let a = agent().with_subject("");
+    assert!(!a.has_subject());
+    let action = write(&a);
+    // No decision at all: the request is malformed.
+    let err = engine()
+        .evaluate_staff_action(&a, &action)
+        .expect_err("an empty subject must not produce a decision");
+    assert!(err.contains("subject"), "{err}");
+    // ... and the fail-closed entry point turns it into a denial.
+    let d = engine().authorize_staff_action(&a, &action);
+    assert!(!d.allowed);
+}
+
+#[test]
+fn a_whitespace_only_subject_cannot_pass_authorization() {
+    let a = agent().with_subject("   ");
+    assert!(!a.has_subject());
+    let d = engine().authorize_staff_action(&a, &write(&a));
     assert!(!d.allowed);
 }
 
@@ -294,6 +379,37 @@ fn a_group_role_the_catalog_does_not_know_grants_nothing() {
     h.project_group_roles(&[]);
     assert!(h.roles.contains("ghost-role"));
     assert!(!h.features.contains(APPROVE_FEATURE));
+}
+
+#[test]
+fn a_role_pinned_to_another_organization_grants_nothing() {
+    let catalog = [StaffRole::new("timesheet-approver")
+        .with_feature(APPROVE_FEATURE)
+        .in_organization("org-2")];
+    let h = StaffPrincipal::human(TENANT, ORG, "user-human-4")
+        .with_subject("auth:human-4")
+        .with_staff_member("staff-human-4")
+        .in_group(StaffGroup::new("finance", "Finance").with_role("timesheet-approver"))
+        .with_group_roles(&catalog);
+    // The role is pinned to org-2 and the principal is in org-1: it is not
+    // projected at all, so it grants neither the feature nor the role name.
+    assert!(!h.features.contains(APPROVE_FEATURE));
+    assert!(!h.roles.contains("timesheet-approver"));
+    let d = engine().authorize_staff_action(&h, &approve("nexus:agent-1"));
+    assert!(!d.allowed);
+}
+
+#[test]
+fn an_unpinned_role_grants_in_every_organization() {
+    let catalog = [StaffRole::new("timesheet-approver").with_feature(APPROVE_FEATURE)];
+    let h = StaffPrincipal::human(TENANT, ORG, "user-human-5")
+        .with_subject("auth:human-5")
+        .with_staff_member("staff-human-5")
+        .in_group(StaffGroup::new("finance", "Finance").with_role("timesheet-approver"))
+        .with_group_roles(&catalog);
+    assert!(h.features.contains(APPROVE_FEATURE));
+    let d = engine().authorize_staff_action(&h, &approve("nexus:agent-1"));
+    assert!(d.allowed, "{}", d.reason);
 }
 
 // ── the receipt ────────────────────────────────────────────────────────────
