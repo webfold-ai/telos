@@ -10,17 +10,17 @@ The owner's goal: run workflows around source control for agents; a Timeline of 
 dashboard; across keys, fleet, org and devices. The existing pieces already cover most of it, and the brief had
 two wrong premises:
 
-1. **grit is NOT in telos or peregrine-agent.** `git grep -w grit` in telos: zero hits; in peregrine-agent the
-   only hits are tokenizer vocab files. It is a separate Rust tool (rtk-ai/grit, Apache-2.0, last push
-   2026-06-14). Section 5 proposes where it plugs in. **PROPOSAL.**
+1. **grit's symbol extraction is already in telos; its lock store is not.** `telos-harness/src/workspace/index.rs:3`
+   is a Rust-only adaptation of rtk-ai/grit's tree-sitter symbol and call extraction, recorded as A9 in
+   `ATTRIBUTION.md:49` (Apache-2.0, Copyright 2025-2026 RTK AI), with no grit lock store, CLI or cloud backend.
+   Section 5 proposes the claim layer that is still missing. **PARTLY SHIPPED.**
 2. **Atlas's importer reads Claude Code only.** `atlas-checkpoint/src/import.rs` reads `~/.claude/projects/*.jsonl`
    (module doc: "Reading agent transcripts that already exist on disk"); other agents arrive through ACP inside the
    Atlas app. And "Atlas-recorded usage" (`CONTEXT.md`) covers only sessions Atlas ran. Our version ingests
    through `telos-session`, which already reads pi, Claude Code and opencode.
 
-Headroom and compaction are real and shipped: `peregrine-agent/headroom/` (Rust CCR port, `headroom-core`
-smart_crusher compaction), `peregrine-agent/docs/compaction.md` + `crates/snapcompact`,
-`telos-agent/src/model_loop/compaction.rs`, `telos-window` (one derivation of the compaction threshold).
+Compaction is real and shipped: `crates/snapcompact` on peregrine's master, `telos-agent/src/model_loop/compaction.rs`,
+and `telos-window/src/lib.rs:1-14` (the one derivation of the compaction threshold).
 
 **Shipped in this PR (stage 0):** a session/checkpoint/usage record on `iotadb-log`, fed only by `telos-session`'s
 canonical transcript, with redact-on-write, queried through three read-only conduit MCP tools. Proven on this
@@ -36,21 +36,22 @@ machine's real sessions (section 11).
 | atlas-comms / atlas-artifacts | team chat and remote sessions/comments against Atlas's cloud API | Apache-2.0 | `Cargo.toml` descriptions; need their server |
 | worktrunk | Rust CLI `wt`: worktree per branch, hooks (post-start, pre-merge, post-merge), merge+cleanup, list/status | MIT OR Apache-2.0 | `README.md` |
 | grit | function-level (tree-sitter, 13 languages) claims in SQLite/S3/Azure, one worktree per agent, serialized rebase+merge | Apache-2.0 | `README.md`, `Cargo.toml` (rusqlite, aws-sdk-s3) |
-| telos-session | canonical `telos.session.v1` import/export for pi, Claude Code, opencode | Apache-2.0 | `telos-agent/src/bin/telos-session.rs`; telos #31 |
+| telos-session | canonical `telos.session.v1` import/export for pi, Claude Code, opencode, codex | Apache-2.0 | `telos-agent/src/bin/telos-session.rs` |
 | telos-hook | `commit-msg` trailer `Session-Id` / `Agent` from `TELOS_/PI_/CLAUDE_/CODEX_SESSION_ID` | Apache-2.0 | `telos-hook/src/main.rs` |
 | telos-gate / telos-receipt / telos-workorder | policy gate (Cedar+ZEN), digest-chained decision receipts, work orders | Apache-2.0 | crate descriptions |
-| conduit-mcp | the one MCP server protocol core | Apache-2.0 | conduit #34/#35 (merged) |
-| zeron | zeronsh/zeron, MIT (c) Wing, vendored at `peregrine-agent/crates/zeron`; gpui multi-device agent controller | MIT | its `ARCHITECTURE.md` **excludes token-usage display** |
+| conduit-mcp | the one MCP server protocol core | Apache-2.0 | `mcp/` |
+| zeron | zeronsh/zeron, MIT (c) Wing, gpui multi-device agent controller | MIT | its `ARCHITECTURE.md` **excludes token-usage display** |
 | shinzo-ts | OTel instrumentation for MCP servers | MIT | section 9 |
 | webgui #44 | diffs-island: our diff renderer vs @pierre/diffs (real 777-line patch 119 ms vs 414 ms) | Apache-2.0 | webfold-webgui PR #44 body |
 
 ## 2. Findings that change the design
 
-- **The PII redactor is not a secret scanner.** Measured through `conduit::privacy` with fake keys: a GitHub-token
-  shape is stored verbatim; an AWS key id makes the engine return an error. `conduit::privacy::contains_sensitive`
-  and `redact_values` read that error as "nothing found" (`labels(..)` and `.unwrap_or_default()`), so on the
-  **egress** path a refused secret is not refused. Not changed here (different behaviour, own PR); flagged.
-  On the write path this PR uses atlas-redact first, and treats an engine error as "withhold" (`redact_text`).
+- **The PII redactor is not a secret scanner, and the egress hole is closed.** Measured through `conduit::privacy`
+  with fake keys: the PII engine is seedless here and refuses every secret kind it recognises (an AWS key id, a
+  bearer token, a private key) with an error rather than a span. `is_sensitive` now runs the secret layer first and
+  reads that error as sensitive (`src/privacy.rs:35-48`), and `redact_text` stores `[unscannable: withheld]` on a
+  refusal (`src/privacy.rs:50-62`); a GitHub-token shape is caught by the secret layer, not the PII engine
+  (`src/privacy.rs:53-57`).
 - **Atlas's rule: imported sessions get no checkpoints**, because it infers links from ref movement and cannot
   know `existed_before` retroactively. We do not infer: `telos-hook` stamps the `Session-Id` trailer at commit
   time, so the link is exact for any session, imported or live. Commits without the trailer link to nothing.
@@ -106,7 +107,9 @@ No SQLite. Future entry kinds (`comment`, `event`) are skipped by older readers,
   `--allow-worktree-write` (`src/sessions/mcp.rs:1-5`). The Session record holds `cwd` and `branch`, so a worktree
   row can be matched by branch - but a branch is not an identity (section 15). `wt` hooks (post-start, pre-merge,
   post-merge) are where a telos gate check runs.
-- **grit (PROPOSAL, not shipped, not in telos/peregrine).** Plugs in below worktrunk: before an agent edits,
+- **grit (PROPOSAL for the claim layer).** The symbol index in telos-harness is already adapted from grit
+  (`ATTRIBUTION.md:49`, `telos-harness/src/workspace/index.rs:3`); its lock store and merge queue are what is
+  missing. Plugs in below worktrunk: before an agent edits,
   `grit claim <symbols>` for its worktree; a refused claim surfaces as a tool error and a Timeline event.
   Open: grit is tree-sitter at function granularity, keeps claims in SQLite/S3/Azure (we would want them on
   iotadb), and has had no push since 2026-06-14. Evaluate on a two-agent run before committing to it; the
@@ -152,7 +155,7 @@ behind `--allow-worktree-write` (`src/sessions/mcp.rs:101-119`). **Still PROPOSA
 Auth is one bearer token (`CONDUIT_SESSIONS_TOKEN`); there is no unauthenticated mode and no tenant on the service
 itself (`src/sessions/http.rs:3-17`). The SaaS API adds the tenancy: it proxies them at `/v1/agent/*`, replaces any
 client `org` with the verified tenant and answers 404 for a by-id read of another tenant's session
-(`src/main.rs:1520-1525`, `src/agent_sessions.rs:1-15`). The response shapes equal the MCP structured content so
+(`src/main.rs:2152-2157`; the test router mirrors them at `2041-2046`; `src/agent_sessions.rs:1-15`). The response shapes equal the MCP structured content so
 the GUI and agents see the same thing. Comments and diff routes remain unbuilt.
 
 ## 8. GUI (the mapping is PROPOSAL; the measured state is 2026-12-11)
@@ -163,7 +166,7 @@ The Timeline page lists agent-runtime agents and calls the agent's own event tim
 metered usage snapshot and the wallet balance (`web/src/routes/(app)/usage/+page.svelte:31-34`). The nav marks
 Timeline as existing on the conduit sessions service, and Source control and Conduit as not existing, needing a
 worktrunk & grit service and the telos conduit architecture (`web/src/lib/nav.ts:134-158`). The SaaS API already
-proxies the record at `/v1/agent/*` (`src/main.rs:1520-1525`); the GUI calls none of it.
+proxies the record at `/v1/agent/*` (`src/main.rs:2152-2157`); the GUI calls none of it.
 
 Design source: the two Atlas references, OpenPencil pages 20-28/70-76 (**not read**, see section 12), tokens from
 webfold-website `brand/tokens.css`. Rust stays in the service; Svelte only renders.
@@ -202,14 +205,15 @@ and a session record disagree on tokens, the gateway event (the billed hop) wins
 agent-side view; the doc's join with Webfold billing (OpenMeter usage + wallet, once item 9 lands) is by
 `key_id` and day. Join is PROPOSAL; nothing here is built.
 
-## 10. Deployment (PROPOSAL; not done)
+## 10. Deployment
 
-The dev stack (webfold-saas-api #103: `deploy/dev/stack.json`, `webfold-devstack`, meshd dialkeys, 0600 slots,
-conduit on 18306) is an open PR owned by another agent, so this PR does not edit it. Plan: register
-`conduit-sessions serve` as a **stdio upstream of the conduit service** (conduit federation already launches
-stdio upstreams), with `CONDUIT_SESSIONS_LOG` pointing at a file under the stack's state dir, and ingestion as
-a stack job (`telos-session import --out - | conduit-sessions ingest /dev/stdin --repo <dir>`). No secrets are
-needed. Add the HTTP routes to saas-api behind the same handlers.
+The dev stack (`deploy/dev/stack.json`, `webfold-devstack`, meshd dialkeys, 0600 slots) belongs to the SaaS API, so
+this document does not edit it; the HTTP routes are already proxied there (section 7). What remains is deployment
+of the sessions service itself: register `conduit-sessions serve` as a **stdio upstream of the conduit service**
+(conduit federation already launches stdio upstreams), with `CONDUIT_SESSIONS_LOG` pointing at a file under the
+stack's state dir, and ingestion as a stack job (`telos-session import --out - | conduit-sessions ingest
+/dev/stdin --repo <dir>`). The service's bearer token is generated into a slot by the stack. No other secret is
+needed.
 
 ## 11. Evidence for stage 0
 
@@ -279,7 +283,7 @@ Read on 2026-12-11 from the checked-out repositories; every row cites the file a
 **atlas** (webfold-ai/atlas, the desktop app). The shape: a per-project SQLite record of agent sessions, messages,
 tool calls, edits and checkpoints. A checkpoint is a `(Session, commit)` pair carrying the branch, the git author,
 the patch id and a link state (`crates/atlas-checkpoint/src/schema.rs:547-584`). Commits are observed by watching
-refs, not intercepted by a hook (`crates/atlas-checkpoint/src/lib.rs:47-52`); the commit walk advances a
+refs, not intercepted by a hook (`crates/atlas-checkpoint/src/lib.rs:40-43`); the commit walk advances a
 per-project cursor only after its rows are durably written (`schema.rs:585-600`); a rewrite re-points a checkpoint
 at the same change by patch id (`src/checkpoint.rs:569`, `schema.rs:551-554`). The importer reads Claude Code JSONL
 from the Claude projects directory only (`src/import.rs:7, 136`), and an imported transcript gets no branch and no
@@ -289,12 +293,14 @@ worktree and every worktree path of a repository (`src/git.rs:237-262`) and read
 documented work includes opening a pull request (`crates/atlas-gh/src/lib.rs:37`), and the checkpoint table has no
 pull-request column.
 
-**peregrine** (the agent runtime and CLI). The shape: per-repo state under `.ptyktos/` - memory, relations, a
-conduit-shaped event ledger and checkpoints (`beta-one-client/src/store.rs:3-12`). Its checkpoints are memory
-history refs under `refs/memoryfold/`, written from a captured JSON blob
-(`beta-one-client/crates/native/src/lib.rs:194-195`), not git branches. A session is a row in an iotaDB ontology
-(`agent_sessions`; `beta-one-client/src/state.rs:1-9, 435`). It records what the agent said, remembered and ran; it
-records no branch, worktree or pull request.
+**peregrine** (the harness; `crates/peregrine-harness`). The shape: its state lives outside the repository, under
+the user's peregrine directory by default (`crates/peregrine/crates/engine/src/lib.rs:108`), with PR checkouts as
+worktrees under it (`crates/peregrine/crates/engine/src/repos.rs:129`, `.peregrine/commands/review-prs.md:44`). Its
+checkpoints are memory history refs under `refs/memoryfold/`, written from a captured JSON blob
+(`crates/native/src/lib.rs:194-195`), not git branches. A session is a closed-form row in the in-process store
+(`crates/native/src/lib.rs:244-280`), projected into the `agent_sessions` ontology (`src/ontology.rs:5-11`,
+`crates/native/src/lib.rs:184-189`). It records what the agent said, remembered and ran; it records no branch of
+its own, and its only worktree is the PR checkout directory.
 
 ### 14.2 The worktree and claim layer: worktrunk, grit
 
@@ -347,7 +353,7 @@ data table with the unpriced reported, never guessed (`src/sessions/pricing.rs:1
 
 ### 14.4 The product surface: the SaaS API, the GUI
 
-**The SaaS API** proxies the record at `/v1/agent/*` (`src/main.rs:1520-1525, 1610-1615`), authenticates the
+**The SaaS API** proxies the record at `/v1/agent/*` (`src/main.rs:2152-2157`; the test router at `2041-2046`), authenticates the
 caller, pins the tenant (any client `org` is replaced) and returns the service's body and status unchanged
 (`src/agent_sessions.rs:1-15`). `/v1/agent/usage` is the agent-side Usage dashboard; `/v1/usage` is metered API
 usage (`src/agent_sessions.rs:221`).
@@ -367,11 +373,11 @@ document lists a per-agent worktree, pull request and CI status as not built bec
 |---|---|---|---|
 | Session → branch | the branch the session actually ran on | a field copied from the transcript, last non-empty wins (`src/sessions/fold.rs:46, 132-136`) | nothing verifies it; two sessions can report one branch; a session that switches branch keeps only the last |
 | Branch → worktree | worktree id on the session and session id on the worktree | worktrunk addresses a worktree by branch (`README.md:45`); conduit lists them (`src/sessions/http.rs:281`) | neither side carries the other's identity; a worktree can host any number of sessions |
-| Commit → session | the `Session-Id` trailer | stamped best-effort and never blocking (`telos-hook/src/main.rs:7, 371`); conduit reads it (`src/sessions/checkpoint.rs:1-12`) | a commit without the trailer belongs to no session; Atlas infers by refs and refuses for imported sessions (`crates/atlas-checkpoint/src/lib.rs:47-52`, `src/import.rs:540-543`) |
+| Commit → session | the `Session-Id` trailer | stamped best-effort and never blocking (`telos-hook/src/main.rs:7, 371`); conduit reads it (`src/sessions/checkpoint.rs:1-12`) | a commit without the trailer belongs to no session; Atlas infers by refs and refuses for imported sessions (`crates/atlas-checkpoint/src/lib.rs:40-43`, `src/import.rs:540-543`) |
 | Commit → pull request | PR number on the checkpoint or the session | Atlas can open a PR (`crates/atlas-gh/src/lib.rs:37`) but the checkpoint has no PR column (`schema.rs:547-584`); worktrunk displays a PR (`src/cli/mod.rs:742-743`) but stores none | no record anywhere links a PR to a session or a checkpoint |
 | Pull request → review | approvals, unresolved threads, requested changes | the completion binding checks required checks and merged state (`src/task_bus/completion.rs:42-53, 143-183`) | a review is visible only if a required check or the merge state reflects it |
 | Merge → receipt | a telos decision receipt for the merge | the completion decision is a note plus a decision SHA in an iotadb log, and an Operately status only when authorized (`completion.rs:523-598`) | `DecisionReceipt` exists with a canonical hash (`telos-receipt/src/receipt.rs:45-67`) but no merge path emits one; `WorkOrder` has scope, steps and outcome class and no branch or PR field (`telos-workorder/src/lib.rs:114-150`) |
-| Record → GUI | the session, usage and source-control routes | the routes exist and are proxied (`src/sessions/http.rs:262-281`, `src/main.rs:1520-1525`) | the GUI reads a different source for both pages (`web/src/lib/agents.ts:361`; `web/src/routes/(app)/usage/+page.svelte:31-34`) and the source-control page does not exist (`web/src/lib/nav.ts:143-149`) |
+| Record → GUI | the session, usage and source-control routes | the routes exist and are proxied (`src/sessions/http.rs:262-281`, `src/main.rs:2152-2157`) | the GUI reads a different source for both pages (`web/src/lib/agents.ts:361`; `web/src/routes/(app)/usage/+page.svelte:31-34`) and the source-control page does not exist (`web/src/lib/nav.ts:143-149`) |
 | Worktree → pull request | a PR for the branch | `wt merge` merges locally into the target (`src/cli/mod.rs:1519-1526`); grit merges into the main worktree (`README.md:73`) | a local merge has no PR, no review and no merge receipt |
 
 ## 16. Layering: which repository owns which step
@@ -413,7 +419,7 @@ its pull request and its merge decision shown together on the Timeline, read-onl
    service, returning `{branch, worktree:{path, head}, pull:{number, state, checks}, decision:{state, sha, at}}`
    read from the completion log for the session's task and repository. It is a join, not a second record, and it
    writes nothing.
-7. Proxy it: `GET /v1/agent/sessions/{id}/source-control` beside the existing routes (`src/main.rs:1520-1525`),
+7. Proxy it: `GET /v1/agent/sessions/{id}/source-control` beside the existing routes (`src/main.rs:2152-2157`),
    with the same tenant pinning (`src/agent_sessions.rs:1-15`).
 8. GUI: one strip in the Timeline page's session pane (`web/src/routes/(app)/timeline/+page.svelte:120-213`) reading
    that route, and the Usage page's existing breakdown list gains the agent dimension from
