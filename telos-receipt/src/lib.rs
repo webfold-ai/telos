@@ -13,8 +13,6 @@ pub use receipt::{
     canonical_hash_of, serialize_canonical, CedarDecisionView, DecisionReceipt,
     ExternalVerification, Forecast, ToolInvoked,
 };
-#[cfg(feature = "postgres")]
-pub use store::PgReceiptStore;
 pub use store::{content_address, Decision, Drawer, MemoryReceiptStore, ReceiptStore, StoreError};
 
 #[cfg(test)]

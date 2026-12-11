@@ -9,7 +9,3 @@ description = "The facade both syndesi and margin import: TelosEngine::gate(...)
 [dependencies]
 telos-policy = { path = "../telos-policy" }
 telos-receipt = { path = "../telos-receipt" }
-
-[features]
-# Durable Postgres receipt backend (see telos-receipt).
-postgres = ["telos-receipt/postgres"]

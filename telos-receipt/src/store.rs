@@ -1,8 +1,7 @@
 //! The receipt persistence interface. telos owns this small trait so the
 //! receipt crate links no particular backend: `telos-policy` and the receipt
-//! shape never depend on a store. Backends:
+//! shape never depend on a store. The only backend here:
 //!
-//! - `PgReceiptStore` (feature `postgres`): the durable backend, Postgres via sqlx.
 //! - `MemoryReceiptStore`: in-process, for unit tests only (nothing survives a restart).
 //!
 //! Observable shape (kept from the earlier room-store persistence): a *drawer*
@@ -13,11 +12,6 @@ use serde::{Deserialize, Serialize};
 use sha3::{Digest, Sha3_256};
 use std::collections::HashMap;
 use std::io;
-
-#[cfg(feature = "postgres")]
-mod pg;
-#[cfg(feature = "postgres")]
-pub use pg::PgReceiptStore;
 
 /// Manifest row of one stored body. `id` is the content address (SHA3-256 hex).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -15,8 +15,6 @@ use std::fs::{File, OpenOptions};
 use std::path::{Component, Path, PathBuf};
 
 pub mod index;
-#[cfg(feature = "agentvfs-history")]
-pub mod native_receipt;
 #[cfg(feature = "plan-graph")]
 pub mod plan_graph;
 
