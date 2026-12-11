@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://webfold.ai/schemas/authorization-receipt.schema.json",
+  "title": "Telos authorization receipt (RBAC decision)",
+  "description": "The audit record of one staff-RBAC decision: who asked, for what, with which feature, and what Cedar decided. A second schema beside decision-receipt.schema.json (margin's), not a widening of it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "receipt_id",
+    "emitted_at",
+    "tenant_id",
+    "organization_id",
+    "principal",
+    "resource",
+    "action",
+    "required_feature",
+    "cedar_decision",
+    "rule_versions",
+    "decision_receipt_hash",
+    "canonical_hash"
+  ],
+  "properties": {
+    "receipt_id": { "type": "string", "format": "uuid" },
+    "emitted_at": { "type": "string" },
+    "tenant_id": { "type": "string" },
+    "organization_id": { "type": "string" },
+    "principal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "user_id", "subject", "key_id", "staff_member_id", "features"],
+      "properties": {
+        "kind": { "enum": ["human", "agent"] },
+        "user_id": { "type": "string" },
+        "subject": { "type": "string" },
+        "key_id": { "type": "string" },
+        "staff_member_id": { "type": "string" },
+        "features": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "owner_principal", "source", "locked"],
+      "properties": {
+        "type": { "type": "string" },
+        "id": { "type": "string" },
+        "owner_principal": { "type": "string" },
+        "source": { "type": "string" },
+        "locked": { "type": "boolean" }
+      }
+    },
+    "action": { "enum": ["read", "write", "approve", "propose"] },
+    "required_feature": { "type": "string" },
+    "cedar_decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decision", "request_digest", "determining_policies"],
+      "properties": {
+        "decision": { "enum": ["ALLOW", "DENY"] },
+        "request_digest": { "type": "string" },
+        "determining_policies": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "rule_versions": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "decision_receipt_hash": { "type": "string" },
+    "work_order_id": { "type": ["string", "null"] },
+    "command": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["id", "log_entry_id", "undo_token"],
+      "properties": {
+        "id": { "type": "string" },
+        "log_entry_id": { "type": "string" },
+        "undo_token": { "type": "string" }
+      }
+    },
+    "canonical_hash": { "type": "string", "pattern": "^0x[0-9a-f]{64}$" }
+  }
+}

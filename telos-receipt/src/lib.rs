@@ -4,14 +4,19 @@
 //! `schemas/decision-receipt.schema.json (telos-receipt)` field-for-field), plus
 //! persistence through the crate's own `ReceiptStore` trait.
 
+pub mod authorization;
 pub mod persist;
 pub mod receipt;
 pub mod store;
 
+pub use authorization::{
+    AuthorizationCommand, AuthorizationPrincipalView, AuthorizationReceipt,
+    AuthorizationResourceView,
+};
 pub use persist::persist_receipt;
 pub use receipt::{
-    canonical_hash_of, serialize_canonical, CedarDecisionView, DecisionReceipt,
-    ExternalVerification, Forecast, ToolInvoked,
+    canonical_hash_of, canonical_hash_of_value, serialize_canonical, CedarDecisionView,
+    DecisionReceipt, ExternalVerification, Forecast, ToolInvoked,
 };
 pub use store::{content_address, Decision, Drawer, MemoryReceiptStore, ReceiptStore, StoreError};
 

@@ -28,6 +28,11 @@ tokio = { version = "1", features = ["rt", "macros"] }
 transport = { git = "https://github.com/webfold-ai/transport", rev = "74e3ce1beb2988cb4ddf20c20a501e73e83bd9e4", default-features = false, features = ["native"] }
 
 [dev-dependencies]
+# The RBAC decision receipt (item 449 step 2, decision D2-7): the staff_rbac
+# tests write one per decision, so the audit trail is exercised with the same
+# shape the back office reads.
+telos-receipt = { path = "../telos-receipt" }
+uuid = { version = "1", features = ["v4"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util"] }
 # Exercise the actual JSX entity reader using the same parser/AST versions
 # already resolved by zen-engine's SWC dependency graph.
