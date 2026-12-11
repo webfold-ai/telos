@@ -1,0 +1,192 @@
+{
+  "Staff": {
+    "entityTypes": {
+      "Principal": {
+        "memberOfTypes": [
+          "Group"
+        ],
+        "shape": {
+          "type": "Record",
+          "attributes": {
+            "tenant_id": {
+              "type": "String"
+            },
+            "org_id": {
+              "type": "String"
+            },
+            "kind": {
+              "type": "String"
+            },
+            "subject": {
+              "type": "String"
+            },
+            "key_id": {
+              "type": "String"
+            },
+            "principal_id": {
+              "type": "String"
+            },
+            "staff_member_id": {
+              "type": "String"
+            },
+            "features": {
+              "type": "Set",
+              "element": {
+                "type": "String"
+              }
+            }
+          }
+        }
+      },
+      "Group": {
+        "shape": {
+          "type": "Record",
+          "attributes": {
+            "name": {
+              "type": "String"
+            },
+            "roles": {
+              "type": "Set",
+              "element": {
+                "type": "String"
+              }
+            }
+          }
+        }
+      },
+      "Role": {
+        "shape": {
+          "type": "Record",
+          "attributes": {
+            "name": {
+              "type": "String"
+            },
+            "features": {
+              "type": "Set",
+              "element": {
+                "type": "String"
+              }
+            },
+            "organizations": {
+              "type": "Set",
+              "element": {
+                "type": "String"
+              }
+            }
+          }
+        }
+      },
+      "Resource": {
+        "shape": {
+          "type": "Record",
+          "attributes": {
+            "type": {
+              "type": "String"
+            },
+            "org_id": {
+              "type": "String"
+            },
+            "owner_principal": {
+              "type": "String"
+            },
+            "source": {
+              "type": "String"
+            },
+            "locked": {
+              "type": "Boolean"
+            },
+            "staff_member_id": {
+              "type": "String"
+            }
+          }
+        }
+      }
+    },
+    "actions": {}
+  },
+  "": {
+    "commonTypes": {
+      "RbacContext": {
+        "type": "Record",
+        "attributes": {
+          "tenant_id": {
+            "type": "String"
+          },
+          "org_id": {
+            "type": "String"
+          },
+          "actor_kind": {
+            "type": "String"
+          },
+          "required_feature": {
+            "type": "String"
+          },
+          "proposed_by_kind": {
+            "type": "String"
+          },
+          "proposed_by_principal": {
+            "type": "String"
+          },
+          "source": {
+            "type": "String"
+          }
+        }
+      }
+    },
+    "actions": {
+      "read": {
+        "appliesTo": {
+          "principalTypes": [
+            "Staff::Principal"
+          ],
+          "resourceTypes": [
+            "Staff::Resource"
+          ],
+          "context": {
+            "type": "RbacContext"
+          }
+        }
+      },
+      "write": {
+        "appliesTo": {
+          "principalTypes": [
+            "Staff::Principal"
+          ],
+          "resourceTypes": [
+            "Staff::Resource"
+          ],
+          "context": {
+            "type": "RbacContext"
+          }
+        }
+      },
+      "approve": {
+        "appliesTo": {
+          "principalTypes": [
+            "Staff::Principal"
+          ],
+          "resourceTypes": [
+            "Staff::Resource"
+          ],
+          "context": {
+            "type": "RbacContext"
+          }
+        }
+      },
+      "propose": {
+        "appliesTo": {
+          "principalTypes": [
+            "Staff::Principal"
+          ],
+          "resourceTypes": [
+            "Staff::Resource"
+          ],
+          "context": {
+            "type": "RbacContext"
+          }
+        }
+      }
+    },
+    "entityTypes": {}
+  }
+}

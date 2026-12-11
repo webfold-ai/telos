@@ -19,6 +19,7 @@
 
 use crate::dec::Dec;
 use crate::proposal::{ActionProposal, AgentContext, ToolCallProposal};
+use crate::staff::{StaffAction, StaffPrincipal};
 use apeiron::map::hashtrinity::Table;
 use apeiron::map::hashtrinity::crypto::blake3;
 use std::collections::HashMap;
@@ -83,6 +84,18 @@ pub const UNLIMITED_JDM: &str = include_str!("unlimited.jdm.json");
 /// domain (see the file's own header comment for why margin.cedar's hard
 /// forbids don't apply to e.g. syndesi's coding-agent tool calls).
 pub const DEFAULT_PERMIT_CEDAR: &str = include_str!("../policies/cedar/default-permit.cedar");
+
+/// The staff-RBAC Cedar policy (item 449 step 2): a subject-level principal
+/// with attributes, groups and features, instead of the tenant-derived
+/// `Margin::Agent` the two older entry points build. Embedded for the same
+/// reason as the others: the policy is versioned with the binary and behaves
+/// identically from any cwd.
+pub const STAFF_RBAC_CEDAR: &str = include_str!("../policies/cedar/staff_rbac.cedar");
+
+/// The Cedar schema the staff-RBAC request is validated against. A schema is
+/// what turns an attribute typo into a construction error instead of a silent
+/// deny; it is pinned by `tests/staff_rbac.rs`.
+pub const STAFF_RBAC_SCHEMA: &str = include_str!("../schemas/staff-rbac.cedarschema.json");
 
 /// Where in the stack a decision was made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -671,6 +684,229 @@ impl PolicyEngine {
 
         let ans = Authorizer::new().is_authorized(&request, &self.cedar, &entities);
         Ok(matches!(ans.decision(), Decision::Allow))
+    }
+
+    /// Subject-level Cedar authorization for staff RBAC (item 449 step 2): the
+    /// third entry point. `authorize` (margin's money stack) and
+    /// `authorize_tool_call` (the coding-agent tool gate) are untouched.
+    ///
+    /// Fail closed: a request that cannot be built is a denial here, carrying
+    /// the error as its reason. [`Self::evaluate_staff_action`] is the same
+    /// decision with the error kept distinct from a policy denial.
+    pub fn authorize_staff_action(
+        &self,
+        principal: &StaffPrincipal,
+        action: &StaffAction,
+    ) -> Decision {
+        match self.evaluate_staff_action(principal, action) {
+            Ok(decision) => decision,
+            Err(e) => {
+                let mut versions = PolicyVersions::new();
+                versions.insert("cedar".into(), short_hash(&self.cedar_src));
+                Decision::deny(DecisionLayer::Cedar, format!("cedar eval error: {e}"))
+                    .with_versions(versions)
+            }
+        }
+    }
+
+    /// [`Self::authorize_staff_action`], but a malformed request is an `Err` and
+    /// **no** decision - so the receipt stream can tell "the request was
+    /// malformed" from "the policy denied it". A write/approve/propose with no
+    /// required feature is malformed (nothing could ever grant it), a principal
+    /// with no subject is malformed (four-eyes compares subjects), and so is a
+    /// request the schema rejects.
+    pub fn evaluate_staff_action(
+        &self,
+        principal: &StaffPrincipal,
+        action: &StaffAction,
+    ) -> Result<Decision, String> {
+        if !principal.has_subject() {
+            return Err("principal subject must be non-empty".to_string());
+        }
+        if action.kind.is_employee_action() && action.required_feature.is_empty() {
+            return Err(format!("{} requires a required_feature", action.kind));
+        }
+        let mut versions = PolicyVersions::new();
+        versions.insert("cedar".into(), short_hash(&self.cedar_src));
+        if self.eval_cedar_staff(principal, action)? {
+            Ok(Decision::allow(versions))
+        } else {
+            Ok(Decision::deny(DecisionLayer::Cedar, "cedar policy denies").with_versions(versions))
+        }
+    }
+
+    /// Validate this engine's Cedar policy against the staff-RBAC schema. A
+    /// policy that references an attribute the schema does not declare is a
+    /// construction error here instead of a silent deny at evaluation time
+    /// (the design's reason for having a schema at all).
+    pub fn validate_staff_rbac(&self) -> Result<(), String> {
+        let schema = staff_schema()?.clone();
+        let validator = cedar_policy::Validator::new(schema);
+        let result = validator.validate(&self.cedar, cedar_policy::ValidationMode::Strict);
+        if result.validation_passed() {
+            Ok(())
+        } else {
+            Err(result
+                .validation_errors()
+                .map(|e| e.to_string())
+                .collect::<Vec<_>>()
+                .join("; "))
+        }
+    }
+
+    fn eval_cedar_staff(
+        &self,
+        principal: &StaffPrincipal,
+        action: &StaffAction,
+    ) -> Result<bool, String> {
+        use cedar_policy::{
+            Authorizer, Decision, Entities, Entity, EntityId, EntityTypeName, EntityUid, Request,
+            RestrictedExpression,
+        };
+        use std::collections::HashSet;
+
+        let schema = staff_schema()?;
+        let rx = |s: String| RestrictedExpression::new_string(s);
+
+        // Principal: Staff::Principal with every attribute the policy reads,
+        // and one parent per group it belongs to.
+        let principal_type = "Staff::Principal"
+            .parse::<EntityTypeName>()
+            .map_err(|e| e.to_string())?;
+        let principal_uid =
+            EntityUid::from_type_name_and_id(principal_type, EntityId::new(principal.uid()));
+        let group_type = "Staff::Group"
+            .parse::<EntityTypeName>()
+            .map_err(|e| e.to_string())?;
+        let mut group_uids: HashSet<EntityUid> = HashSet::new();
+        let mut group_entities: Vec<Entity> = Vec::new();
+        for group in &principal.groups {
+            let uid = EntityUid::from_type_name_and_id(
+                group_type.clone(),
+                EntityId::new(format!("{}:{}", principal.tenant_id, group.slug)),
+            );
+            let mut attrs: HashMap<String, RestrictedExpression> = HashMap::new();
+            attrs.insert("name".into(), rx(group.name.clone()));
+            attrs.insert(
+                "roles".into(),
+                RestrictedExpression::new_set(
+                    group
+                        .roles
+                        .iter()
+                        .map(|r| rx(r.clone()))
+                        .collect::<Vec<_>>(),
+                ),
+            );
+            group_entities
+                .push(Entity::new(uid.clone(), attrs, HashSet::new()).map_err(|e| e.to_string())?);
+            group_uids.insert(uid);
+        }
+        let mut p_attrs: HashMap<String, RestrictedExpression> = HashMap::new();
+        p_attrs.insert("tenant_id".into(), rx(principal.tenant_id.clone()));
+        p_attrs.insert("org_id".into(), rx(principal.org_id.clone()));
+        p_attrs.insert("kind".into(), rx(principal.kind.as_str().to_string()));
+        p_attrs.insert("subject".into(), rx(principal.subject.clone()));
+        p_attrs.insert("key_id".into(), rx(principal.key_id.clone()));
+        p_attrs.insert("principal_id".into(), rx(principal.uid()));
+        p_attrs.insert(
+            "staff_member_id".into(),
+            rx(principal.staff_member_id.clone().unwrap_or_default()),
+        );
+        p_attrs.insert(
+            "features".into(),
+            RestrictedExpression::new_set(
+                principal
+                    .features
+                    .iter()
+                    .map(|f| rx(f.clone()))
+                    .collect::<Vec<_>>(),
+            ),
+        );
+        let principal_entity =
+            Entity::new(principal_uid.clone(), p_attrs, group_uids).map_err(|e| e.to_string())?;
+
+        // Resource: the staff row the action touches.
+        let resource_type = "Staff::Resource"
+            .parse::<EntityTypeName>()
+            .map_err(|e| e.to_string())?;
+        let resource_uid = EntityUid::from_type_name_and_id(
+            resource_type,
+            EntityId::new(action.resource.uid(&action.tenant_id)),
+        );
+        let mut r_attrs: HashMap<String, RestrictedExpression> = HashMap::new();
+        r_attrs.insert("type".into(), rx(action.resource.resource_type.clone()));
+        r_attrs.insert("org_id".into(), rx(action.resource.org_id.clone()));
+        r_attrs.insert(
+            "owner_principal".into(),
+            rx(action.resource.owner_principal.clone()),
+        );
+        r_attrs.insert("source".into(), rx(action.resource.source.clone()));
+        r_attrs.insert(
+            "locked".into(),
+            RestrictedExpression::new_bool(action.resource.locked),
+        );
+        r_attrs.insert(
+            "staff_member_id".into(),
+            rx(action.resource.staff_member_id.clone()),
+        );
+        let resource = Entity::new(resource_uid.clone(), r_attrs, HashSet::new())
+            .map_err(|e| e.to_string())?;
+
+        // Action: one of read/write/approve/propose.
+        let action_uid = EntityUid::from_type_name_and_id(
+            "Action"
+                .parse::<EntityTypeName>()
+                .map_err(|e| e.to_string())?,
+            EntityId::new(action.kind.as_str()),
+        );
+        let action_entity = Entity::new_no_attrs(action_uid.clone(), HashSet::new());
+
+        let mut all_entities = vec![principal_entity, resource, action_entity];
+        all_entities.extend(group_entities);
+        let entities =
+            Entities::from_entities(all_entities, Some(schema)).map_err(|e| e.to_string())?;
+
+        let ctx = cedar_policy::Context::from_pairs([
+            ("tenant_id".into(), rx(action.tenant_id.clone())),
+            ("org_id".into(), rx(action.org_id.clone())),
+            ("actor_kind".into(), rx(principal.kind.as_str().to_string())),
+            (
+                "required_feature".into(),
+                rx(action.required_feature.clone()),
+            ),
+            (
+                "proposed_by_kind".into(),
+                rx(action.proposed_by_kind.clone()),
+            ),
+            (
+                "proposed_by_principal".into(),
+                rx(action.proposed_by_principal.clone()),
+            ),
+            ("source".into(), rx(action.source.clone())),
+        ])
+        .map_err(|e| e.to_string())?;
+
+        let request = Request::new(principal_uid, action_uid, resource_uid, ctx, Some(schema))
+            .map_err(|e| e.to_string())?;
+
+        let ans = Authorizer::new().is_authorized(&request, &self.cedar, &entities);
+        Ok(matches!(ans.decision(), Decision::Allow))
+    }
+}
+
+/// The staff-RBAC schema, parsed once. `include_str!` means a parse failure is
+/// a build-time content bug pinned by `tests/staff_rbac.rs`, never a runtime
+/// input; it still fails closed (an error, which the entry points turn into a
+/// denial) rather than degrading to "no schema".
+fn staff_schema() -> Result<&'static cedar_policy::Schema, String> {
+    use std::sync::OnceLock;
+    static SCHEMA: OnceLock<Result<cedar_policy::Schema, String>> = OnceLock::new();
+    match SCHEMA.get_or_init(|| {
+        cedar_policy::Schema::from_json_str(STAFF_RBAC_SCHEMA)
+            .map_err(|e| format!("staff rbac schema: {e}"))
+    }) {
+        Ok(schema) => Ok(schema),
+        Err(e) => Err(e.clone()),
     }
 }
 

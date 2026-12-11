@@ -6317,8 +6317,10 @@ dependencies = [
  "swc_common",
  "swc_ecma_ast",
  "swc_ecma_parser",
+ "telos-receipt",
  "tokio",
  "transport 0.4.0 (git+https://github.com/webfold-ai/transport?rev=74e3ce1beb2988cb4ddf20c20a501e73e83bd9e4)",
+ "uuid",
  "zen-engine",
 ]
 

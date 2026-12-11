@@ -65,10 +65,18 @@ pub struct DecisionReceipt {
 /// keccak256 of the canonical JSON (sorted keys, no whitespace) of the
 /// receipt minus its `canonical_hash` field. "0x" + 64 hex chars.
 pub fn canonical_hash_of(r: &DecisionReceipt) -> String {
-    let mut v = serde_json::to_value(r).expect("receipt serializes");
-    v.as_object_mut()
-        .expect("receipt is an object")
-        .remove("canonical_hash");
+    canonical_hash_of_value(&serde_json::to_value(r).expect("receipt serializes"))
+}
+
+/// The one hashing rule every receipt in this crate uses: keccak256 over the
+/// canonical JSON of a receipt-shaped value with its `canonical_hash` field
+/// removed. Shared so a second receipt schema (the authorization receipt) hashes
+/// exactly like the first instead of re-deriving the rule.
+pub fn canonical_hash_of_value(v: &Value) -> String {
+    let mut v = v.clone();
+    if let Some(obj) = v.as_object_mut() {
+        obj.remove("canonical_hash");
+    }
     let digest = Keccak256::digest(serialize_canonical(&v).as_bytes());
     format!("0x{}", hex::encode(digest))
 }
