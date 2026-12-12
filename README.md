@@ -31,6 +31,16 @@ Agent communication guidance is defined once in
 
 Prior work this builds on is accounted for in [`docs/LINEAGE.md`](docs/LINEAGE.md) and [`ATTRIBUTION.md`](ATTRIBUTION.md).
 
+## conduit (excluded member)
+
+`conduit/` is the resource/context aggregation middleware between agent runtimes and the model: MCP
+federation, the searchable HTTP tool catalog, session records, hooks and code mode. It is not a workspace
+member (it is in `exclude` above) but it is part of this repository: `telos-agent` depends on its
+`conduit-mcp` protocol core, and conduit consumes this workspace's `telos-policy` and the
+`worktrunk-backend` feature of `telos-harness`. Its own README, licence and NOTICE are under `conduit/`;
+what it is, its binaries, configuration and the worktrunk dependency are documented in
+[`docs/CONDUIT.md`](docs/CONDUIT.md).
+
 ## Build
 
 ```sh
