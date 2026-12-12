@@ -229,6 +229,10 @@ pub fn run(argv: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // the claim-row clause is stated fail-open when no register is supplied: it is skipped, visibly
+    if o.claims.is_none() {
+        println!("[owner-floor R-O claims] claims clause skipped (no --claims register supplied): the claim-row clause is not judged on this run.");
+    }
     let findings = analyse(&input);
     for f in &findings {
         println!("{}", f.message);

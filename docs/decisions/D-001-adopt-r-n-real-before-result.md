@@ -22,7 +22,11 @@ Approved claim scope: (owner fills — recommendation) R-N is mechanical, rank 0
   model's result; perturbed receipts back no numbers
 Approved next work: (owner fills — recommendation) merge the branch; rebuild and reinstall the
   hook from main; file the claims-gate C11 check (where_measured per row, promotion needs
-  file_sha256 + machine) in webfold-research
+  file_sha256 + machine) in webfold-research. Disclosed surface consequence: judging R-N/R-S/R-L/R-V
+  on `gh pr create|comment|edit` and `gh issue comment` bodies (see docs/proposals/F7-RULES.md
+  "Judged surfaces") also runs the EXISTING R-A slip lint on those bodies — a widening of R-A's
+  domain from `orca orchestration|bot` only. The owner approves that widening with this record or
+  asks for R-A to be kept off the gh surfaces (a one-line change).
 Budget or resource limit: none beyond the hook's existing cost; the table tests run in seconds
 Pass condition: a number without a where-measured field in a judged surface exits 2 with the
   R-N tag and names the next action (rows 1-4 and 16 of f7_table.tsv stay red on main)
@@ -37,5 +41,6 @@ Recheck triggers: any incident class 1 recurrence; a false-positive rate the own
   floor stays as the outbound backstop)
 ```
 
-Incidents this rule would have stopped: F7-01, F7-02, F7-22, M-12, M-14, M-15, M-19, M-23, M-26
-(partially M-16, M-21 on the report surface). Coverage: `docs/proposals/F7-COVERAGE.md`.
+Incidents this rule would have stopped: F7-01, F7-02, F7-22, M-12, M-14, M-19, M-23, M-26
+(partially M-15, M-16, M-21 — M-15's origin document is not a judged path; M-16/M-21 caught on
+the report surface only). Coverage: `docs/proposals/F7-COVERAGE.md`.

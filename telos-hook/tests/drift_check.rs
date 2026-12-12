@@ -74,6 +74,15 @@ fn the_f7_17_shape_is_refused_and_the_rebased_branch_passes() {
     for needle in ["merge-base", "iotadb", "duplicate", "claim row", "pushed"] {
         assert!(t.contains(needle), "refusal must name {needle}: {t}");
     }
+    // with a register supplied the claims clause is judged, so no skip notice appears
+    assert!(!t.contains("claims clause skipped"), "{t}");
+
+    // without --claims the claim-row clause is skipped, visibly, and the rest still refuse
+    let o = run(&dir, &["--base", &base, "--deny-dep", "iotadb", "--pushed", &base]);
+    let t = text(&o);
+    assert_eq!(o.status.code(), Some(2), "{t}");
+    assert!(t.contains("claims clause skipped"), "{t}");
+    assert!(t.contains("iotadb"), "{t}");
 
     // the clean shape: rebased onto the base (the lane work committed on top, the drift reverted),
     // evidence registered, pushed

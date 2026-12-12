@@ -571,6 +571,31 @@ fn memory_swap_max_zero(l: &str) -> bool {
     }
 }
 
+/// The nice guardrail, token-adjacent: a `nice` whose value (after an optional `-n`/`--nice`, or
+/// the adjustment form `nice -10`) starts with the required level, not "any 10 on the line".
+/// Stated limit: a nice set through a wrapper variable is not visible to a command check.
+fn nice_ok(l: &str) -> bool {
+    let toks: Vec<&str> = l.split_whitespace().collect();
+    for (i, t) in toks.iter().enumerate() {
+        if t.trim_start_matches('-') != "nice" {
+            continue;
+        }
+        let mut j = i + 1;
+        if matches!(toks.get(j), Some(x) if *x == "-n" || *x == "--nice") {
+            j += 1;
+        }
+        if let Some(v) = toks.get(j) {
+            let digits = v.trim_start_matches('-').trim_start_matches('n');
+            if digits.starts_with(&DESKTOP_NICE.to_string())
+                && !digits[DESKTOP_NICE.to_string().len()..].starts_with(|c: char| c.is_ascii_digit())
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// R-H over one statement: (command word, its arguments). Pure: the lease TOKEN is checked for
 /// presence, never for activity (the activity check is the telos-harness machine-lease API's).
 pub fn machine_admission_refusal(cmd: &str, args: &[String]) -> Option<String> {
@@ -624,7 +649,7 @@ pub fn machine_admission_refusal(cmd: &str, args: &[String]) -> Option<String> {
                 ));
             }
         }
-        if !(stmt.contains("nice") && stmt.contains(&DESKTOP_NICE.to_string())) {
+        if !nice_ok(&stmt) {
             return Some(format!(
                 "the desktop run does not say `nice {DESKTOP_NICE}`. desktop runs are niced: add `nice -n {DESKTOP_NICE}` so serving keeps its slices. (F7-10's chain started with a run at default priority.)"
             ));
@@ -842,5 +867,24 @@ mod tests {
         )
         .unwrap();
         assert!(jobs.contains("at most 4 jobs"), "{jobs}");
+        // deny: nice token present but wrong value (`nice 100` is not nice 10; an unrelated 10 elsewhere does not satisfy)
+        let nice_bad = machine_admission_refusal(
+            "ssh",
+            &[
+                "twn-desktop-liam".to_string(),
+                "systemd-run --scope -p MemoryMax=15G -p MemorySwapMax=0 nice 100 llama-bench --lease l1 --watcher".to_string(),
+            ],
+        )
+        .unwrap();
+        assert!(nice_bad.contains("does not say `nice 10`"), "{nice_bad}");
+        // allow: the adjustment form
+        assert!(machine_admission_refusal(
+            "ssh",
+            &[
+                "twn-desktop-liam".to_string(),
+                "systemd-run --scope -p MemoryMax=15G -p MemorySwapMax=0 nice -10 llama-bench --lease l1 --watcher".to_string(),
+            ],
+        )
+        .is_none());
     }
 }

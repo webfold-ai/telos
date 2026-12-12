@@ -24,7 +24,7 @@ Approved next work: (recommendation) merge; webfold-research files the C12 ledge
 Budget or resource limit: none beyond hook cost
 Pass condition: F7-03's and F7-04's shapes exit 2 with the R-S tag; digested and like-for-like
   lines pass
-Stop condition: a legimate like-for-like comparison is refused for lack of the exact phrase twice
+Stop condition: a legitimate like-for-like comparison is refused for lack of the exact phrase twice
   → widen SPLIT_DIGEST_MARKERS, do not weaken the two-digest deny
 Owner: (the owner)
 Reviewer: (fresh read-only review before approval; not_run if it did not run)
@@ -32,4 +32,5 @@ Review date: (owner fills)
 Recheck triggers: class-2 recurrence; C12 landing; any refusal the owner judges over-broad
 ```
 
-Incidents stopped: F7-03, F7-04, M-04 (partially M-03, M-18).
+Incidents stopped: F7-03, F7-04; M-04 partially (R-S fires only when the claim carries a listed
+compare word; a bare reproduction claim is not a trigger). M-03 and M-18 partially.

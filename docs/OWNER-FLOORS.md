@@ -397,8 +397,14 @@ ref, and `replace-text` only in a private clone, because that output names them.
 Six floors are PROPOSED on the branch `twn-lloyd/proposal-five-failure-classes` (`docs/proposals/F7-RULES.md`, decision
 records `docs/decisions/D-001`…`D-006`). They were drafted by an agent (AUTO-002/TELOS-RD-008:
 MAY PROPOSE, a human decides) and are NOT binding until the owner merges. They sit in
-`telos-harness/src/floor_f7.rs` and `telos-harness/src/drift.rs` beside the floors above; no
-existing floor, threshold or table was edited.
+`telos-harness/src/floor_f7.rs` and `telos-harness/src/drift.rs` beside the floors above. No
+existing floor's rule text, threshold constant or policy file was edited. **Existing R-C test
+material IS edited in place by this diff, disclosed rather than denied** (all forced by R-H's
+named-box-run contract, intent preserved; recorded in D-005): five `box-run …` rows in
+`r_c_table.tsv` and the `box-run-array` row in `r_c_shapes.tsv` gain `--host box`, two
+`owner_floor.rs` test fixtures change `refused("box-run cargo test", …)` to
+`refused("box-run --host box cargo test", …)`, and the constraint-delivery test's counts update
+for the six new rules.
 
 * **R-N real-before-result** — a result number in a provenance document or an outbound report
   carries a where-measured field (`[real <file sha256>]`, `[other_checkpoint <name>]`,

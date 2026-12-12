@@ -34,6 +34,11 @@ Recheck triggers: class-4 recurrence; the bound (0) proving too strict for in-fl
   landing of the claims registers it checks
 ```
 
-Incidents stopped: F7-17 (all five sub-findings), F7-30 partially, M-01; F7-06's drift surface
+Incidents stopped: F7-17 (all five sub-findings), F7-30 partially, M-01 partially (the duplicate
+check is name-based and M-01's re-implementations were fresh files); F7-06's drift surface
 partially (deployed-artifact freshness stays an interface: a serving receipt carrying the built
 commit against the fix commit).
+
+**Clause note (disclosed):** the claim-row clause is fail-open when `--claims` is not supplied —
+it is skipped, visibly (`claims clause skipped` line printed), while the other four clauses still
+judge. Supply the register on every run; the owner decides whether to harden it to mandatory.

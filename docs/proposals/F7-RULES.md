@@ -3,13 +3,43 @@
 **Status:** DRAFT PROPOSAL (AUTO-002, TELOS-RD-008). An agent drafted this document and the code
 behind it on the branch `twn-lloyd/proposal-five-failure-classes`. It binds nothing until the owner approves it in the
 decision records `docs/decisions/D-001` … `D-006` (WF-RD-001 §6) and merges the branch. Nothing is
-merged, nothing is deployed, no existing threshold was changed, and no owner floor was edited in
-place: the six new rules are additions (`telos-harness/src/floor_f7.rs`, `telos-harness/src/drift.rs`)
-wired beside the existing floors.
+merged and nothing is deployed. No existing floor's rule text, no existing threshold constant and
+no policy file was edited; the six new rules are additions (`telos-harness/src/floor_f7.rs`,
+`telos-harness/src/drift.rs`) wired beside the existing floors. **The diff DOES edit existing R-C
+test material in place, and this proposal discloses it rather than denying it** — all forced by
+R-H's new named-box-run contract, all preserving R-C's intent:
+
+* `telos-harness/tests/r_c_table.tsv` — five `box-run …` rows gain `--host box`: `box-run bun
+  test`, `box-run npm run build`, `box-run cargo test`, `box-run cargo build`,
+  `box-run env -i claude -p x`.
+* `telos-harness/tests/r_c_shapes.tsv` — the `box-run-array` row's array command gains
+  `--host box`.
+* `telos-harness/src/owner_floor.rs` — two test fixtures (`r_c_the_cluster_and_read_only_tools_stay_allowed`,
+  `f3_cargo_slot_and_cargo_slot2_are_local_builds_and_are_refused_like_cargo`) change
+  `refused("box-run cargo test", …)` to `refused("box-run --host box cargo test", …)`, and the
+  constraint-delivery test's arithmetic updates for the six new rules (9 → 15 constraints;
+  advisory set gains R-O; mechanical list gains R-N/R-S/R-L/R-H/R-V).
+
+These edits are recorded in decision record **D-005** (the rule that forces them). One more
+non-additive behaviour is disclosed under [Judged surfaces](#judged-surfaces) below and in D-001:
+the shared report-lint loop that judges the new text rules on `gh pr create|comment|edit` and
+`gh issue comment` bodies also runs R-A's existing slip lint there — a widening of R-A's domain,
+which previously judged only `orca orchestration|bot` bodies.
 
 Sources: the incident ledger and methodology table in the F7 facet index (30 incidents, 28
 methodology failures), META-ANALYSIS §4 (the five classes). Coverage of all 58 rows:
 `docs/proposals/F7-COVERAGE.md`.
+
+## Judged surfaces
+
+The text rules (R-N/R-S/R-L/R-V) judge two kinds of surface: (1) writes into provenance-bearing
+paths, and (2) outbound report bodies. Surface (2) is **widened by this proposal**: the report-lint
+loop in `owner_floor.rs` `check_command` now also runs for `gh pr create|comment|edit` and
+`gh issue comment` commands, and because the loop is shared, the **existing R-A slip lint runs
+there too** — surfaces R-A never judged before (`orca orchestration|bot` only). Every other
+command surface is unchanged. The alternative — a separate loop for the new rules only — was
+rejected to keep one lint path per surface; the owner may prefer it, and dropping the gh surfaces
+from R-A is a one-line change (D-001 carries the decision).
 
 ## The five classes and the six rules
 
@@ -98,8 +128,10 @@ chatx IS the F7-04 failure.
 > the line (`split=<digest>`) or state the comparison is like-for-like on one split. a named split
 > alone does not qualify: two named splits are F7-04's mismatch.
 
-**Deny cases:** F7-03 (87.5 % in-sample as predictive), F7-04 (+4 across chat/chatx), M-04 (A11
-reproduced on an unrecorded split), M-03 and M-18 partially.
+**Deny cases:** F7-03 (87.5 % in-sample as predictive), F7-04 (+4 across chat/chatx), M-04
+(partially: R-S fires only if the line carries a listed compare word — `beats`, `vs`,
+`held-out`, `predictive`, … — and "reproduced" is not one, so M-04 is caught only when the claim
+is worded as a comparison), M-03 and M-18 partially.
 
 **Statemented limit.** Whether the fit digest and score digest OVERLAP cannot be judged from text:
 that needs the run records. **Interface for webfold-research tooling** (not implemented here): a
@@ -154,13 +186,18 @@ Checks (exit 2 on any deny; fails closed when the branch cannot be judged):
 3. **duplicate modules** — a file the branch adds whose file name the base already holds elsewhere
    (heuristic; stated limit: same-name duplicates, not semantic ones).
 4. **claim rows** — every added receipt/evidence path is referenced in the claims register
-   (`--claims`).
+   (`--claims`). **Stated fail-open on this one clause:** without `--claims` the clause is
+   SKIPPED, visibly — drift-check prints `[owner-floor R-O claims] claims clause skipped (no
+   --claims register supplied)` and judges the other four clauses. Supply the register on every
+   run (D-004 carries the decision to keep or harden this).
 5. **unpushed evidence** — every receipt path mentioned in added evidence or in `--body`
    resolves on the pushed ref.
 
 **Deny cases:** F7-17 (145 commits missed, iotadb back, four duplicated modules, zero claim rows,
 26 commits of evidence on no pushed ref), F7-30 partially (the denylist blocks the purged
-substrate), M-01 (re-implementations of shipped code), F7-06 partially (the drift-check surface;
+substrate), M-01 partially (the duplicate check is a file-NAME heuristic and M-01's
+re-implementations were fresh files whose names are not established to collide; the stale-copy
+half is invisible to any text rule), F7-06 partially (the drift-check surface;
 deployed-artifact freshness itself is a stated gap, interface: a serving receipt carrying the
 built commit vs the fix commit).
 
@@ -181,7 +218,10 @@ state.
 4. A model-run word (`llama-server`, `servefold`, `bench`, `sweep`, …) naming the desktop without
    `--lease <id>` → DENY naming what is missing.
 5. Lease-marked desktop model runs must carry the guardrails on the command: at most 4 jobs,
-   `nice 10`, no `--workspace`/`--all-features`, and under `systemd-run` a `MemoryMax` never
+   `nice 10` (token-adjacent: a `nice` whose value — `-n 10`, `nice 10`, or the adjustment form
+   `nice -10` — is the required level; `nice 100` and an unrelated `10` elsewhere on the line do
+   not satisfy it; stated limit: a nice set through a wrapper variable is invisible to a command
+   check), no `--workspace`/`--all-features`, and under `systemd-run` a `MemoryMax` never
    below 14G (resident budget + 6 GiB expert cache) with `MemorySwapMax=0` and the memory
    watcher named (stops at 2.5 GiB available). Reads (`journalctl`, `systemctl status`) exempt.
 
@@ -214,8 +254,12 @@ id) or the review is marked `not_run`; DENY otherwise.
 > not run is not_run, never zero findings: record the fresh read-only reviewer session (id and
 > findings path) on the line, or mark the review not_run.
 
-**Deny cases:** F7-16 (escalation fired on an unverified state), the META-ANALYSIS case (a stalled
-review stopped and honestly recorded `not_run` — the rule makes that the ONLY honest zero).
+**Deny cases:** No numbered ledger incident carries this trigger shape — the honest anchors are
+the ledger's near-miss entries (the stalled independent review stopped and honestly recorded
+`not_run`; the rule makes that the ONLY honest zero), and F7-16 is expressly NOT a deny case (it
+is a watcher alert-design incident with no clean-review claim, so R-V would not have fired
+there). The tested deny case is the synthetic clean-review-without-reviewer sentence in
+`f7_table.tsv` (R-V row).
 The fresh-session review runner itself stays with the review-loop tooling (WF-RD-001 §16.5,
 REVIEW-PROMPTS.md); telos enforces the verdict's honesty, not the runner.
 

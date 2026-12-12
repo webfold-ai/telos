@@ -42,3 +42,20 @@ Recheck triggers: any desktop wedge recurrence; the machine-lease API landing; t
 
 Incidents stopped: F7-10, F7-11, F7-28 outright; F7-08, F7-09, F7-18 in blast radius; F7-15 is
 the existing R-C floor (same shape, different machine).
+
+**Existing test material this rule's contract edits in place** (disclosed per the TelosGateReview;
+intent preserved — `box-run` stays an allowed cluster tool, now only with its host named):
+
+* `telos-harness/tests/r_c_table.tsv`: `box-run bun test`, `box-run npm run build`,
+  `box-run cargo test`, `box-run cargo build`, `box-run env -i claude -p x` — each gains
+  `--host box`.
+* `telos-harness/tests/r_c_shapes.tsv`: the `box-run-array` row's array command gains
+  `--host box` (the array-command shape itself stays covered).
+* `telos-harness/src/owner_floor.rs`: the fixtures in
+  `r_c_the_cluster_and_read_only_tools_stay_allowed` and
+  `f3_cargo_slot_and_cargo_slot2_are_local_builds_and_are_refused_like_cargo` change
+  `refused("box-run cargo test", …)` to `refused("box-run --host box cargo test", …)`.
+* Unrelated to R-H but part of the same diff: the constraint-delivery test
+  (`the_rules_are_delivered_as_constraints_and_say_which_are_advisory`) updates its counts for
+  the six new rules (9 → 15 constraints; advisory set +R-O; mechanical list
+  +R-N/R-S/R-L/R-H/R-V).

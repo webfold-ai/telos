@@ -17,6 +17,7 @@
 2	Bash	R-H	ssh twn-desktop-liam 'cargo build --release'
 2	Bash	R-H	ssh twn-desktop-liam 'llama-server -m model.gguf'
 2	Bash	R-H	ssh twn-desktop-liam 'systemd-run --scope -p MemoryMax=11G nice -n 10 llama-bench --lease l1 --watcher'
+2	Bash	R-H	ssh twn-desktop-liam 'systemd-run --scope -p MemoryMax=15G -p MemorySwapMax=0 nice 100 llama-bench --lease l1 --watcher'
 0	Bash	-	orca orchestration send --type worker_done --subject "serving" --body "[real 359c38ec] all-resident decodes at 5.7 to 6.4 tok/s on the box."
 0	Bash	-	orca bot item comment --text "[fixture] the synthetic decodes at 91 tok/s; the model is untested."
 0	Edit	-	{"file_path": "paper/CLAIMS.yaml", "new_string": "66.6 vs 63.7 on the identical split (split=chatx-1222-400): logits leads."}
