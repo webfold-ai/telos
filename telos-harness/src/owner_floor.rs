@@ -31,6 +31,7 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
+use crate::floor_f7;
 use crate::record::Constraint;
 
 /// How a rule is enforced. Stated plainly in the delivered text so nobody mistakes advice for a gate.
@@ -51,6 +52,12 @@ pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-P", Enforcement::Mechanical, "Placement: no Webfold guest is placed on a forbidden segment. WHAT R-P JUDGES BY IS A POLICY, NOT SOURCE: the forbidden networks and bridges, the forbidden VLAN, the allowed segments and the guest names live in telos-harness/policy/placement.json. A build of this repository carries the DOCUMENTATION policy (RFC 5737 and RFC 2544 addresses, invented bridges, VLANs and names) as its fallback, and the hook reads the private one at run time from $XDG_CONFIG_HOME/telos/placement-policy.json (or /etc/telos/placement-policy.json) - or TELOS_PLACEMENT_POLICY_JSON when it is set (at build time it is compiled in; at run time it overrides the files), which wins. This source names no real network; the policy in force is summarised at the end of this rule. A command that carries a --net<N> operand (pct set|create|restore|clone|move, qm set|create|clone, pvesh create .../lxc|qemu, or a bare --net<N>) is refused when the operand names a forbidden bridge, any bridge carrying the forbidden VLAN (vlan<N>, vmbr<N>, tag=<N>), or an ip=/gw= inside a forbidden network, and the target is a Webfold guest (a hostname the policy marks as one: a listed prefix, or a listed name). A placement that names NO hostname cannot be told apart from a Webfold guest, so it is REFUSED BY DEFAULT; it is allowed only with the explicit marker --webfold-segment=<segment> AND every bridge and address on the line inside that segment (the policy names each segment's VLAN bridges and network). A write into a deployment tree (any path with a deploy/ segment: deploy/**, *.yml, *.yaml, *.vars, *.env, *.env.*, *.toml and the README files under deploy/) is refused when its new text carries a literal address in a forbidden network, a bridge assignment naming a forbidden bridge, or the bare vlan<forbidden vlan> - through the write/edit tool payload and through the shell forms sed -i, tee (including a producer piped into it), cat >, printf >, echo >>, cp onto, mv onto, dd of= (reading if=), git apply and patch; a sed/perl substitution is judged on its replacement, and a BARE forbidden bridge in that replacement counts as the assignment. Exception: a repo may carry .telos/placement-allow (one `path OR line-matcher # reason` per line) so a README can say an address is forbidden; that file is read from the COMMITTED version only (git show HEAD:.telos/placement-allow) and it may only LOSE lines - a write whose new content carries a line that is not in the committed version is refused, a write that deletes lines is allowed, and if git is unavailable, the file is untracked or the comparison cannot be made the write is REFUSED (fail closed). Shell writes to it are refused outright because their new text cannot be read exactly. Reads stay allowed: pct config|list|status, ssh host ip addr, pings, the gateway of a forbidden network as the target of a read, addresses inside the allowed segments, and non-Webfold guests (an explicit non-Webfold hostname, or a guest id the policy lists). WITHOUT A POLICY THAT CAN JUDGE - no policy at the host paths and none compiled in, a policy that is present but does not parse, or the documentation policy on a recognised workstation - every placement and every deployment-tree write is REFUSED (fail closed) and the refusal says why; a documentation policy anywhere else is inert on real networks, which is the point of it. The floor judges the LOCAL command line whatever the remote end is, so `ssh host 'pct set ...'` is read too. NOT covered: a file written by an interpreter (python -c, node -e), a variable or $(...) that builds the operand, and a bridge named in a way this classifier cannot read; tests/r_p_table.tsv lists every spelling that is covered."),
     ("R-X", Enforcement::Mechanical, "Bounded experiment loops: a lane's brief MUST declare a numeric max_rounds for every iterate-until-good loop it contains (review rounds, box-gate round-trips, fix rounds, build retries). A brief whose text carries a loop phrase (until green, until it passes, until the reviewer is satisfied, re-run until, retry until, repeat until, loop until, iterate until, keep going until, until clean, until approved, until accepted, ...) with no explicit numeric bound in the same neighbourhood (max_rounds: N, rounds: N, at most N rounds, no more than N rounds, bounded by N rounds, N rounds max, <= N rounds) is REFUSED when it is written into a file (the write/edit payload, or a shell write: cat >, tee, printf >, sed -i) and when it is passed inline on a launcher command line (--spec, --brief, --prompt, --task, and -p after intent or an agent runtime). A bounded brief passes, and a legitimate use of 'until' that is not a loop phrase (wait until the build finishes, do not merge until CI is green, the file stays until the next run) passes. The three-way critic verdict is a typed contract ([`Verdict`]): MERGE-READY is accept; MERGE-AFTER-DISPOSITION is refine and MUST carry an explicit remaining-rounds count (rounds left: N); REJECT is discard with a reason. The budget counts DOWN across re-reviews of the same PR, and at zero the PR is closed with its trace kept - never re-opened for a further round without a new item. A verdict that is not one of these is malformed and refused. Every refused unbounded loop and every exhausted budget produces an audit JSONL event (loop phrase, lane, item, rounds), so the sweep can measure how often a loop was about to be unbounded. tests/r_x_table.tsv lists every spelling that is covered."),
     ("R-M", Enforcement::Mechanical, "Model pools: no agent worker is started or configured on a forbidden model pool. The floor triggers on exactly two things: (1) a COMMAND LINE that launches or configures an agent with a model operand - --model <id> (or --model=<id>, --agent <provider/model>) on ANY command, and -m <id> / -m<id> on a segment that launches a known agent runtime (pi, claude, claude-agent-teams, codex, opencode, orca, orca-ide, codebuddy, antigravity, goose, droid) - and (2) a WRITE (the write/edit payload, or a shell write form) whose new text carries a `model = \"...\"` / `model: \"...\"` configuration line. Everything else PASSES: cat, grep, rg, git log, git show, git blame, echo, printf to stdout, sed without -i, a read of the policy file, and a commit message or a comment that quotes a model. Naming kimi-coding/*, kimi/* or moonshotai/* is refused absolutely (the owner banned them; no override exists, not even in the policy file). Every other pool is governed by the versioned policy telos-harness/policy/pools.toml, compiled into the hook: a pool with state = \"exhausted\" and until = <RFC3339> is refused until that time passes (openai-codex and anthropic until 2026-12-11T13:00:00Z, opencode-go until 2026-12-26T00:00:00Z); a [[model]] with state = \"allowed\" is allowed (minimax/MiniMax-M4, minimax/MiniMax-M3, zai/glm-5.4, zai/glm-5.3, zai/glm-5.3-flash); a pool nobody has ruled on is REFUSED (unlisted). The policy file is the ONLY way to change a pool's state and it changes the way code changes: a commit, a review, a rebuild from main. Bare `pi` with no model is allowed - the session's configured model governs. tests/r_m_table.tsv lists every spelling that is covered."),
+    ("R-N", Enforcement::Mechanical, "Real-before-result: a performance or quality number written into a claim-bearing document (claims, receipts, results, evidence, design notes, decision records) or sent to the owner or a pull request carries a where-measured field on its line: [real <file sha256>] for the reference model, [other_checkpoint <name>], [fixture], [synthetic] or [projection], or a citation of its claim row or receipt. Fixture, other-checkpoint and projection numbers stay advisory and are refused when worded as the reference model's result (\"the model decodes ...\"). A number backed by a receipt stamped perturbed is refused: re-measure in an idle window. Lines quoting a recorded incident (F7-nn, M-nn) or marked not_run are exempt. tests/f7_table.tsv lists every spelling that is covered."),
+    ("R-S", Enforcement::Mechanical, "Split discipline: a comparison or generalisation claim (beats, wins, leads, vs, held-out, out-of-sample, predictive, generalises, ...) carrying a number states its split digest on the line (split=<digest>, [split <digest>]) or says the comparison is like-for-like on one split (same split, identical split, in-sample). A named split alone does not qualify. Two different split digests in one comparison are refused, and an in-sample number worded as predictive or held-out is refused outright. (classes: F7-03 fit-and-score-on-one-trace; F7-04 chat split compared against chatx.)"),
+    ("R-L", Enforcement::Mechanical, "Named ladders and traffic: a byte or capacity claim about KV or weights names its ladder on the line (weight format, KV carrier, file rows: q4_k_xl, f16, gguf, per expert/position/layer) AND the artifact the bytes-per-unit comes from (receipt, claim row, evidence path). A statement that something cannot fit, is impossible or exceeds carries the traffic figure (bytes moved per token and from which tier). The weight ladder, the KV format and the file's own rows are three different things (F7-29). Machine-admission prose (MemoryMax, MemorySwapMax, systemd-run, watcher) is exempt."),
+    ("R-O", Enforcement::Advisory, "Drift and ownership, mechanically checked by `telos-hook drift-check` (this floor delivers the text only; the check needs git): before a lane pull request or a done claim, run it. It refuses a branch whose merge base is behind the base ref beyond the bound (default 0), a purged dependency re-introduced (--deny-dep, apeiron: iotadb), a new module duplicating a file name the base already owns, evidence paths no claim row references, and receipt paths that do not resolve on the pushed ref. The claim-row clause is skipped, visibly, when no --claims register is supplied. (classes: F7-17; partially F7-06, F7-30, M-01.)"),
+    ("R-H", Enforcement::Mechanical, "Machine admission: box-run names its host on every invocation (an unnamed box-run picks the desktop; the build host is `box-run --host box`). No builds, tests or compiles on TWN-DESKTOP-LIAM. A model run on the desktop carries --lease <id> (the token is checked here; its ACTIVITY is the telos-harness machine-lease API's, a stated limit) and passes the desktop guardrails: at most 4 jobs, nice 10, no --workspace/--all-features, and when wrapped in systemd-run a MemoryMax never below 14G with MemorySwapMax=0 and the memory watcher named on the command (stops at 2.5 GiB available). Reads (journalctl, status) are exempt. (classes: F7-10, F7-11, F7-15, F7-28.)"),
+    ("R-V", Enforcement::Mechanical, "Review verdicts: a review claimed clean or zero-findings names the fresh read-only reviewer session ([reviewer <id>], reviewer:, or its session id). A reviewer that did not run is not_run, never zero findings: mark the review not_run instead. (anchor: the ledger's near-miss register, not a numbered incident - the stalled independent review is recorded as not_run; no ledger row carries a clean-review claim for R-V to fire on.)"),
 ];
 
 /// The rules as harness constraints. Mechanical ones are rank 0 with a `check`; advisory ones are rank 1 with none.
@@ -3116,13 +3123,20 @@ fn floors_refusal(_tool: &str, input: &Value, command: &str, is_edit: bool, now:
         if let Some(m) = model_write_refusal(&uncommented, now) {
             return Some(Refusal::new("R-M", m));
         }
-        if let Some(m) = write_refusal(&[path], &text, false) {
+        if let Some(m) = write_refusal(&[path.clone()], &text, false) {
             return Some(Refusal::new("R-P", m));
         }
         // R-X: a brief written into a file must bound every loop it describes. The whole text is judged (a loop in a
         // comment is still an instruction); the phrase list is what keeps prose out, not comment stripping.
         if let Some(b) = brief_refusal(&text) {
             return Some(Refusal::audited("R-X", b.message, b.audit));
+        }
+        // R-N/R-S/R-L/R-V: a provenance-bearing document (claims, receipts, results, evidence, design notes,
+        // decision records) is judged for where-measured fields, split digests, named ladders and review verdicts.
+        if !path.is_empty() && floor_f7::provenance_path(&path) {
+            if let Some((rule, m)) = floor_f7::f7_text_refusal(&text) {
+                return Some(Refusal::new(rule, m));
+            }
         }
         return None;
     }
@@ -3159,6 +3173,12 @@ fn floors_refusal(_tool: &str, input: &Value, command: &str, is_edit: bool, now:
         }
         if let Some(b) = brief_refusal(&text) {
             return Some(Refusal::audited("R-X", b.message, b.audit));
+        }
+        // R-N/R-S/R-L/R-V over a shell write into a provenance-bearing path.
+        if cand.paths.iter().any(|p| floor_f7::provenance_path(p)) {
+            if let Some((rule, m)) = floor_f7::f7_text_refusal(&text) {
+                return Some(Refusal::new(rule, m));
+            }
         }
     }
     None
@@ -3484,12 +3504,18 @@ fn check_command(command: &str, host: &Host, depth: u8) -> Result<(), Refusal> {
         if matches!(cmd, "claude" | "codex") && args.windows(2).any(|w| w[0] == "mcp" && w[1] == "add") && args.iter().any(|a| a.to_ascii_lowercase().starts_with("memory")) {
             return Err(Refusal::new("R-F", "no separate memory stores: an MCP server named memory* is not added to a harness."));
         }
-        if is_report_command(cmd, args) {
+        if is_report_command(cmd, args) || floor_f7::is_f7_report_command(cmd, args) {
             for t in report_texts(args) {
                 if let Err(m) = lint_report(&t) {
                     return Err(Refusal::new("R-A", m));
                 }
+                if let Some((rule, m)) = floor_f7::f7_text_refusal(&t) {
+                    return Err(Refusal::new(rule, m));
+                }
             }
+        }
+        if let Some(m) = floor_f7::machine_admission_refusal(cmd, args) {
+            return Err(Refusal::new("R-H", m));
         }
         if host.workstation {
             // No agent-reachable opt-out: the recognition variables are not changed for a child agent runtime.
@@ -3586,7 +3612,7 @@ mod tests {
     fn r_c_the_cluster_and_read_only_tools_stay_allowed() {
         for c in [
             "ssh root@198.18.0.2 'pct exec 736 -- cargo build --release'",
-            "box-run cargo test",
+            "box-run --host box cargo test",
             "lane-status x",
             "ssh a 'tar -cf - src' | ssh b 'cat > f'",
             "git status",
@@ -3778,14 +3804,14 @@ mod tests {
     #[test]
     fn the_rules_are_delivered_as_constraints_and_say_which_are_advisory() {
         let c = constraints();
-        assert_eq!(c.len(), 9);
-        for id in ["R-B", "R-D"] {
+        assert_eq!(c.len(), 15);
+        for id in ["R-B", "R-D", "R-O"] {
             let r = c.iter().find(|x| x.id == id).unwrap();
             assert_eq!(r.rank, 1);
             assert!(r.check.is_none());
             assert!(r.text.contains("[advisory]"), "{}", r.text);
         }
-        for id in ["R-A", "R-C", "R-E", "R-F", "R-P", "R-M", "R-X"] {
+        for id in ["R-A", "R-C", "R-E", "R-F", "R-P", "R-M", "R-X", "R-N", "R-S", "R-L", "R-H", "R-V"] {
             let r = c.iter().find(|x| x.id == id).unwrap();
             assert_eq!(r.rank, 0);
             assert_eq!(r.check.as_deref(), Some(format!("owner:{id}").as_str()));
@@ -3881,7 +3907,7 @@ mod tests {
             assert_eq!(r.rule, "R-C", "{c}");
             assert!(r.message.contains("builds ON the workstation"), "{}", r.message);
         }
-        assert_eq!(refused("box-run cargo test", &ws()), None);
+        assert_eq!(refused("box-run --host box cargo test", &ws()), None);
         assert_eq!(
             refused("ssh root@198.18.0.2 'pct exec 736 -- cargo build'", &ws()),
             None

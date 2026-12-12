@@ -24,6 +24,7 @@ use telos_harness::{
 };
 
 mod completion;
+pub mod drift_check;
 pub mod mcp;
 
 const USAGE: &str = "\

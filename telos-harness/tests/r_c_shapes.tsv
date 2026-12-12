@@ -44,7 +44,7 @@
 0	unknown-shape-with-a-benign-leaf	{"tool_name":"shell","tool_input":{"weird":{"line":"ls"}}}	-
 0	unknown-shape-with-prose-description	{"tool_name":"shell","tool_input":{"description":"run the tests on the box"}}	-
 0	grep-tool	{"tool_name":"Grep","tool_input":{"pattern":"cargo build","path":"/x"}}	-
-0	box-run-array	{"tool_name":"shell","tool_input":{"command":["box-run","cargo","test"]}}	-
+0	box-run-array	{"tool_name":"shell","tool_input":{"command":["box-run","--host","box","cargo","test"]}}	-
 # ----- one row per key the matcher knows (built from the key lists, not captured from a runtime) -----
 2	key-shell-command	{"tool_name":"shell","tool_input":{"shell_command":"cargo build"}}	-
 2	key-command-line	{"tool_name":"shell","tool_input":{"command_line":"cargo build"}}	-
