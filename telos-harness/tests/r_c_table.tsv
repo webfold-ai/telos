@@ -773,6 +773,49 @@
 0	bwrap --dev-bind / / -- true
 2	proot -r / cargo build
 0	proot -r / true
+# ===== item 495 fix round 4: every wrapper value form skips its own arguments =====
+2	bwrap --dev-bind / / cargo build
+0	bwrap --dev-bind / / true
+2	bwrap --bind / / cargo build
+0	bwrap --bind / / true
+2	bwrap --ro-bind / / cargo build
+0	bwrap --ro-bind / / true
+2	bwrap --unshare-all --dev-bind / / cargo build
+0	bwrap --unshare-all --dev-bind / / true
+2	bwrap --unshare-net --chdir /tmp cargo build
+0	bwrap --unshare-net --chdir /tmp true
+2	bwrap --setenv FOO bar cargo build
+0	bwrap --setenv FOO bar true
+2	proot -b /:/ cargo build
+0	proot -b /:/ true
+2	proot -w /tmp cargo build
+0	proot -w /tmp true
+2	proot --bind /:/ cargo build
+0	proot --bind /:/ true
+2	firejail --private=/tmp cargo build
+0	firejail --private=/tmp true
+2	firejail --private cargo build
+0	firejail --private true
+2	chroot --userspec=0:0 / cargo build
+0	chroot --userspec=0:0 / true
+2	chroot --userspec 0:0 / cargo build
+0	chroot --userspec 0:0 / true
+2	unshare -R / cargo build
+0	unshare -R / true
+2	unshare --root / cargo build
+0	unshare --root / true
+2	unshare --map-user 1000 cargo build
+0	unshare --map-user 1000 true
+2	unshare -w /tmp cargo build
+0	unshare -w /tmp true
+2	nsenter --target=1 --mount cargo build
+0	nsenter --target=1 --mount true
+2	nsenter -N 3 cargo build
+0	nsenter -N 3 true
+2	nsenter -W /tmp cargo build
+0	nsenter -W /tmp true
+2	nsenter -F cargo build
+0	nsenter -F true
 2	parallel cargo build
 0	parallel true
 2	watch -n 2 cargo build

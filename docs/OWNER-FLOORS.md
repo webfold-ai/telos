@@ -88,8 +88,10 @@ followed.
 
 The wrapper handling follows the command a wrapper runs: `setsid`, `taskset`, `chrt`, `flock`, `script -c`,
 `start-stop-daemon --exec`, `daemonize`, `systemd-run`, `unshare`, `nsenter`, `runuser`, `su -c`, `doas`, `chroot`,
-`firejail`, `bwrap --`, `proot`, `parallel`, `watch`, `at`, `batch` and `caffeinate` are covered (their own options are
-skipped). Not covered, and left open here: a wrapper whose command comes from a FILE or stdin rather than its argument
+`firejail`, `bwrap`, `proot`, `parallel`, `watch`, `at`, `batch` and `caffeinate` are covered (their own options are
+skipped, including the value-carrying forms: `bwrap --bind|--dev-bind|--ro-bind SRC DEST`, `--unshare-*`, `--chdir`,
+`--setenv` and `--`; `proot -b|-r|-w`; `firejail --private=...`; `chroot --userspec`; `unshare` and `nsenter` flags
+with values). Not covered, and left open here: a wrapper whose command comes from a FILE or stdin rather than its argument
 list (`at -f`, `batch` with a here-doc body read by the wrapper, a `parallel` template from a file), `expect`, and
 `socat EXEC:`. A `find -exec` or `xargs` launch is the same class as above.
 

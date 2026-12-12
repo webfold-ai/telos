@@ -423,41 +423,78 @@ const WRAPPERS: &[&str] = &[
     "runuser", "su", "doas", "chroot", "firejail", "bwrap", "proot", "parallel", "watch", "at", "batch", "caffeinate",
 ];
 
-/// Options of a wrapper that take the NEXT word as their value, so the value is not mistaken for the command word
-/// (`timeout -s KILL 30 bun test`, `env -u FOO bun test`, `sudo -u x npm test`). A purely numeric value (`nice -n 10`,
-/// `ionice -c 3`, `timeout -k 5`) is skipped by the numeric rule in [`command_of`], so only non-numeric values are listed.
-fn wrapper_takes_value(wrapper: &str, opt: &str) -> bool {
+/// One for an option in `options`, zero otherwise (a wrapper's value-taking option table reads as data).
+fn one_of(opt: &str, options: &[&str]) -> usize {
+    usize::from(options.contains(&opt))
+}
+
+/// How many words after `opt` are its value for `wrapper` (`timeout -s KILL 30 bun test`, `env -u FOO bun test`,
+/// `sudo -u x npm test`). Zero for a flag and for `--opt=value`, whose value is inside the same word. A purely numeric
+/// value (`nice -n 10`, `ionice -c 3`, `timeout -k 5`) is skipped by the numeric rule in [`command_of`], so only
+/// non-numeric values are listed.
+///
+/// This table is the wrapper audit: an option that is NOT listed consumes nothing, so the next word is judged as the
+/// command. A value-taking option missing from the table therefore HIDES the wrapped command (`bwrap --dev-bind / /
+/// cargo build` was judged as `/`), which is why every entry is paired with a mutation-control case in the tests.
+fn wrapper_value_words(wrapper: &str, opt: &str) -> usize {
+    // `--chdir=/tmp`, `--private=/tmp`, `--userspec=0:0`: the value is already in this word.
+    if opt.starts_with('-') && opt.contains('=') {
+        return 0;
+    }
     match wrapper {
-        "sudo" => matches!(opt, "-u" | "-g" | "-h" | "-p" | "-C" | "-D" | "-r" | "-t" | "-U"),
-        "env" => matches!(opt, "-u" | "-C" | "--unset" | "--chdir"),
-        "timeout" => matches!(opt, "-s" | "-k" | "--signal" | "--kill-after"),
-        "ionice" => matches!(opt, "-c" | "--class"),
-        "stdbuf" => matches!(opt, "-i" | "-o" | "-e" | "--input" | "--output" | "--error"),
-        "time" => matches!(opt, "-f" | "-o" | "--format" | "--output"),
-        "exec" => opt == "-a",
-        "taskset" => matches!(opt, "-c" | "--cpu-list"),
-        "chrt" => matches!(opt, "-f" | "-r" | "-o" | "-d" | "-b" | "-i" | "-p" | "-T" | "-D" | "-P" | "-R"),
-        "script" => matches!(opt, "-c" | "-e" | "-t" | "-T" | "-E" | "-I" | "-O" | "-B"),
-        "start-stop-daemon" => matches!(opt, "--exec" | "--pidfile" | "--user" | "--group" | "--chuid" | "--name" | "--startas" | "--signal" | "--retry" | "--nicelevel"),
-        "daemonize" => matches!(opt, "-p" | "-u" | "-c" | "-e" | "-o" | "-l"),
-        "systemd-run" => matches!(opt, "-p" | "--property" | "-u" | "--unit" | "--description" | "--working-directory" | "-E" | "--setenv" | "--slice" | "--uid" | "--gid"),
-        "unshare" => matches!(opt, "--map-user" | "--map-group" | "--wd" | "--setuid" | "--setgid" | "--root" | "--propagation"),
-        "nsenter" => matches!(opt, "-t" | "--target" | "-S" | "-G" | "-r" | "-w" | "-F" | "--wd"),
-        "runuser" => matches!(opt, "-u" | "-g" | "-G" | "-c" | "--command" | "-s" | "-w"),
-        "su" => matches!(opt, "-c" | "--command" | "-s" | "-g" | "-G" | "-u" | "-w"),
-        "doas" => matches!(opt, "-u" | "-C"),
-        "firejail" => matches!(opt, "--profile" | "--net" | "--ip" | "--private" | "--private-dev" | "--seccomp" | "--caps" | "--whitelist" | "--read-only"),
-        "proot" => matches!(opt, "-b" | "-r" | "-w" | "-R" | "-S" | "-0" | "--bind" | "--rootfs" | "--cwd"),
-        "parallel" => matches!(opt, "-j" | "--jobs" | "-S" | "--sshlogin" | "--sshloginfile" | "-a" | "--arg-file"),
-        "watch" => matches!(opt, "-n" | "--interval" | "-d" | "--differences"),
-        "caffeinate" => matches!(opt, "-t" | "-w"),
-        _ => false,
+        "sudo" => one_of(opt, &["-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U"]),
+        "env" => one_of(opt, &["-u", "-C", "--unset", "--chdir"]),
+        "timeout" => one_of(opt, &["-s", "-k", "--signal", "--kill-after"]),
+        "ionice" => one_of(opt, &["-c", "--class"]),
+        "stdbuf" => one_of(opt, &["-i", "-o", "-e", "--input", "--output", "--error"]),
+        "time" => one_of(opt, &["-f", "-o", "--format", "--output"]),
+        "exec" => one_of(opt, &["-a"]),
+        "taskset" => one_of(opt, &["-c", "--cpu-list"]),
+        "chrt" => one_of(opt, &["-f", "-r", "-o", "-d", "-b", "-i", "-p", "-T", "-D", "-P", "-R"]),
+        "script" => one_of(opt, &["-c", "-e", "-t", "-T", "-E", "-I", "-O", "-B"]),
+        "start-stop-daemon" => one_of(opt, &["--exec", "--pidfile", "--user", "--group", "--chuid", "--name", "--startas", "--signal", "--retry", "--nicelevel"]),
+        "daemonize" => one_of(opt, &["-p", "-u", "-c", "-e", "-o", "-l"]),
+        "systemd-run" => one_of(opt, &["-p", "--property", "-u", "--unit", "--description", "--working-directory", "-E", "--setenv", "--slice", "--uid", "--gid"]),
+        // bwrap: mount operations take SRC DEST (three for --overlay), --setenv takes VAR VALUE, --chmod takes
+        // OCTAL PATH; --unshare-* are flags with no value. `--` ends the options (handled by command_of).
+        "bwrap" => match opt {
+            "--bind" | "--bind-try" | "--dev-bind" | "--dev-bind-try" | "--ro-bind" | "--ro-bind-try" | "--bind-fd"
+            | "--ro-bind-fd" | "--file" | "--bind-data" | "--ro-bind-data" | "--symlink" | "--setenv" | "--chmod" => 2,
+            "--overlay" => 3,
+            "--args" | "--argv0" | "--userns" | "--userns2" | "--pidns" | "--uid" | "--gid" | "--hostname"
+            | "--chdir" | "--unsetenv" | "--lock-file" | "--sync-fd" | "--remount-ro" | "--overlay-src"
+            | "--tmp-overlay" | "--ro-overlay" | "--exec-label" | "--file-label" | "--proc" | "--dev"
+            | "--tmpfs" | "--mqueue" | "--dir" | "--seccomp" | "--add-seccomp-fd" | "--block-fd"
+            | "--userns-block-fd" | "--info-fd" | "--json-status-fd" | "--cap-add" | "--cap-drop" | "--perms"
+            | "--size" => 1,
+            _ => 0,
+        },
+        "unshare" => one_of(opt, &["-R", "--root", "-w", "--wd", "-S", "--setuid", "-G", "--setgid", "-l", "--load-interp", "--map-user", "--map-group", "--map-users", "--map-groups", "--propagation", "--setgroups", "--monotonic", "--boottime"]),
+        "nsenter" => one_of(opt, &["-t", "--target", "-S", "--setuid", "-G", "--setgid", "-r", "--root", "-w", "--wd", "-W", "--wdns", "-N", "--net-socket"]),
+        "runuser" => one_of(opt, &["-u", "-g", "-G", "-c", "--command", "-s", "-w"]),
+        "su" => one_of(opt, &["-c", "--command", "-s", "-g", "-G", "-u", "-w"]),
+        "doas" => one_of(opt, &["-u", "-C"]),
+        // firejail and chroot take their value with `=` (`--private=/tmp`, `--userspec=0:0`); the separated forms are
+        // accepted by getopt for chroot's --userspec/--groups, so those consume one word.
+        "firejail" => one_of(opt, &["--profile", "--net", "--ip", "--seccomp", "--caps", "--whitelist", "--read-only"]),
+        "chroot" => one_of(opt, &["--userspec", "--groups"]),
+        "proot" => one_of(opt, &["-b", "--bind", "-r", "--rootfs", "-w", "--cwd", "-R", "-q", "--qemu", "-l", "--link"]),
+        "parallel" => one_of(opt, &["-j", "--jobs", "-S", "--sshlogin", "--sshloginfile", "-a", "--arg-file"]),
+        "watch" => one_of(opt, &["-n", "--interval", "-d", "--differences"]),
+        "caffeinate" => one_of(opt, &["-t", "-w"]),
+        _ => 0,
     }
 }
 
 /// The command word of a segment, past env assignments, transparent wrappers and group openers (`(`, `{`, `!`); plus the
 /// words after it. `command -v|-V x` only looks `x` up, so it has no command word.
 fn command_of(words: &[String]) -> Option<(&str, &[String])> {
+    command_of_with(words, None)
+}
+
+/// [`command_of`] with one `(wrapper, option)` value rule suppressed: the mutation control. A table row must find the
+/// wrapped command with the real rule and NOT with the mutant, so deleting that rule from the table fails the control.
+fn command_of_with<'a>(words: &'a [String], mutant: Option<(&str, &str)>) -> Option<(&'a str, &'a [String])> {
     let mut i = 0;
     while i < words.len() {
         let w = words[i].trim_start_matches('(');
@@ -487,16 +524,22 @@ fn command_of(words: &[String]) -> Option<(&str, &[String])> {
                     return Some((base(e), &[]));
                 }
             }
-            // `nice -n 10`, `ionice -c 3`, `sudo -u x`, `timeout -s KILL 30`: skip dash options and the value after one
+            // `nice -n 10`, `ionice -c 3`, `sudo -u x`, `timeout -s KILL 30`: skip dash options and their values.
+            // `--` ends the options: the next word is the command, even if it starts with a dash.
             while i < words.len() && words[i].starts_with('-') {
                 let opt = words[i].as_str();
                 i += 1;
+                if opt == "--" {
+                    break;
+                }
                 if wrapper == "command" && matches!(opt, "-v" | "-V") {
                     return None;
                 }
-                if i < words.len() && (wrapper_takes_value(wrapper, opt) || words[i].chars().all(|c| c.is_ascii_digit())) {
-                    i += 1;
+                let mut values = if mutant == Some((wrapper, opt)) { 0 } else { wrapper_value_words(wrapper, opt) };
+                if values == 0 && i < words.len() && words[i].chars().all(|c| c.is_ascii_digit()) {
+                    values = 1;
                 }
+                i = (i + values).min(words.len());
             }
             // `timeout 30 cargo build`: the duration
             if wrapper == "timeout" && i < words.len() && words[i].chars().next().map(|c| c.is_ascii_digit()).unwrap_or(false) {
@@ -4561,6 +4604,38 @@ mod tests {
         }
         for ok in ["pip list", "uv --version", "gh pr list", "git fetch origin", "npm --help", "node -v"] {
             assert_eq!(refused(ok, &ws()), None, "{ok}");
+        }
+    }
+
+    #[test]
+    fn item_495_every_wrapper_value_rule_is_load_bearing() {
+        // Each row finds `cargo` with the real table and must NOT find it when that one value rule is suppressed.
+        // Deleting the rule from `wrapper_value_words` fails the first assertion; a rule that is not what finds the
+        // command (a duplicate, or a flag wrongly listed as value-taking) fails the second.
+        let cases = [
+            ("bwrap --dev-bind / / cargo build", "bwrap", "--dev-bind"),
+            ("bwrap --bind / / cargo build", "bwrap", "--bind"),
+            ("bwrap --ro-bind / / cargo build", "bwrap", "--ro-bind"),
+            ("bwrap --chdir /tmp cargo build", "bwrap", "--chdir"),
+            ("bwrap --setenv FOO bar cargo build", "bwrap", "--setenv"),
+            ("bwrap --unshare-all --dev-bind / / cargo build", "bwrap", "--dev-bind"),
+            ("proot -b /:/ cargo build", "proot", "-b"),
+            ("proot -r / cargo build", "proot", "-r"),
+            ("proot -w /tmp cargo build", "proot", "-w"),
+            ("chroot --userspec 0:0 / cargo build", "chroot", "--userspec"),
+            ("unshare -R / cargo build", "unshare", "-R"),
+            ("unshare --map-user alice cargo build", "unshare", "--map-user"),
+            ("unshare -w /tmp cargo build", "unshare", "-w"),
+            ("nsenter -t pid cargo build", "nsenter", "-t"),
+            ("nsenter -N fd cargo build", "nsenter", "-N"),
+            ("nsenter -W /tmp cargo build", "nsenter", "-W"),
+        ];
+        for (cmd, wrapper, opt) in cases {
+            let words: Vec<String> = shell_words(cmd).into_iter().map(|(w, _, _)| w).collect();
+            let real = command_of(&words).map(|(c, _)| c);
+            assert_eq!(real, Some("cargo"), "the real wrapper table must find the wrapped command: {cmd}");
+            let mutant = command_of_with(&words, Some((wrapper, opt))).map(|(c, _)| c);
+            assert_ne!(mutant, Some("cargo"), "the mutant that drops `{wrapper} {opt}` still found the wrapped command, so the row does not prove that rule: {cmd}");
         }
     }
 
