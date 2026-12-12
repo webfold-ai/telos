@@ -35,9 +35,9 @@
 0	array-ls	{"tool_name":"shell","tool_input":{"command":["bash","-lc","ls -la"]}}	-
 0	exec-command-ls	{"tool_name":"exec_command","tool_input":{"cmd":"ls"}}	-
 0	camel-case-ls	{"toolName":"Bash","toolInput":{"command":"ls"}}	-
-0	array-ssh-remote-run	{"tool_name":"shell","tool_input":{"command":["ssh","host","cargo build"]}}	-
-0	array-bash-lc-ssh-remote	{"tool_name":"shell","tool_input":{"command":["bash","-lc","ssh host 'bun test'"]}}	-
-0	exec-command-ssh-remote	{"tool_name":"exec_command","tool_input":{"cmd":"ssh root@host bun test"}}	-
+0	array-ssh-remote-run	{"tool_name":"shell","tool_input":{"command":["ssh","box","cargo build"]}}	-
+0	array-bash-lc-ssh-remote	{"tool_name":"shell","tool_input":{"command":["bash","-lc","ssh box 'bun test'"]}}	-
+0	exec-command-ssh-remote	{"tool_name":"exec_command","tool_input":{"cmd":"ssh root@box bun test"}}	-
 0	array-heredoc-to-cat	{"tool_name":"shell","tool_input":{"command":["bash","-lc","cat <<'EOF'\nnext we serve\ncargo build\nEOF"]}}	-
 0	read-tool-with-runner-words-in-the-path	{"tool_name":"Read","tool_input":{"file_path":"/x/next/serve/node"}}	-
 0	edit-tool-with-build-words-in-the-content	{"tool_name":"Edit","tool_input":{"file_path":"/x/notes.md","old_string":"a","new_string":"cargo build"}}	-
