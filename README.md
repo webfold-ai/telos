@@ -26,6 +26,7 @@ Agent communication guidance is defined once in
 | `telos-hook` | Git and tool hooks for the agent loop |
 | `telos-signature`, `telos-injection` | YARA-style signature scanning and local prompt-injection detection of agent-bound text |
 | `telos-core`, `telos-pure-core`, `telos-agent`, `telos-runtime`, `telos-window`, `telos-workorder` | The core trial/attempt model, the agent loop and runtime, work orders |
+| `agentvfs`, `agentvfs-cli` | Virtual filesystem for agents: mount RAM, disk, session transcripts and feature-gated stores under one tree and reach them with bash-style commands. Members live under `agentvfs/` and consume the excluded `telos-shell` pipeline engine by path; the CLI binary is `agentvfs`. |
 | Operations domain (absorbed) | Policy and spend bands, decision and economic receipts, work orders — the canonical Telos crates above. The former operations services were removed with the deduplication (MIGRATION.md step (b)); no separate ledger, planner, control plane or supervisor exists. |
 | Context components | Relevance adapters, compression transforms and original-content retrieval, with attributed upstream code and the existing Python binding |
 
@@ -38,7 +39,7 @@ cargo build --release          # workspace members only
 ```
 
 The root `Cargo.lock` is committed. Several crates depend on git repositories under `webfold-ai` (`iotadb`, `servelet`,
-`apeiron`, `transport`, `wirefold`, `talon`, `agentvfs`, `worktrunk`, `verdict`, and `peregrine-harness` for the optional
+`apeiron`, `transport`, `wirefold`, `talon`, `worktrunk`, `verdict`, and `peregrine-harness` for the optional
 `telos-shell` session). Two of them were not public on 2026-12-08 (`iotadb`, `peregrine-harness`), so an outside build
 fails until they are. Dependency licences: see [`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md).
 

@@ -1,0 +1,73 @@
+[package]
+name = "agentvfs-cli"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+authors = ["TWN Systems / Tasmanian Cloud"]
+rust-version = "1.82"
+description = "CLI for agentvfs — run bash-subset commands against a unified VFS, snapshot/restore, (FUSE) mount."
+publish = false
+
+[[bin]]
+name = "agentvfs"
+path = "src/main.rs"
+
+[dependencies]
+agentvfs = { path = "../agentvfs", default-features = false }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "fs", "io-util", "sync", "signal"] }
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+opentelemetry = "0.33"
+opentelemetry_sdk = { version = "0.33", features = ["rt-tokio", "experimental_trace_batch_span_processor_with_async_runtime"] }
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["trace", "http-proto", "reqwest-client"] }
+tracing-opentelemetry = "0.34"
+axum = "0.7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+bytes = "1"
+
+[features]
+# These mirror the `agentvfs` lib backends. They must be declared *here* (not just enabled on the
+# `agentvfs` dep) because `main.rs` gates the `build_resource` match arms with `#[cfg(feature = "…")]`,
+# which checks *this* crate's features. `default` turns them all on (the normal `cargo build`/`install`).
+default = ["disk", "config", "s3", "github", "lakehouse", "ferrousgate", "mem"]
+disk = ["agentvfs/disk"]
+# Supported native history profile; explicitly selected to keep ordinary builds lightweight.
+managed-history = ["disk", "config", "agentvfs/native-history"]
+local_sessions = ["agentvfs/local_sessions"]
+artifacts = ["agentvfs/artifacts"]
+config = ["agentvfs/config"]
+s3 = ["agentvfs/s3"]
+github = ["agentvfs/github"]
+lakehouse = ["agentvfs/lakehouse"]
+ferrousgate = ["agentvfs/ferrousgate"]
+mem = ["agentvfs/mem"]
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "warn"
+panic = "deny"
+todo = "warn"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+module_name_repetitions = "allow"
+similar_names = "allow"
+missing_errors_doc = "allow"
+must_use_candidate = "allow"
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+doc_markdown = "allow"
+semicolon_if_nothing_returned = "allow"
+format_push_string = "allow"
+too_many_lines = "allow"
+struct_excessive_bools = "allow"
+struct_field_names = "allow"
+unused_self = "allow"
