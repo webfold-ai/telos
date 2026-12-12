@@ -635,6 +635,10 @@ pub fn gate() -> ExitCode {
             eprintln!("{reason}");
             return ExitCode::from(2);
         }
+        if let Err(reason) = worktree_preflight(tool, input) {
+            eprintln!("{reason}");
+            return ExitCode::from(2);
+        }
     }
     match std::env::var("TELOS_HARNESS_GATE").or_else(|_| std::env::var("SYNDESI_HARNESS_GATE")) {
         Ok(v) if v.eq_ignore_ascii_case("off") => return ExitCode::SUCCESS,
@@ -882,6 +886,9 @@ fn check_for_pi(args: &[String]) -> ExitCode {
     if let Err(reason) = workspace_preflight(&tool, &input) {
         return deny(reason);
     }
+    if let Err(reason) = worktree_preflight(&tool, &input) {
+        return deny(reason);
+    }
     let cwd = input
         .get("cwd")
         .and_then(Value::as_str)
@@ -928,6 +935,46 @@ mod workspace_tests {
         assert!(workspace_tool_policy("read", &json!({"path":"lib.rs"})).is_ok());
     }
 }
+
+/// The worktree boundary (item 491): worktrunk is the one worktree manager and
+/// grit the one parallel-run coordinator. It runs even with `TELOS_HARNESS_GATE=off`:
+/// a route that bypasses the managed checkout is not a preference.
+fn worktree_preflight(tool: &str, input: &Value) -> Result<(), String> {
+    let name = tool.to_ascii_lowercase();
+    if !matches!(name.as_str(), "bash" | "shell" | "exec") {
+        return Ok(());
+    }
+    let command = input.get("command").and_then(Value::as_str).unwrap_or("");
+    if command.is_empty() || !telos_harness::worktree_policy::is_worktree_command(command) {
+        return Ok(());
+    }
+    let cwd = input
+        .get("cwd")
+        .and_then(Value::as_str)
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_default();
+    let context = telos_harness::worktree_policy::context(&cwd);
+    telos_harness::worktree_policy::check(command, &context)
+}
+
+#[cfg(test)]
+mod worktree_tests {
+    use super::*;
+
+    #[test]
+    fn the_gate_refuses_raw_git_and_allows_worktrunk() {
+        let raw = json!({"command": "git worktree add ../topic"});
+        assert!(worktree_preflight("bash", &raw).is_err());
+        let orca = json!({"command": "orca worktree create --name topic"});
+        assert!(worktree_preflight("bash", &orca).is_err());
+        let managed = json!({"command": "wt list"});
+        assert!(worktree_preflight("bash", &managed).is_ok());
+        // A non-shell tool is not a command and has no worktree route to police.
+        assert!(worktree_preflight("read", &raw).is_ok());
+    }
+}
+
 fn workspace_tool_policy(tool: &str, input: &Value) -> Result<(), String> {
     let name = tool.to_ascii_lowercase();
     if matches!(name.as_str(), "edit" | "write" | "notebookedit" | "apply_patch") {
