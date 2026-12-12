@@ -14,6 +14,7 @@ pub const TABLE: &str = include_str!("r_c_remote_table.tsv");
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
+    Default,
     Advisory,
     Strict,
 }
@@ -25,6 +26,7 @@ pub fn rows() -> Vec<(Mode, i32, &'static str)> {
         .map(|l| {
             let mut it = l.splitn(3, '\t');
             let mode = match it.next().unwrap_or_else(|| panic!("row without a mode: {l:?}")) {
+                "default" => Mode::Default,
                 "advisory" => Mode::Advisory,
                 "strict" => Mode::Strict,
                 other => panic!("bad mode {other:?} in {l:?}"),
@@ -37,6 +39,7 @@ pub fn rows() -> Vec<(Mode, i32, &'static str)> {
 
 fn policy(mode: Mode) -> RemoteBuild {
     let json = match mode {
+        Mode::Default => return RemoteBuild::default(),
         Mode::Advisory => r#"{"policy":"remote-build","owner":"test","mode":"advisory"}"#,
         Mode::Strict => r#"{"policy":"remote-build","owner":"test","mode":"strict"}"#,
     };
@@ -79,7 +82,7 @@ fn every_row_has_the_expected_exit_and_message_in_process() {
                 if want != 2 {
                     bad.push(format!("want {want} got 2 :: {cmd} :: {}", r.message));
                 }
-                if mode == Mode::Strict && is_local_build(cmd) && !r.message.contains(SANCTIONED_REMOTE_COMMAND) {
+                if mode != Mode::Advisory && is_local_build(cmd) && !r.message.contains(SANCTIONED_REMOTE_COMMAND) {
                     bad.push(format!("strict refusal without the sanctioned command :: {cmd} :: {}", r.message));
                 }
             }

@@ -642,9 +642,9 @@ fn workstation_refusal(cmd: &str, args: &[String]) -> Option<String> {
         };
     refused.then(|| {
         if js && !(matches!(name, "npm" | "pnpm" | "yarn" | "bun") && has_arg(args, &["install", "i", "add", "ci"])) {
-            format!("`{name}` runs JavaScript tooling (test, check, build, lint, dev, a package script, a bundle or a script file) ON the workstation, so it is refused like cargo: run it on the cluster (ssh to the build CTs or the build box, box-run, or pct exec over ssh). Only --help, -h, --version or -v as the only argument is allowed here. {SANCTIONED_REMOTE_COMMAND}. {REMOTE_ROUTE}.")
+            format!("`{name}` runs JavaScript tooling (test, check, build, lint, dev, a package script, a bundle or a script file) ON the workstation, so it is refused like cargo: run it on the cluster (ssh to the build CTs or the build box, box-run, or pct exec over ssh). Only --help, -h, --version or -v as the only argument is allowed here. {SANCTIONED_REMOTE_COMMAND}. {}.", remote_route())
         } else if name.starts_with("cargo-slot") {
-            format!("`{name}` builds ON the workstation (it only gates memory), so it is refused like cargo: run the build on the cluster (ssh to the build CTs or the build box, box-run, or pct exec over ssh). {SANCTIONED_REMOTE_COMMAND}. {REMOTE_ROUTE}.")
+            format!("`{name}` builds ON the workstation (it only gates memory), so it is refused like cargo: run the build on the cluster (ssh to the build CTs or the build box, box-run, or pct exec over ssh). {SANCTIONED_REMOTE_COMMAND}. {}.", remote_route())
         } else if remote_route_applies(name, args) {
             remote_route_message(name)
         } else {
@@ -1272,8 +1272,20 @@ pub const REMOTE_BUILD_POLICY_ENV: &str = "TELOS_REMOTE_BUILD_POLICY_JSON";
 
 /// The one sanctioned remote command every R-C build refusal prints.
 pub const SANCTIONED_REMOTE_COMMAND: &str = "cargo remote -- <cargo command> [cargo args...]";
-/// The route lines every R-C build refusal prints. No internal address is named here: this source is public.
-pub const REMOTE_ROUTE: &str = "route: cargo-remote -> lore-submit -> lore-runner on mini1 (microvm executor), config ~/.config/cargo-remote/cargo-remote.yaml; a JavaScript runner: ssh to the build box and run it there; ssh: SSH_AUTH_SOCK=/run/user/1000/gcr/ssh UserKnownHostsFile=/home/ctown/.orca/bots/hubert/known_hosts-pve-pinned StrictHostKeyChecking=yes";
+/// The environment lookup for the agent socket and the pinned known-hosts file: the real values are never in this
+/// public source. The owner's Home config or the owner-placed policy environment supplies them at run time.
+pub const AGENT_SOCKET_ENV: &str = "TELOS_REMOTE_SSH_AUTH_SOCK";
+pub const KNOWN_HOSTS_ENV: &str = "TELOS_REMOTE_KNOWN_HOSTS";
+pub const AGENT_SOCKET_PLACEHOLDER: &str = "<agent-socket>";
+pub const KNOWN_HOSTS_PLACEHOLDER: &str = "<fleet-pinned-known-hosts>";
+
+/// The route lines every R-C build refusal prints, with the real ssh values looked up at run time (never compiled in).
+pub fn remote_route() -> String {
+    let env = |k: &str| std::env::var(k).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let socket = env(AGENT_SOCKET_ENV).unwrap_or_else(|| AGENT_SOCKET_PLACEHOLDER.to_string());
+    let known_hosts = env(KNOWN_HOSTS_ENV).unwrap_or_else(|| KNOWN_HOSTS_PLACEHOLDER.to_string());
+    format!("route: cargo-remote -> lore-submit -> lore-runner on mini1 (microvm executor), config ~/.config/cargo-remote/cargo-remote.yaml; a JavaScript runner: ssh to the build box and run it there; ssh: SSH_AUTH_SOCK={socket} UserKnownHostsFile={known_hosts} StrictHostKeyChecking=yes")
+}
 
 /// How R-C treats a local build: advisory (print the route, allow) or strict (print the route, refuse).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1285,7 +1297,7 @@ pub enum RemoteBuildMode {
 /// Where a remote-build policy came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RemoteBuildSource {
-    /// No owner policy: advisory, the install default.
+    /// No owner policy: the item 220 default (strict on a recognised workstation).
     Default,
     /// The run-time `TELOS_REMOTE_BUILD_POLICY_JSON` override.
     Environment,
@@ -1300,6 +1312,8 @@ pub struct RemoteBuildData {
     pub source: RemoteBuildSource,
     pub owner: &'static str,
     pub mode: RemoteBuildMode,
+    /// Why this policy is what it is, printed with a build refusal (an ignored file, a bad mode, the item 220 default).
+    pub note: &'static str,
 }
 
 /// A handle to a remote-build policy. `Copy`, so a [`Host`] carries it.
@@ -1308,7 +1322,7 @@ pub struct RemoteBuild(pub &'static RemoteBuildData);
 
 impl Default for RemoteBuild {
     fn default() -> Self {
-        advisory()
+        strict_default()
     }
 }
 
@@ -1319,6 +1333,11 @@ impl RemoteBuild {
 
     pub fn is_strict(&self) -> bool {
         self.0.mode == RemoteBuildMode::Strict
+    }
+
+    /// Why this policy is what it is (empty when an owner policy parsed cleanly).
+    pub fn note(&self) -> &'static str {
+        self.0.note
     }
 
     /// Parse an owner policy. Every string is leaked: a policy is parsed a bounded number of times in a process.
@@ -1344,11 +1363,12 @@ impl RemoteBuild {
             source,
             owner: &*Box::leak(owner.to_string().into_boxed_str()),
             mode,
+            note: "",
         }))))
     }
 }
 
-/// The install default: advisory. Strict is switched on ONLY by an owner-placed policy.
+/// An explicit owner policy that says advisory.
 pub fn advisory() -> RemoteBuild {
     static A: std::sync::OnceLock<RemoteBuild> = std::sync::OnceLock::new();
     *A.get_or_init(|| {
@@ -1356,8 +1376,24 @@ pub fn advisory() -> RemoteBuild {
             source: RemoteBuildSource::Default,
             owner: "",
             mode: RemoteBuildMode::Advisory,
+            note: "an explicit owner policy says advisory",
         })))
     })
+}
+
+/// The item 220 default: on a recognised owner workstation R-C is STRICT when no owner policy is placed.
+pub fn strict_default() -> RemoteBuild {
+    strict_with_note(RemoteBuildSource::Default, "no owner remote-build policy is placed, so the recognised-workstation default (item 220) is strict")
+}
+
+/// A strict policy with a printed reason (an ignored or malformed file fails closed to strict).
+pub fn strict_with_note(source: RemoteBuildSource, note: impl Into<String>) -> RemoteBuild {
+    RemoteBuild(Box::leak(Box::new(RemoteBuildData {
+        source,
+        owner: "",
+        mode: RemoteBuildMode::Strict,
+        note: &*Box::leak(note.into().into_boxed_str()),
+    })))
 }
 
 /// The paths a host remote-build policy is read from, in order: `<config dir>/telos/remote-build-policy.json`, then
@@ -1376,21 +1412,61 @@ pub fn remote_build_policy_paths(xdg_config_home: Option<&str>, home: Option<&st
     out
 }
 
-/// Read a remote-build policy from the first of `paths` that exists. A file that is present but does not parse (or
-/// cannot be read) is NOT strict: it falls back to advisory, because strict must only come from a valid owner policy.
+/// The effective uid of this process, from /proc (std has no euid); `0` when it cannot be read, which only accepts a
+/// root-owned policy.
+pub fn current_uid() -> u32 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            s.lines().find_map(|l| {
+                l.strip_prefix("Uid:")
+                    .and_then(|v| v.split_whitespace().nth(1))
+                    .and_then(|v| v.parse().ok())
+            })
+        })
+        .unwrap_or(0)
+}
+
+/// Is a policy file safe to read? It must be owned by root or by the running user, and not world-writable. `euid` is a
+/// parameter so the ownership rule is testable without root.
+pub fn policy_file_check(md: &std::fs::Metadata, euid: u32) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let uid = md.uid();
+    if uid != 0 && uid != euid {
+        return Err(format!("it is owned by uid {uid}, not by root or by the running user (uid {euid})"));
+    }
+    if md.mode() & 0o002 != 0 {
+        return Err(format!("it is world-writable (mode {:o})", md.mode() & 0o777));
+    }
+    Ok(())
+}
+
+/// Read a remote-build policy from the first of `paths` that exists. A file that is present but unsafe, unreadable or
+/// does not parse is IGNORED and the policy fails closed to STRICT with a printed reason (never to allow). No file at all
+/// is the item 220 default: strict on a recognised workstation.
 pub fn remote_build_on_host(paths: &[std::path::PathBuf]) -> RemoteBuild {
+    let euid = current_uid();
     for path in paths {
+        let at: &'static str = Box::leak(path.display().to_string().into_boxed_str());
+        let md = match std::fs::metadata(path) {
+            Ok(md) => md,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return strict_with_note(RemoteBuildSource::Host(at), format!("the remote-build policy at {at} cannot be read: {e}; strict is kept")),
+        };
+        if let Err(why) = policy_file_check(&md, euid) {
+            return strict_with_note(RemoteBuildSource::Host(at), format!("the remote-build policy at {at} is ignored: {why}; strict is kept"));
+        }
         match std::fs::read_to_string(path) {
             Ok(text) => {
                 let text: &'static str = Box::leak(text.into_boxed_str());
-                let at: &'static str = Box::leak(path.display().to_string().into_boxed_str());
-                return RemoteBuild::parse(text, RemoteBuildSource::Host(at)).unwrap_or_else(|_| advisory());
+                return RemoteBuild::parse(text, RemoteBuildSource::Host(at)).unwrap_or_else(|why| {
+                    strict_with_note(RemoteBuildSource::Host(at), format!("the remote-build policy at {at} does not parse: {why}; strict is kept"))
+                });
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(_) => return advisory(),
+            Err(e) => return strict_with_note(RemoteBuildSource::Host(at), format!("the remote-build policy at {at} cannot be read: {e}; strict is kept")),
         }
     }
-    advisory()
+    strict_default()
 }
 
 /// The remote-build policy in force: the environment override (JSON text) wins over the host paths; anything that does
@@ -1398,7 +1474,9 @@ pub fn remote_build_on_host(paths: &[std::path::PathBuf]) -> RemoteBuild {
 pub fn live_remote_build(paths: &[std::path::PathBuf], env_json: Option<&str>) -> RemoteBuild {
     if let Some(json) = env_json.map(str::trim).filter(|s| !s.is_empty()) {
         let json: &'static str = Box::leak(json.to_string().into_boxed_str());
-        return RemoteBuild::parse(json, RemoteBuildSource::Environment).unwrap_or_else(|_| advisory());
+        return RemoteBuild::parse(json, RemoteBuildSource::Environment).unwrap_or_else(|why| {
+            strict_with_note(RemoteBuildSource::Environment, format!("the remote-build policy in {REMOTE_BUILD_POLICY_ENV} does not parse: {why}; strict is kept"))
+        });
     }
     remote_build_on_host(paths)
 }
@@ -1443,7 +1521,8 @@ pub fn remote_route_applies(cmd: &str, args: &[String]) -> bool {
 /// The one message every R-C build refusal carries: the sanctioned command and the route.
 pub fn remote_route_message(name: &str) -> String {
     format!(
-        "`{name}` is not run on the workstation: use the sanctioned remote route. Run: {SANCTIONED_REMOTE_COMMAND}. {REMOTE_ROUTE}. Never a local build."
+        "`{name}` is not run on the workstation: use the sanctioned remote route. Run: {SANCTIONED_REMOTE_COMMAND}. {}. Never a local build.",
+        remote_route()
     )
 }
 
@@ -1481,7 +1560,7 @@ pub fn remote_brief_refusal(text: &str) -> Option<String> {
         return None;
     }
     Some(format!(
-        "this is a build task (`{build}`) but it carries no remote route: a worker spec or launcher call that asks for a build must say {SANCTIONED_REMOTE_COMMAND}. {REMOTE_ROUTE}."
+        "this is a build task (`{build}`) but it carries no remote route: a worker spec or launcher call that asks for a build must say {SANCTIONED_REMOTE_COMMAND}. {}.", remote_route()
     ))
 }
 
@@ -3497,9 +3576,13 @@ fn check_command(command: &str, host: &Host, depth: u8) -> Result<(), Refusal> {
             if (AGENT_RUNTIMES.contains(&cmd) && scrubs_recognition(prefix)) || changes_recognition_var(cmd, args) {
                 return Err(Refusal::new("R-C", format!("`{cmd}` would change the variables the workstation gate reads (TELOS_WORKSTATION*, WAYLAND_DISPLAY, XDG_SESSION_TYPE, SSH_*, HOME) for a child agent runtime or a later command, which is an opt-out an agent could give itself: there is none. Run the work on the cluster instead (ssh to the build box, box-run, pct exec).")));
             }
-            if let Some(m) = workstation_refusal(cmd, args) {
-                // Advisory is the install default: the route is printed and the local build is ALLOWED. Strict is on
-                // only when an owner-placed policy says so.
+            if let Some(mut m) = workstation_refusal(cmd, args) {
+                // A build refusal carries why the policy is what it is (an ignored file, the item 220 default).
+                if remote_route_applies(cmd, args) && !host.remote_build.note().is_empty() {
+                    m.push_str(&format!(" [remote-build policy: {}]", host.remote_build.note()));
+                }
+                // Advisory is an explicit owner policy: the route is printed and the local build is ALLOWED. Strict is
+                // the item 220 default and is kept unless the owner policy says advisory.
                 if host.remote_build.mode() == RemoteBuildMode::Advisory && remote_route_applies(cmd, args) {
                     advise(m);
                 } else {
@@ -3561,7 +3644,11 @@ mod tests {
         .unwrap()
     }
     fn advisory_policy() -> RemoteBuild {
-        RemoteBuild::default()
+        RemoteBuild::parse(
+            r#"{"policy":"remote-build","owner":"test","mode":"advisory"}"#,
+            RemoteBuildSource::Default,
+        )
+        .unwrap()
     }
     fn bash(c: &str) -> Value {
         json!({ "command": c })
@@ -3619,7 +3706,7 @@ mod tests {
     }
 
     #[test]
-    fn item_495_advisory_is_the_default_and_allows_with_the_route() {
+    fn item_495_an_owner_policy_saying_advisory_allows_with_the_route() {
         let host = Host { remote_build: advisory_policy(), ..ws() };
         for c in ["cargo build --release", "rustc x.rs", "nix build .#x", "docker build .", "bun test", "npm run build"] {
             assert_eq!(refused(c, &host), None, "{c} must be allowed in advisory mode");
@@ -3632,6 +3719,62 @@ mod tests {
             assert_eq!(refused(c, &host), Some("R-C"), "{c}");
         }
         assert!(advisories().is_empty(), "strict refusals leave no advisory");
+    }
+
+    /// A scratch directory for a remote-build policy file (under the workspace target dir, never a real config dir).
+    fn remote_policy_dir(name: &str) -> std::path::PathBuf {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../target/tmp")
+            .join(format!("remote-build-policy-{name}"));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn item_495_with_no_policy_the_recognised_workstation_default_is_strict() {
+        let host = Host { remote_build: RemoteBuild::default(), ..ws() };
+        assert!(host.remote_build.is_strict());
+        for c in ["cargo build", "bun test", "nix build"] {
+            let r = check("Bash", &bash(c), &host).unwrap_err();
+            assert_eq!(r.rule, "R-C", "{c}");
+            assert!(r.message.contains(SANCTIONED_REMOTE_COMMAND), "{c}");
+            assert!(r.message.contains("item 220"), "{c}: {}", r.message);
+        }
+        assert!(advisories().is_empty());
+    }
+
+    #[test]
+    fn item_495_a_policy_file_not_owner_owned_or_world_writable_is_ignored_and_strict_is_kept() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = remote_policy_dir("unsafe");
+        let path = dir.join(REMOTE_BUILD_POLICY_FILE_NAME);
+        std::fs::write(&path, r#"{"policy":"remote-build","owner":"test","mode":"advisory"}"#).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666)).unwrap();
+        let p = remote_build_on_host(&[path.clone()]);
+        assert!(p.is_strict());
+        assert!(p.note().contains("world-writable"), "{}", p.note());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let p = remote_build_on_host(&[path.clone()]);
+        assert!(!p.is_strict(), "{}", p.note());
+        let md = std::fs::metadata(&path).unwrap();
+        assert!(policy_file_check(&md, current_uid()).is_ok());
+        assert!(policy_file_check(&md, current_uid().wrapping_add(1)).unwrap_err().contains("owned by uid"));
+        std::fs::write(&path, "not json").unwrap();
+        let p = remote_build_on_host(&[path.clone()]);
+        assert!(p.is_strict());
+        assert!(p.note().contains("does not parse"), "{}", p.note());
+        let p = remote_build_on_host(&[dir.join("absent.json")]);
+        assert!(p.is_strict());
+        assert!(p.note().contains("item 220"), "{}", p.note());
+    }
+
+    #[test]
+    fn item_495_the_route_names_no_internal_path_and_reads_the_real_values_at_run_time() {
+        if std::env::var_os(AGENT_SOCKET_ENV).is_none() && std::env::var_os(KNOWN_HOSTS_ENV).is_none() {
+            let r = remote_route();
+            assert!(r.contains(AGENT_SOCKET_PLACEHOLDER) && r.contains(KNOWN_HOSTS_PLACEHOLDER), "{r}");
+        }
     }
 
     #[test]
@@ -3688,7 +3831,7 @@ mod tests {
     #[test]
     fn item_495_an_agent_or_hook_never_writes_the_remote_build_policy() {
         for path in [
-            "/home/u/.config/telos/remote-build-policy.json",
+            "/cfg/telos/remote-build-policy.json",
             "/etc/telos/remote-build-policy.json",
         ] {
             let w = json!({"file_path": path, "content": "{}"});

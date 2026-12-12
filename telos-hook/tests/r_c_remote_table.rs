@@ -13,6 +13,7 @@ const TABLE: &str = include_str!("../../telos-harness/tests/r_c_remote_table.tsv
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
+    Default,
     Advisory,
     Strict,
 }
@@ -24,6 +25,7 @@ fn rows() -> Vec<(Mode, i32, &'static str)> {
         .map(|l| {
             let mut it = l.splitn(3, '\t');
             let mode = match it.next().unwrap() {
+                "default" => Mode::Default,
                 "advisory" => Mode::Advisory,
                 "strict" => Mode::Strict,
                 other => panic!("bad mode {other:?}"),
@@ -46,8 +48,9 @@ fn fixture() -> PathBuf {
 
 fn run(home: &Path, args: &[&str], stdin: Option<&str>, mode: Mode) -> (i32, String) {
     let policy = match mode {
-        Mode::Advisory => r#"{"policy":"remote-build","owner":"test","mode":"advisory"}"#,
-        Mode::Strict => r#"{"policy":"remote-build","owner":"test","mode":"strict"}"#,
+        Mode::Default => None,
+        Mode::Advisory => Some(r#"{"policy":"remote-build","owner":"test","mode":"advisory"}"#),
+        Mode::Strict => Some(r#"{"policy":"remote-build","owner":"test","mode":"strict"}"#),
     };
     let mut c = Command::new(bin());
     c.args(args)
@@ -56,11 +59,13 @@ fn run(home: &Path, args: &[&str], stdin: Option<&str>, mode: Mode) -> (i32, Str
         .env("HOME", home)
         .env("TELOS_HARNESS_GATE", "off")
         .env("TELOS_WORKSTATION", "1")
-        .env("TELOS_REMOTE_BUILD_POLICY_JSON", policy)
         .current_dir(home.join("work"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if let Some(policy) = policy {
+        c.env("TELOS_REMOTE_BUILD_POLICY_JSON", policy);
+    }
     let mut child = c.spawn().expect("spawn telos-hook");
     {
         let mut si = child.stdin.take().unwrap();
@@ -103,7 +108,7 @@ fn every_row_has_the_expected_exit_through_the_real_binary_in_both_modes() {
         if code != want || (want == 2 && !tagged) {
             bad.push(format!("want {want} got {code} (tag {tagged}) :: {cmd}"));
         }
-        if mode == Mode::Strict && want == 2 && is_local_build(cmd) && !text.contains("cargo remote --") {
+        if mode != Mode::Advisory && want == 2 && is_local_build(cmd) && !text.contains("cargo remote --") {
             bad.push(format!("strict refusal without the sanctioned command :: {cmd}"));
         }
         if mode == Mode::Advisory && want == 0 && is_local_build(cmd) && !text.contains("lore-submit") {

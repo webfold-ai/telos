@@ -45,3 +45,13 @@ advisory	0	ssh box cargo build --release
 strict	0	ssh box cargo build --release
 advisory	0	box-run cargo test
 strict	0	box-run cargo test
+#
+# ===== default: NO policy placed, recognised workstation -> item 220 is STRICT =====
+default	2	cargo build --release
+default	2	cargo test -p telos-harness
+default	2	bun test
+default	2	nix build .#x
+default	2	docker build .
+default	0	cargo remote build --release
+default	0	cargo-remote build
+default	0	ssh box cargo build --release
