@@ -474,7 +474,9 @@ fn command_of(words: &[String]) -> Option<(&str, &[String])> {
 /// child agent runtime would run that runtime's gate with R-C off, so on a workstation it is refused (item 220: there is no
 /// agent-reachable opt-out). The escapes that already pass are `box-run`, `ssh`, `pct exec`.
 fn is_recognition_var(name: &str) -> bool {
-    name.starts_with("TELOS_WORKSTATION") || matches!(name, "WAYLAND_DISPLAY" | "XDG_SESSION_TYPE" | "SSH_CONNECTION" | "SSH_CLIENT" | "SSH_TTY" | "HOME")
+    name.starts_with("TELOS_WORKSTATION")
+        || name == REMOTE_BUILD_POLICY_ENV
+        || matches!(name, "WAYLAND_DISPLAY" | "XDG_SESSION_TYPE" | "XDG_CONFIG_HOME" | "SSH_CONNECTION" | "SSH_CLIENT" | "SSH_TTY" | "HOME")
 }
 
 /// Agent runtimes and the orchestrator that starts them: each one runs its own gate from its own environment.
@@ -618,7 +620,7 @@ fn shell_inner(args: &[String]) -> Option<&String> {
     args.get(i + 1)
 }
 
-fn workstation_refusal(cmd: &str, args: &[String]) -> Option<String> {
+fn workstation_refusal(cmd: &str, args: &[String], builders: &[&str]) -> Option<String> {
     let name = cmd;
     // The sanctioned remote route (cargo-remote through lore-submit to lore-runner on mini1) is never a local build.
     if is_sanctioned_remote(name, args) {
@@ -626,7 +628,14 @@ fn workstation_refusal(cmd: &str, args: &[String]) -> Option<String> {
     }
     let clones = (name == "git" && args.first().map(String::as_str) == Some("clone")) || (name == "gh" && args.first().map(String::as_str) == Some("repo") && args.get(1).map(String::as_str) == Some("clone"));
     if CLUSTER_TOOLS.contains(&name) && !clones {
-        return None;
+        // ssh/scp/rsync are cluster tools, but only to a remote builder the policy names: never this machine.
+        return if matches!(name, "ssh" | "scp" | "rsync") {
+            let own_name = own_hostname();
+            let own = own_addresses(&own_name);
+            remote_builder_refusal(name, args, builders, &own_name, &own)
+        } else {
+            None
+        };
     }
     let js = js_refusal(name, args);
     let refused = clones
@@ -1314,6 +1323,8 @@ pub struct RemoteBuildData {
     pub mode: RemoteBuildMode,
     /// Why this policy is what it is, printed with a build refusal (an ignored file, a bad mode, the item 220 default).
     pub note: &'static str,
+    /// The hosts ssh/scp/rsync may reach as remote builders. Never an address in the public tree.
+    pub remote_builders: &'static [&'static str],
 }
 
 /// A handle to a remote-build policy. `Copy`, so a [`Host`] carries it.
@@ -1340,6 +1351,11 @@ impl RemoteBuild {
         self.0.note
     }
 
+    /// The hosts ssh/scp/rsync may reach as remote builders.
+    pub fn builders(&self) -> &'static [&'static str] {
+        self.0.remote_builders
+    }
+
     /// Parse an owner policy. Every string is leaked: a policy is parsed a bounded number of times in a process.
     pub fn parse(json: &'static str, source: RemoteBuildSource) -> Result<RemoteBuild, String> {
         let v: Value = serde_json::from_str(json).map_err(|e| format!("the remote-build policy is not JSON: {e}"))?;
@@ -1359,11 +1375,25 @@ impl RemoteBuild {
             Some(other) => return Err(format!("`mode` must be advisory or strict, not {other}")),
             None => return Err("`mode` must be a string (advisory or strict)".to_string()),
         };
+        let builders: Vec<&'static str> = match obj.get("remote_builders") {
+            Some(v) => v
+                .as_array()
+                .ok_or("`remote_builders` must be an array")?
+                .iter()
+                .map(|x| {
+                    x.as_str()
+                        .map(|s| &*Box::leak(s.to_string().into_boxed_str()))
+                        .ok_or("`remote_builders` must hold strings")
+                })
+                .collect::<Result<_, _>>()?,
+            None => DEFAULT_REMOTE_BUILDERS.to_vec(),
+        };
         Ok(RemoteBuild(Box::leak(Box::new(RemoteBuildData {
             source,
             owner: &*Box::leak(owner.to_string().into_boxed_str()),
             mode,
             note: "",
+            remote_builders: Box::leak(builders.into_boxed_slice()),
         }))))
     }
 }
@@ -1377,6 +1407,7 @@ pub fn advisory() -> RemoteBuild {
             owner: "",
             mode: RemoteBuildMode::Advisory,
             note: "an explicit owner policy says advisory",
+            remote_builders: DEFAULT_REMOTE_BUILDERS,
         })))
     })
 }
@@ -1393,6 +1424,7 @@ pub fn strict_with_note(source: RemoteBuildSource, note: impl Into<String>) -> R
         owner: "",
         mode: RemoteBuildMode::Strict,
         note: &*Box::leak(note.into().into_boxed_str()),
+        remote_builders: DEFAULT_REMOTE_BUILDERS,
     })))
 }
 
@@ -1427,56 +1459,120 @@ pub fn current_uid() -> u32 {
         .unwrap_or(0)
 }
 
-/// Is a policy file safe to read? It must be owned by root or by the running user, and not world-writable. `euid` is a
-/// parameter so the ownership rule is testable without root.
+/// Is a policy file safe to read? The caller has already rejected a symlink; it must be owned by root or by the
+/// running user, and must not be group- or world-writable. `euid` is a parameter so the ownership rule is testable
+/// without root.
 pub fn policy_file_check(md: &std::fs::Metadata, euid: u32) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
     let uid = md.uid();
     if uid != 0 && uid != euid {
         return Err(format!("it is owned by uid {uid}, not by root or by the running user (uid {euid})"));
     }
-    if md.mode() & 0o002 != 0 {
-        return Err(format!("it is world-writable (mode {:o})", md.mode() & 0o777));
+    if md.mode() & 0o022 != 0 {
+        return Err(format!("it is group- or world-writable (mode {:o})", md.mode() & 0o777));
     }
     Ok(())
 }
 
-/// Read a remote-build policy from the first of `paths` that exists. A file that is present but unsafe, unreadable or
-/// does not parse is IGNORED and the policy fails closed to STRICT with a printed reason (never to allow). No file at all
-/// is the item 220 default: strict on a recognised workstation.
+/// May the policy at `path` select ADVISORY? Only a root-owned, non-symlink, not group/world-writable file under
+/// `/etc/telos`: a policy in XDG or any user-owned path can only STRENGTHEN (select strict), never weaken.
+pub fn may_select_advisory(path: &std::path::Path, md: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let system = std::path::Path::new(REMOTE_BUILD_SYSTEM_POLICY_PATH);
+    let etc = system.parent().unwrap_or(std::path::Path::new("/etc/telos"));
+    path.starts_with(etc) && md.uid() == 0 && md.mode() & 0o022 == 0 && !md.file_type().is_symlink()
+}
+
+/// Read a remote-build policy from the host paths. ADVISORY may be selected only by a root-owned regular file under
+/// `/etc/telos`; every other path can only strengthen. A file that is a symlink, unsafe, unreadable or does not parse
+/// is IGNORED and the policy fails closed to STRICT with a printed reason (never to allow). No file at all is the item
+/// 220 default: strict on a recognised workstation.
 pub fn remote_build_on_host(paths: &[std::path::PathBuf]) -> RemoteBuild {
     let euid = current_uid();
+    let mut hard: Option<String> = None;
+    let mut advisory_ok = false;
     for path in paths {
-        let at: &'static str = Box::leak(path.display().to_string().into_boxed_str());
-        let md = match std::fs::metadata(path) {
+        let at = path.display().to_string();
+        let md = match std::fs::symlink_metadata(path) {
             Ok(md) => md,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return strict_with_note(RemoteBuildSource::Host(at), format!("the remote-build policy at {at} cannot be read: {e}; strict is kept")),
-        };
-        if let Err(why) = policy_file_check(&md, euid) {
-            return strict_with_note(RemoteBuildSource::Host(at), format!("the remote-build policy at {at} is ignored: {why}; strict is kept"));
-        }
-        match std::fs::read_to_string(path) {
-            Ok(text) => {
-                let text: &'static str = Box::leak(text.into_boxed_str());
-                return RemoteBuild::parse(text, RemoteBuildSource::Host(at)).unwrap_or_else(|why| {
-                    strict_with_note(RemoteBuildSource::Host(at), format!("the remote-build policy at {at} does not parse: {why}; strict is kept"))
-                });
+            Err(e) => {
+                hard.get_or_insert(format!("the remote-build policy at {at} cannot be read: {e}; strict is kept"));
+                continue;
             }
-            Err(e) => return strict_with_note(RemoteBuildSource::Host(at), format!("the remote-build policy at {at} cannot be read: {e}; strict is kept")),
+        };
+        if md.file_type().is_symlink() {
+            hard.get_or_insert(format!("the remote-build policy at {at} is a symlink; a policy is a plain file, so it is ignored and strict is kept"));
+            continue;
         }
+        // Resolve the real path and re-check THAT, so a symlinked parent cannot smuggle a different file in.
+        let real = match path.canonicalize() {
+            Ok(r) => r,
+            Err(e) => {
+                hard.get_or_insert(format!("the remote-build policy at {at} cannot be resolved: {e}; strict is kept"));
+                continue;
+            }
+        };
+        let rmd = match std::fs::symlink_metadata(&real) {
+            Ok(m) => m,
+            Err(e) => {
+                hard.get_or_insert(format!("the remote-build policy at {at} cannot be read: {e}; strict is kept"));
+                continue;
+            }
+        };
+        if rmd.file_type().is_symlink() {
+            hard.get_or_insert(format!("the remote-build policy at {at} resolves to a symlink; it is ignored and strict is kept"));
+            continue;
+        }
+        if let Err(why) = policy_file_check(&rmd, euid) {
+            hard.get_or_insert(format!("the remote-build policy at {at} is ignored: {why}; strict is kept"));
+            continue;
+        }
+        let text: &'static str = match std::fs::read_to_string(&real) {
+            Ok(t) => Box::leak(t.into_boxed_str()),
+            Err(e) => {
+                hard.get_or_insert(format!("the remote-build policy at {at} cannot be read: {e}; strict is kept"));
+                continue;
+            }
+        };
+        let at: &'static str = Box::leak(at.into_boxed_str());
+        match RemoteBuild::parse(text, RemoteBuildSource::Host(at)) {
+            Err(why) => {
+                hard.get_or_insert(format!("the remote-build policy at {at} does not parse: {why}; strict is kept"));
+            }
+            Ok(p) if p.is_strict() => return p,
+            Ok(_) => {
+                if may_select_advisory(&real, &rmd) {
+                    advisory_ok = true;
+                }
+                // a user-owned path (or the environment) can only strengthen: its advisory is ignored
+            }
+        }
+    }
+    if let Some(why) = hard {
+        return strict_with_note(RemoteBuildSource::Default, why);
+    }
+    if advisory_ok {
+        return advisory();
     }
     strict_default()
 }
 
-/// The remote-build policy in force: the environment override (JSON text) wins over the host paths; anything that does
-/// not parse is advisory.
+/// The remote-build policy in force: the environment override may only STRENGTHEN (strict); an advisory override is
+/// ignored. Anything that does not parse is strict. The host paths follow (see [`remote_build_on_host`]).
 pub fn live_remote_build(paths: &[std::path::PathBuf], env_json: Option<&str>) -> RemoteBuild {
     if let Some(json) = env_json.map(str::trim).filter(|s| !s.is_empty()) {
         let json: &'static str = Box::leak(json.to_string().into_boxed_str());
-        return RemoteBuild::parse(json, RemoteBuildSource::Environment).unwrap_or_else(|why| {
-            strict_with_note(RemoteBuildSource::Environment, format!("the remote-build policy in {REMOTE_BUILD_POLICY_ENV} does not parse: {why}; strict is kept"))
-        });
+        match RemoteBuild::parse(json, RemoteBuildSource::Environment) {
+            Ok(p) if p.is_strict() => return p,
+            Ok(_) => {} // never to advisory: fall through to the owner's files
+            Err(why) => {
+                return strict_with_note(
+                    RemoteBuildSource::Environment,
+                    format!("the remote-build policy in {REMOTE_BUILD_POLICY_ENV} does not parse: {why}; strict is kept"),
+                )
+            }
+        }
     }
     remote_build_on_host(paths)
 }
@@ -1494,6 +1590,25 @@ pub fn is_remote_build_policy_path(path: &str) -> bool {
     let p = std::path::Path::new(path);
     p.file_name().map(|n| n == REMOTE_BUILD_POLICY_FILE_NAME).unwrap_or(false)
         && p.parent().and_then(|d| d.file_name()).map(|d| d == REMOTE_BUILD_POLICY_DIR).unwrap_or(false)
+}
+
+/// Does this command text name the remote-build policy anywhere? Used for the write-target check, whatever the tool.
+pub fn names_remote_build_policy(text: &str) -> bool {
+    text.contains(REMOTE_BUILD_POLICY_FILE_NAME)
+}
+
+/// Is the first command of this line a read-only tool? A read of the policy stays allowed; anything else naming it is
+/// a possible write and is refused (fail closed, whatever the tool: python, perl, install, ...).
+fn read_only_policy_command(command: &str) -> bool {
+    let first = command
+        .trim_start()
+        .split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&'))
+        .next()
+        .unwrap_or("");
+    matches!(
+        first,
+        "cat" | "grep" | "rg" | "less" | "more" | "head" | "tail" | "stat" | "ls" | "sha256sum" | "file" | "wc" | "strings" | "git" | "diff" | "cmp"
+    )
 }
 
 /// Is this command the sanctioned remote route (or the ssh/box route), which R-C always allows?
@@ -1516,6 +1631,178 @@ pub fn remote_route_applies(cmd: &str, args: &[String]) -> bool {
         n if n.starts_with("cargo-") => true,
         _ => false,
     }
+}
+
+/// The default remote builders when the policy names none: generic aliases, never an address.
+pub const DEFAULT_REMOTE_BUILDERS: &[&str] = &["box", "mini1"];
+
+/// Options of ssh that take a separate value, so the next word is not the host.
+const SSH_VALUE_OPTS: &[&str] = &["-B", "-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L", "-l", "-m", "-O", "-o", "-p", "-Q", "-R", "-S", "-W", "-w"];
+
+/// The host-like values inside one ssh `-o` option: `Hostname=`, `ProxyJump=` and the host of a `ProxyCommand=`.
+fn ssh_option_hosts(opt: &str) -> Vec<String> {
+    let lower = opt.to_ascii_lowercase();
+    let mut out = Vec::new();
+    for key in ["hostname=", "proxyjump="] {
+        if let Some(i) = lower.find(key) {
+            if let Some(h) = opt[i + key.len()..].split_whitespace().next().and_then(|v| v.split(',').next()) {
+                out.push(h.to_string());
+            }
+        }
+    }
+    if lower.contains("proxycommand") {
+        // `ProxyCommand=ssh -W %h:%p localhost`: the last plain word is the host.
+        if let Some(h) = opt
+            .split_whitespace()
+            .map(|w| w.trim_matches(|c: char| c == '\'' || c == '"'))
+            .filter(|w| !w.is_empty() && !w.starts_with('-') && !w.contains('%') && !w.contains('='))
+            .filter(|w| !matches!(*w, "ssh" | "nc" | "connect" | "exec"))
+            .last()
+        {
+            out.push(h.to_string());
+        }
+    }
+    out
+}
+
+/// The hosts an ssh command line reaches: the first non-option operand, every `-J` jump host, and the hosts inside
+/// `-o Hostname=`, `-o ProxyJump=` and `-o ProxyCommand=`.
+pub fn ssh_targets(args: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if a == "--" {
+            if let Some(h) = args.get(i + 1) {
+                out.push(h.clone());
+            }
+            break;
+        }
+        if a == "-J" || a == "-o" {
+            if let Some(v) = args.get(i + 1) {
+                if a == "-J" {
+                    out.extend(v.split(',').map(str::to_string));
+                } else {
+                    out.extend(ssh_option_hosts(v));
+                }
+            }
+            i += 2;
+            continue;
+        }
+        if let Some(v) = a.strip_prefix("-J").filter(|v| !v.is_empty()) {
+            out.extend(v.split(',').map(str::to_string));
+            i += 1;
+            continue;
+        }
+        if let Some(v) = a.strip_prefix("-o").filter(|v| !v.is_empty()) {
+            out.extend(ssh_option_hosts(v));
+            i += 1;
+            continue;
+        }
+        if SSH_VALUE_OPTS.contains(&a.as_str()) {
+            i += 2;
+            continue;
+        }
+        if a.starts_with('-') {
+            i += 1;
+            continue;
+        }
+        out.push(a.clone());
+        break;
+    }
+    out
+}
+
+/// The hosts scp/rsync copy to or from: `[user@]host:path`, `ssh://[user@]host/path`, `rsync://host/path`.
+pub fn copy_targets(args: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for a in args {
+        if a.starts_with('-') {
+            continue;
+        }
+        if let Some(rest) = a.strip_prefix("rsync://") {
+            out.push(rest.split('/').next().unwrap_or("").to_string());
+            continue;
+        }
+        if let Some(rest) = a.strip_prefix("ssh://") {
+            out.push(rest.split('/').next().unwrap_or("").to_string());
+            continue;
+        }
+        if let Some((h, _)) = a.split_once(':') {
+            if !h.is_empty() && !h.contains('/') {
+                out.push(h.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// The bare host name of an operand: `user@host`, `[::1]:22`, `host:22` -> the host, lowercased.
+fn host_name(h: &str) -> String {
+    let h = h.trim().rsplit('@').next().unwrap_or(h);
+    let h = if let Some(rest) = h.strip_prefix('[') {
+        rest.split(']').next().unwrap_or(rest)
+    } else if h.matches(':').count() == 1 && h.rsplit(':').next().map(|p| p.chars().all(|c| c.is_ascii_digit())).unwrap_or(false) {
+        h.split(':').next().unwrap_or(h)
+    } else {
+        h
+    };
+    h.trim_matches(['[', ']']).to_ascii_lowercase()
+}
+
+/// This machine's hostname, lowercased.
+pub fn own_hostname() -> String {
+    std::fs::read_to_string("/etc/hostname").unwrap_or_default().trim().to_ascii_lowercase()
+}
+
+/// This machine's own addresses, from resolving its hostname (loopback included by the caller's check).
+pub fn own_addresses(hostname: &str) -> Vec<std::net::IpAddr> {
+    use std::net::ToSocketAddrs;
+    (hostname, 0u16).to_socket_addrs().map(|it| it.map(|s| s.ip()).collect()).unwrap_or_default()
+}
+
+/// Is `host` this machine (localhost, a loopback address, the own hostname or one of its addresses)?
+pub fn is_local_host(host: &str, own_hostname: &str, own: &[std::net::IpAddr]) -> bool {
+    use std::net::ToSocketAddrs;
+    let h = host_name(host);
+    if h.is_empty() {
+        return false;
+    }
+    if h == "localhost" || h.ends_with(".localhost") || h == own_hostname {
+        return true;
+    }
+    (h.as_str(), 0u16)
+        .to_socket_addrs()
+        .map(|mut it| it.any(|a| a.ip().is_loopback() || own.contains(&a.ip())))
+        .unwrap_or(false)
+}
+
+/// R-C over ssh/scp/rsync: only a host the policy names as a remote builder may be reached, and this machine never is.
+/// The own hostname and addresses are parameters so the rule is testable.
+pub fn remote_builder_refusal(cmd: &str, args: &[String], builders: &[&str], own_hostname: &str, own: &[std::net::IpAddr]) -> Option<String> {
+    let targets = match cmd {
+        "ssh" => ssh_targets(args),
+        "scp" | "rsync" => copy_targets(args),
+        _ => return None,
+    };
+    let named = if builders.is_empty() { "none".to_string() } else { builders.join(", ") };
+    for raw in targets {
+        let h = host_name(&raw);
+        if h.is_empty() {
+            continue;
+        }
+        if is_local_host(&h, own_hostname, own) {
+            return Some(format!(
+                "`{cmd}` to `{h}` is a LOCAL connection: this machine is the workstation, so that would run the build here. Use {SANCTIONED_REMOTE_COMMAND}, or ssh to a remote builder the policy names ({named})."
+            ));
+        }
+        if !builders.iter().any(|b| b.eq_ignore_ascii_case(&h)) {
+            return Some(format!(
+                "`{cmd}` to `{h}` is not a remote builder the policy names ({named}), so it is refused: {SANCTIONED_REMOTE_COMMAND}."
+            ));
+        }
+    }
+    None
 }
 
 /// The one message every R-C build refusal carries: the sanctioned command and the route.
@@ -3209,6 +3496,11 @@ fn floors_refusal(_tool: &str, input: &Value, command: &str, is_edit: bool, now:
     if let Some(m) = placement_refusal(&placement_view) {
         return Some(Refusal::new("R-P", m));
     }
+    // R-C: any command that names the live remote-build policy with a tool that can write is refused, whatever the
+    // tool (python, perl, install, ...). A plain read (cat, grep, ...) stays allowed.
+    if names_remote_build_policy(command) && !read_only_policy_command(command) {
+        return Some(Refusal::new("R-C", "the remote-build policy is placed by the owner or SRE, never written by an agent or a hook: this command names it with a tool that can write, so it is refused.".to_string()));
+    }
     // R-X over a brief passed inline on the command line.
     if let Some(b) = brief_launch_refusal(&placement_view) {
         return Some(Refusal::audited("R-X", b.message, b.audit));
@@ -3573,10 +3865,10 @@ fn check_command(command: &str, host: &Host, depth: u8) -> Result<(), Refusal> {
         if host.workstation {
             // No agent-reachable opt-out: the recognition variables are not changed for a child agent runtime.
             let prefix = &words[..words.len().saturating_sub(args.len() + 1)];
-            if (AGENT_RUNTIMES.contains(&cmd) && scrubs_recognition(prefix)) || changes_recognition_var(cmd, args) {
+            if ((AGENT_RUNTIMES.contains(&cmd) || remote_route_applies(cmd, args)) && scrubs_recognition(prefix)) || changes_recognition_var(cmd, args) {
                 return Err(Refusal::new("R-C", format!("`{cmd}` would change the variables the workstation gate reads (TELOS_WORKSTATION*, WAYLAND_DISPLAY, XDG_SESSION_TYPE, SSH_*, HOME) for a child agent runtime or a later command, which is an opt-out an agent could give itself: there is none. Run the work on the cluster instead (ssh to the build box, box-run, pct exec).")));
             }
-            if let Some(mut m) = workstation_refusal(cmd, args) {
+            if let Some(mut m) = workstation_refusal(cmd, args, host.remote_build.builders()) {
                 // A build refusal carries why the policy is what it is (an ignored file, the item 220 default).
                 if remote_route_applies(cmd, args) && !host.remote_build.note().is_empty() {
                     m.push_str(&format!(" [remote-build policy: {}]", host.remote_build.note()));
@@ -3672,16 +3964,16 @@ mod tests {
     #[test]
     fn r_c_the_cluster_and_read_only_tools_stay_allowed() {
         for c in [
-            "ssh root@198.18.0.2 'pct exec 736 -- cargo build --release'",
+            "ssh box 'pct exec 736 -- cargo build --release'",
             "box-run cargo test",
             "lane-status x",
-            "ssh a 'tar -cf - src' | ssh b 'cat > f'",
+            "ssh box 'tar -cf - src' | ssh mini1 'cat > f'",
             "git status",
             "git log --oneline",
             "gh api repos/a/b",
             "ls -la",
             "curl -s https://example.org/x",
-            "rsync -a x host:/y",
+            "rsync -a x box:/y",
         ] {
             assert_eq!(refused(c, &ws()), None, "{c}");
         }
@@ -3753,13 +4045,23 @@ mod tests {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666)).unwrap();
         let p = remote_build_on_host(&[path.clone()]);
         assert!(p.is_strict());
-        assert!(p.note().contains("world-writable"), "{}", p.note());
+        assert!(p.note().contains("group- or world-writable"), "{}", p.note());
+        // A user-owned file at 0600 may not select advisory: only a root-owned /etc file may weaken.
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
         let p = remote_build_on_host(&[path.clone()]);
-        assert!(!p.is_strict(), "{}", p.note());
+        assert!(p.is_strict(), "{}", p.note());
+        assert!(p.note().contains("item 220"), "{}", p.note());
+        // The foreign-owner row, with an injected owner uid (the reviewer could not run it as root).
         let md = std::fs::metadata(&path).unwrap();
         assert!(policy_file_check(&md, current_uid()).is_ok());
         assert!(policy_file_check(&md, current_uid().wrapping_add(1)).unwrap_err().contains("owned by uid"));
+        // A symlink is refused everywhere, even when it points at a valid file.
+        let link = dir.join("link.json");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        let p = remote_build_on_host(&[link]);
+        assert!(p.is_strict());
+        assert!(p.note().contains("symlink"), "{}", p.note());
         std::fs::write(&path, "not json").unwrap();
         let p = remote_build_on_host(&[path.clone()]);
         assert!(p.is_strict());
@@ -3767,6 +4069,73 @@ mod tests {
         let p = remote_build_on_host(&[dir.join("absent.json")]);
         assert!(p.is_strict());
         assert!(p.note().contains("item 220"), "{}", p.note());
+        // The environment can only strengthen: an advisory override is ignored.
+        let p = live_remote_build(&[], Some(r#"{"policy":"remote-build","owner":"test","mode":"advisory"}"#));
+        assert!(p.is_strict(), "{}", p.note());
+    }
+
+    #[test]
+    fn item_495_only_a_root_owned_etc_file_may_select_advisory() {
+        use std::os::unix::fs::MetadataExt;
+        let system = std::path::Path::new(REMOTE_BUILD_SYSTEM_POLICY_PATH);
+        let root_md = std::fs::metadata("/etc/passwd").unwrap();
+        assert_eq!(root_md.uid(), 0, "/etc/passwd is the root-owned control");
+        assert!(may_select_advisory(system, &root_md));
+        assert!(!may_select_advisory(std::path::Path::new("/cfg/telos/remote-build-policy.json"), &root_md));
+        let dir = remote_policy_dir("advisory-authority");
+        let user = dir.join(REMOTE_BUILD_POLICY_FILE_NAME);
+        std::fs::write(&user, "{}").unwrap();
+        let user_md = std::fs::metadata(&user).unwrap();
+        assert_ne!(user_md.uid(), 0);
+        assert!(!may_select_advisory(system, &user_md));
+    }
+
+    #[test]
+    fn item_495_ssh_is_only_allowed_to_a_remote_builder_and_never_to_this_machine() {
+        use std::net::IpAddr;
+        let own: Vec<IpAddr> = vec!["192.0.2.50".parse().unwrap()];
+        let builders = ["box", "mini1"];
+        for (cmd, args) in [
+            ("ssh", vec!["localhost", "cargo", "build"]),
+            ("ssh", vec!["user@localhost", "cargo", "build"]),
+            ("ssh", vec!["127.0.0.1", "cargo", "build"]),
+            ("ssh", vec!["127.9.9.9", "cargo", "build"]),
+            ("ssh", vec!["::1", "cargo", "build"]),
+            ("ssh", vec!["192.0.2.50", "cargo", "build"]),
+            ("ssh", vec!["workstation-name", "cargo", "build"]),
+            ("ssh", vec!["-J", "localhost", "box", "cargo", "build"]),
+            ("ssh", vec!["-o", "Hostname=127.0.0.1", "box", "cargo", "build"]),
+            ("ssh", vec!["-o", "ProxyCommand=ssh localhost", "box", "cargo", "build"]),
+            ("ssh", vec!["not-a-builder", "cargo", "build"]),
+            ("scp", vec!["x", "localhost:/tmp"]),
+            ("rsync", vec!["-a", "x", "localhost:/y"]),
+        ] {
+            let args: Vec<String> = args.into_iter().map(str::to_string).collect();
+            assert!(remote_builder_refusal(cmd, &args, &builders, "workstation-name", &own).is_some(), "{cmd} {args:?}");
+        }
+        for (cmd, args) in [
+            ("ssh", vec!["box", "cargo", "build"]),
+            ("ssh", vec!["root@mini1", "cargo", "test"]),
+            ("scp", vec!["x", "box:/tmp"]),
+            ("rsync", vec!["-a", "x", "mini1:/y"]),
+        ] {
+            let args: Vec<String> = args.into_iter().map(str::to_string).collect();
+            assert_eq!(remote_builder_refusal(cmd, &args, &builders, "workstation-name", &own), None, "{cmd} {args:?}");
+        }
+    }
+
+    #[test]
+    fn item_495_child_launches_cannot_change_the_guarded_variables() {
+        for c in [
+            "TELOS_REMOTE_BUILD_POLICY_JSON=advisory cargo build",
+            "XDG_CONFIG_HOME=/tmp/x cargo build",
+            "env -u XDG_CONFIG_HOME cargo build",
+            "HOME=/tmp/x cargo build",
+            "TELOS_WORKSTATION=0 cargo build",
+            "XDG_CONFIG_HOME=/tmp/x pi -p x",
+        ] {
+            assert_eq!(refused(c, &ws()), Some("R-C"), "{c}");
+        }
     }
 
     #[test]
@@ -4004,10 +4373,10 @@ mod tests {
         for ok in [
             "orca terminal close abc",
             "orca-ide agent stop x",
-            "ssh root@host1 'pct exec 736 -- ls'",
+            "ssh box 'pct exec 736 -- ls'",
             "kill 1234",
-            "scp a b:/c",
-            "orca terminal list && ssh x ls",
+            "scp a box:/c",
+            "orca terminal list && ssh box ls",
         ] {
             assert_eq!(refused(ok, &over), None, "{ok}");
         }
@@ -4026,7 +4395,7 @@ mod tests {
         }
         assert_eq!(refused("box-run cargo test", &ws()), None);
         assert_eq!(
-            refused("ssh root@198.18.0.2 'pct exec 736 -- cargo build'", &ws()),
+            refused("ssh box 'pct exec 736 -- cargo build'", &ws()),
             None
         );
         let text = RULES.iter().find(|r| r.0 == "R-C").unwrap().2;
@@ -4169,7 +4538,7 @@ mod tests {
             "orca orchestration send --type reply --body x",
             "orca orchestration send --type=status --body x",
             "orca-ide agent stop x",
-            "ssh root@host1 'pct exec 736 -- ls'",
+            "ssh box 'pct exec 736 -- ls'",
             "kill 12",
         ] {
             assert_eq!(refused(ok, &over), None, "{ok}");

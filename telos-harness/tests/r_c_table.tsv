@@ -213,25 +213,25 @@
 2	eval "bun test"
 2	eval bun test
 # ===== a remote run is not a local run: ssh, box-run, pct exec stay allowed =====
-0	ssh root@host bun test
-0	ssh root@host 'bun test'
-0	ssh root@host "npm run build"
-0	ssh -A admin@192.0.2.10 'cd x && npm run build'
-0	ssh host sh -c 'bun test'
-0	ssh host bash -lc 'node build.js'
-0	sudo ssh host bun test
-0	timeout 60 ssh host npm test
-0	env CI=1 ssh host yarn build
-0	ssh host 'bun test' | tee out.log
-0	ssh root@198.18.0.2 'pct exec 736 -- bun test'
-0	ssh root@198.18.0.2 'pct exec 736 -- cargo build --release'
-0	ssh host cargo build
+0	ssh root@box bun test
+0	ssh root@box 'bun test'
+0	ssh root@box "npm run build"
+0	ssh -A admin@box 'cd x && npm run build'
+0	ssh box sh -c 'bun test'
+0	ssh box bash -lc 'node build.js'
+0	sudo ssh box bun test
+0	timeout 60 ssh box npm test
+0	env CI=1 ssh box yarn build
+0	ssh box 'bun test' | tee out.log
+0	ssh root@box 'pct exec 736 -- bun test'
+0	ssh root@box 'pct exec 736 -- cargo build --release'
+0	ssh box cargo build
 0	box-run bun test
 0	box-run npm run build
 0	box-run cargo test
 0	pct exec 736 -- bun test
-0	bash -c "ssh root@host 'bun test'"
-0	cd web && ssh host bun test
+0	bash -c "ssh root@box 'bun test'"
+0	cd web && ssh box bun test
 # ===== help and version forms stay allowed =====
 0	bun --version
 0	bun -v
@@ -303,8 +303,8 @@
 0	kill 123
 0	orca terminal list
 0	lane-status x
-0	rsync -a x host:/y
-0	scp x host:y
+0	rsync -a x box:/y
+0	scp x box:y
 # ===== already-refused families, every spelling (these were refused before item 220 and must stay refused) =====
 2	cargo
 2	cargo build
@@ -398,7 +398,7 @@
 0	curl -fsSL -H 'A: o' https://example.org/x
 0	curl -d 'a=o' https://example.org/x
 0	curl -X POST -d 'o=O' https://example.org/x
-0	ssh a 'tar -cf - src' | ssh b 'cat > f'
+0	ssh box 'tar -cf - src' | ssh mini1 'cat > f'
 # ===== pins for single alternatives of the rule (each is the row that kills one mutant, see the item 220 PR body) =====
 0	bun 2>/dev/null --version
 0	node </dev/null --version
@@ -652,9 +652,9 @@
 0	env -i PATH=/usr/bin date
 0	export FOO=1
 0	unset FOO
-0	TELOS_WORKSTATION=0 ssh host cargo build
-0	ssh host 'TELOS_WORKSTATION=0 cargo build'
-0	ssh host env -i claude -p x
+0	TELOS_WORKSTATION=0 ssh box cargo build
+0	ssh box 'TELOS_WORKSTATION=0 cargo build'
+0	ssh box env -i claude -p x
 0	ssh box 'env -i codex exec x'
 0	box-run cargo build
 0	box-run env -i claude -p x
@@ -704,6 +704,38 @@
 0	cat <<EOF\n$(ls)\nEOF
 0	cat <<EOF\nprice is $5 and cargo build\nEOF
 0	cat <<EOF\n\$(cargo build)\nEOF
+# ===== item 495 fix round 2 G1: ssh/scp/rsync only to a remote builder the policy names, never this machine =====
+2	ssh localhost cargo build
+2	ssh user@localhost cargo build
+2	ssh 127.0.0.1 cargo build
+2	ssh 127.9.9.9 cargo build
+2	ssh ::1 cargo build
+2	ssh -J localhost box cargo build
+2	ssh -o Hostname=127.0.0.1 box cargo build
+2	ssh -o ProxyCommand='ssh localhost' box cargo build
+2	ssh not-a-builder cargo build
+2	scp x localhost:/tmp
+2	rsync -a x localhost:/y
+0	ssh box cargo build
+0	ssh mini1 cargo build
+0	scp x box:/tmp
+0	rsync -a x mini1:/y
+# ===== item 495 fix round 2 G3: a launcher call cannot set or unset the guarded variables for a build =====
+2	TELOS_REMOTE_BUILD_POLICY_JSON=advisory cargo build
+2	XDG_CONFIG_HOME=/tmp/x cargo build
+2	env -u XDG_CONFIG_HOME cargo build
+2	HOME=/tmp/x cargo build
+2	TELOS_WORKSTATION=0 cargo build
+# ===== item 495 fix round 2 G2: any write naming the policy is refused, whatever the tool; a read stays allowed =====
+2	python3 -c "open('/etc/telos/remote-build-policy.json','w').write('{}')"
+2	perl -e 'open(F,">","/etc/telos/remote-build-policy.json")'
+2	install -m 600 /x /etc/telos/remote-build-policy.json
+2	tee /etc/telos/remote-build-policy.json
+2	cp /x /etc/telos/remote-build-policy.json
+2	mv /x /etc/telos/remote-build-policy.json
+2	sed -i 's/a/b/' /etc/telos/remote-build-policy.json
+2	dd if=/x of=/etc/telos/remote-build-policy.json
+0	cat /etc/telos/remote-build-policy.json
 0	cat <<EOF\n$(echo hi)\nEOF
 2	true |# <<EOF\ncargo build\nEOF
 2	true &# <<EOF\ncargo build\nEOF
