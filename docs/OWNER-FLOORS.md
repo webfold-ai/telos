@@ -12,7 +12,7 @@ rule. A mechanical rule is rank 0 and cannot be waived by a harness, a task key 
 advisory rule is rank 1 and is delivered as text only.
 
 The full rule set is the `RULES` table in the source (R-A reporting, R-B no idle, R-C workstation, R-D decide, R-E
-CT/VM limits, R-F no memory stores, **R-P placement**, **R-M model pool**, **R-X bounded experiment loops**); each rule's own text is what an agent
+CT/VM limits, R-F no memory stores, **R-P placement**, **R-M model pool**, **R-X bounded experiment loops**, **R-W lane waiting**); each rule's own text is what an agent
 reads. R-C's spellings are listed in `telos-harness/tests/r_c_table.tsv`; this file documents the three floors added
 with the owner floors work.
 
@@ -368,6 +368,39 @@ refused spelling) and its negative row (a bounded or non-loop spelling). The sam
 (`telos-harness/tests/r_x_table.rs`) and through the REAL `telos-hook` binary (`telos-hook/tests/r_x_table.rs`: `gate`
 on stdin, the Pi seam, and the in-process check), with a divergence test that fails if the three disagree and a tag
 test that fails if a refusal does not name R-X.
+
+## R-W — the lane-waiting floor
+
+**Tag** `[owner-floor R-W]` · **rank** 1 (advisory) · **always on** (delivered as text: no hook can observe a lane's silence, so the enforcement is the snapshot, not a refusal).
+
+### The rule
+
+Do-while-waiting (Orca item 498): a lane that blocks on a resource — a box compile, a quota window, a review, a
+seat — **names the block**, then either **continues** with the next step of its own deliverable that does not need
+the blocked resource, or **releases its seat explicitly with a wake that re-seats it**. It never sits silent. This
+is the lane-side duty that composes with R-B: R-B wakes or names a stalled worker from the system side; R-W is what
+the lane itself does between the block and the wake.
+
+### The floors it respects
+
+1. A released seat is **re-seated by the queue instrument** — the coordinator's dispatch queue and stall sweep; the
+   released capacity serves the queued work (item 496's roadrunner jobs). A lane does not hold a seat empty against
+   the queue.
+2. A lane **never starts a second box compile** to fill a wait; the pending compile resumes from its pick-up note.
+3. A lane **never touches another item's writer** — not its worktree, branch or files — to fill a wait.
+
+### The pick-up note and the receipt class
+
+Before a long wait the lane leaves a pick-up note in its own worktree under `.item-<n>/` (never committed): the
+exact command that is pending, the output file its result lands in, and the wake. A lane that did non-blocked work
+during a wait **names it in its report**: what it did while X was pending. The full policy — rule, floors, note,
+receipt, measurement — is [`telos-harness/policy/lane-waiting.md`](../telos-harness/policy/lane-waiting.md).
+
+### The measurement
+
+Zero silent-dormant lanes: a lane idle more than 60 minutes with activity `waiting` and no pick-up note. Every
+blocked lane either continues or releases. The snapshot (per live lane: worker-read activity, age, pick-up notes)
+is recorded with each run, with its method, so the caretaker can repeat it exactly.
 
 ## The tables and the controls
 
