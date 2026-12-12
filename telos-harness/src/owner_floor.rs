@@ -416,7 +416,12 @@ fn base(word: &str) -> &str {
 }
 
 /// Wrappers that run the next command unchanged: skipped to find the real command word.
-const WRAPPERS: &[&str] = &["env", "nice", "time", "command", "exec", "nohup", "ionice", "sudo", "stdbuf", "timeout"];
+const WRAPPERS: &[&str] = &[
+    "env", "nice", "time", "command", "exec", "nohup", "ionice", "sudo", "stdbuf", "timeout",
+    // process/scheduling/namespace/sandbox launchers (item 495 fix round 3): each runs the next command unchanged
+    "setsid", "taskset", "chrt", "flock", "script", "start-stop-daemon", "daemonize", "systemd-run", "unshare", "nsenter",
+    "runuser", "su", "doas", "chroot", "firejail", "bwrap", "proot", "parallel", "watch", "at", "batch", "caffeinate",
+];
 
 /// Options of a wrapper that take the NEXT word as their value, so the value is not mistaken for the command word
 /// (`timeout -s KILL 30 bun test`, `env -u FOO bun test`, `sudo -u x npm test`). A purely numeric value (`nice -n 10`,
@@ -430,6 +435,22 @@ fn wrapper_takes_value(wrapper: &str, opt: &str) -> bool {
         "stdbuf" => matches!(opt, "-i" | "-o" | "-e" | "--input" | "--output" | "--error"),
         "time" => matches!(opt, "-f" | "-o" | "--format" | "--output"),
         "exec" => opt == "-a",
+        "taskset" => matches!(opt, "-c" | "--cpu-list"),
+        "chrt" => matches!(opt, "-f" | "-r" | "-o" | "-d" | "-b" | "-i" | "-p" | "-T" | "-D" | "-P" | "-R"),
+        "script" => matches!(opt, "-c" | "-e" | "-t" | "-T" | "-E" | "-I" | "-O" | "-B"),
+        "start-stop-daemon" => matches!(opt, "--exec" | "--pidfile" | "--user" | "--group" | "--chuid" | "--name" | "--startas" | "--signal" | "--retry" | "--nicelevel"),
+        "daemonize" => matches!(opt, "-p" | "-u" | "-c" | "-e" | "-o" | "-l"),
+        "systemd-run" => matches!(opt, "-p" | "--property" | "-u" | "--unit" | "--description" | "--working-directory" | "-E" | "--setenv" | "--slice" | "--uid" | "--gid"),
+        "unshare" => matches!(opt, "--map-user" | "--map-group" | "--wd" | "--setuid" | "--setgid" | "--root" | "--propagation"),
+        "nsenter" => matches!(opt, "-t" | "--target" | "-S" | "-G" | "-r" | "-w" | "-F" | "--wd"),
+        "runuser" => matches!(opt, "-u" | "-g" | "-G" | "-c" | "--command" | "-s" | "-w"),
+        "su" => matches!(opt, "-c" | "--command" | "-s" | "-g" | "-G" | "-u" | "-w"),
+        "doas" => matches!(opt, "-u" | "-C"),
+        "firejail" => matches!(opt, "--profile" | "--net" | "--ip" | "--private" | "--private-dev" | "--seccomp" | "--caps" | "--whitelist" | "--read-only"),
+        "proot" => matches!(opt, "-b" | "-r" | "-w" | "-R" | "-S" | "-0" | "--bind" | "--rootfs" | "--cwd"),
+        "parallel" => matches!(opt, "-j" | "--jobs" | "-S" | "--sshlogin" | "--sshloginfile" | "-a" | "--arg-file"),
+        "watch" => matches!(opt, "-n" | "--interval" | "-d" | "--differences"),
+        "caffeinate" => matches!(opt, "-t" | "-w"),
         _ => false,
     }
 }
@@ -448,6 +469,24 @@ fn command_of(words: &[String]) -> Option<(&str, &[String])> {
         let wrapper = base(w);
         if is_assign || WRAPPERS.contains(&wrapper) {
             i += 1;
+            // `start-stop-daemon --exec PATH -- ARGS`: the command is PATH, with ARGS after `--`.
+            if wrapper == "start-stop-daemon" {
+                let mut j = i;
+                let mut exec = None;
+                while j < words.len() {
+                    match words[j].as_str() {
+                        "--exec" | "--startas" => {
+                            exec = words.get(j + 1).map(String::as_str);
+                            j += 2;
+                        }
+                        "--" => return exec.map(|e| (base(e), &words[j + 1..])),
+                        _ => j += 1,
+                    }
+                }
+                if let Some(e) = exec {
+                    return Some((base(e), &[]));
+                }
+            }
             // `nice -n 10`, `ionice -c 3`, `sudo -u x`, `timeout -s KILL 30`: skip dash options and the value after one
             while i < words.len() && words[i].starts_with('-') {
                 let opt = words[i].as_str();
@@ -463,11 +502,36 @@ fn command_of(words: &[String]) -> Option<(&str, &[String])> {
             if wrapper == "timeout" && i < words.len() && words[i].chars().next().map(|c| c.is_ascii_digit()).unwrap_or(false) {
                 i += 1;
             }
+            // `chroot DIR cmd`, `flock FILE cmd`, `at TIME cmd`: one positional operand before the command.
+            if matches!(wrapper, "chroot" | "flock" | "at") && i < words.len() && !words[i].starts_with('-') {
+                i += 1;
+            }
             continue;
         }
         return Some((base(w), &words[i + 1..]));
     }
     None
+}
+
+/// A command hidden inside a wrapper's argument: `script -c STR`, `su -c STR`, `runuser -c STR`, `flock -c STR`,
+/// `bwrap|firejail|proot ... -- CMD`. The wrapper is found past assignments and earlier wrappers.
+fn wrapper_payloads(words: &[String]) -> Vec<String> {
+    let Some(pos) = words
+        .iter()
+        .position(|w| matches!(base(w), "script" | "su" | "runuser" | "flock" | "bwrap" | "firejail" | "proot"))
+    else {
+        return Vec::new();
+    };
+    let words = &words[pos..];
+    let value_after = |flag: &str| -> Option<String> { words.iter().position(|x| x == flag).and_then(|i| words.get(i + 1)).cloned() };
+    match base(words[0].as_str()) {
+        "script" | "su" | "runuser" | "flock" => value_after("-c").or_else(|| value_after("--command")).into_iter().collect(),
+        _ => words
+            .iter()
+            .position(|x| x == "--")
+            .map(|i| vec![words[i + 1..].join(" ")])
+            .unwrap_or_default(),
+    }
 }
 
 /// The variables the gate reads to recognise the workstation (and the opt-in variables). A launch that changes them for a
@@ -1728,10 +1792,18 @@ pub fn copy_targets(args: &[String]) -> Vec<String> {
             out.push(rest.split('/').next().unwrap_or("").to_string());
             continue;
         }
-        if let Some((h, _)) = a.split_once(':') {
-            if !h.is_empty() && !h.contains('/') {
-                out.push(h.to_string());
+        // Brackets first: `[::1]:/tmp` and `user@[::1]:/tmp` are one host, not a split at the first colon.
+        let after_user = a.rsplit('@').next().unwrap_or(a);
+        let host = if let Some(rest) = after_user.strip_prefix('[') {
+            rest.split(']').next().unwrap_or(rest)
+        } else {
+            match after_user.split_once(':') {
+                Some((h, _)) if !h.is_empty() && !h.contains('/') => h,
+                _ => continue,
             }
+        };
+        if !host.is_empty() {
+            out.push(host.to_string());
         }
     }
     out
@@ -3848,6 +3920,12 @@ fn command_substitutions(body: &str) -> Vec<String> {
 fn check_command(command: &str, host: &Host, depth: u8) -> Result<(), Refusal> {
     let (stripped, docs) = split_heredocs(command);
     for words in segments(&stripped) {
+        // A command inside a wrapper's argument (`script -c`, `su -c`, `bwrap -- ...`) is a command too.
+        if host.workstation && depth < 4 {
+            for payload in wrapper_payloads(&words) {
+                check_command(&payload, host, depth + 1)?;
+            }
+        }
         let Some((cmd, args)) = command_of(&words) else { continue };
         if matches!(cmd, "memoryfold_mcp" | "memoryfold-mcp") {
             return Err(Refusal::new("R-C", "an MCP sidecar is a thin binding and is never run directly to probe it (memoryfold-mcp replays its whole log into RAM)."));

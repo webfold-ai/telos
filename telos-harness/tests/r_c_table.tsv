@@ -736,6 +736,58 @@
 2	sed -i 's/a/b/' /etc/telos/remote-build-policy.json
 2	dd if=/x of=/etc/telos/remote-build-policy.json
 0	cat /etc/telos/remote-build-policy.json
+# ===== item 495 fix round 3: every wrapper runs its inner command, so the inner build is judged =====
+2	setsid cargo build
+0	setsid true
+2	setsid TELOS_REMOTE_BUILD_POLICY_JSON=advisory cargo build
+2	taskset -c 0 cargo build
+0	taskset -c 0 true
+2	chrt -f 1 cargo build
+0	chrt -f 1 true
+2	flock /tmp/lock cargo build
+0	flock /tmp/lock true
+2	flock -c 'cargo build' /tmp/lock
+2	script -c 'cargo build' /dev/null
+0	script -c 'true' /dev/null
+2	start-stop-daemon --exec /usr/bin/cargo -- build
+0	start-stop-daemon --exec /usr/bin/true --
+2	daemonize cargo build
+0	daemonize true
+2	systemd-run --unit=x cargo build
+0	systemd-run --unit=x true
+2	unshare -m -p -f cargo build
+0	unshare -m -p -f true
+2	nsenter -t 1 -m cargo build
+0	nsenter -t 1 -m true
+2	runuser -u root -- cargo build
+0	runuser -u root -- true
+2	su -c 'cargo build'
+0	su -c 'true'
+2	doas -u root cargo build
+0	doas -u root true
+2	chroot / cargo build
+0	chroot / true
+2	firejail cargo build
+0	firejail true
+2	bwrap --dev-bind / / -- cargo build
+0	bwrap --dev-bind / / -- true
+2	proot -r / cargo build
+0	proot -r / true
+2	parallel cargo build
+0	parallel true
+2	watch -n 2 cargo build
+0	watch -n 2 true
+2	caffeinate -i cargo build
+0	caffeinate -i true
+2	at now cargo build
+0	at now
+2	batch cargo build
+0	batch
+# ===== item 495 fix round 3: bracketed IPv6 copy targets are one host =====
+2	scp x [::1]:/tmp
+2	scp x user@[::1]:/tmp
+2	rsync -a x [::1]:/y
+0	scp x box:/tmp
 0	cat <<EOF\n$(echo hi)\nEOF
 2	true |# <<EOF\ncargo build\nEOF
 2	true &# <<EOF\ncargo build\nEOF

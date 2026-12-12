@@ -86,6 +86,13 @@ renamed or run through an interpreter other than sh/bash/zsh/dash/ksh/ash `-c` a
 The ssh target rule is a classifier, not a resolver: a host alias whose ssh config points at this machine is not
 followed.
 
+The wrapper handling follows the command a wrapper runs: `setsid`, `taskset`, `chrt`, `flock`, `script -c`,
+`start-stop-daemon --exec`, `daemonize`, `systemd-run`, `unshare`, `nsenter`, `runuser`, `su -c`, `doas`, `chroot`,
+`firejail`, `bwrap --`, `proot`, `parallel`, `watch`, `at`, `batch` and `caffeinate` are covered (their own options are
+skipped). Not covered, and left open here: a wrapper whose command comes from a FILE or stdin rather than its argument
+list (`at -f`, `batch` with a here-doc body read by the wrapper, a `parallel` template from a file), `expect`, and
+`socat EXEC:`. A `find -exec` or `xargs` launch is the same class as above.
+
 ### The launcher check
 
 A worker spec or launcher brief that asks for a build (`cargo build|test|check|clippy|run`, `rustc`, `nix build`,
