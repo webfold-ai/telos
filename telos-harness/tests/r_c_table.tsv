@@ -213,25 +213,25 @@
 2	eval "bun test"
 2	eval bun test
 # ===== a remote run is not a local run: ssh, box-run, pct exec stay allowed =====
-0	ssh root@box bun test
-0	ssh root@box 'bun test'
-0	ssh root@box "npm run build"
-0	ssh -A admin@box 'cd x && npm run build'
-0	ssh box sh -c 'bun test'
-0	ssh box bash -lc 'node build.js'
-0	sudo ssh box bun test
-0	timeout 60 ssh box npm test
-0	env CI=1 ssh box yarn build
-0	ssh box 'bun test' | tee out.log
-0	ssh root@box 'pct exec 736 -- bun test'
-0	ssh root@box 'pct exec 736 -- cargo build --release'
-0	ssh box cargo build
+0	ssh root@build-host-a bun test
+0	ssh root@build-host-a 'bun test'
+0	ssh root@build-host-a "npm run build"
+0	ssh -A admin@build-host-a 'cd x && npm run build'
+0	ssh build-host-a sh -c 'bun test'
+0	ssh build-host-a bash -lc 'node build.js'
+0	sudo ssh build-host-a bun test
+0	timeout 60 ssh build-host-a npm test
+0	env CI=1 ssh build-host-a yarn build
+0	ssh build-host-a 'bun test' | tee out.log
+0	ssh root@build-host-a 'pct exec guest -- bun test'
+0	ssh root@build-host-a 'pct exec guest -- cargo build --release'
+0	ssh build-host-a cargo build
 0	box-run bun test
 0	box-run npm run build
 0	box-run cargo test
-0	pct exec 736 -- bun test
-0	bash -c "ssh root@box 'bun test'"
-0	cd web && ssh box bun test
+0	pct exec guest -- bun test
+0	bash -c "ssh root@build-host-a 'bun test'"
+0	cd web && ssh build-host-a bun test
 # ===== help and version forms stay allowed =====
 0	bun --version
 0	bun -v
@@ -303,8 +303,8 @@
 0	kill 123
 0	orca terminal list
 0	lane-status x
-0	rsync -a x box:/y
-0	scp x box:y
+0	rsync -a x build-host-a:/y
+0	scp x build-host-a:y
 # ===== already-refused families, every spelling (these were refused before item 220 and must stay refused) =====
 2	cargo
 2	cargo build
@@ -398,7 +398,7 @@
 0	curl -fsSL -H 'A: o' https://example.org/x
 0	curl -d 'a=o' https://example.org/x
 0	curl -X POST -d 'o=O' https://example.org/x
-0	ssh box 'tar -cf - src' | ssh mini1 'cat > f'
+0	ssh build-host-a 'tar -cf - src' | ssh build-host-b 'cat > f'
 # ===== pins for single alternatives of the rule (each is the row that kills one mutant, see the item 220 PR body) =====
 0	bun 2>/dev/null --version
 0	node </dev/null --version
@@ -562,18 +562,18 @@
 0	cat <<'EOF'\nserve\nEOF
 0	cat <<'EOF'\nsass\nEOF
 0	cat <<EOF > notes.md\ncargo build\nEOF\nls
-0	orca orchestration send --body-file - <<'EOF'\nnext step: bun test on the box\nEOF
-0	orca bot item comment 1 --text-file - <<'EOF'\ncargo build and bun test on the box\nEOF
+0	orca orchestration send --body-file - <<'EOF'\nnext step: bun test on the remote builder\nEOF
+0	orca bot item comment 1 --text-file - <<'EOF'\ncargo build and bun test on the remote builder\nEOF
 0	cat <<'A' <<'B' > f\ncargo build\nA\nbun test\nB
 # a remote shell reading the body is not local
-0	cat <<'EOF' | ssh box bash\ncargo build\nEOF
-0	ssh box bash <<'EOF'\ncargo build\nEOF
-0	ssh box bash -s <<'EOF'\nbun test\nEOF
-0	ssh box 'bash -s' <<'EOF'\nbun run build\nEOF
+0	cat <<'EOF' | ssh build-host-a bash\ncargo build\nEOF
+0	ssh build-host-a bash <<'EOF'\ncargo build\nEOF
+0	ssh build-host-a bash -s <<'EOF'\nbun test\nEOF
+0	ssh build-host-a 'bash -s' <<'EOF'\nbun run build\nEOF
 # quoted prose is data too
 0	echo "next we serve the page"
 0	printf '%s\n' "bun test passed"
-0	git commit -m "node is slow, cargo build is slow, next time use the box"
+0	git commit -m "node is slow, cargo build is slow, next time use the remote builder"
 # a LOCAL shell reading the body is a local run: still refused
 2	bash <<'EOF'\ncargo build\nEOF
 2	sh <<EOF\nbun test\nEOF
@@ -606,8 +606,8 @@
 2	. /dev/stdin <<EOF\nbun test\nEOF
 2	env bash <<'EOF'\ncargo build\nEOF
 2	bash <<'A' <<'B'\nls\nA\ncargo build\nB
-0	cat <<'EOF' | ssh box bash\ncargo build\nEOF\nls
-2	cat <<'EOF' | ssh box bash\ncargo build\nEOF\ncargo test
+0	cat <<'EOF' | ssh build-host-a bash\ncargo build\nEOF\nls
+2	cat <<'EOF' | ssh build-host-a bash\ncargo build\nEOF\ncargo test
 # ===== item 220 disposition 2: no agent-reachable opt-out. TELOS_WORKSTATION=0 does nothing, and a child agent runtime is
 # not launched with a scrubbed environment (the gate of the child would read the scrubbed environment) =====
 2	TELOS_WORKSTATION=0 cargo build
@@ -652,14 +652,14 @@
 0	env -i PATH=/usr/bin date
 0	export FOO=1
 0	unset FOO
-0	TELOS_WORKSTATION=0 ssh box cargo build
-0	ssh box 'TELOS_WORKSTATION=0 cargo build'
-0	ssh box env -i claude -p x
-0	ssh box 'env -i codex exec x'
+0	TELOS_WORKSTATION=0 ssh build-host-a cargo build
+0	ssh build-host-a 'TELOS_WORKSTATION=0 cargo build'
+0	ssh build-host-a env -i claude -p x
+0	ssh build-host-a 'env -i codex exec x'
 0	box-run cargo build
 0	box-run env -i claude -p x
-0	pct exec 736 -- env -i claude -p x
-0	pct exec 736 -- cargo build
+0	pct exec guest -- env -i claude -p x
+0	pct exec guest -- cargo build
 2	SSH_CLIENT=1 claude -p hi
 2	SSH_TTY=/dev/pts/1 codex exec x
 2	env -uWAYLAND_DISPLAY claude -p hi
@@ -686,16 +686,16 @@
 2	bash 3<<EOF\ncargo build\nEOF
 2	cat <<A |& bash\ncargo build\nA
 0	cat <<A | cat >/dev/null; echo hi\ncargo build\nA
-0	cat <<A | cat >/dev/null; ssh box bash <<B\ncargo build\nA\ncargo build\nB
-0	cat <<EOF | tee x | ssh box bash\ncargo build\nEOF
-0	ssh box bash <<EOF\ncargo build\nEOF
+0	cat <<A | cat >/dev/null; ssh build-host-a bash <<B\ncargo build\nA\ncargo build\nB
+0	cat <<EOF | tee x | ssh build-host-a bash\ncargo build\nEOF
+0	ssh build-host-a bash <<EOF\ncargo build\nEOF
 0	cat <<A && echo hi | bash\ncargo build\nA
 0	cat <<A || echo hi | bash\ncargo build\nA
 0	cat <<A & bash -c 'echo hi'\ncargo build\nA
 # ===== round 4 (e): an UNQUOTED delimiter lets the local shell expand the body, so a substitution in it runs here =====
 2	cat <<EOF\n$(cargo build)\nEOF
 2	cat <<EOF > f\nhello `bun test`\nEOF
-2	ssh box bash <<EOF\n$(cargo build)\nEOF
+2	ssh build-host-a bash <<EOF\n$(cargo build)\nEOF
 2	cat <<EOF\nnested $(echo $(cargo build))\nEOF
 2	cat <<EOF\nprose\n$(cd web && bun run build)\nEOF
 0	cat <<'EOF'\n$(cargo build)\nEOF
@@ -710,16 +710,16 @@
 2	ssh 127.0.0.1 cargo build
 2	ssh 127.9.9.9 cargo build
 2	ssh ::1 cargo build
-2	ssh -J localhost box cargo build
-2	ssh -o Hostname=127.0.0.1 box cargo build
-2	ssh -o ProxyCommand='ssh localhost' box cargo build
+2	ssh -J localhost build-host-a cargo build
+2	ssh -o Hostname=127.0.0.1 build-host-a cargo build
+2	ssh -o ProxyCommand='ssh localhost' build-host-a cargo build
 2	ssh not-a-builder cargo build
 2	scp x localhost:/tmp
 2	rsync -a x localhost:/y
-0	ssh box cargo build
-0	ssh mini1 cargo build
-0	scp x box:/tmp
-0	rsync -a x mini1:/y
+0	ssh build-host-a cargo build
+0	ssh build-host-b cargo build
+0	scp x build-host-a:/tmp
+0	rsync -a x build-host-b:/y
 # ===== item 495 fix round 2 G3: a launcher call cannot set or unset the guarded variables for a build =====
 2	TELOS_REMOTE_BUILD_POLICY_JSON=advisory cargo build
 2	XDG_CONFIG_HOME=/tmp/x cargo build
@@ -830,7 +830,7 @@
 2	scp x [::1]:/tmp
 2	scp x user@[::1]:/tmp
 2	rsync -a x [::1]:/y
-0	scp x box:/tmp
+0	scp x build-host-a:/tmp
 0	cat <<EOF\n$(echo hi)\nEOF
 2	true |# <<EOF\ncargo build\nEOF
 2	true &# <<EOF\ncargo build\nEOF
@@ -842,5 +842,5 @@
 0	cargo remote -- test -p telos-harness
 0	cargo-remote build
 0	lore-submit --help
-0	ssh box cargo build --release
+0	ssh build-host-a cargo build --release
 0	box-run cargo test

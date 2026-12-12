@@ -64,7 +64,7 @@ fn run(home: &Path, args: &[&str], stdin: Option<&str>, mode: Mode) -> (i32, Str
         }
         Mode::Strict => {
             c.env("TELOS_WORKSTATION", "1");
-            c.env("TELOS_REMOTE_BUILD_POLICY_JSON", r#"{"policy":"remote-build","owner":"test","mode":"strict"}"#);
+            c.env("TELOS_REMOTE_BUILD_POLICY_JSON", r#"{"policy":"remote-build","owner":"test","mode":"strict","remote_builders":["build-host-a","build-host-b"]}"#);
         }
     }
     let mut child = c.spawn().expect("spawn telos-hook");
@@ -191,6 +191,6 @@ fn a_user_owned_policy_or_the_environment_can_never_select_advisory() {
     let (code, text) = run_extra(&home, "cargo build", None, Some(advisory));
     assert_eq!(code, 2, "an advisory environment override must not weaken: {text}");
     // and a strict environment override is honoured
-    let (code, _) = run_extra(&home, "cargo build", None, Some(r#"{"policy":"remote-build","owner":"test","mode":"strict"}"#));
+    let (code, _) = run_extra(&home, "cargo build", None, Some(r#"{"policy":"remote-build","owner":"test","mode":"strict","remote_builders":["build-host-a","build-host-b"]}"#));
     assert_eq!(code, 2);
 }

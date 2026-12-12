@@ -44,7 +44,7 @@ pub enum Enforcement {
 pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-A", Enforcement::Mechanical, "Reporting: every undelivered part of a plan is stated with action, owner and an absolute-clock estimate; a slip is posted with its cause, next action and an absolute time BEFORE the target passes. Outbound reports that mention a slip without all three are refused. KNOWN LIMIT: a `--body-file` written earlier in the SAME shell command does not exist yet when the hook runs, so it is not linted then (it is linted when a later command names it). Reading status from the instruments before reporting is advisory."),
     ("R-B", Enforcement::Advisory, "No idle: a worker idle on an open task is woken, or its stall is named, in the same cycle. ADVISORY: no hook can observe idleness."),
-    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to the build CTs or the build box, box-run (runs on the box) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. So is every JavaScript runner (bun, bunx, npm, pnpm, yarn, corepack, node, deno, tsx, ts-node, vitest, jest, tsc, eslint, next, vite, webpack, rollup, esbuild and the other test, build and lint runners in JS_RUNNERS) whatever it is asked to do: test, check, build, lint, dev, `npm run <anything>`, `node file.js`, `bun file.ts`; only --help, -h, --version or -v as the ONLY argument is allowed. A run on the cluster (`ssh host bun test`, box-run, pct exec) stays allowed, and so does the ONE sanctioned remote build route: `cargo remote -- <cargo command> [args...]` (cargo-remote -> lore-submit -> lore-runner on mini1, microvm executor), the `cargo-remote` and `lore-submit` binaries, and ssh to the build box or mini1 with the pinned known_hosts. Every refusal for cargo, rustc, nix, docker or a JS runner prints that command and the route. ADVISORY is the install default: it prints the route and ALLOWS the local build. STRICT refuses it, and is switched on ONLY by an owner-placed policy file read at hook start (`$XDG_CONFIG_HOME/telos/remote-build-policy.json` or `/etc/telos/remote-build-policy.json`; `TELOS_REMOTE_BUILD_POLICY_JSON` overrides), whose `owner` and `mode` are checked when it is read; an agent or a hook never writes it. A worker spec or launcher brief that asks for a build without the remote route is refused. R-C is ON by default on a recognised owner workstation (a desktop session, WAYLAND_DISPLAY or XDG_SESSION_TYPE x11/wayland and not a bare Xvfb DISPLAY, not over ssh, on the owner home layout or inside the Orca desktop app) and OFF on hosts with no display session (build box, containers, VMs, headless orca serve); TELOS_WORKSTATION=1 forces it on, TELOS_WORKSTATION_HOSTS lists hostnames, there is NO opt-out (an agent could give it to itself; the escape is the cluster: ssh to the build box, box-run, pct exec) and a child agent runtime is not launched with a scrubbed environment (env -i, env -u WAYLAND_DISPLAY, TELOS_WORKSTATION=0 claude); every R-C refusal says which signal made it active. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts (a shell script that calls bun), `xargs`/`find -exec` launches, an `env -S` string, and any binary renamed or run through an interpreter other than sh/bash/zsh/dash/ksh/ash -c and eval. tests/r_c_table.tsv lists every spelling that is covered; a spelling that is not in the table is not known to be covered. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except ssh, scp, kill and the closing/inspecting orca subcommands (agent|terminal close, status, list, worktree ps, bot item|work|chats reads, orchestration check|reply and send --type status|reply), so a session can be closed but cannot launch more. MCP sidecars are thin bindings and are never run directly to probe them."),
+    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to a remote builder the owner policy names, box-run (runs on the remote builder) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. So is every JavaScript runner (bun, bunx, npm, pnpm, yarn, corepack, node, deno, tsx, ts-node, vitest, jest, tsc, eslint, next, vite, webpack, rollup, esbuild and the other test, build and lint runners in JS_RUNNERS) whatever it is asked to do: test, check, build, lint, dev, `npm run <anything>`, `node file.js`, `bun file.ts`; only --help, -h, --version or -v as the ONLY argument is allowed. A run on the cluster (`ssh host bun test`, box-run, pct exec) stays allowed, and so does the ONE sanctioned remote build route: `cargo remote -- <cargo command> [args...]` (cargo-remote -> lore-submit -> lore-runner on the remote runner, microvm executor), the `cargo-remote` and `lore-submit` binaries, and ssh to a remote builder the owner policy names with the pinned known_hosts. Every refusal for cargo, rustc, nix, docker or a JS runner prints that command and the route. ADVISORY is the install default: it prints the route and ALLOWS the local build. STRICT refuses it, and is switched on ONLY by an owner-placed policy file read at hook start (`$XDG_CONFIG_HOME/telos/remote-build-policy.json` or `/etc/telos/remote-build-policy.json`; `TELOS_REMOTE_BUILD_POLICY_JSON` overrides), whose `owner` and `mode` are checked when it is read; an agent or a hook never writes it. A worker spec or launcher brief that asks for a build without the remote route is refused. R-C is ON by default on a recognised owner workstation (a desktop session, WAYLAND_DISPLAY or XDG_SESSION_TYPE x11/wayland and not a bare Xvfb DISPLAY, not over ssh, on the owner home layout or inside the Orca desktop app) and OFF on hosts with no display session (remote builders, containers, VMs, headless orca serve); TELOS_WORKSTATION=1 forces it on, TELOS_WORKSTATION_HOSTS lists hostnames, there is NO opt-out (an agent could give it to itself; the escape is the cluster: ssh to a remote builder, box-run, pct exec) and a child agent runtime is not launched with a scrubbed environment (env -i, env -u WAYLAND_DISPLAY, TELOS_WORKSTATION=0 claude); every R-C refusal says which signal made it active. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts (a shell script that calls bun), `xargs`/`find -exec` launches, an `env -S` string, and any binary renamed or run through an interpreter other than sh/bash/zsh/dash/ksh/ash -c and eval. tests/r_c_table.tsv lists every spelling that is covered; a spelling that is not in the table is not known to be covered. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except ssh, scp, kill and the closing/inspecting orca subcommands (agent|terminal close, status, list, worktree ps, bot item|work|chats reads, orchestration check|reply and send --type status|reply), so a session can be closed but cannot launch more. MCP sidecars are thin bindings and are never run directly to probe them."),
     ("R-D", Enforcement::Advisory, "Decide, do not ask routine questions; escalate only a missing owner-held secret, naming its exact slot. ADVISORY: no hook can judge a question's necessity."),
     ("R-E", Enforcement::Mechanical, "Every new CT or VM is created with CPU and memory limits: `pct|qm create|clone` must carry --cpuunits, --cpulimit and --memory (cgroup v2 default weight is 100; use cpuunits 20 and a cpulimit for build workloads)."),
     ("R-F", Enforcement::Mechanical, "No separate memory stores: memory, session and folder search are iotaDB + telos + webfold search + agentvfs with conduit. Writing an MCP server entry named memory* or memoryfold* into a harness config is refused; creating other stores is ADVISORY."),
@@ -157,7 +157,7 @@ pub fn recognise(s: &Signals) -> (bool, &'static str) {
         return (true, "this hostname is listed in TELOS_WORKSTATION_HOSTS");
     }
     // The default: a desktop display session that did not come in over ssh, on the owner's home layout or inside the Orca
-    // desktop app's process tree. No display session (the build box, containers, VMs, a headless `orca serve`) is never
+    // desktop app's process tree. No display session (remote builders, containers, VMs, a headless `orca serve`) is never
     // a workstation, whatever else is true of it.
     if s.display && !s.ssh && (s.owner_home || s.orca_desktop) {
         return (true, "default: desktop session recognised as the owner's workstation");
@@ -628,7 +628,7 @@ fn changes_recognition_var(cmd: &str, args: &[String]) -> bool {
 }
 
 /// Commands that run on or talk to another machine, or are not builds. `cargo-slot` and `cargo-slot2` are deliberately
-/// NOT here: they build on the workstation and only gate its memory. `box-run` runs its command on the build box.
+/// NOT here: they build on the workstation and only gate its memory. `box-run` runs its command on the remote builder.
 const CLUSTER_TOOLS: &[&str] = &["ssh", "scp", "rsync", "box-run", "lane-status", "orca", "orca-ide", "gh", "git", "pct", "qm", "kill"];
 
 fn has_arg(args: &[String], any: &[&str]) -> bool {
@@ -729,7 +729,7 @@ fn shell_inner(args: &[String]) -> Option<&String> {
 
 fn workstation_refusal(cmd: &str, args: &[String], builders: &[&str]) -> Option<String> {
     let name = cmd;
-    // The sanctioned remote route (cargo-remote through lore-submit to lore-runner on mini1) is never a local build.
+    // The sanctioned remote route (cargo-remote through lore-submit to lore-runner on the remote runner) is never a local build.
     if is_sanctioned_remote(name, args) {
         return None;
     }
@@ -758,13 +758,13 @@ fn workstation_refusal(cmd: &str, args: &[String], builders: &[&str]) -> Option<
         };
     refused.then(|| {
         if js && !(matches!(name, "npm" | "pnpm" | "yarn" | "bun") && has_arg(args, &["install", "i", "add", "ci"])) {
-            format!("`{name}` runs JavaScript tooling (test, check, build, lint, dev, a package script, a bundle or a script file) ON the workstation, so it is refused like cargo: run it on the cluster (ssh to the build CTs or the build box, box-run, or pct exec over ssh). Only --help, -h, --version or -v as the only argument is allowed here. {SANCTIONED_REMOTE_COMMAND}. {}.", remote_route())
+            format!("`{name}` runs JavaScript tooling (test, check, build, lint, dev, a package script, a bundle or a script file) ON the workstation, so it is refused like cargo: run it on the cluster (ssh to a remote builder the owner policy names, box-run, or pct exec over ssh). Only --help, -h, --version or -v as the only argument is allowed here. {SANCTIONED_REMOTE_COMMAND}. {}.", remote_route())
         } else if name.starts_with("cargo-slot") {
-            format!("`{name}` builds ON the workstation (it only gates memory), so it is refused like cargo: run the build on the cluster (ssh to the build CTs or the build box, box-run, or pct exec over ssh). {SANCTIONED_REMOTE_COMMAND}. {}.", remote_route())
+            format!("`{name}` builds ON the workstation (it only gates memory), so it is refused like cargo: run the build on the cluster (ssh to a remote builder the owner policy names, box-run, or pct exec over ssh). {SANCTIONED_REMOTE_COMMAND}. {}.", remote_route())
         } else if remote_route_applies(name, args) {
             remote_route_message(name)
         } else {
-            format!("`{name}` is not run on the workstation: run it on the cluster (ssh to the build CTs or the build box, box-run, or pct exec over ssh). No cargo, rustc, nix, docker, package install, vendor, fetch, clone or download here.")
+            format!("`{name}` is not run on the workstation: run it on the cluster (ssh to a remote builder the owner policy names, box-run, or pct exec over ssh). No cargo, rustc, nix, docker, package install, vendor, fetch, clone or download here.")
         }
     })
 }
@@ -1400,7 +1400,7 @@ pub fn remote_route() -> String {
     let env = |k: &str| std::env::var(k).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     let socket = env(AGENT_SOCKET_ENV).unwrap_or_else(|| AGENT_SOCKET_PLACEHOLDER.to_string());
     let known_hosts = env(KNOWN_HOSTS_ENV).unwrap_or_else(|| KNOWN_HOSTS_PLACEHOLDER.to_string());
-    format!("route: cargo-remote -> lore-submit -> lore-runner on mini1 (microvm executor), config ~/.config/cargo-remote/cargo-remote.yaml; a JavaScript runner: ssh to the build box and run it there; ssh: SSH_AUTH_SOCK={socket} UserKnownHostsFile={known_hosts} StrictHostKeyChecking=yes")
+    format!("route: cargo-remote -> lore-submit -> lore-runner on the remote runner (microvm executor), config ~/.config/cargo-remote/cargo-remote.yaml; a JavaScript runner: ssh to the remote builder named by the owner policy and run it there; ssh: SSH_AUTH_SOCK={socket} UserKnownHostsFile={known_hosts} StrictHostKeyChecking=yes")
 }
 
 /// How R-C treats a local build: advisory (print the route, allow) or strict (print the route, refuse).
@@ -1718,7 +1718,7 @@ fn read_only_policy_command(command: &str) -> bool {
     )
 }
 
-/// Is this command the sanctioned remote route (or the ssh/box route), which R-C always allows?
+/// Is this command the sanctioned remote route (or the ssh/builder route), which R-C always allows?
 pub fn is_sanctioned_remote(cmd: &str, args: &[String]) -> bool {
     (cmd == "cargo" && args.first().map(String::as_str) == Some("remote"))
         || matches!(cmd, "cargo-remote" | "lore-submit" | "lore-runner")
@@ -1740,8 +1740,9 @@ pub fn remote_route_applies(cmd: &str, args: &[String]) -> bool {
     }
 }
 
-/// The default remote builders when the policy names none: generic aliases, never an address.
-pub const DEFAULT_REMOTE_BUILDERS: &[&str] = &["box", "mini1"];
+/// The default remote builders when the policy names none: NONE. No remote builder is sanctioned until the
+/// owner-placed policy names one, so this public source never carries a fleet host name.
+pub const DEFAULT_REMOTE_BUILDERS: &[&str] = &[];
 
 /// Options of ssh that take a separate value, so the next word is not the host.
 const SSH_VALUE_OPTS: &[&str] = &["-B", "-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L", "-l", "-m", "-O", "-o", "-p", "-Q", "-R", "-S", "-W", "-w"];
@@ -3886,8 +3887,8 @@ fn arith_depth(line: &str) -> i32 {
 }
 
 /// Is the process that reads this heredoc a LOCAL shell? `line` is the command line that carries the `<<`: the segment
-/// with the `<<` word reads it, or the next segment when it is piped into one (`cat <<EOF | bash`). `ssh box bash <<EOF`
-/// and `cat <<EOF | ssh box bash` are remote runs, so their bodies are data.
+/// with the `<<` word reads it, or the next segment when it is piped into one (`cat <<EOF | bash`). `ssh build-host-a bash <<EOF`
+/// and `cat <<EOF | ssh build-host-a bash` are remote runs, so their bodies are data.
 fn heredoc_read_by_local_shell(line: &str, ord: usize) -> bool {
     let is_shell = |w: &[String]| command_of(w).map(|(c, _)| matches!(c, "sh" | "bash" | "zsh" | "dash" | "ksh" | "ash" | "source" | ".")).unwrap_or(false);
     let segs = split_segments(line);
@@ -3987,7 +3988,7 @@ fn check_command(command: &str, host: &Host, depth: u8) -> Result<(), Refusal> {
             // No agent-reachable opt-out: the recognition variables are not changed for a child agent runtime.
             let prefix = &words[..words.len().saturating_sub(args.len() + 1)];
             if ((AGENT_RUNTIMES.contains(&cmd) || remote_route_applies(cmd, args)) && scrubs_recognition(prefix)) || changes_recognition_var(cmd, args) {
-                return Err(Refusal::new("R-C", format!("`{cmd}` would change the variables the workstation gate reads (TELOS_WORKSTATION*, WAYLAND_DISPLAY, XDG_SESSION_TYPE, SSH_*, HOME) for a child agent runtime or a later command, which is an opt-out an agent could give itself: there is none. Run the work on the cluster instead (ssh to the build box, box-run, pct exec).")));
+                return Err(Refusal::new("R-C", format!("`{cmd}` would change the variables the workstation gate reads (TELOS_WORKSTATION*, WAYLAND_DISPLAY, XDG_SESSION_TYPE, SSH_*, HOME) for a child agent runtime or a later command, which is an opt-out an agent could give itself: there is none. Run the work on the cluster instead (ssh to a remote builder, box-run, pct exec).")));
             }
             if let Some(mut m) = workstation_refusal(cmd, args, host.remote_build.builders()) {
                 // A build refusal carries why the policy is what it is (an ignored file, the item 220 default).
@@ -4018,7 +4019,7 @@ fn check_command(command: &str, host: &Host, depth: u8) -> Result<(), Refusal> {
     if host.workstation && depth < 4 {
         for doc in docs {
             // An unquoted delimiter means the local shell expands the body BEFORE any consumer sees it, so a `$(cmd)` or
-            // backtick in it runs here whoever reads the body (`ssh box bash <<EOF` included).
+            // backtick in it runs here whoever reads the body (`ssh build-host-a bash <<EOF` included).
             if !doc.quoted {
                 for sub in command_substitutions(&doc.body) {
                     check_command(&sub, host, depth + 1)?;
@@ -4051,14 +4052,14 @@ mod tests {
     }
     fn strict_policy() -> RemoteBuild {
         RemoteBuild::parse(
-            r#"{"policy":"remote-build","owner":"test","mode":"strict"}"#,
+            r#"{"policy":"remote-build","owner":"test","mode":"strict","remote_builders":["build-host-a","build-host-b"]}"#,
             RemoteBuildSource::Default,
         )
         .unwrap()
     }
     fn advisory_policy() -> RemoteBuild {
         RemoteBuild::parse(
-            r#"{"policy":"remote-build","owner":"test","mode":"advisory"}"#,
+            r#"{"policy":"remote-build","owner":"test","mode":"advisory","remote_builders":["build-host-a","build-host-b"]}"#,
             RemoteBuildSource::Default,
         )
         .unwrap()
@@ -4085,16 +4086,16 @@ mod tests {
     #[test]
     fn r_c_the_cluster_and_read_only_tools_stay_allowed() {
         for c in [
-            "ssh box 'pct exec 736 -- cargo build --release'",
+            "ssh build-host-a 'pct exec guest -- cargo build --release'",
             "box-run cargo test",
             "lane-status x",
-            "ssh box 'tar -cf - src' | ssh mini1 'cat > f'",
+            "ssh build-host-a 'tar -cf - src' | ssh build-host-b 'cat > f'",
             "git status",
             "git log --oneline",
             "gh api repos/a/b",
             "ls -la",
             "curl -s https://example.org/x",
-            "rsync -a x box:/y",
+            "rsync -a x build-host-a:/y",
         ] {
             assert_eq!(refused(c, &ws()), None, "{c}");
         }
@@ -4215,7 +4216,7 @@ mod tests {
     fn item_495_ssh_is_only_allowed_to_a_remote_builder_and_never_to_this_machine() {
         use std::net::IpAddr;
         let own: Vec<IpAddr> = vec!["192.0.2.50".parse().unwrap()];
-        let builders = ["box", "mini1"];
+        let builders = ["build-host-a", "build-host-b"];
         for (cmd, args) in [
             ("ssh", vec!["localhost", "cargo", "build"]),
             ("ssh", vec!["user@localhost", "cargo", "build"]),
@@ -4224,9 +4225,9 @@ mod tests {
             ("ssh", vec!["::1", "cargo", "build"]),
             ("ssh", vec!["192.0.2.50", "cargo", "build"]),
             ("ssh", vec!["workstation-name", "cargo", "build"]),
-            ("ssh", vec!["-J", "localhost", "box", "cargo", "build"]),
-            ("ssh", vec!["-o", "Hostname=127.0.0.1", "box", "cargo", "build"]),
-            ("ssh", vec!["-o", "ProxyCommand=ssh localhost", "box", "cargo", "build"]),
+            ("ssh", vec!["-J", "localhost", "build-host-a", "cargo", "build"]),
+            ("ssh", vec!["-o", "Hostname=127.0.0.1", "build-host-a", "cargo", "build"]),
+            ("ssh", vec!["-o", "ProxyCommand=ssh localhost", "build-host-a", "cargo", "build"]),
             ("ssh", vec!["not-a-builder", "cargo", "build"]),
             ("scp", vec!["x", "localhost:/tmp"]),
             ("rsync", vec!["-a", "x", "localhost:/y"]),
@@ -4235,10 +4236,10 @@ mod tests {
             assert!(remote_builder_refusal(cmd, &args, &builders, "workstation-name", &own).is_some(), "{cmd} {args:?}");
         }
         for (cmd, args) in [
-            ("ssh", vec!["box", "cargo", "build"]),
-            ("ssh", vec!["root@mini1", "cargo", "test"]),
-            ("scp", vec!["x", "box:/tmp"]),
-            ("rsync", vec!["-a", "x", "mini1:/y"]),
+            ("ssh", vec!["build-host-a", "cargo", "build"]),
+            ("ssh", vec!["root@build-host-b", "cargo", "test"]),
+            ("scp", vec!["x", "build-host-a:/tmp"]),
+            ("rsync", vec!["-a", "x", "build-host-b:/y"]),
         ] {
             let args: Vec<String> = args.into_iter().map(str::to_string).collect();
             assert_eq!(remote_builder_refusal(cmd, &args, &builders, "workstation-name", &own), None, "{cmd} {args:?}");
@@ -4274,7 +4275,7 @@ mod tests {
             "cargo remote -- test -p telos-harness",
             "cargo-remote build",
             "lore-submit --help",
-            "ssh box cargo build --release",
+            "ssh build-host-a cargo build --release",
             "box-run cargo test",
         ] {
             assert_eq!(refused(c, &ws()), None, "{c}");
@@ -4301,7 +4302,7 @@ mod tests {
     #[test]
     fn item_495_a_brief_for_a_build_task_must_carry_the_remote_route() {
         let good = "build the crate: cargo remote build --release, then report";
-        let good_ssh = "run cargo test on the box over ssh box";
+        let good_ssh = "run cargo test on the remote builder over ssh build-host-a";
         let bad = "build the crate: cargo build --release, then report";
         assert_eq!(remote_brief_refusal(good), None);
         assert_eq!(remote_brief_refusal(good_ssh), None);
@@ -4494,10 +4495,10 @@ mod tests {
         for ok in [
             "orca terminal close abc",
             "orca-ide agent stop x",
-            "ssh box 'pct exec 736 -- ls'",
+            "ssh build-host-a 'pct exec guest -- ls'",
             "kill 1234",
-            "scp a box:/c",
-            "orca terminal list && ssh box ls",
+            "scp a build-host-a:/c",
+            "orca terminal list && ssh build-host-a ls",
         ] {
             assert_eq!(refused(ok, &over), None, "{ok}");
         }
@@ -4516,7 +4517,7 @@ mod tests {
         }
         assert_eq!(refused("box-run cargo test", &ws()), None);
         assert_eq!(
-            refused("ssh box 'pct exec 736 -- cargo build'", &ws()),
+            refused("ssh build-host-a 'pct exec guest -- cargo build'", &ws()),
             None
         );
         let text = RULES.iter().find(|r| r.0 == "R-C").unwrap().2;
@@ -4691,7 +4692,7 @@ mod tests {
             "orca orchestration send --type reply --body x",
             "orca orchestration send --type=status --body x",
             "orca-ide agent stop x",
-            "ssh box 'pct exec 736 -- ls'",
+            "ssh build-host-a 'pct exec guest -- ls'",
             "kill 12",
         ] {
             assert_eq!(refused(ok, &over), None, "{ok}");
@@ -5567,7 +5568,7 @@ mod floors_tests {
             "tail -f agent.toml",
             "head -5 agent.toml",
             "awk -F: '/^model/{print $2}' agent.toml",
-            "pct exec 736 -- cat /etc/agent.toml",
+            "pct exec guest -- cat /etc/agent.toml",
             "ssh root@host 'grep -n model agent.toml'",
             "rg 'model = ' .",
             "git show HEAD:telos-harness/policy/pools.toml",

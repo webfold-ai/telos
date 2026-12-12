@@ -26,8 +26,8 @@ the route:
 
 ```
 cargo remote -- <cargo command> [cargo args...]
-route: cargo-remote -> lore-submit -> lore-runner on mini1 (microvm executor), config ~/.config/cargo-remote/cargo-remote.yaml;
-       a JavaScript runner: ssh to the build box and run it there;
+route: cargo-remote -> lore-submit -> lore-runner on the remote runner (microvm executor), config ~/.config/cargo-remote/cargo-remote.yaml;
+       a JavaScript runner: ssh to the remote builder named by the owner policy and run it there;
        ssh: SSH_AUTH_SOCK=<agent-socket> UserKnownHostsFile=<fleet-pinned-known-hosts> StrictHostKeyChecking=yes
 ```
 
@@ -35,7 +35,7 @@ The two ssh values are placeholders in this public tree: the real ones are looke
 `TELOS_REMOTE_SSH_AUTH_SOCK` and `TELOS_REMOTE_KNOWN_HOSTS` (the owner's Home config or the policy environment sets
 them). No internal path, host or login is compiled in.
 
-The allow-list is `cargo remote`, `cargo-remote`, `lore-submit`, `lore-runner`, `ssh` to the build box or mini1 with the
+The allow-list is `cargo remote`, `cargo-remote`, `lore-submit`, `lore-runner`, `ssh` to a remote builder the owner policy names with the
 pinned known_hosts, and `box-run`/`pct exec`. It is never a local build.
 
 ### Strict (the item 220 default) and advisory (an explicit owner policy)
@@ -67,8 +67,8 @@ A policy that selects ADVISORY must be placed by root at the system path; a user
 
 ### ssh is only a route to a remote builder
 
-`ssh`, `scp` and `rsync` are allowed only to a host the policy names as a remote builder (`remote_builders`, default
-`box` and `mini1`). `localhost`, any loopback address, this machine's own hostname or interface address, and any host not in the list are refused. Every spelling is read: `user@host`, `-J jump`, `-o Hostname=`, `-o ProxyJump=`,
+`ssh`, `scp` and `rsync` are allowed only to a host the policy names as a remote builder (`remote_builders`; no builder is
+named by default, so only the owner-placed policy sanctions one). `localhost`, any loopback address, this machine's own hostname or interface address, and any host not in the list are refused. Every spelling is read: `user@host`, `-J jump`, `-o Hostname=`, `-o ProxyJump=`,
 `-o ProxyCommand=`, and the `host:path` of scp/rsync. So `ssh localhost cargo build` cannot turn the sanctioned route
 into a local build.
 
@@ -104,7 +104,7 @@ as `--spec`, `--brief`, `--prompt`, `--task` or `-p`.
 
 ### Rebuild and install
 
-The hook is rebuilt from this branch on the build box; the owner or Home installs the binary. The agent does not touch
+The hook is rebuilt from this branch on the remote builder; the owner or Home installs the binary. The agent does not touch
 `~/.local/bin`.
 
 ## R-P — the placement floor
@@ -150,7 +150,7 @@ What a hook does when its policy cannot judge:
   it was compiled in or read from a host file: the same — closed, not silently inert on the cluster the hook was
   installed for. A hook rebuilt from the public source and installed on the workstation refuses every placement
   until the private policy is placed at one of the paths above.
-* **The documentation policy anywhere else** (CI, the build box, a contributor's machine): it judges the
+* **The documentation policy anywhere else** (CI, the remote builder, a contributor's machine): it judges the
   documentation vectors, which is what the table is made of; it is inert on real networks, which is the point of it.
 
 ### What it refuses
@@ -450,7 +450,7 @@ does not weaken the refusal.
 | `cat brief.md`, `grep -n 'until green' brief.md`, `sed -n '/until/p' brief.md` | reads, not writes or briefs |
 | `git commit -m 'loop until green was the old wording (item-308-...)'` | a commit message quotes the phrase; `-m` is not a brief flag |
 | `mkdir -p /repo/work` | `-p` is a brief only after `intent` or an agent runtime |
-| `cat > brief.md <<'EOF'` with `We wait until the box is free.` | a write with no loop phrase |
+| `cat > brief.md <<'EOF'` with `We wait until the remote builder is free.` | a write with no loop phrase |
 
 ### Live-gate table
 

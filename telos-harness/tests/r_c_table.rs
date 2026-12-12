@@ -28,7 +28,7 @@ pub fn rows() -> Vec<(i32, &'static str)> {
 fn workstation() -> Host {
     // The table is the STRICT rows (the refusal contract). Advisory is a separate table, r_c_remote_table.tsv.
     let strict = RemoteBuild::parse(
-        r#"{"policy":"remote-build","owner":"test","mode":"strict"}"#,
+        r#"{"policy":"remote-build","owner":"test","mode":"strict","remote_builders":["build-host-a","build-host-b"]}"#,
         RemoteBuildSource::Default,
     )
     .unwrap();

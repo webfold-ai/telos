@@ -16,7 +16,7 @@ default	2	docker build .
 default	2	rustc x.rs
 default	0	cargo remote build --release
 default	0	cargo-remote build
-default	0	ssh box cargo build --release
+default	2	ssh build-host-a cargo build --release
 default	0	box-run cargo test
 #
 # ===== strict: an owner policy says strict =====
@@ -32,7 +32,7 @@ strict	0	cargo remote build --release
 strict	0	cargo remote -- test -p telos-harness
 strict	0	cargo-remote build
 strict	0	lore-submit --help
-strict	0	ssh box cargo build --release
+strict	0	ssh build-host-a cargo build --release
 strict	0	box-run cargo test
 #
 # ===== off: not a recognised workstation, no policy -> inert =====

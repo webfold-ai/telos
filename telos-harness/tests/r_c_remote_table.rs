@@ -40,7 +40,7 @@ fn policy(mode: Mode) -> RemoteBuild {
     match mode {
         Mode::Default | Mode::Off => RemoteBuild::default(),
         Mode::Strict => RemoteBuild::parse(
-            r#"{"policy":"remote-build","owner":"test","mode":"strict"}"#,
+            r#"{"policy":"remote-build","owner":"test","mode":"strict","remote_builders":["build-host-a","build-host-b"]}"#,
             RemoteBuildSource::Default,
         )
         .unwrap(),

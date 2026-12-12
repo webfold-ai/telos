@@ -33,7 +33,7 @@ use std::process::{Command, Stdio};
 use telos_harness::owner_floor::{check, Host, RemoteBuild, RemoteBuildSource};
 
 /// The table is the STRICT refusal contract; advisory is a separate table (r_c_remote_table.tsv).
-const STRICT_POLICY: &str = r#"{"policy":"remote-build","owner":"test","mode":"strict"}"#;
+const STRICT_POLICY: &str = r#"{"policy":"remote-build","owner":"test","mode":"strict","remote_builders":["build-host-a","build-host-b"]}"#;
 
 const TABLE: &str = include_str!("../../telos-harness/tests/r_c_table.tsv");
 
