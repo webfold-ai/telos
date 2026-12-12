@@ -13,7 +13,7 @@ advisory rule is rank 1 and is delivered as text only.
 
 The full rule set is the `RULES` table in the source (R-A reporting, R-B no idle, R-C workstation, R-D decide, R-E
 CT/VM limits, R-F no memory stores, **R-P placement**, **R-M model pool**, **R-X bounded experiment loops**, **R-W lane waiting**); each rule's own text is what an agent
-reads. R-C's spellings are listed in `telos-harness/tests/r_c_table.tsv`; this file documents the three floors added
+reads. R-C's spellings are listed in `telos-harness/tests/r_c_table.tsv`; this file documents the floors added
 with the owner floors work.
 
 ## R-P — the placement floor
