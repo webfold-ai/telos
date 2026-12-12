@@ -12,6 +12,8 @@
 //!
 //! * R-A reporting          mechanical lint on outbound reports (`orca orchestration ...`, `orca bot item comment`)
 //! * R-B no idle            advisory
+//! * R-W lane waiting       advisory: the do-while-waiting pattern (Orca item 498); the policy is
+//!                          telos-harness/policy/lane-waiting.md
 //! * R-C workstation        mechanical: local cargo/rustc/nix/docker/downloads and every JS runner (bun, npm, pnpm, yarn,
 //!                          node, deno, vitest, tsc, ...; help and version forms excepted) on the workstation; over-cap local
 //!                          sessions (tools only, the lead is exempt); running a memory sidecar directly
@@ -44,6 +46,7 @@ pub enum Enforcement {
 pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-A", Enforcement::Mechanical, "Reporting: every undelivered part of a plan is stated with action, owner and an absolute-clock estimate; a slip is posted with its cause, next action and an absolute time BEFORE the target passes. Outbound reports that mention a slip without all three are refused. KNOWN LIMIT: a `--body-file` written earlier in the SAME shell command does not exist yet when the hook runs, so it is not linted then (it is linted when a later command names it). Reading status from the instruments before reporting is advisory."),
     ("R-B", Enforcement::Advisory, "No idle: a worker idle on an open task is woken, or its stall is named, in the same cycle. ADVISORY: no hook can observe idleness."),
+    ("R-W", Enforcement::Advisory, "Do-while-waiting: a lane that blocks on a resource (a box compile, a quota window, a review, a seat) NAMES the block, then either continues with the next step of its own deliverable that does not need the blocked resource, or releases its seat explicitly with a wake that re-seats it - never sits silent. The floors it respects: a released seat is re-seated by the queue instrument; a lane never starts a SECOND box compile to fill a wait; a lane never touches another item's writer. Before a long wait the lane leaves a pick-up note in its own worktree (the exact command, the output file, the wake); a lane that did non-blocked work during a wait names it in its report (what it did while X was pending). The full policy is telos-harness/policy/lane-waiting.md. ADVISORY: no hook can observe a lane's silence; the measurement is the snapshot - zero lanes idle more than 60 minutes with activity waiting and no pick-up note (Orca item 498)."),
     ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to the build CTs or the build box, box-run (runs on the box) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. So is every JavaScript runner (bun, bunx, npm, pnpm, yarn, corepack, node, deno, tsx, ts-node, vitest, jest, tsc, eslint, next, vite, webpack, rollup, esbuild and the other test, build and lint runners in JS_RUNNERS) whatever it is asked to do: test, check, build, lint, dev, `npm run <anything>`, `node file.js`, `bun file.ts`; only --help, -h, --version or -v as the ONLY argument is allowed. A run on the cluster (`ssh host bun test`, box-run, pct exec) stays allowed. R-C is ON by default on a recognised owner workstation (a desktop session, WAYLAND_DISPLAY or XDG_SESSION_TYPE x11/wayland and not a bare Xvfb DISPLAY, not over ssh, on the owner home layout or inside the Orca desktop app) and OFF on hosts with no display session (build box, containers, VMs, headless orca serve); TELOS_WORKSTATION=1 forces it on, TELOS_WORKSTATION_HOSTS lists hostnames, there is NO opt-out (an agent could give it to itself; the escape is the cluster: ssh to the build box, box-run, pct exec) and a child agent runtime is not launched with a scrubbed environment (env -i, env -u WAYLAND_DISPLAY, TELOS_WORKSTATION=0 claude); every R-C refusal says which signal made it active. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts (a shell script that calls bun), `xargs`/`find -exec` launches, an `env -S` string, and any binary renamed or run through an interpreter other than sh/bash/zsh/dash/ksh/ash -c and eval. tests/r_c_table.tsv lists every spelling that is covered; a spelling that is not in the table is not known to be covered. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except ssh, scp, kill and the closing/inspecting orca subcommands (agent|terminal close, status, list, worktree ps, bot item|work|chats reads, orchestration check|reply and send --type status|reply), so a session can be closed but cannot launch more. MCP sidecars are thin bindings and are never run directly to probe them."),
     ("R-D", Enforcement::Advisory, "Decide, do not ask routine questions; escalate only a missing owner-held secret, naming its exact slot. ADVISORY: no hook can judge a question's necessity."),
     ("R-E", Enforcement::Mechanical, "Every new CT or VM is created with CPU and memory limits: `pct|qm create|clone` must carry --cpuunits, --cpulimit and --memory (cgroup v2 default weight is 100; use cpuunits 20 and a cpulimit for build workloads)."),
@@ -3358,6 +3361,26 @@ mod tests {
     }
 
     #[test]
+    fn the_r_w_rule_is_delivered_with_its_policy_file() {
+        let c = constraints();
+        let r = c.iter().find(|x| x.id == "R-W").unwrap();
+        assert!(
+            r.text.contains("telos-harness/policy/lane-waiting.md")
+                && r.text.contains("never sits silent")
+                && r.text.contains("SECOND box compile")
+                && r.text.contains("what it did while X was pending"),
+            "{}",
+            r.text
+        );
+        assert_eq!(r.rank, 1);
+        assert!(r.text.contains("[advisory]"), "{}", r.text);
+        assert!(
+            r.check.is_none(),
+            "R-W is advisory: no hook can observe a lane's silence"
+        );
+    }
+
+    #[test]
     fn r_f_an_mcp_entry_named_memory_is_not_written_into_a_harness_config() {
         let json_entry = json!({"file_path": "/home/u/.claude/settings.json", "new_string": "\"mcpServers\": { \"memoryfold\": { \"command\": \"memoryfold-mcp\" } }"});
         assert_eq!(check("Edit", &json_entry, &Host::default()).err().map(|r| r.rule), Some("R-F"));
@@ -3374,8 +3397,8 @@ mod tests {
     #[test]
     fn the_rules_are_delivered_as_constraints_and_say_which_are_advisory() {
         let c = constraints();
-        assert_eq!(c.len(), 9);
-        for id in ["R-B", "R-D"] {
+        assert_eq!(c.len(), 10);
+        for id in ["R-B", "R-D", "R-W"] {
             let r = c.iter().find(|x| x.id == id).unwrap();
             assert_eq!(r.rank, 1);
             assert!(r.check.is_none());
