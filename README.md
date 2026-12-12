@@ -26,7 +26,7 @@ Agent communication guidance is defined once in
 | `telos-hook` | Git and tool hooks for the agent loop |
 | `telos-signature`, `telos-injection` | YARA-style signature scanning and local prompt-injection detection of agent-bound text |
 | `telos-core`, `telos-pure-core`, `telos-agent`, `telos-runtime`, `telos-window`, `telos-workorder` | The core trial/attempt model, the agent loop and runtime, work orders |
-| Operations components | Double-entry ledger, planner, control plane, settlement, evidence and supervisor; policy and decision receipts use the canonical Telos crates |
+| Operations domain (absorbed) | Policy and spend bands, decision and economic receipts, work orders — the canonical Telos crates above. The former operations services were removed with the deduplication (MIGRATION.md step (b)); no separate ledger, planner, control plane or supervisor exists. |
 | Context components | Relevance adapters, compression transforms and original-content retrieval, with attributed upstream code and the existing Python binding |
 
 Prior work this builds on is accounted for in [`docs/LINEAGE.md`](docs/LINEAGE.md) and [`ATTRIBUTION.md`](ATTRIBUTION.md).

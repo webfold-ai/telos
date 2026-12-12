@@ -15,21 +15,14 @@ changing their spelling does not remove an implementation duplicate.
 | Compaction threshold | `telos-window::compaction_threshold` | The loop and hook supply their own policies to the shared integer formula. This is not the content transformation algorithm. |
 | Context lexical relevance | `iotadb::memory` | The context BM25 adapter already delegates scoring to `MemoryStore` and `FusionModel`. Matched terms, long-token bonus, normalization and input ordering remain caller contracts. |
 | Context original-content retrieval | `iotadb::memory::MemoryStore` | The context CCR adapter keys records by source hash and makes repeated puts idempotent. Its `open` currently creates a process-local store; this is not a durable-store guarantee. |
-| Constructed operations trace runner | `margin/scripts/dogfood/dogfood_runner.py` | The old executable path imports and invokes the same script, replacing an identical second copy. This is a simulation fixture, not a second production ledger or a claim of Rust/Python parity. |
 
 ## Unique behavior retained
 
-The operations ledger enforces double-entry balance, realized/committed/forecast separation, evidence,
-external settlement references, compensating entries, reserves and idempotent appends. It is not the receipt
-store. The planner constructs admissible actions; settlement and evidence adapters perform their respective
-port contracts; the supervisor, event feed, attribution, diligence and research components compose those
-contracts. The per-tool weekly spend aggregator is distinct from per-action policy admission.
-
-The Solvent receipt remains a distinct legacy wire contract: camelCase, nullable policy fields, SHA-256 of
-its serialized receipt (including the initially empty hash field), and a bare 64-character digest. The canonical
-policy receipt uses snake_case, required policy evidence and keccak256 excluding its hash field with an `0x`
-prefix. They are not interchangeable. Routing the former into canonical persistence would need an explicit
-adapter with genuine policy evidence; renaming fields or relabeling the existing hash cannot supply it.
+The absorbed operations tree was removed with the deduplication (MIGRATION.md step (b), finished): its
+policy gate, money type, receipt and work-order code already had their canonical Telos homes, and the
+crates themselves had no caller outside the tree. What survives of that domain is the canonical contract
+set — policy and spend bands in `telos-policy`, decision/economic receipts in `telos-receipt`, work orders
+in `telos-workorder` — and the operation schemas' wire identities (below), not the removed services.
 
 Context transforms retain live-zone boundaries, byte preservation outside the changed region, structured
 diff/log/search handling, protected tags, token-backend selection and original-payload retrieval. These are not
@@ -49,7 +42,8 @@ feature-enabled regression cases. Those Rust/build cases remain unrun under comp
 ## Schema identity and verification
 
 The proposal, receipt, event and domain-pattern schemas keep their historical `$id` bytes, even where the
-schema file has moved to a canonical crate. A `$id` is a wire identity, not a product title or permission to fetch
+schema file has moved to a canonical crate (the domain-pattern schema now lives beside the receipt and
+event schemas in `telos-receipt/schemas/`). A `$id` is a wire identity, not a product title or permission to fetch
 a URL. The existing narrowly scoped identifier exceptions are retained at the files' current paths.
 `tests/test_schema_registry.py` resolves all four schemas from an offline registry, checks constructed valid
 records and rejects incompatible money, policy, hash and idempotency representations. Unknown resources fail

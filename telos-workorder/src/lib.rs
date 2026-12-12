@@ -1,4 +1,6 @@
-//! margin-workorder — P0 primitives for Margin's autonomous operating system.
+//! telos-workorder — P0 primitives for the agent operating framework (absorbed from
+//! the operations tree, MIGRATION.md step (b); the `MARGIN_REPO_DIR` environment
+//! variable and the work-order command fixtures keep their historical identities).
 //!
 //! Implements the four P0 items from the agent operating framework:
 //!

@@ -23,8 +23,8 @@ The gate is a deny-list check, not proof that no other host is contacted; the pr
 
 ## What is not standalone yet
 
-- `margin/` (an autonomous trading operator with its own workspace and lock) and `headroom/` are separate products carried
-  in this repository. They are not part of the telos graph, were not audited for self-hosting here, and are candidates to
-  move out before publication. `margin/services/research-agent` no longer has a built-in tracker URL; set
-  `OPERATELY_API_BASE` to use its tracker scenario.
+- `headroom/` is not part of the telos build graph: it keeps its own workspace and lock and is excluded
+  (MIGRATION.md step (c)), so its maturin-built Python extension never enters the workspace. It is an
+  internal Telos context component with attributed upstream code (`headroom/LICENSE`), not a separate
+  product; it was not audited for self-hosting here.
 - Some dependencies are fetched from private `webfold-ai` repositories (`iotadb`, `modelfold`) until those are published.
