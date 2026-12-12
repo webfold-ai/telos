@@ -496,6 +496,26 @@ See the numbers in the pull request; they are not repeated here so this file doe
   between them because nothing was found reading `commercial-rules.json` after the policy crate went.
 - The `telos-runtime` `intent` binary fix (#20) and its 18 environmental test failures are recorded under step (a).
 
+### Finished (item 73, margin/headroom deduplication)
+
+Step (b) left the absorbed tree in place; it is now removed. Every margin member's functionality has one
+canonical telos home (the table above), and nothing outside the tree depended on any of it: a workspace-wide
+manifest scan found zero `margin-*` dependencies outside `margin/`, and the only non-manifest callers were
+two Python tests. `margin/` is deleted from the workspace members and from the repository, including the two
+nested member locks (`margin/services/ledger`, `margin/supervisor`). The two exceptions with real callers:
+
+- `packages/domain-packs/schema/pattern.schema.json` moved to `telos-receipt/schemas/`
+  (`domain-pack-pattern.schema.json`) with its `$id` bytes unchanged — `tests/test_schema_registry.py`
+  resolves it as one of the four operation wire identities.
+- `run/dogfood` + `scripts/dogfood` (the constructed trace-runner fixture and its compatibility shim) existed
+  only for `tests/test_trace_runner.py`; that test is deleted with its subject. `run/receipts` (47 recorded
+  cycles) is historical data, deleted with the tree.
+
+`headroom/` stays as step (c) placed it — own workspace, own lock, excluded from the root workspace — for the
+structural reason recorded there: `headroom-py` is a pyo3 extension built with maturin, and keeping it out of
+the workspace keeps that out of everyone else's dependency graph (the same pattern `telos-gate-core` and the
+nested `conduit` workspace use). Attribution rows A6/A8 in `ATTRIBUTION.md` are updated to match this layout.
+
 ---
 
 ## Step (c) — headroom moved into telos (2026-11-29)

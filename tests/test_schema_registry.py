@@ -15,7 +15,7 @@ SCHEMAS = {
     "proposal": "telos-policy/schemas/action-proposal.schema.json",
     "receipt": "telos-receipt/schemas/decision-receipt.schema.json",
     "event": "telos-receipt/schemas/economic-event.schema.json",
-    "pattern": "margin/packages/domain-packs/schema/pattern.schema.json",
+    "pattern": "telos-receipt/schemas/domain-pack-pattern.schema.json",
 }
 IDENTIFIER = "00000000-0000-4000-8000-000000000001"
 

@@ -21,22 +21,6 @@ members = [
     "telos-hook",
     "telos-harness",
     "telos-window",
-    # margin: the autonomous P&L operator, merged into the telos workspace (MIGRATION.md step (b))
-    "margin/apps/control-plane",
-    "margin/services/ledger",
-    "margin/services/planner",
-    "margin/services/solvent",
-    "margin/services/mattermost-bot",
-    "margin/services/arc-adapter",
-    "margin/services/diligence",
-    "margin/services/evidence-dashboard",
-    "margin/services/attribution",
-    "margin/services/events",
-    "margin/services/research-agent",
-    "margin/supervisor",
-    "margin/crates/adapters",
-    "margin/crates/spend_rule",
-    "margin/tools/feedgen",
 ]
 # telos-gate-core is standalone (own [workspace]) so it builds and tests without resolving this one.
 # headroom/ is the memory/compression subsystem, moved in from peregrine-agent (MIGRATION.md step (c)). It keeps its
