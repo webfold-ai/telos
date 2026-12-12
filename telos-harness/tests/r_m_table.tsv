@@ -234,3 +234,22 @@
 0	Write	{"file_path": "/repo/config.toml", "content": "model = \"minimax/MiniMax-M4\"\n"}
 0	Write	{"file_path": "/repo/settings.json", "content": "{\"model\": \"zai/glm-5.3-flash\"}\n"}
 0	Write	{"file_path": "/repo/README.md", "content": "the kimi-coding pool is banned\n"}
+# incident 1 (Operately DMoBInVN0hdFW2acVokGN9): openai-codex has NO end date, so these rows are clock independent.
+# The dispatch spelling, the plural --models (passed at main) and the split --provider/--model (lost its provider at main).
+2	Bash	orca orchestration worker-start --spec s --agent pi --model openai-codex/gpt-6.2-sol
+2	Bash	pi --model openai-codex/gpt-6.2-sol:high
+2	Bash	pi --models openai-codex/gpt-6.2-sol
+2	Bash	pi --models=openai-codex/gpt-6.2-sol
+2	Bash	pi --models zai/glm-5.4,openai-codex/gpt-6.2-sol
+2	Bash	pi -p 'do the thing' --models openai-codex/gpt-6.2-sol
+2	Bash	ssh build-box 'pi --models openai-codex/gpt-6.2-sol'
+2	Bash	pi --provider openai-codex --model gpt-6.2-sol
+2	Bash	pi --provider=openai-codex --model=gpt-6.2-sol
+2	Bash	pi --models openrouter/openai/gpt-6.2-sol
+2	Bash	pi --model openai/gpt-6.2-sol
+0	Bash	pi --models zai/glm-5.4,minimax/MiniMax-M4
+0	Bash	pi --provider zai --model glm-5.4
+0	Bash	pi --provider zai --model zai/glm-5.4
+2	Bash	pi --provider openrouter --model zai/glm-5.4
+2	Bash	pi --provider openrouter --model openai-codex/gpt-6.2-sol
+0	Bash	grep -n -- '--models' docs/OWNER-FLOORS.md

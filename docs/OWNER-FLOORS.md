@@ -264,6 +264,14 @@ until 2026-12-11T13:00:00Z, the named opencode-go paid models until 2026-12-26T0
 `minimax/MiniMax-M3`, `zai/glm-5.4`, `zai/glm-5.3`, `zai/glm-5.3-flash` and **one** opencode-go route,
 `opencode-go/subq-savant-1.4-free` (lanes = 2).
 
+The rule text an agent reads in its harness does NOT restate these states: `constraints()` appends them, derived from
+the compiled policy (`pools_summary`), so the delivered text cannot promise a date the policy no longer carries
+(incident 1, 2026-12-12: the rule still said `openai-codex` until 2026-12-11T13:00:00Z after the policy had dropped
+that date). An exhausted entry with no `until` and no `reset` is a **policy hold**: the floor does not know the
+provider's real quota, the hold never lapses by clock, and its refusal says so. Two more launch spellings are judged
+since that incident: every entry of `--models a,b` on an agent launch, and `--provider P --model M` as `P/M` (the
+requested provider stays pinned to the operand).
+
 **What the unlisted rule refuses, named rather than hidden.** The owner named one route, so these are refused today
 and the refusal prints the line that would allow each:
 
