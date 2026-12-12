@@ -10,7 +10,7 @@
 //! every new alternative).
 
 use serde_json::json;
-use telos_harness::owner_floor::{check, Host};
+use telos_harness::owner_floor::{check, Host, RemoteBuild, RemoteBuildSource};
 
 pub const TABLE: &str = include_str!("r_c_table.tsv");
 
@@ -26,7 +26,13 @@ pub fn rows() -> Vec<(i32, &'static str)> {
 }
 
 fn workstation() -> Host {
-    Host { workstation: true, ..Host::default() }
+    // The table is the STRICT rows (the refusal contract). Advisory is a separate table, r_c_remote_table.tsv.
+    let strict = RemoteBuild::parse(
+        r#"{"policy":"remote-build","owner":"test","mode":"strict"}"#,
+        RemoteBuildSource::Default,
+    )
+    .unwrap();
+    Host { workstation: true, remote_build: strict, ..Host::default() }
 }
 
 fn exit_of(cmd: &str, host: &Host) -> i32 {

@@ -1,0 +1,128 @@
+//! R-C remote-build table through the REAL `telos-hook` binary (Orca item 495).
+//!
+//! The rows are `telos-harness/tests/r_c_remote_table.tsv` (shared with the in-process half). ADVISORY is the install
+//! default: a local build exits 0 and the sanctioned route is printed. STRICT is switched on by the owner policy
+//! (here `TELOS_REMOTE_BUILD_POLICY_JSON`): the build exits 2 with the `[owner-floor R-C]` tag and the route.
+
+use serde_json::json;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+const TABLE: &str = include_str!("../../telos-harness/tests/r_c_remote_table.tsv");
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Advisory,
+    Strict,
+}
+
+fn rows() -> Vec<(Mode, i32, &'static str)> {
+    TABLE
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .map(|l| {
+            let mut it = l.splitn(3, '\t');
+            let mode = match it.next().unwrap() {
+                "advisory" => Mode::Advisory,
+                "strict" => Mode::Strict,
+                other => panic!("bad mode {other:?}"),
+            };
+            (mode, it.next().unwrap().trim().parse().unwrap(), it.next().unwrap())
+        })
+        .collect()
+}
+
+fn bin() -> PathBuf {
+    std::env::var_os("TELOS_HOOK_UNDER_TEST").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_telos-hook")))
+}
+
+fn fixture() -> PathBuf {
+    let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("r-c-remote-table-home");
+    std::fs::create_dir_all(home.join("work/.git")).unwrap();
+    std::fs::write(home.join("work/.git/config"), "[core]\n bare = false\n[remote \"origin\"]\n url = https://example.invalid/synthetic/r-c-remote-table.git\n").unwrap();
+    home
+}
+
+fn run(home: &Path, args: &[&str], stdin: Option<&str>, mode: Mode) -> (i32, String) {
+    let policy = match mode {
+        Mode::Advisory => r#"{"policy":"remote-build","owner":"test","mode":"advisory"}"#,
+        Mode::Strict => r#"{"policy":"remote-build","owner":"test","mode":"strict"}"#,
+    };
+    let mut c = Command::new(bin());
+    c.args(args)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", home)
+        .env("TELOS_HARNESS_GATE", "off")
+        .env("TELOS_WORKSTATION", "1")
+        .env("TELOS_REMOTE_BUILD_POLICY_JSON", policy)
+        .current_dir(home.join("work"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = c.spawn().expect("spawn telos-hook");
+    {
+        let mut si = child.stdin.take().unwrap();
+        let _ = si.write_all(stdin.unwrap_or("").as_bytes());
+    }
+    let o = child.wait_with_output().unwrap();
+    (o.status.code().unwrap_or(-1), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
+}
+
+fn via_gate(home: &Path, cmd: &str, mode: Mode) -> (i32, String) {
+    let payload = json!({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": home.join("work"), "session_id": "r-c-remote-table"}).to_string();
+    run(home, &["gate"], Some(&payload), mode)
+}
+
+fn via_pi(home: &Path, cmd: &str, mode: Mode) -> (i32, String) {
+    let input = json!({"command": cmd, "cwd": home.join("work")}).to_string();
+    run(home, &["harness", "check", "--runtime", "pi", "--tool", "bash", "--input", &input], None, mode)
+}
+
+const TAG: &str = "[owner-floor R-C]";
+
+fn is_local_build(cmd: &str) -> bool {
+    let first = cmd.split_whitespace().next().unwrap_or("");
+    if first == "cargo" && cmd.split_whitespace().nth(1) == Some("remote") {
+        return false;
+    }
+    if matches!(first, "cargo-remote" | "lore-submit" | "lore-runner" | "ssh" | "box-run") {
+        return false;
+    }
+    matches!(first, "rustc" | "nix" | "docker" | "bun" | "npm" | "cargo-slot") || first == "cargo" || first.starts_with("cargo-")
+}
+
+#[test]
+fn every_row_has_the_expected_exit_through_the_real_binary_in_both_modes() {
+    let home = fixture();
+    let mut bad = Vec::new();
+    for (mode, want, cmd) in rows() {
+        let (code, text) = via_gate(&home, cmd, mode);
+        let tagged = text.contains(TAG);
+        if code != want || (want == 2 && !tagged) {
+            bad.push(format!("want {want} got {code} (tag {tagged}) :: {cmd}"));
+        }
+        if mode == Mode::Strict && want == 2 && is_local_build(cmd) && !text.contains("cargo remote --") {
+            bad.push(format!("strict refusal without the sanctioned command :: {cmd}"));
+        }
+        if mode == Mode::Advisory && want == 0 && is_local_build(cmd) && !text.contains("lore-submit") {
+            bad.push(format!("advisory without the route :: {cmd}"));
+        }
+    }
+    assert!(bad.is_empty(), "{} row(s) wrong through the binary:\n{}", bad.len(), bad.join("\n"));
+}
+
+#[test]
+fn gate_and_pi_agree_on_every_row() {
+    let home = fixture();
+    let mut bad = Vec::new();
+    for (mode, _, cmd) in rows() {
+        let g = via_gate(&home, cmd, mode).0;
+        let p = via_pi(&home, cmd, mode).0;
+        if g != p {
+            bad.push(format!("gate={g} pi={p} :: {cmd}"));
+        }
+    }
+    assert!(bad.is_empty(), "the entry points diverge on {} row(s):\n{}", bad.len(), bad.join("\n"));
+}

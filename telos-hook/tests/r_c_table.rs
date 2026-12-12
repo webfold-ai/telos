@@ -30,7 +30,10 @@ use serde_json::json;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use telos_harness::owner_floor::{check, Host};
+use telos_harness::owner_floor::{check, Host, RemoteBuild, RemoteBuildSource};
+
+/// The table is the STRICT refusal contract; advisory is a separate table (r_c_remote_table.tsv).
+const STRICT_POLICY: &str = r#"{"policy":"remote-build","owner":"test","mode":"strict"}"#;
 
 const TABLE: &str = include_str!("../../telos-harness/tests/r_c_table.tsv");
 
@@ -75,6 +78,7 @@ fn run(home: &Path, args: &[&str], stdin: Option<&str>, workstation: bool) -> Ou
         .stderr(Stdio::piped());
     if workstation {
         c.env("TELOS_WORKSTATION", "1");
+        c.env("TELOS_REMOTE_BUILD_POLICY_JSON", STRICT_POLICY);
     }
     let mut child = c.spawn().expect("spawn telos-hook");
     {
@@ -96,7 +100,8 @@ fn via_pi(home: &Path, cmd: &str, workstation: bool) -> Out {
 }
 
 fn in_process(cmd: &str) -> i32 {
-    match check("Bash", &json!({ "command": cmd }), &Host { workstation: true, ..Host::default() }) {
+    let strict = RemoteBuild::parse(STRICT_POLICY, RemoteBuildSource::Default).unwrap();
+    match check("Bash", &json!({ "command": cmd }), &Host { workstation: true, remote_build: strict, ..Host::default() }) {
         Ok(()) => 0,
         Err(_) => 2,
     }
@@ -182,7 +187,7 @@ fn unset_workstation_flag_is_a_canary() {
     }
     let payload = json!({"tool_name": "Bash", "tool_input": {"command": "bun test"}, "cwd": home.join("work"), "session_id": "r-c-table"}).to_string();
     let mut c = Command::new(bin());
-    c.arg("gate").env_clear().env("PATH", "/usr/bin:/bin").env("HOME", &home).env("TELOS_HARNESS_GATE", "off").env("TELOS_WORKSTATION_HOSTS", host.trim()).current_dir(home.join("work")).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    c.arg("gate").env_clear().env("PATH", "/usr/bin:/bin").env("HOME", &home).env("TELOS_HARNESS_GATE", "off").env("TELOS_WORKSTATION_HOSTS", host.trim()).env("TELOS_REMOTE_BUILD_POLICY_JSON", STRICT_POLICY).current_dir(home.join("work")).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = c.spawn().unwrap();
     let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
     let o = child.wait_with_output().unwrap();

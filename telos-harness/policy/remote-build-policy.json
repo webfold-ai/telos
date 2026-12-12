@@ -1,0 +1,6 @@
+{
+  "policy": "remote-build",
+  "owner": "Hubert",
+  "mode": "strict",
+  "note": "CANDIDATE ONLY. This file is not read by the hook: the live policy is at $XDG_CONFIG_HOME/telos/remote-build-policy.json or /etc/telos/remote-build-policy.json (TELOS_REMOTE_BUILD_POLICY_JSON overrides). The owner or Home installs it; an agent or a hook never places it. Without it R-C is advisory (prints the remote route and allows a local build); with it R-C refuses a local build and prints the sanctioned route."
+}
