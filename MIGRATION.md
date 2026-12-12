@@ -587,3 +587,33 @@ commit is an ancestor of this tree (`git log -- conduit/` follows the old histor
 This removes the cross-repository cycle: conduit pinned telos and telos pinned conduit-mcp. External consumers re-pin
 `conduit-mcp` to `git = ".../telos", package = "conduit-mcp"` at the merge revision; `webfold-ai/conduit` is archived only
 after every consumer has re-pinned.
+
+## Step (e) — agentvfs into telos (Orca item 490)
+
+Source: `webfold-ai/agentvfs` main `90893f33b49ee06abab1c6fc47264c4f57a19488`, imported with
+`git subtree add --prefix=agentvfs`, so every agentvfs commit is an ancestor of this tree
+(`git log -- agentvfs/` follows the old history). Licence (Apache-2.0), `NOTICE`, `DCO`,
+`THIRD-PARTY-LICENSES.md` and the upstream attribution files are unchanged.
+
+| old | new |
+|---|---|
+| `agentvfs:crates/agentvfs` (package `agentvfs`) | `telos:agentvfs/crates/agentvfs` (package name unchanged) |
+| `agentvfs:crates/agentvfs-cli` (package `agentvfs-cli`, bin `agentvfs`) | `telos:agentvfs/crates/agentvfs-cli` (package and bin names unchanged) |
+| `agentvfs`'s `telos-shell = { git = ".../telos", tag = "v0.1.0" }` | unchanged by this step; switching it to `path = "../../../telos-shell"` needs a regenerated `agentvfs/Cargo.lock`, which needs a build host |
+| `agentvfs = { git = ".../agentvfs", rev = … }` in peregrine-agent-api `daemon/host` | `agentvfs = { git = ".../telos", package = "agentvfs", tag = … }` (after a telos tag carrying this step) |
+
+`agentvfs/` keeps its own `[workspace]` table and its own `Cargo.lock`, and the telos workspace
+**excludes** it (`Cargo.toml` `exclude`), the same pattern as `conduit/` and `headroom/`. The crate
+names are unchanged: they are the component's own names and external consumers import them by
+those names.
+
+The consumer re-pin needs a telos semver tag that contains this step (the owner's rule for public
+repos is a tag, never a commit pin), and each consumer repo gets its own pull request. The standalone
+`webfold-ai/agentvfs` repository is archived with a redirect only after every consumer has re-pinned,
+and its deletion is an owner decision, not part of this step.
+
+### Verification
+
+The move is a tree import plus one manifest edit. The affected suites have not been run in this
+session: cargo is refused on the owner's workstation (owner floor R-C), and no reachable build host
+was available. The pull request records that gate as unrun rather than green.
