@@ -614,6 +614,15 @@ and its deletion is an owner decision, not part of this step.
 
 ### Verification
 
-The move is a tree import plus one manifest edit. The affected suites have not been run in this
-session: cargo is refused on the owner's workstation (owner floor R-C), and no reachable build host
-was available. The pull request records that gate as unrun rather than green.
+Run on a remote build host with the same toolchain for the imported tree and for the standalone
+repository at `90893f33`:
+
+| scope | standalone repo | `telos/agentvfs` |
+|---|---|---|
+| `cargo test -p agentvfs` (default features) | 10 passed, 0 failed (6 unit + 4 disk_recovery) | 10 passed, 0 failed (same split) |
+| `cargo test -p agentvfs --features native-history` | 14 passed, 0 failed (6 unit + 2 disk_recovery + 6 history) | 14 passed, 0 failed (same split) |
+| `cargo check --workspace` | fails, 8 errors (`reqwest` is used in `resources.rs` under the github/lakehouse/ferrousgate features but is not a dependency) | fails identically, same 8 errors |
+| `cargo metadata --no-deps` at the telos root | — | OK (the new `exclude` entry resolves) |
+
+The full-workspace failure is pre-existing at `90893f33`; it is not caused by the move and is not
+fixed here. The library scopes tested above are green and identical to the standalone repository.
