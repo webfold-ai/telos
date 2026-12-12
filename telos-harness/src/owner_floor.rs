@@ -2682,8 +2682,10 @@ pub fn model_flag_operands(text: &str) -> Vec<String> {
             })
         };
         let provider = flag_value("--provider").filter(|p| !p.is_empty() && !p.starts_with('-'));
+        // pi resolves `--model` INSIDE `--provider`, so `--provider openrouter --model openai/gpt-x` is openrouter's
+        // `openai/gpt-x`: the provider is prefixed unless the operand already starts with it, never dropped
         let pin = |v: String| match &provider {
-            Some(p) if !v.contains('/') => format!("{p}/{v}"),
+            Some(p) if !v.starts_with(&format!("{p}/")) => format!("{p}/{v}"),
             _ => v,
         };
         let seg_start = out.len();
@@ -2708,9 +2710,10 @@ pub fn model_flag_operands(text: &str) -> Vec<String> {
             if !launches {
                 continue;
             }
-            // `--models a,b` scopes the models an agent session may select (pi starts on the first of them when no
-            // `--model` is given): every one of them configures the agent, so every one is judged (incident 1: the
-            // plural spelling passed the floor while the singular was refused).
+            // `--models a,b` configures the models an agent session may switch to (pi: "model patterns for Ctrl+P
+            // cycling"): each one is a model the agent is configured with, so every one is judged (incident 1: the
+            // plural spelling passed the floor while the singular was refused). A pattern that is not a listed
+            // provider/model id is refused as unlisted, exactly as it is after `--model`.
             let models = if let Some(v) = l.strip_prefix("--models=") {
                 Some(v.to_string())
             } else if l == "--models" {
@@ -5025,8 +5028,11 @@ mod floors_tests {
             assert!(!m.contains("id = \"gpt-6.2-sol\""), "{m}");
         }
         assert_eq!(model_flag_operands("pi --provider openai-codex --model gpt-6.2-sol"), vec!["openai-codex/gpt-6.2-sol"]);
-        // an operand that names its provider keeps it
-        assert_eq!(model_flag_operands("pi --provider zai --model openai-codex/gpt-6.2-sol"), vec!["openai-codex/gpt-6.2-sol"]);
+        // the requested provider is never dropped: an operand under another provider is that provider's id
+        assert_eq!(model_flag_operands("pi --provider openrouter --model zai/glm-5.4"), vec!["openrouter/zai/glm-5.4"]);
+        assert_eq!(model_flag_operands("pi --provider zai --model zai/glm-5.4"), vec!["zai/glm-5.4"]);
+        assert_eq!(rule_at("pi --provider openrouter --model zai/glm-5.4", now), Some("R-M"));
+        assert_eq!(rule_at("pi --provider zai --model zai/glm-5.4", now), None);
         // no substitution: the API and paid-fallback spellings of the same model are not allowances
         for other in ["pi --model openai/gpt-6.2-sol", "pi --model openrouter/openai/gpt-6.2-sol", "pi --models openrouter/openai/gpt-6.2-sol"] {
             assert_eq!(rule_at(other, now), Some("R-M"), "{other}");

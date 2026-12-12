@@ -249,4 +249,7 @@
 2	Bash	pi --model openai/gpt-6.2-sol
 0	Bash	pi --models zai/glm-5.4,minimax/MiniMax-M4
 0	Bash	pi --provider zai --model glm-5.4
+0	Bash	pi --provider zai --model zai/glm-5.4
+2	Bash	pi --provider openrouter --model zai/glm-5.4
+2	Bash	pi --provider openrouter --model openai-codex/gpt-6.2-sol
 0	Bash	grep -n -- '--models' docs/OWNER-FLOORS.md
