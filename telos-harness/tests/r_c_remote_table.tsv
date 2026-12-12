@@ -1,47 +1,41 @@
-# R-C remote-build table (Orca item 495). One row per MODE and command spelling: MODE <TAB> EXPECTED-EXIT <TAB> COMMAND.
-#   mode = advisory (the install default: the route is printed and a build is ALLOWED) or strict (an owner policy:
-#          the route is printed and the build is REFUSED).
+# R-C remote-build table (Orca item 495, fix round 2). MODE <TAB> EXPECTED-EXIT <TAB> COMMAND.
+#   default = recognised workstation (TELOS_WORKSTATION=1) and NO policy placed: item 220 is STRICT.
+#   strict  = recognised workstation and an owner policy that says strict.
+#   off     = not a recognised workstation and no policy: R-C is inert (no check, so no advisory either).
 #   2 = refused, 0 = allowed.
-# The strict rows must also print the sanctioned command and the route; the advisory rows must print them and allow.
-# Non-build R-C refusals (a clone, a download, a package install) stay refused in BOTH modes.
+# ADVISORY is not a row mode here: only a root-owned file under /etc may select it, which a test cannot place.
+# The advisory branch of R-C is covered in telos-harness's owner_floor unit tests with an injected policy.
 # Lines starting with # and blank lines are ignored. The tab is the only separator.
 #
-# ===== advisory: a local build is allowed, and the route is printed =====
-advisory	0	cargo build --release
-advisory	0	cargo test -p telos-harness
-advisory	0	cargo check
-advisory	0	rustc x.rs
-advisory	0	nix build .#x
-advisory	0	docker build .
-advisory	0	bun test
-advisory	0	npm run build
-advisory	0	cargo-slot build
-advisory	2	git clone https://example.invalid/x.git
-advisory	2	wget https://example.invalid/x
-advisory	2	pip install x
+# ===== default: no policy, recognised workstation -> strict (item 220) =====
+default	2	cargo build --release
+default	2	cargo test -p telos-harness
+default	2	bun test
+default	2	nix build .#x
+default	2	docker build .
+default	2	rustc x.rs
+default	0	cargo remote build --release
+default	0	cargo-remote build
+default	2	ssh build-host-a cargo build --release
+default	0	box-run cargo test
 #
-# ===== strict: the same builds are refused with the route =====
+# ===== strict: an owner policy says strict =====
 strict	2	cargo build --release
 strict	2	cargo test -p telos-harness
-strict	2	cargo check
-strict	2	rustc x.rs
+strict	2	bun test
 strict	2	nix build .#x
 strict	2	docker build .
-strict	2	bun test
-strict	2	npm run build
+strict	2	rustc x.rs
 strict	2	cargo-slot build
 strict	2	git clone https://example.invalid/x.git
-#
-# ===== the sanctioned route is allowed in BOTH modes =====
-advisory	0	cargo remote build --release
 strict	0	cargo remote build --release
-advisory	0	cargo remote -- test -p telos-harness
 strict	0	cargo remote -- test -p telos-harness
-advisory	0	cargo-remote build
 strict	0	cargo-remote build
-advisory	0	lore-submit --help
 strict	0	lore-submit --help
-advisory	0	ssh box cargo build --release
-strict	0	ssh box cargo build --release
-advisory	0	box-run cargo test
+strict	0	ssh build-host-a cargo build --release
 strict	0	box-run cargo test
+#
+# ===== off: not a recognised workstation, no policy -> inert =====
+off	0	cargo build --release
+off	0	bun test
+off	0	cargo remote build --release
