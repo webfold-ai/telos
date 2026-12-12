@@ -303,16 +303,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "assert-json-diff"
-version = "2.0.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47e4f2b81832e72834d7518d8487a0396a28cc408186a2e8854c0f98011faf12"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "ast_node"
 version = "5.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -850,46 +840,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "clap"
-version = "4.6.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "50066ca966813ca8957ee15361752f19424a8ff620dbe9c8993d9f99d99b04b3"
-dependencies = [
- "clap_builder",
- "clap_derive",
-]
-
-[[package]]
-name = "clap_builder"
-version = "4.6.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a0ed97c96ef4efb3cc84e09fa388df4463e7cc3224ec38d7b1d9e45749333590"
-dependencies = [
- "anstream",
- "anstyle",
- "clap_lex",
- "strsim",
-]
-
-[[package]]
-name = "clap_derive"
-version = "4.6.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b4c174f11f949b9ca8c60580925e282b9cbd5454750e506f08648b2038080cd7"
-dependencies = [
- "heck",
- "proc-macro2",
- "quote",
- "syn 3.0.10",
-]
-
-[[package]]
-name = "clap_lex"
-version = "1.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
-
-[[package]]
 name = "cmake"
 version = "0.1.58"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1241,24 +1191,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
-name = "deadpool"
-version = "0.12.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0be2b1d1d6ec8d846f05e137292d0b89133caf95ef33695424c09568bdd39b1b"
-dependencies = [
- "deadpool-runtime",
- "lazy_static",
- "num_cpus",
- "tokio",
-]
-
-[[package]]
-name = "deadpool-runtime"
-version = "0.1.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "092966b41edc516079bdf31ec78a2e0588d1d0c08f78b91d8307215928642b2b"
-
-[[package]]
 name = "debugid"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1520,29 +1452,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "env_filter"
-version = "2.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "288efae2d67fb0418d01f837feb55c7a9cdc4c5db38d3dee91324a1c7ec6fd31"
-dependencies = [
- "log",
- "regex",
-]
-
-[[package]]
-name = "env_logger"
-version = "0.11.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "82bdfc6e01c305a3ea46ed815b06ac0b379d7c5eac588fa4464048d731c4dcdf"
-dependencies = [
- "anstream",
- "anstyle",
- "env_filter",
- "jiff 1.0.3",
- "log",
-]
-
-[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1585,15 +1494,6 @@ checksum = "8be9f3dfaaffdae2972880079a491a1a8bb7cbed0b8dd7a347f668b4150a3b93"
 dependencies = [
  "event-listener",
  "pin-project-lite",
-]
-
-[[package]]
-name = "evidence-dashboard"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "tempfile",
 ]
 
 [[package]]
@@ -2222,12 +2122,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 
 [[package]]
-name = "httpdate"
-version = "1.0.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
-
-[[package]]
 name = "humantime"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2258,7 +2152,6 @@ dependencies = [
  "http",
  "http-body",
  "httparse",
- "httpdate",
  "itoa",
  "pin-project-lite",
  "smallvec",
@@ -2521,9 +2414,9 @@ dependencies = [
  "serde",
  "serde_json",
  "servelet-client",
- "servelet-core 0.1.0 (git+https://github.com/webfold-ai/servelet?rev=098a59421f3351866c1057a7e469cdd36076be8c)",
- "servelet-h1 0.1.0 (git+https://github.com/webfold-ai/servelet?rev=098a59421f3351866c1057a7e469cdd36076be8c)",
- "servelet-router 0.1.0 (git+https://github.com/webfold-ai/servelet?rev=098a59421f3351866c1057a7e469cdd36076be8c)",
+ "servelet-core",
+ "servelet-h1",
+ "servelet-router",
  "servelet-tls",
  "sha2 0.10.9",
  "tempfile",
@@ -3108,197 +3001,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
-name = "margin-adapters"
-version = "0.1.0"
-dependencies = [
- "margin-ledger",
- "rust_decimal",
- "serde",
- "serde_json",
- "telos-policy",
- "uuid",
-]
-
-[[package]]
-name = "margin-arc-adapter"
-version = "0.1.0"
-dependencies = [
- "hex",
- "margin-ledger",
- "rust_decimal",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "uuid",
- "wait-timeout",
-]
-
-[[package]]
-name = "margin-attribution"
-version = "0.1.0"
-dependencies = [
- "margin-ledger",
- "rust_decimal",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror 1.0.69",
- "uuid",
-]
-
-[[package]]
-name = "margin-control-plane"
-version = "0.1.0"
-dependencies = [
- "hex",
- "iotadb",
- "kleis",
- "margin-arc-adapter",
- "margin-events",
- "margin-ledger",
- "margin-planner",
- "rust_decimal",
- "serde",
- "serde_json",
- "sha3",
- "telos-policy",
- "telos-receipt",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "margin-diligence"
-version = "0.1.0"
-dependencies = [
- "cedar-policy",
- "margin-ledger",
- "serde",
- "serde_json",
- "telos-policy",
- "uuid",
-]
-
-[[package]]
-name = "margin-events"
-version = "0.1.0"
-dependencies = [
- "kleis",
- "serde",
- "serde_json",
- "tempfile",
- "uuid",
-]
-
-[[package]]
-name = "margin-feedgen"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "uuid",
-]
-
-[[package]]
-name = "margin-ledger"
-version = "0.1.0"
-dependencies = [
- "rust_decimal",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "telos-policy",
- "uuid",
-]
-
-[[package]]
-name = "margin-planner"
-version = "0.1.0"
-dependencies = [
- "margin-ledger",
- "rust_decimal",
- "serde",
- "telos-policy",
- "uuid",
-]
-
-[[package]]
-name = "margin-research-agent"
-version = "0.1.0"
-dependencies = [
- "clap",
- "env_logger",
- "hex",
- "log",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror 1.0.69",
- "tokio",
- "uuid",
- "wiremock",
-]
-
-[[package]]
-name = "margin-solvent"
-version = "0.1.0"
-dependencies = [
- "margin-ledger",
- "once_cell",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror 1.0.69",
- "uuid",
-]
-
-[[package]]
-name = "margin-spend-rule"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "margin-supervisor"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "matchers"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d1525a2a28c7f4fa0fc98bb91ae755d1e2d1505079e05539e35bc876b5d65ae9"
 dependencies = [
  "regex-automata",
-]
-
-[[package]]
-name = "mattermost-bot"
-version = "0.1.0"
-dependencies = [
- "margin-ledger",
- "margin-planner",
- "serde",
- "serde_json",
- "servelet-core 0.1.0 (git+https://github.com/webfold-ai/servelet?rev=88747089a97960e953e4135eec1518843c83b997)",
- "servelet-h1 0.1.0 (git+https://github.com/webfold-ai/servelet?rev=88747089a97960e953e4135eec1518843c83b997)",
- "servelet-router 0.1.0 (git+https://github.com/webfold-ai/servelet?rev=88747089a97960e953e4135eec1518843c83b997)",
- "telos-policy",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "uuid",
 ]
 
 [[package]]
@@ -3334,22 +3042,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "mime"
-version = "0.3.18"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5848f5a9e8117cf94f2f90faac24a87ff81600ff8628c1e3deaab572e76bfa1"
-
-[[package]]
-name = "mime_guess"
-version = "2.0.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7c44f8e672c00fe5308fa235f821cb4198414e1c77935c1ab6948d3fd78550e"
-dependencies = [
- "mime",
- "unicase",
 ]
 
 [[package]]
@@ -4625,9 +4317,7 @@ checksum = "eddd3ca559203180a307f12d114c268abf583f59b03cb906fd0b3ff8646c1147"
 dependencies = [
  "base64 0.22.1",
  "bytes",
- "futures-channel",
  "futures-core",
- "futures-util",
  "http",
  "http-body",
  "http-body-util",
@@ -4636,7 +4326,6 @@ dependencies = [
  "hyper-util",
  "js-sys",
  "log",
- "mime_guess",
  "percent-encoding",
  "pin-project-lite",
  "quinn",
@@ -4648,14 +4337,12 @@ dependencies = [
  "sync_wrapper",
  "tokio",
  "tokio-rustls",
- "tokio-util",
  "tower",
  "tower-http",
  "tower-service",
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
- "wasm-streams",
  "web-sys",
  "webpki-roots 1.0.12",
 ]
@@ -5330,7 +5017,7 @@ name = "servelet-client"
 version = "0.1.0"
 source = "git+https://github.com/webfold-ai/servelet?rev=098a59421f3351866c1057a7e469cdd36076be8c#098a59421f3351866c1057a7e469cdd36076be8c"
 dependencies = [
- "servelet-core 0.1.0 (git+https://github.com/webfold-ai/servelet?rev=098a59421f3351866c1057a7e469cdd36076be8c)",
+ "servelet-core",
  "tokio",
  "wirefold 0.1.0 (git+https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0)",
 ]
@@ -5344,31 +5031,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "servelet-core"
-version = "0.1.0"
-source = "git+https://github.com/webfold-ai/servelet?rev=88747089a97960e953e4135eec1518843c83b997#88747089a97960e953e4135eec1518843c83b997"
-dependencies = [
- "wirefold 0.1.0 (git+https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0)",
-]
-
-[[package]]
 name = "servelet-h1"
 version = "0.1.0"
 source = "git+https://github.com/webfold-ai/servelet?rev=098a59421f3351866c1057a7e469cdd36076be8c#098a59421f3351866c1057a7e469cdd36076be8c"
 dependencies = [
- "servelet-core 0.1.0 (git+https://github.com/webfold-ai/servelet?rev=098a59421f3351866c1057a7e469cdd36076be8c)",
- "servelet-router 0.1.0 (git+https://github.com/webfold-ai/servelet?rev=098a59421f3351866c1057a7e469cdd36076be8c)",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "servelet-h1"
-version = "0.1.0"
-source = "git+https://github.com/webfold-ai/servelet?rev=88747089a97960e953e4135eec1518843c83b997#88747089a97960e953e4135eec1518843c83b997"
-dependencies = [
- "servelet-core 0.1.0 (git+https://github.com/webfold-ai/servelet?rev=88747089a97960e953e4135eec1518843c83b997)",
- "servelet-router 0.1.0 (git+https://github.com/webfold-ai/servelet?rev=88747089a97960e953e4135eec1518843c83b997)",
+ "servelet-core",
+ "servelet-router",
  "tokio",
  "tracing",
 ]
@@ -5378,18 +5046,7 @@ name = "servelet-router"
 version = "0.1.0"
 source = "git+https://github.com/webfold-ai/servelet?rev=098a59421f3351866c1057a7e469cdd36076be8c#098a59421f3351866c1057a7e469cdd36076be8c"
 dependencies = [
- "servelet-core 0.1.0 (git+https://github.com/webfold-ai/servelet?rev=098a59421f3351866c1057a7e469cdd36076be8c)",
- "tokio",
- "tracing",
- "wirefold 0.1.0 (git+https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0)",
-]
-
-[[package]]
-name = "servelet-router"
-version = "0.1.0"
-source = "git+https://github.com/webfold-ai/servelet?rev=88747089a97960e953e4135eec1518843c83b997#88747089a97960e953e4135eec1518843c83b997"
-dependencies = [
- "servelet-core 0.1.0 (git+https://github.com/webfold-ai/servelet?rev=88747089a97960e953e4135eec1518843c83b997)",
+ "servelet-core",
  "tokio",
  "tracing",
  "wirefold 0.1.0 (git+https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d23984be411348dc3f1c0)",
@@ -5402,9 +5059,9 @@ source = "git+https://github.com/webfold-ai/servelet?rev=098a59421f3351866c1057a
 dependencies = [
  "rustls",
  "rustls-pki-types",
- "servelet-core 0.1.0 (git+https://github.com/webfold-ai/servelet?rev=098a59421f3351866c1057a7e469cdd36076be8c)",
- "servelet-h1 0.1.0 (git+https://github.com/webfold-ai/servelet?rev=098a59421f3351866c1057a7e469cdd36076be8c)",
- "servelet-router 0.1.0 (git+https://github.com/webfold-ai/servelet?rev=098a59421f3351866c1057a7e469cdd36076be8c)",
+ "servelet-core",
+ "servelet-h1",
+ "servelet-router",
  "tokio",
  "tokio-rustls",
 ]
@@ -6895,12 +6552,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
-name = "unicase"
-version = "2.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f"
-
-[[package]]
 name = "unicode-general-category"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7144,15 +6795,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "wait-timeout"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09ac3b126d3914f9849036f826e054cbabdc8519970b8998ddaf3b5bd3c65f11"
-dependencies = [
- "libc",
-]
-
-[[package]]
 name = "walkdir"
 version = "2.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7240,19 +6882,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e"
 dependencies = [
  "unicode-ident",
-]
-
-[[package]]
-name = "wasm-streams"
-version = "0.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "15053d8d85c7eccdbefef60f06769760a563c7f0a9d6902a13d35c7800b0ad65"
-dependencies = [
- "futures-util",
- "js-sys",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
 ]
 
 [[package]]
@@ -7667,29 +7296,6 @@ source = "git+https://github.com/webfold-ai/wirefold?rev=28d875794d4541eb952d239
 name = "wirefold_derive"
 version = "0.1.0"
 source = "git+https://github.com/webfold-ai/wirefold?rev=fdbad94b2ae9fbd9a03e5ade29fbc83529f7609f#fdbad94b2ae9fbd9a03e5ade29fbc83529f7609f"
-
-[[package]]
-name = "wiremock"
-version = "0.6.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "08db1edfb05d9b3c1542e521aea074442088292f00b5f28e435c714a98f85031"
-dependencies = [
- "assert-json-diff",
- "base64 0.22.1",
- "deadpool",
- "futures",
- "http",
- "http-body-util",
- "hyper",
- "hyper-util",
- "log",
- "once_cell",
- "regex",
- "serde",
- "serde_json",
- "tokio",
- "url",
-]
 
 [[package]]
 name = "wit-bindgen"
