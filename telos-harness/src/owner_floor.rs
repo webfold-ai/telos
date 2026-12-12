@@ -50,7 +50,7 @@ pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-F", Enforcement::Mechanical, "No separate memory stores: memory, session and folder search are iotaDB + telos + webfold search + agentvfs with conduit. Writing an MCP server entry named memory* or memoryfold* into a harness config is refused; creating other stores is ADVISORY."),
     ("R-P", Enforcement::Mechanical, "Placement: no Webfold guest is placed on a forbidden segment. WHAT R-P JUDGES BY IS A POLICY, NOT SOURCE: the forbidden networks and bridges, the forbidden VLAN, the allowed segments and the guest names live in telos-harness/policy/placement.json. A build of this repository carries the DOCUMENTATION policy (RFC 5737 and RFC 2544 addresses, invented bridges, VLANs and names) as its fallback, and the hook reads the private one at run time from $XDG_CONFIG_HOME/telos/placement-policy.json (or /etc/telos/placement-policy.json) - or TELOS_PLACEMENT_POLICY_JSON when it is set (at build time it is compiled in; at run time it overrides the files), which wins. This source names no real network; the policy in force is summarised at the end of this rule. A command that carries a --net<N> operand (pct set|create|restore|clone|move, qm set|create|clone, pvesh create .../lxc|qemu, or a bare --net<N>) is refused when the operand names a forbidden bridge, any bridge carrying the forbidden VLAN (vlan<N>, vmbr<N>, tag=<N>), or an ip=/gw= inside a forbidden network, and the target is a Webfold guest (a hostname the policy marks as one: a listed prefix, or a listed name). A placement that names NO hostname cannot be told apart from a Webfold guest, so it is REFUSED BY DEFAULT; it is allowed only with the explicit marker --webfold-segment=<segment> AND every bridge and address on the line inside that segment (the policy names each segment's VLAN bridges and network). A write into a deployment tree (any path with a deploy/ segment: deploy/**, *.yml, *.yaml, *.vars, *.env, *.env.*, *.toml and the README files under deploy/) is refused when its new text carries a literal address in a forbidden network, a bridge assignment naming a forbidden bridge, or the bare vlan<forbidden vlan> - through the write/edit tool payload and through the shell forms sed -i, tee (including a producer piped into it), cat >, printf >, echo >>, cp onto, mv onto, dd of= (reading if=), git apply and patch; a sed/perl substitution is judged on its replacement, and a BARE forbidden bridge in that replacement counts as the assignment. Exception: a repo may carry .telos/placement-allow (one `path OR line-matcher # reason` per line) so a README can say an address is forbidden; that file is read from the COMMITTED version only (git show HEAD:.telos/placement-allow) and it may only LOSE lines - a write whose new content carries a line that is not in the committed version is refused, a write that deletes lines is allowed, and if git is unavailable, the file is untracked or the comparison cannot be made the write is REFUSED (fail closed). Shell writes to it are refused outright because their new text cannot be read exactly. Reads stay allowed: pct config|list|status, ssh host ip addr, pings, the gateway of a forbidden network as the target of a read, addresses inside the allowed segments, and non-Webfold guests (an explicit non-Webfold hostname, or a guest id the policy lists). WITHOUT A POLICY THAT CAN JUDGE - no policy at the host paths and none compiled in, a policy that is present but does not parse, or the documentation policy on a recognised workstation - every placement and every deployment-tree write is REFUSED (fail closed) and the refusal says why; a documentation policy anywhere else is inert on real networks, which is the point of it. The floor judges the LOCAL command line whatever the remote end is, so `ssh host 'pct set ...'` is read too. NOT covered: a file written by an interpreter (python -c, node -e), a variable or $(...) that builds the operand, and a bridge named in a way this classifier cannot read; tests/r_p_table.tsv lists every spelling that is covered."),
     ("R-X", Enforcement::Mechanical, "Bounded experiment loops: a lane's brief MUST declare a numeric max_rounds for every iterate-until-good loop it contains (review rounds, box-gate round-trips, fix rounds, build retries). A brief whose text carries a loop phrase (until green, until it passes, until the reviewer is satisfied, re-run until, retry until, repeat until, loop until, iterate until, keep going until, until clean, until approved, until accepted, ...) with no explicit numeric bound in the same neighbourhood (max_rounds: N, rounds: N, at most N rounds, no more than N rounds, bounded by N rounds, N rounds max, <= N rounds) is REFUSED when it is written into a file (the write/edit payload, or a shell write: cat >, tee, printf >, sed -i) and when it is passed inline on a launcher command line (--spec, --brief, --prompt, --task, and -p after intent or an agent runtime). A bounded brief passes, and a legitimate use of 'until' that is not a loop phrase (wait until the build finishes, do not merge until CI is green, the file stays until the next run) passes. The three-way critic verdict is a typed contract ([`Verdict`]): MERGE-READY is accept; MERGE-AFTER-DISPOSITION is refine and MUST carry an explicit remaining-rounds count (rounds left: N); REJECT is discard with a reason. The budget counts DOWN across re-reviews of the same PR, and at zero the PR is closed with its trace kept - never re-opened for a further round without a new item. A verdict that is not one of these is malformed and refused. Every refused unbounded loop and every exhausted budget produces an audit JSONL event (loop phrase, lane, item, rounds), so the sweep can measure how often a loop was about to be unbounded. tests/r_x_table.tsv lists every spelling that is covered."),
-    ("R-M", Enforcement::Mechanical, "Model pools: no agent worker is started or configured on a forbidden model pool. The floor triggers on exactly two things: (1) a COMMAND LINE that launches or configures an agent with a model operand - --model <id> (or --model=<id>, --agent <provider/model>) on ANY command, and -m <id> / -m<id> on a segment that launches a known agent runtime (pi, claude, claude-agent-teams, codex, opencode, orca, orca-ide, codebuddy, antigravity, goose, droid) - and (2) a WRITE (the write/edit payload, or a shell write form) whose new text carries a `model = \"...\"` / `model: \"...\"` configuration line. Everything else PASSES: cat, grep, rg, git log, git show, git blame, echo, printf to stdout, sed without -i, a read of the policy file, and a commit message or a comment that quotes a model. Naming kimi-coding/*, kimi/* or moonshotai/* is refused absolutely (the owner banned them; no override exists, not even in the policy file). Every other pool is governed by the versioned policy telos-harness/policy/pools.toml, compiled into the hook: a pool with state = \"exhausted\" and until = <RFC3339> is refused until that time passes (openai-codex and anthropic until 2026-12-11T13:00:00Z, opencode-go until 2026-12-26T00:00:00Z); a [[model]] with state = \"allowed\" is allowed (minimax/MiniMax-M4, minimax/MiniMax-M3, zai/glm-5.4, zai/glm-5.3, zai/glm-5.3-flash); a pool nobody has ruled on is REFUSED (unlisted). The policy file is the ONLY way to change a pool's state and it changes the way code changes: a commit, a review, a rebuild from main. Bare `pi` with no model is allowed - the session's configured model governs. tests/r_m_table.tsv lists every spelling that is covered."),
+    ("R-M", Enforcement::Mechanical, "Model pools: no agent worker is started or configured on a forbidden model pool. The floor triggers on exactly two things: (1) a COMMAND LINE that launches or configures an agent with a model operand - --model <id> (or --model=<id>, --agent <provider/model>) on ANY command, and -m <id> / -m<id> on a segment that launches a known agent runtime (pi, claude, claude-agent-teams, codex, opencode, orca, orca-ide, codebuddy, antigravity, goose, droid) - and (2) a WRITE (the write/edit payload, or a shell write form) whose new text carries a `model = \"...\"` / `model: \"...\"` configuration line. Everything else PASSES: cat, grep, rg, git log, git show, git blame, echo, printf to stdout, sed without -i, a read of the policy file, and a commit message or a comment that quotes a model. Naming kimi-coding/*, kimi/* or moonshotai/* is refused absolutely (the owner banned them; no override exists, not even in the policy file). Every other pool is governed by the versioned policy telos-harness/policy/pools.toml, compiled into the hook: a pool with state = \"exhausted\" and until = <RFC3339> is refused until that time passes, and one with no until and no reset is refused until a policy commit changes it (the floor does not know the provider's real quota); a [[model]] with state = \"allowed\" is allowed; a pool nobody has ruled on is REFUSED (unlisted). The states in force are NOT written in this sentence: they are appended below from the compiled policy, so this text cannot go stale against it. `--provider P --model M` is judged as P/M, and every entry of `--models a,b` on an agent launch is judged. The policy file is the ONLY way to change a pool's state and it changes the way code changes: a commit, a review, a rebuild from main. Bare `pi` with no model is allowed - the session's configured model governs. tests/r_m_table.tsv lists every spelling that is covered."),
 ];
 
 /// The rules as harness constraints. Mechanical ones are rank 0 with a `check`; advisory ones are rank 1 with none.
@@ -70,6 +70,8 @@ pub fn constraints() -> Vec<Constraint> {
                         " [placement policy: {}]",
                         placement_summary(&delivered_placement())
                     )
+                } else if *id == "R-M" {
+                    format!(" [model policy in force: {}]", pools_summary(POOLS_POLICY))
                 } else {
                     String::new()
                 },
@@ -892,6 +894,9 @@ pub const POLICY_REMEDY: &str = "a build of this repository carries the document
 pub const POOL_REMEDY: &str = "use a pool listed allowed in the pools policy (telos-harness/policy/pools.toml)";
 /// The policy file, named in every R-M refusal.
 pub const POLICY_FILE: &str = "telos-harness/policy/pools.toml";
+/// What an exhausted entry with neither `until` nor `reset` is, stated in its refusal and in the delivered rule so a
+/// reader never mistakes it for a measured provider quota or expects it to lapse (incident 1).
+pub const NO_END_DATE: &str = "The provider's real quota is UNKNOWN to this floor: the hold is the owner's policy statement, not an observed usage limit, it never lapses by clock, and only a reviewed commit to the policy file (an `until`, or a per-model entry) changes it";
 
 /// A network a guest may not be placed on, with the words the owner calls it by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2666,6 +2671,22 @@ pub fn model_flag_operands(text: &str) -> Vec<String> {
         let launches = launches_agent(&words, 0);
         // a quoted inner command is one word here: flatten it so its flags are read too
         let flat: Vec<String> = words.iter().flat_map(|w| w.split_whitespace().map(str::to_string)).collect();
+        // `--provider P --model M` (pi's split spelling) names the model `P/M`: the requested provider stays pinned to
+        // the operand, so the split form is judged by the same policy line as `--model P/M` (incident 1).
+        let flag_value = |flag: &str| -> Option<String> {
+            flat.iter().enumerate().find_map(|(i, w)| {
+                let l = w.to_ascii_lowercase();
+                l.strip_prefix(&format!("{flag}="))
+                    .map(str::to_string)
+                    .or_else(|| (l == flag).then(|| flat.get(i + 1).map(|v| v.to_ascii_lowercase())).flatten())
+            })
+        };
+        let provider = flag_value("--provider").filter(|p| !p.is_empty() && !p.starts_with('-'));
+        let pin = |v: String| match &provider {
+            Some(p) if !v.contains('/') => format!("{p}/{v}"),
+            _ => v,
+        };
+        let seg_start = out.len();
         for (i, w) in flat.iter().enumerate() {
             let l = w.to_ascii_lowercase();
             // `--agent claude` names an agent, not a model: it is read as a model only when it has the shape
@@ -2687,6 +2708,20 @@ pub fn model_flag_operands(text: &str) -> Vec<String> {
             if !launches {
                 continue;
             }
+            // `--models a,b` scopes the models an agent session may select (pi starts on the first of them when no
+            // `--model` is given): every one of them configures the agent, so every one is judged (incident 1: the
+            // plural spelling passed the floor while the singular was refused).
+            let models = if let Some(v) = l.strip_prefix("--models=") {
+                Some(v.to_string())
+            } else if l == "--models" {
+                flat.get(i + 1).map(|v| v.to_ascii_lowercase())
+            } else {
+                None
+            };
+            if let Some(list) = models {
+                out.extend(list.split(',').map(|m| m.trim().to_string()).filter(|m| !m.is_empty()));
+                continue;
+            }
             if l == "-m" {
                 if let Some(v) = flat.get(i + 1).map(|v| v.to_ascii_lowercase()) {
                     if looks_like_model_id(&v) {
@@ -2697,6 +2732,11 @@ pub fn model_flag_operands(text: &str) -> Vec<String> {
                 if looks_like_model_id(v) {
                     out.push(v.to_string());
                 }
+            }
+        }
+        if provider.is_some() {
+            for o in &mut out[seg_start..] {
+                *o = pin(std::mem::take(o));
             }
         }
     }
@@ -2805,6 +2845,32 @@ impl Pool {
             _ => None,
         }
     }
+}
+
+/// The model policy as the agent reads it, derived from the compiled policy text (never hand-written beside it, which
+/// is how the delivered R-M rule came to promise an openai-codex date the policy had dropped: incident 1). It names
+/// each entry's state and, for an exhausted one, its `until`, its daily reset, or that it has NO end date. It carries
+/// no clock, so the delivered text is the same at every hour.
+pub fn pools_summary(toml: &str) -> String {
+    let (pools, models) = parse_pools(toml);
+    let version = toml
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("version").map(|v| v.trim_start_matches([' ', '=']).trim().to_string()))
+        .unwrap_or_else(|| "?".into());
+    let describe = |e: &Pool, star: bool| {
+        let name = if star { format!("{}/*", e.name) } else { e.name.clone() };
+        let when = match (e.state.as_str(), &e.until, &e.reset) {
+            ("exhausted", Some(u), _) => format!(" until {u}"),
+            ("exhausted", None, Some(r)) => format!(" until the next {r} reset"),
+            ("exhausted", None, None) => " with NO end date (policy hold; provider quota unknown)".into(),
+            _ => String::new(),
+        };
+        format!("{name} {}{when}", e.state)
+    };
+    let mut parts: Vec<String> = pools.iter().map(|p| describe(p, true)).collect();
+    parts.extend(models.iter().map(|m| describe(m, false)));
+    parts.push("anything unlisted refused".into());
+    format!("{POLICY_FILE} version {version}: {}", parts.join("; "))
 }
 
 /// The parsed policy: every entry, in file order.
@@ -2953,7 +3019,7 @@ pub fn refuse_model_operands(operands: Vec<String>, now: i64) -> Option<String> 
                 Some(_) => continue, // the exhaustion has lapsed: the route answers again
                 None => {
                     return Some(format!(
-                        "the model `{op}` is exhausted with no end date ({POLICY_FILE}: {}{}). {POOL_REMEDY}.",
+                        "the model `{op}` is exhausted with no end date ({POLICY_FILE}: {}{}). {NO_END_DATE}. {POOL_REMEDY}.",
                         e.line(),
                         e.reason.as_ref().map(|r| format!("; {r}")).unwrap_or_default()
                     ));
@@ -4925,6 +4991,77 @@ mod floors_tests {
         assert_eq!(rule("aider --model kimi/k2"), Some("R-M"));
         for l in ["goose", "droid", "antigravity", "codebuddy", "claude-agent-teams"] {
             assert_eq!(rule(&format!("{l} -m kimi/k2")), Some("R-M"), "{l}");
+        }
+    }
+
+    /// Incident 1 (Operately DMoBInVN0hdFW2acVokGN9): `openai-codex/gpt-6.2-sol` was refused by R-M with no end date
+    /// (correctly, by the policy), while the plural `--models` spelling passed the floor and the split
+    /// `--provider P --model M` spelling lost its provider.
+    #[test]
+    fn incident_1_the_codex_hold_is_pinned_explicit_and_effective() {
+        let now = rfc3339_to_unix("2026-12-12T00:00:00Z").unwrap();
+        let far = rfc3339_to_unix("2030-01-01T00:00:00Z").unwrap();
+        // the denial remains effective in every spelling a dispatcher or pi accepts, at any clock
+        for bad in [
+            "orca orchestration worker-start --spec s --agent pi --model openai-codex/gpt-6.2-sol",
+            "pi --model openai-codex/gpt-6.2-sol",
+            "pi --model openai-codex/gpt-6.2-sol:high",
+            "pi --provider openai-codex --model gpt-6.2-sol",
+            "pi --provider=openai-codex --model=gpt-6.2-sol",
+            "pi --models openai-codex/gpt-6.2-sol",
+            "pi --models=openai-codex/gpt-6.2-sol",
+            "pi --models zai/glm-5.4,openai-codex/gpt-6.2-sol",
+            "pi -p x --models openai-codex/gpt-6.2-sol --thinking high",
+        ] {
+            for t in [now, far] {
+                assert_eq!(rule_at(bad, t), Some("R-M"), "{bad} at {t}");
+            }
+        }
+        // the requested provider stays pinned: the split spelling is judged by the openai-codex policy line, never as
+        // a bare unlisted id whose printed remedy would allow the model under no provider at all
+        for split in ["pi --provider openai-codex --model gpt-6.2-sol", "pi --provider=openai-codex --model=gpt-6.2-sol"] {
+            let m = check_at("Bash", &json!({ "command": split }), &Host::default(), now).unwrap_err().message;
+            assert!(m.contains("`openai-codex/gpt-6.2-sol`") && m.contains("name = \"openai-codex\""), "{m}");
+            assert!(!m.contains("id = \"gpt-6.2-sol\""), "{m}");
+        }
+        assert_eq!(model_flag_operands("pi --provider openai-codex --model gpt-6.2-sol"), vec!["openai-codex/gpt-6.2-sol"]);
+        // an operand that names its provider keeps it
+        assert_eq!(model_flag_operands("pi --provider zai --model openai-codex/gpt-6.2-sol"), vec!["openai-codex/gpt-6.2-sol"]);
+        // no substitution: the API and paid-fallback spellings of the same model are not allowances
+        for other in ["pi --model openai/gpt-6.2-sol", "pi --model openrouter/openai/gpt-6.2-sol", "pi --models openrouter/openai/gpt-6.2-sol"] {
+            assert_eq!(rule_at(other, now), Some("R-M"), "{other}");
+        }
+        // stale/unknown is explicit: the refusal says the provider quota is unknown and the hold never lapses by clock
+        let m = check_at("Bash", &json!({ "command": "pi --model openai-codex/gpt-6.2-sol" }), &Host::default(), far).unwrap_err().message;
+        assert!(m.contains("no end date") && m.contains(NO_END_DATE), "{m}");
+        // allowed models stay allowed in the new spellings, and bare pi is untouched
+        for ok in ["pi --models zai/glm-5.4,minimax/MiniMax-M4", "pi --provider zai --model glm-5.4", "pi -p x"] {
+            assert_eq!(rule_at(ok, now), None, "{ok}");
+        }
+    }
+
+    /// The delivered R-M rule carries no state or date of its own: the states come from the compiled policy, so the
+    /// rule can no longer promise an openai-codex date the policy dropped (incident 1).
+    #[test]
+    fn incident_1_the_delivered_r_m_rule_cannot_drift_from_the_policy() {
+        let raw = RULES.iter().find(|r| r.0 == "R-M").unwrap().2;
+        assert!(!raw.contains("2026-") && !raw.contains("openai-codex") && !raw.contains("zai/glm"), "{raw}");
+        let delivered = constraints().into_iter().find(|c| c.id == "R-M").unwrap().text;
+        assert!(delivered.contains("openai-codex/* exhausted with NO end date"), "{delivered}");
+        let (pools, models) = parse_pools(POOLS_POLICY);
+        for e in pools.iter().chain(models.iter()) {
+            assert!(delivered.contains(&e.name), "{} missing from {delivered}", e.name);
+            if let Some(u) = &e.until {
+                assert!(delivered.contains(u.as_str()), "{u} missing from {delivered}");
+            }
+        }
+        // every instant the delivered text names is one the policy names
+        for (i, _) in delivered.match_indices("20") {
+            if let Some(d) = delivered.get(i..i + 20) {
+                if rfc3339_to_unix(d).is_some() {
+                    assert!(POOLS_POLICY.contains(d), "{d} is not in the policy");
+                }
+            }
         }
     }
 
