@@ -1,0 +1,49 @@
+[package]
+name = "agentvfs-cli"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+description = "CLI for agentvfs — run bash-subset commands against a unified VFS, snapshot/restore, (FUSE) mount."
+publish = false
+
+[[bin]]
+name = "agentvfs"
+path = "src/main.rs"
+
+[dependencies]
+agentvfs = { workspace = true, default-features = false }
+tokio = { workspace = true }
+anyhow = { workspace = true }
+clap = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+opentelemetry = { workspace = true }
+opentelemetry_sdk = { workspace = true }
+opentelemetry-otlp = { workspace = true }
+tracing-opentelemetry = { workspace = true }
+axum = "0.7"
+serde = { workspace = true }
+serde_json = { workspace = true }
+bytes = { workspace = true }
+
+[features]
+# These mirror the `agentvfs` lib backends. They must be declared *here* (not just enabled on the
+# `agentvfs` dep) because `main.rs` gates the `build_resource` match arms with `#[cfg(feature = "…")]`,
+# which checks *this* crate's features. `default` turns them all on (the normal `cargo build`/`install`).
+default = ["disk", "config", "s3", "github", "lakehouse", "ferrousgate", "mem"]
+disk = ["agentvfs/disk"]
+# Supported native history profile; explicitly selected to keep ordinary builds lightweight.
+managed-history = ["disk", "config", "agentvfs/native-history"]
+local_sessions = ["agentvfs/local_sessions"]
+artifacts = ["agentvfs/artifacts"]
+config = ["agentvfs/config"]
+s3 = ["agentvfs/s3"]
+github = ["agentvfs/github"]
+lakehouse = ["agentvfs/lakehouse"]
+ferrousgate = ["agentvfs/ferrousgate"]
+mem = ["agentvfs/mem"]
+
+[lints]
+workspace = true
