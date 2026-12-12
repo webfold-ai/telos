@@ -31,6 +31,15 @@ Agent communication guidance is defined once in
 
 Prior work this builds on is accounted for in [`docs/LINEAGE.md`](docs/LINEAGE.md) and [`ATTRIBUTION.md`](ATTRIBUTION.md).
 
+## Conduit
+
+`conduit/` is the resource and context aggregation middleware: MCP federation, the HTTP tool
+catalog, the agent-session record, the inference gateway, hooks, code mode, artifacts and the
+task bus/outbox. It is a nested workspace member excluded from the root build
+(`Cargo.toml` `exclude`), built from its own directory. It consumes `telos-policy` and
+`telos-harness` (the `worktrunk-backend` feature) by path, and `telos-agent`, `telos-runtime` and
+`telos-hook` consume its `conduit-mcp` protocol core. See [`docs/CONDUIT.md`](docs/CONDUIT.md).
+
 ## Build
 
 ```sh
