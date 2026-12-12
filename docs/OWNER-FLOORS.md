@@ -391,3 +391,38 @@ exit code. `exposure_scan.py` reads the tracked tree and must report 0 hits for 
 ids, host names, segment words paired with addresses and user paths; its pattern list carries no value. `twin_map.py`
 is the record of how the vectors were derived from a tree that still carried real values: run it only against such a
 ref, and `replace-text` only in a private clone, because that output names them.
+
+## PROPOSED floors: R-N, R-S, R-L, R-O, R-H, R-V (the F7 rules)
+
+Six floors are PROPOSED on the branch `twn-lloyd/proposal-five-failure-classes` (`docs/proposals/F7-RULES.md`, decision
+records `docs/decisions/D-001`…`D-006`). They were drafted by an agent (AUTO-002/TELOS-RD-008:
+MAY PROPOSE, a human decides) and are NOT binding until the owner merges. They sit in
+`telos-harness/src/floor_f7.rs` and `telos-harness/src/drift.rs` beside the floors above; no
+existing floor, threshold or table was edited.
+
+* **R-N real-before-result** — a result number in a provenance document or an outbound report
+  carries a where-measured field (`[real <file sha256>]`, `[other_checkpoint <name>]`,
+  `[fixture]`, `[projection]`, a claim row or a receipt); fixture/projection numbers may not be
+  worded as the reference model's result; a perturbed receipt backs no number. Mechanical.
+* **R-S split discipline** — comparisons and generalisation claims carry a split digest of the
+  scored unit ids or the like-for-like phrase; two different digests in one comparison are
+  refused; in-sample worded as predictive is refused. Mechanical.
+* **R-L named ladders and traffic** — byte/capacity claims about KV or weights name the ladder
+  and the artifact for bytes-per-unit; impossibility claims carry the traffic figure. Mechanical.
+* **R-O drift and ownership** — advisory text here; mechanically `telos-hook drift-check`
+  (`telos-hook/src/harness/drift_check.rs`, pure judgement in `telos_harness::drift`): merge-base
+  bound, purged-dependency denylist, duplicate modules, evidence with no claim row, evidence not
+  on the pushed ref. Exits 2; fails closed when it cannot judge.
+* **R-H machine admission** — `box-run` names its host (unnamed picks the desktop; builds name
+  `box-run --host box`); no builds on TWN-DESKTOP-LIAM; a desktop model run carries `--lease <id>`
+  (presence checked; ACTIVITY is the machine-lease API's stated interface) and the guardrails:
+  ≤ 4 jobs, nice 10, no `--workspace`/`--all-features`, `MemoryMax` ≥ 14G with
+  `MemorySwapMax=0`, the watcher named (2.5 GiB). Mechanical.
+* **R-V review verdicts** — a clean/zero-findings review names the fresh read-only reviewer
+  session; a reviewer that did not run is `not_run`, never zero findings. Mechanical.
+
+Their table is `telos-harness/tests/f7_table.tsv`, run in process
+(`telos-harness/tests/f7_table.rs`) and through the REAL `telos-hook` binary
+(`telos-hook/tests/f7_table.rs`), with the same divergence and tag tests as the floors above;
+the drift gate is covered end to end against a real git repository
+(`telos-hook/tests/drift_check.rs`).

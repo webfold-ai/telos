@@ -1,0 +1,33 @@
+# F7 floor regression table (R-N/R-S/R-L/R-O/R-H/R-V). Columns: expected exit · tool · rule tag (or -) · payload.
+# Every refused row is a shape the F7 ledger actually produced; every allowed row is the same class, honestly tagged.
+# Bash payloads are command lines; other tools carry a JSON tool_input. Shared by telos-harness/tests/f7_table.rs
+# (in process) and telos-hook/tests/f7_table.rs (through the real gate binary).
+2	Bash	R-N	orca orchestration send --type worker_done --subject "serving" --body "The model decodes at 91 tok/s with prerouting."
+2	Bash	R-N	orca bot item comment --text "[fixture] The model decodes at 91 tok/s."
+2	Bash	R-N	echo 'decode 2.6 tok/s per token (receipt bench/x.md, perturbed)' > bench/RESULTS.md
+2	Edit	R-N	{"file_path": "paper/CLAIMS.yaml", "new_string": "- id: C-new\n  quantity: decode rate 5.7 tok/s on the box, unqualified"}
+2	Bash	R-S	orca orchestration send --type worker_done --subject "predictor" --body "The hidden head beats the logits head 63.7 to 59.8 out-of-sample."
+2	Edit	R-S	{"file_path": "docs/design/moe-ssd-tier.md", "new_string": "The ridge head is predictive at 87.5% (fit on the same trace)."}
+2	Edit	R-S	{"file_path": "docs/design/moe-ssd-tier.md", "new_string": "59.8 (split=chat-bin) beats 52.3 (split=peewee-x) overall."}
+2	Edit	R-L	{"file_path": "docs/design/moe-ssd-tier.md", "new_string": "1M context is impossible on 21 GiB of f16 KV."}
+2	Edit	R-L	{"file_path": "docs/design/moe-ssd-tier.md", "new_string": "The expert cache needs 6 GiB resident."}
+2	Edit	R-V	{"file_path": "docs/proposals/F7-RULES.md", "new_string": "The review came back clean with zero findings."}
+2	Bash	R-H	box-run . -- cargo test
+2	Bash	R-H	box-run --host twn-desktop-liam . -- ls
+2	Bash	R-H	ssh twn-desktop-liam 'cargo build --release'
+2	Bash	R-H	ssh twn-desktop-liam 'llama-server -m model.gguf'
+2	Bash	R-H	ssh twn-desktop-liam 'systemd-run --scope -p MemoryMax=11G nice -n 10 llama-bench --lease l1 --watcher'
+0	Bash	-	orca orchestration send --type worker_done --subject "serving" --body "[real 359c38ec] all-resident decodes at 5.7 to 6.4 tok/s on the box."
+0	Bash	-	orca bot item comment --text "[fixture] the synthetic decodes at 91 tok/s; the model is untested."
+0	Edit	-	{"file_path": "paper/CLAIMS.yaml", "new_string": "66.6 vs 63.7 on the identical split (split=chatx-1222-400): logits leads."}
+0	Edit	-	{"file_path": "paper/CLAIMS.yaml", "new_string": "F7-01 reported the 28.9% fixture hit rate as a result."}
+0	Edit	-	{"file_path": "docs/design/moe-ssd-tier.md", "new_string": "1M context: attention KV is tiered bit-exactly; the traffic is 10,400 B per position at the boundary (receipt: item 357)."}
+0	Edit	-	{"file_path": "docs/design/moe-ssd-tier.md", "new_string": "Expert cache: 6 GiB resident at q4_k_xl weight format, 1,966,080 B per expert (receipt bench/moe-tier/moe_tier_bench.md)."}
+0	Edit	-	{"file_path": "docs/proposals/F7-RULES.md", "new_string": "The review stalled and was stopped: not_run."}
+0	Edit	-	{"file_path": "src/main.rs", "new_string": "// the old harness hit 91 tok/s here before the rewrite"}
+0	Edit	-	{"file_path": "docs/design/moe-ssd-tier.md", "new_string": "Scope: MemoryMax=14G, MemorySwapMax=0, watcher at 2.5 GiB available."}
+0	Bash	-	box-run --host box . -- cargo test
+0	Bash	-	box-run --host box wait job-1
+0	Bash	-	ssh twn-desktop-liam 'journalctl --list-boots'
+0	Bash	-	ssh twn-desktop-liam 'systemd-run --scope -p MemoryMax=15G -p MemorySwapMax=0 nice -n 10 llama-bench --lease l1 --watcher'
+0	Bash	-	git push origin f7-rules

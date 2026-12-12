@@ -226,9 +226,9 @@
 0	ssh root@198.18.0.2 'pct exec 736 -- bun test'
 0	ssh root@198.18.0.2 'pct exec 736 -- cargo build --release'
 0	ssh host cargo build
-0	box-run bun test
-0	box-run npm run build
-0	box-run cargo test
+0	box-run --host box bun test
+0	box-run --host box npm run build
+0	box-run --host box cargo test
 0	pct exec 736 -- bun test
 0	bash -c "ssh root@host 'bun test'"
 0	cd web && ssh host bun test
@@ -656,8 +656,8 @@
 0	ssh host 'TELOS_WORKSTATION=0 cargo build'
 0	ssh host env -i claude -p x
 0	ssh box 'env -i codex exec x'
-0	box-run cargo build
-0	box-run env -i claude -p x
+0	box-run --host box cargo build
+0	box-run --host box env -i claude -p x
 0	pct exec 736 -- env -i claude -p x
 0	pct exec 736 -- cargo build
 2	SSH_CLIENT=1 claude -p hi
