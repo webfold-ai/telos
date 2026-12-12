@@ -709,3 +709,11 @@
 2	true &# <<EOF\ncargo build\nEOF
 2	(# <<EOF\ncargo build\nEOF
 2	# <<EOF\ncargo build\nEOF
+
+# ===== item 495: the sanctioned remote route is allowed in strict mode too =====
+0	cargo remote build --release
+0	cargo remote -- test -p telos-harness
+0	cargo-remote build
+0	lore-submit --help
+0	ssh box cargo build --release
+0	box-run cargo test

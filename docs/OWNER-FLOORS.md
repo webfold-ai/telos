@@ -16,6 +16,53 @@ CT/VM limits, R-F no memory stores, **R-P placement**, **R-M model pool**, **R-X
 reads. R-C's spellings are listed in `telos-harness/tests/r_c_table.tsv`; this file documents the three floors added
 with the owner floors work.
 
+## R-C — remote builds (Orca item 495)
+
+**Tag** `[owner-floor R-C]`. R-C still applies only on a recognised workstation (item 220, unchanged); what the
+remote-build policy changes is what it does with a local BUILD.
+
+Every R-C refusal for `cargo`, `rustc`, `nix`, `docker` and a JS runner prints the one sanctioned remote command and
+the route:
+
+```
+cargo remote -- <cargo command> [cargo args...]
+route: cargo-remote -> lore-submit -> lore-runner on mini1 (microvm executor), config ~/.config/cargo-remote/cargo-remote.yaml;
+       a JavaScript runner: ssh to the build box and run it there;
+       ssh: SSH_AUTH_SOCK=/run/user/1000/gcr/ssh UserKnownHostsFile=/home/ctown/.orca/bots/hubert/known_hosts-pve-pinned StrictHostKeyChecking=yes
+```
+
+The allow-list is `cargo remote`, `cargo-remote`, `lore-submit`, `lore-runner`, `ssh` to the build box or mini1 with the
+pinned known_hosts, and `box-run`/`pct exec`. It is never a local build.
+
+### Advisory (the install default) and strict (the owner's config)
+
+* **Advisory** prints the route and ALLOWS the local build. This is what a plain install does: no policy, no refusal.
+* **Strict** prints the route and REFUSES. It is switched on only by an owner-placed policy file, read at hook start:
+  `TELOS_REMOTE_BUILD_POLICY_JSON` (the JSON text) overrides, else `$XDG_CONFIG_HOME/telos/remote-build-policy.json`
+  (or `$HOME/.config/telos/remote-build-policy.json`), else `/etc/telos/remote-build-policy.json`. The same resolution
+  as R-P's placement policy. `owner` and `mode` are checked when the file is read: a policy with no owner, an unknown
+  mode or bad JSON is NOT strict (it falls back to advisory). An agent or a hook never writes the live file; a write to
+  it is refused.
+
+The candidate is `telos-harness/policy/remote-build-policy.json` (`owner: Hubert`, `mode: strict`). The owner or Home
+installs it (never the agent):
+
+```sh
+install -D -m 0644 telos-harness/policy/remote-build-policy.json "$HOME/.config/telos/remote-build-policy.json"
+```
+
+### The launcher check
+
+A worker spec or launcher brief that asks for a build (`cargo build|test|check|clippy|run`, `rustc`, `nix build`,
+`docker build`, `npm run build`, `bun test`, ...) and carries no remote route (`cargo remote`, `cargo-remote`,
+`lore-submit`, `box-run`, `ssh`, `pct exec`) is refused, whether it is written into a brief-like file or passed inline
+as `--spec`, `--brief`, `--prompt`, `--task` or `-p`.
+
+### Rebuild and install
+
+The hook is rebuilt from this branch on the build box; the owner or Home installs the binary. The agent does not touch
+`~/.local/bin`.
+
 ## R-P — the placement floor
 
 **Tag** `[owner-floor R-P]` · **rank** 0 · **always on** (not a workstation rule: the segment a guest lands on is the

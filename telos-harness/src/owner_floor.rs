@@ -44,7 +44,7 @@ pub enum Enforcement {
 pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-A", Enforcement::Mechanical, "Reporting: every undelivered part of a plan is stated with action, owner and an absolute-clock estimate; a slip is posted with its cause, next action and an absolute time BEFORE the target passes. Outbound reports that mention a slip without all three are refused. KNOWN LIMIT: a `--body-file` written earlier in the SAME shell command does not exist yet when the hook runs, so it is not linted then (it is linted when a later command names it). Reading status from the instruments before reporting is advisory."),
     ("R-B", Enforcement::Advisory, "No idle: a worker idle on an open task is woken, or its stall is named, in the same cycle. ADVISORY: no hook can observe idleness."),
-    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to the build CTs or the build box, box-run (runs on the box) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. So is every JavaScript runner (bun, bunx, npm, pnpm, yarn, corepack, node, deno, tsx, ts-node, vitest, jest, tsc, eslint, next, vite, webpack, rollup, esbuild and the other test, build and lint runners in JS_RUNNERS) whatever it is asked to do: test, check, build, lint, dev, `npm run <anything>`, `node file.js`, `bun file.ts`; only --help, -h, --version or -v as the ONLY argument is allowed. A run on the cluster (`ssh host bun test`, box-run, pct exec) stays allowed. R-C is ON by default on a recognised owner workstation (a desktop session, WAYLAND_DISPLAY or XDG_SESSION_TYPE x11/wayland and not a bare Xvfb DISPLAY, not over ssh, on the owner home layout or inside the Orca desktop app) and OFF on hosts with no display session (build box, containers, VMs, headless orca serve); TELOS_WORKSTATION=1 forces it on, TELOS_WORKSTATION_HOSTS lists hostnames, there is NO opt-out (an agent could give it to itself; the escape is the cluster: ssh to the build box, box-run, pct exec) and a child agent runtime is not launched with a scrubbed environment (env -i, env -u WAYLAND_DISPLAY, TELOS_WORKSTATION=0 claude); every R-C refusal says which signal made it active. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts (a shell script that calls bun), `xargs`/`find -exec` launches, an `env -S` string, and any binary renamed or run through an interpreter other than sh/bash/zsh/dash/ksh/ash -c and eval. tests/r_c_table.tsv lists every spelling that is covered; a spelling that is not in the table is not known to be covered. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except ssh, scp, kill and the closing/inspecting orca subcommands (agent|terminal close, status, list, worktree ps, bot item|work|chats reads, orchestration check|reply and send --type status|reply), so a session can be closed but cannot launch more. MCP sidecars are thin bindings and are never run directly to probe them."),
+    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to the build CTs or the build box, box-run (runs on the box) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. So is every JavaScript runner (bun, bunx, npm, pnpm, yarn, corepack, node, deno, tsx, ts-node, vitest, jest, tsc, eslint, next, vite, webpack, rollup, esbuild and the other test, build and lint runners in JS_RUNNERS) whatever it is asked to do: test, check, build, lint, dev, `npm run <anything>`, `node file.js`, `bun file.ts`; only --help, -h, --version or -v as the ONLY argument is allowed. A run on the cluster (`ssh host bun test`, box-run, pct exec) stays allowed, and so does the ONE sanctioned remote build route: `cargo remote -- <cargo command> [args...]` (cargo-remote -> lore-submit -> lore-runner on mini1, microvm executor), the `cargo-remote` and `lore-submit` binaries, and ssh to the build box or mini1 with the pinned known_hosts. Every refusal for cargo, rustc, nix, docker or a JS runner prints that command and the route. ADVISORY is the install default: it prints the route and ALLOWS the local build. STRICT refuses it, and is switched on ONLY by an owner-placed policy file read at hook start (`$XDG_CONFIG_HOME/telos/remote-build-policy.json` or `/etc/telos/remote-build-policy.json`; `TELOS_REMOTE_BUILD_POLICY_JSON` overrides), whose `owner` and `mode` are checked when it is read; an agent or a hook never writes it. A worker spec or launcher brief that asks for a build without the remote route is refused. R-C is ON by default on a recognised owner workstation (a desktop session, WAYLAND_DISPLAY or XDG_SESSION_TYPE x11/wayland and not a bare Xvfb DISPLAY, not over ssh, on the owner home layout or inside the Orca desktop app) and OFF on hosts with no display session (build box, containers, VMs, headless orca serve); TELOS_WORKSTATION=1 forces it on, TELOS_WORKSTATION_HOSTS lists hostnames, there is NO opt-out (an agent could give it to itself; the escape is the cluster: ssh to the build box, box-run, pct exec) and a child agent runtime is not launched with a scrubbed environment (env -i, env -u WAYLAND_DISPLAY, TELOS_WORKSTATION=0 claude); every R-C refusal says which signal made it active. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts (a shell script that calls bun), `xargs`/`find -exec` launches, an `env -S` string, and any binary renamed or run through an interpreter other than sh/bash/zsh/dash/ksh/ash -c and eval. tests/r_c_table.tsv lists every spelling that is covered; a spelling that is not in the table is not known to be covered. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except ssh, scp, kill and the closing/inspecting orca subcommands (agent|terminal close, status, list, worktree ps, bot item|work|chats reads, orchestration check|reply and send --type status|reply), so a session can be closed but cannot launch more. MCP sidecars are thin bindings and are never run directly to probe them."),
     ("R-D", Enforcement::Advisory, "Decide, do not ask routine questions; escalate only a missing owner-held secret, naming its exact slot. ADVISORY: no hook can judge a question's necessity."),
     ("R-E", Enforcement::Mechanical, "Every new CT or VM is created with CPU and memory limits: `pct|qm create|clone` must carry --cpuunits, --cpulimit and --memory (cgroup v2 default weight is 100; use cpuunits 20 and a cpulimit for build workloads)."),
     ("R-F", Enforcement::Mechanical, "No separate memory stores: memory, session and folder search are iotaDB + telos + webfold search + agentvfs with conduit. Writing an MCP server entry named memory* or memoryfold* into a harness config is refused; creating other stores is ADVISORY."),
@@ -182,6 +182,9 @@ pub struct Host {
     pub lead_marked: bool,
     /// The placement policy R-P judges against (see [`Placement`]). The default is the documentation map.
     pub placement: Placement,
+    /// The remote-build policy R-C judges against (see [`RemoteBuild`]). The default is advisory; strict is switched
+    /// on only by an owner-placed policy.
+    pub remote_build: RemoteBuild,
 }
 
 impl Host {
@@ -211,6 +214,7 @@ impl Host {
             is_lead,
             lead_marked: env_lead || marker_pid.is_some(),
             placement: placement_for(workstation),
+            remote_build: remote_build_for(),
         }
     }
 }
@@ -616,6 +620,10 @@ fn shell_inner(args: &[String]) -> Option<&String> {
 
 fn workstation_refusal(cmd: &str, args: &[String]) -> Option<String> {
     let name = cmd;
+    // The sanctioned remote route (cargo-remote through lore-submit to lore-runner on mini1) is never a local build.
+    if is_sanctioned_remote(name, args) {
+        return None;
+    }
     let clones = (name == "git" && args.first().map(String::as_str) == Some("clone")) || (name == "gh" && args.first().map(String::as_str) == Some("repo") && args.get(1).map(String::as_str) == Some("clone"));
     if CLUSTER_TOOLS.contains(&name) && !clones {
         return None;
@@ -634,9 +642,11 @@ fn workstation_refusal(cmd: &str, args: &[String]) -> Option<String> {
         };
     refused.then(|| {
         if js && !(matches!(name, "npm" | "pnpm" | "yarn" | "bun") && has_arg(args, &["install", "i", "add", "ci"])) {
-            format!("`{name}` runs JavaScript tooling (test, check, build, lint, dev, a package script, a bundle or a script file) ON the workstation, so it is refused like cargo: run it on the cluster (ssh to the build CTs or the build box, box-run, or pct exec over ssh). Only --help, -h, --version or -v as the only argument is allowed here.")
+            format!("`{name}` runs JavaScript tooling (test, check, build, lint, dev, a package script, a bundle or a script file) ON the workstation, so it is refused like cargo: run it on the cluster (ssh to the build CTs or the build box, box-run, or pct exec over ssh). Only --help, -h, --version or -v as the only argument is allowed here. {SANCTIONED_REMOTE_COMMAND}. {REMOTE_ROUTE}.")
         } else if name.starts_with("cargo-slot") {
-            format!("`{name}` builds ON the workstation (it only gates memory), so it is refused like cargo: run the build on the cluster (ssh to the build CTs or the build box, box-run, or pct exec over ssh).")
+            format!("`{name}` builds ON the workstation (it only gates memory), so it is refused like cargo: run the build on the cluster (ssh to the build CTs or the build box, box-run, or pct exec over ssh). {SANCTIONED_REMOTE_COMMAND}. {REMOTE_ROUTE}.")
+        } else if remote_route_applies(name, args) {
+            remote_route_message(name)
         } else {
             format!("`{name}` is not run on the workstation: run it on the cluster (ssh to the build CTs or the build box, box-run, or pct exec over ssh). No cargo, rustc, nix, docker, package install, vendor, fetch, clone or download here.")
         }
@@ -1243,6 +1253,265 @@ pub fn delivered_placement() -> Placement {
     } else {
         p
     }
+}
+
+// ---------------------------------------------------------------------------
+// R-C: the remote-build policy (Orca item 495)
+// ---------------------------------------------------------------------------
+
+/// The policy file this repository carries as a CANDIDATE: it is never the live one. The owner or Home installs it.
+pub const REMOTE_BUILD_POLICY_FILE: &str = "telos-harness/policy/remote-build-policy.json";
+/// The directory (under the config dir and under `/etc`) that holds the live remote-build policy.
+pub const REMOTE_BUILD_POLICY_DIR: &str = "telos";
+/// The remote-build policy's file name at a host path.
+pub const REMOTE_BUILD_POLICY_FILE_NAME: &str = "remote-build-policy.json";
+/// The system-wide remote-build policy, the second path a hook looks in.
+pub const REMOTE_BUILD_SYSTEM_POLICY_PATH: &str = "/etc/telos/remote-build-policy.json";
+/// The run-time override: the policy's JSON text. It wins over the host paths, exactly like R-P's override.
+pub const REMOTE_BUILD_POLICY_ENV: &str = "TELOS_REMOTE_BUILD_POLICY_JSON";
+
+/// The one sanctioned remote command every R-C build refusal prints.
+pub const SANCTIONED_REMOTE_COMMAND: &str = "cargo remote -- <cargo command> [cargo args...]";
+/// The route lines every R-C build refusal prints. No internal address is named here: this source is public.
+pub const REMOTE_ROUTE: &str = "route: cargo-remote -> lore-submit -> lore-runner on mini1 (microvm executor), config ~/.config/cargo-remote/cargo-remote.yaml; a JavaScript runner: ssh to the build box and run it there; ssh: SSH_AUTH_SOCK=/run/user/1000/gcr/ssh UserKnownHostsFile=/home/ctown/.orca/bots/hubert/known_hosts-pve-pinned StrictHostKeyChecking=yes";
+
+/// How R-C treats a local build: advisory (print the route, allow) or strict (print the route, refuse).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemoteBuildMode {
+    Advisory,
+    Strict,
+}
+
+/// Where a remote-build policy came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemoteBuildSource {
+    /// No owner policy: advisory, the install default.
+    Default,
+    /// The run-time `TELOS_REMOTE_BUILD_POLICY_JSON` override.
+    Environment,
+    /// A policy file on this host; the path it was read from.
+    Host(&'static str),
+}
+
+/// The owner-placed remote-build policy. `owner` and `mode` are both checked when the policy is read: a policy with no
+/// owner or an unknown mode is not honoured, and strict can never come from a malformed file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RemoteBuildData {
+    pub source: RemoteBuildSource,
+    pub owner: &'static str,
+    pub mode: RemoteBuildMode,
+}
+
+/// A handle to a remote-build policy. `Copy`, so a [`Host`] carries it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RemoteBuild(pub &'static RemoteBuildData);
+
+impl Default for RemoteBuild {
+    fn default() -> Self {
+        advisory()
+    }
+}
+
+impl RemoteBuild {
+    pub fn mode(&self) -> RemoteBuildMode {
+        self.0.mode
+    }
+
+    pub fn is_strict(&self) -> bool {
+        self.0.mode == RemoteBuildMode::Strict
+    }
+
+    /// Parse an owner policy. Every string is leaked: a policy is parsed a bounded number of times in a process.
+    pub fn parse(json: &'static str, source: RemoteBuildSource) -> Result<RemoteBuild, String> {
+        let v: Value = serde_json::from_str(json).map_err(|e| format!("the remote-build policy is not JSON: {e}"))?;
+        let obj = v.as_object().ok_or("the remote-build policy must be a JSON object")?;
+        if obj.get("policy").and_then(Value::as_str) != Some("remote-build") {
+            return Err("`policy` must be \"remote-build\"".to_string());
+        }
+        let owner = obj
+            .get("owner")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or("`owner` must be a non-empty string: an owner places this policy")?;
+        let mode = match obj.get("mode").and_then(Value::as_str) {
+            Some("strict") => RemoteBuildMode::Strict,
+            Some("advisory") => RemoteBuildMode::Advisory,
+            Some(other) => return Err(format!("`mode` must be advisory or strict, not {other}")),
+            None => return Err("`mode` must be a string (advisory or strict)".to_string()),
+        };
+        Ok(RemoteBuild(Box::leak(Box::new(RemoteBuildData {
+            source,
+            owner: &*Box::leak(owner.to_string().into_boxed_str()),
+            mode,
+        }))))
+    }
+}
+
+/// The install default: advisory. Strict is switched on ONLY by an owner-placed policy.
+pub fn advisory() -> RemoteBuild {
+    static A: std::sync::OnceLock<RemoteBuild> = std::sync::OnceLock::new();
+    *A.get_or_init(|| {
+        RemoteBuild(Box::leak(Box::new(RemoteBuildData {
+            source: RemoteBuildSource::Default,
+            owner: "",
+            mode: RemoteBuildMode::Advisory,
+        })))
+    })
+}
+
+/// The paths a host remote-build policy is read from, in order: `<config dir>/telos/remote-build-policy.json`, then
+/// `/etc/telos/remote-build-policy.json` (the same resolution as R-P's placement policy).
+pub fn remote_build_policy_paths(xdg_config_home: Option<&str>, home: Option<&str>) -> Vec<std::path::PathBuf> {
+    let nonempty = |v: Option<&str>| v.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let config = match nonempty(xdg_config_home) {
+        Some(x) => Some(std::path::PathBuf::from(x)),
+        None => nonempty(home).map(|h| std::path::Path::new(&h).join(".config")),
+    };
+    let mut out = Vec::new();
+    if let Some(c) = config {
+        out.push(c.join(REMOTE_BUILD_POLICY_DIR).join(REMOTE_BUILD_POLICY_FILE_NAME));
+    }
+    out.push(std::path::PathBuf::from(REMOTE_BUILD_SYSTEM_POLICY_PATH));
+    out
+}
+
+/// Read a remote-build policy from the first of `paths` that exists. A file that is present but does not parse (or
+/// cannot be read) is NOT strict: it falls back to advisory, because strict must only come from a valid owner policy.
+pub fn remote_build_on_host(paths: &[std::path::PathBuf]) -> RemoteBuild {
+    for path in paths {
+        match std::fs::read_to_string(path) {
+            Ok(text) => {
+                let text: &'static str = Box::leak(text.into_boxed_str());
+                let at: &'static str = Box::leak(path.display().to_string().into_boxed_str());
+                return RemoteBuild::parse(text, RemoteBuildSource::Host(at)).unwrap_or_else(|_| advisory());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return advisory(),
+        }
+    }
+    advisory()
+}
+
+/// The remote-build policy in force: the environment override (JSON text) wins over the host paths; anything that does
+/// not parse is advisory.
+pub fn live_remote_build(paths: &[std::path::PathBuf], env_json: Option<&str>) -> RemoteBuild {
+    if let Some(json) = env_json.map(str::trim).filter(|s| !s.is_empty()) {
+        let json: &'static str = Box::leak(json.to_string().into_boxed_str());
+        return RemoteBuild::parse(json, RemoteBuildSource::Environment).unwrap_or_else(|_| advisory());
+    }
+    remote_build_on_host(paths)
+}
+
+/// The remote-build policy on this machine, from the environment and the host paths.
+pub fn remote_build_for() -> RemoteBuild {
+    let env = |k: &str| std::env::var(k).ok();
+    let paths = remote_build_policy_paths(env("XDG_CONFIG_HOME").as_deref(), env("HOME").as_deref());
+    live_remote_build(&paths, env(REMOTE_BUILD_POLICY_ENV).as_deref())
+}
+
+/// Is this path the live remote-build policy? A write to it is refused: the owner or SRE places it, never an agent
+/// and never a hook.
+pub fn is_remote_build_policy_path(path: &str) -> bool {
+    let p = std::path::Path::new(path);
+    p.file_name().map(|n| n == REMOTE_BUILD_POLICY_FILE_NAME).unwrap_or(false)
+        && p.parent().and_then(|d| d.file_name()).map(|d| d == REMOTE_BUILD_POLICY_DIR).unwrap_or(false)
+}
+
+/// Is this command the sanctioned remote route (or the ssh/box route), which R-C always allows?
+pub fn is_sanctioned_remote(cmd: &str, args: &[String]) -> bool {
+    (cmd == "cargo" && args.first().map(String::as_str) == Some("remote"))
+        || matches!(cmd, "cargo-remote" | "lore-submit" | "lore-runner")
+}
+
+/// A local command the remote route covers: a Rust, Nix, container or JavaScript build. A package install, a clone and
+/// a download are not builds and are not covered.
+pub fn remote_route_applies(cmd: &str, args: &[String]) -> bool {
+    if is_sanctioned_remote(cmd, args) {
+        return false;
+    }
+    if js_refusal(cmd, args) {
+        return !(matches!(cmd, "npm" | "pnpm" | "yarn" | "bun") && has_arg(args, &["install", "i", "add", "ci"]));
+    }
+    match cmd {
+        "cargo" | "rustc" | "rustup" | "nix" | "nix-build" | "nix-shell" | "nix-env" | "docker" | "podman" | "docker-compose" => true,
+        n if n.starts_with("cargo-") => true,
+        _ => false,
+    }
+}
+
+/// The one message every R-C build refusal carries: the sanctioned command and the route.
+pub fn remote_route_message(name: &str) -> String {
+    format!(
+        "`{name}` is not run on the workstation: use the sanctioned remote route. Run: {SANCTIONED_REMOTE_COMMAND}. {REMOTE_ROUTE}. Never a local build."
+    )
+}
+
+// Advisory mode prints the route and ALLOWS; the advisories are collected per call and read by the hook.
+thread_local! {
+    static ADVISORIES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn advise(message: String) {
+    ADVISORIES.with(|a| a.borrow_mut().push(message));
+}
+
+fn clear_advisories() {
+    ADVISORIES.with(|a| a.borrow_mut().clear());
+}
+
+/// The advisory messages of the last [`check`] on this thread (empty in strict mode).
+pub fn advisories() -> Vec<String> {
+    ADVISORIES.with(|a| a.borrow().clone())
+}
+
+/// The phrases that make a brief a BUILD task, and the markers that carry the remote route.
+const BUILD_TASK_PHRASES: &[&str] = &[
+    "cargo build", "cargo test", "cargo check", "cargo clippy", "cargo run", "cargo nextest", "cargo bench", "rustc ", "nix build", "nix-shell", "docker build",
+    "npm run build", "npm test", "npm run test", "bun test", "bun run", "pnpm test", "pnpm run", "yarn build", "yarn test", "cargo-slot",
+];
+const REMOTE_MARKERS: &[&str] = &["cargo remote", "cargo-remote", "lore-submit", "lore-runner", "box-run", "ssh ", "pct exec"];
+
+/// R-C over a worker spec or a launcher brief: a build task must carry the remote route. A spec that asks for a build
+/// and names no route sends a worker to build on the workstation.
+pub fn remote_brief_refusal(text: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    let build = BUILD_TASK_PHRASES.iter().find(|p| lower.contains(**p))?;
+    if REMOTE_MARKERS.iter().any(|m| lower.contains(m)) {
+        return None;
+    }
+    Some(format!(
+        "this is a build task (`{build}`) but it carries no remote route: a worker spec or launcher call that asks for a build must say {SANCTIONED_REMOTE_COMMAND}. {REMOTE_ROUTE}."
+    ))
+}
+
+/// R-C over a COMMAND LINE: a brief passed inline to a launcher that asks for a build without the remote route.
+pub fn remote_launch_refusal(command: &str) -> Option<String> {
+    for (words, _) in split_segments(command) {
+        let mut i = 0;
+        while i < words.len() {
+            let w = &words[i];
+            let (flag, inline) = match w.split_once('=') {
+                Some((f, v)) => (f.to_ascii_lowercase(), Some(v.to_string())),
+                None => (w.to_ascii_lowercase(), None),
+            };
+            if BRIEF_FLAGS.contains(&flag.as_str()) {
+                if let Some(value) = inline.or_else(|| words.get(i + 1).cloned()) {
+                    if let Some(m) = remote_brief_refusal(&value) {
+                        return Some(format!("{m} (the brief passed inline as `{flag}`)"));
+                    }
+                }
+            }
+            i += 1;
+        }
+    }
+    None
+}
+
+/// A path that carries a worker spec or a launcher brief (the file forms the launcher check reads).
+pub fn is_brief_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    ["brief", "spec", "worker", "dispatch", "task", "launch"].iter().any(|w| lower.contains(w))
 }
 
 /// The pools the owner banned absolutely. The policy file cannot un-ban these.
@@ -2833,6 +3102,15 @@ fn floors_refusal(_tool: &str, input: &Value, command: &str, is_edit: bool, now:
     if is_edit {
         let path = edit_path(input);
         let text = edit_text(input);
+        // The owner or SRE places the remote-build policy; an agent or a hook never writes it.
+        if is_remote_build_policy_path(&path) {
+            return Some(Refusal::new("R-C", format!("the remote-build policy is placed by the owner or SRE, never written by an agent or a hook: {path}. Produce a candidate file and the install command instead.")));
+        }
+        if is_brief_path(&path) {
+            if let Some(m) = remote_brief_refusal(&text) {
+                return Some(Refusal::new("R-C", m));
+            }
+        }
         let uncommented = text.lines().filter(|l| !is_comment_line(l)).collect::<Vec<_>>().join("\n");
         // a WRITE of a `model = "X"` line is the other half of R-M
         if let Some(m) = model_write_refusal(&uncommented, now) {
@@ -2856,10 +3134,22 @@ fn floors_refusal(_tool: &str, input: &Value, command: &str, is_edit: bool, now:
     if let Some(b) = brief_launch_refusal(&placement_view) {
         return Some(Refusal::audited("R-X", b.message, b.audit));
     }
+    // R-C over a launcher brief: a build task must carry the remote route.
+    if let Some(m) = remote_launch_refusal(&placement_view) {
+        return Some(Refusal::new("R-C", m));
+    }
     for cand in write_candidates(command) {
+        if cand.paths.iter().any(|p| is_remote_build_policy_path(p)) {
+            return Some(Refusal::new("R-C", "the remote-build policy is placed by the owner or SRE, never written by an agent or a hook: a shell write to it is refused.".to_string()));
+        }
         // the candidate's text is already flattened, so only message values are removed here; a comment LINE is
         // recognised by is_comment_line inside write_refusal
         let text = judged(&cand.text, true, false);
+        if cand.paths.iter().any(|p| is_brief_path(p)) {
+            if let Some(m) = remote_brief_refusal(&text) {
+                return Some(Refusal::new("R-C", m));
+            }
+        }
         // a shell WRITE of a `model = "X"` line: `echo 'model = "kimi/k2"' > config.toml`, `sed -i`, `cp` onto
         if let Some(m) = model_write_refusal(&text, now) {
             return Some(Refusal::new("R-M", m));
@@ -2881,6 +3171,7 @@ pub fn check(tool: &str, input: &Value, host: &Host) -> Result<(), Refusal> {
 
 /// [`check`] with a pinned clock (unix seconds), so the time-dependent pools policy is testable.
 pub fn check_at(tool: &str, input: &Value, host: &Host, now: i64) -> Result<(), Refusal> {
+    clear_advisories();
     // the R-P functions judge by the call's policy for the length of the call
     let _entered = Entered::enter(host.placement);
     check_inner(tool, input, host, now).map_err(|mut r| {
@@ -3207,7 +3498,13 @@ fn check_command(command: &str, host: &Host, depth: u8) -> Result<(), Refusal> {
                 return Err(Refusal::new("R-C", format!("`{cmd}` would change the variables the workstation gate reads (TELOS_WORKSTATION*, WAYLAND_DISPLAY, XDG_SESSION_TYPE, SSH_*, HOME) for a child agent runtime or a later command, which is an opt-out an agent could give itself: there is none. Run the work on the cluster instead (ssh to the build box, box-run, pct exec).")));
             }
             if let Some(m) = workstation_refusal(cmd, args) {
-                return Err(Refusal::new("R-C", m));
+                // Advisory is the install default: the route is printed and the local build is ALLOWED. Strict is on
+                // only when an owner-placed policy says so.
+                if host.remote_build.mode() == RemoteBuildMode::Advisory && remote_route_applies(cmd, args) {
+                    advise(m);
+                } else {
+                    return Err(Refusal::new("R-C", m));
+                }
             }
             // `sh -c "cargo build"` is still a local cargo.
             // `bash -lc`, `sh -ec`, `eval "..."` and a nested `sh -c "sh -c '...'"` are the same local run.
@@ -3253,7 +3550,18 @@ mod tests {
             is_lead: false,
             lead_marked: false,
             placement: Placement::default(),
+            remote_build: strict_policy(),
         }
+    }
+    fn strict_policy() -> RemoteBuild {
+        RemoteBuild::parse(
+            r#"{"policy":"remote-build","owner":"test","mode":"strict"}"#,
+            RemoteBuildSource::Default,
+        )
+        .unwrap()
+    }
+    fn advisory_policy() -> RemoteBuild {
+        RemoteBuild::default()
     }
     fn bash(c: &str) -> Value {
         json!({ "command": c })
@@ -3296,6 +3604,102 @@ mod tests {
     fn r_c_is_inert_off_the_workstation() {
         let off = Host { workstation: false, ..ws() };
         assert_eq!(refused("cargo build", &off), None);
+    }
+
+    #[test]
+    fn item_495_every_build_refusal_names_the_sanctioned_route_and_strict_refuses() {
+        for c in [
+            "cargo build --release", "rustc x.rs", "nix build .#x", "docker build .", "bun test", "npm run build", "cargo-slot build",
+        ] {
+            let r = check("Bash", &bash(c), &ws()).err().unwrap_or_else(|| panic!("{c} was not refused"));
+            assert_eq!(r.rule, "R-C", "{c}");
+            assert!(r.message.contains(SANCTIONED_REMOTE_COMMAND), "{c}: {}", r.message);
+            assert!(r.message.contains("lore-submit") && r.message.contains("StrictHostKeyChecking=yes"), "{c}: {}", r.message);
+        }
+    }
+
+    #[test]
+    fn item_495_advisory_is_the_default_and_allows_with_the_route() {
+        let host = Host { remote_build: advisory_policy(), ..ws() };
+        for c in ["cargo build --release", "rustc x.rs", "nix build .#x", "docker build .", "bun test", "npm run build"] {
+            assert_eq!(refused(c, &host), None, "{c} must be allowed in advisory mode");
+            let said = advisories().join("\n");
+            assert!(said.contains(SANCTIONED_REMOTE_COMMAND), "{c}: {said}");
+            assert!(said.contains("lore-submit"), "{c}: {said}");
+        }
+        // a download/clone/install is not a build: advisory does not allow it
+        for c in ["git clone https://example.invalid/x.git", "wget https://example.invalid/x", "pip install x"] {
+            assert_eq!(refused(c, &host), Some("R-C"), "{c}");
+        }
+        assert!(advisories().is_empty(), "strict refusals leave no advisory");
+    }
+
+    #[test]
+    fn item_495_the_sanctioned_route_is_allowed_in_strict_mode() {
+        for c in [
+            "cargo remote build --release",
+            "cargo remote -- test -p telos-harness",
+            "cargo-remote build",
+            "lore-submit --help",
+            "ssh box cargo build --release",
+            "box-run cargo test",
+        ] {
+            assert_eq!(refused(c, &ws()), None, "{c}");
+        }
+    }
+
+    #[test]
+    fn item_495_only_an_owner_placed_policy_with_owner_and_mode_makes_it_strict() {
+        let rows = [
+            (r#"{"policy":"remote-build","owner":"Hubert","mode":"strict"}"#, true),
+            (r#"{"policy":"remote-build","owner":"Hubert","mode":"advisory"}"#, false),
+            (r#"{"policy":"remote-build","mode":"strict"}"#, false),
+            (r#"{"policy":"remote-build","owner":"","mode":"strict"}"#, false),
+            (r#"{"policy":"remote-build","owner":"Hubert","mode":"forced"}"#, false),
+            (r#"{"policy":"placement","owner":"Hubert","mode":"strict"}"#, false),
+            ("not json", false),
+        ];
+        for (json, strict) in rows {
+            let got = RemoteBuild::parse(json, RemoteBuildSource::Default).map(|p| p.is_strict()).unwrap_or(false);
+            assert_eq!(got, strict, "{json}");
+        }
+    }
+
+    #[test]
+    fn item_495_a_brief_for_a_build_task_must_carry_the_remote_route() {
+        let good = "build the crate: cargo remote build --release, then report";
+        let good_ssh = "run cargo test on the box over ssh box";
+        let bad = "build the crate: cargo build --release, then report";
+        assert_eq!(remote_brief_refusal(good), None);
+        assert_eq!(remote_brief_refusal(good_ssh), None);
+        assert!(remote_brief_refusal(bad).unwrap().contains(SANCTIONED_REMOTE_COMMAND));
+        assert_eq!(remote_brief_refusal("review the docs"), None);
+        // rows through the gate: a written worker spec...
+        assert_eq!(refused("echo 'cargo build --release' > worker-brief.md", &ws()), Some("R-C"));
+        let edit = json!({"file_path": "/x/worker-brief.md", "content": "run cargo test and fix"});
+        assert_eq!(check("Write", &edit, &ws()).err().map(|r| r.rule), Some("R-C"));
+        let ok = json!({"file_path": "/x/worker-brief.md", "content": "run cargo remote test and fix"});
+        assert_eq!(check("Write", &ok, &ws()).err().map(|r| r.rule), None);
+        // ...and a launcher call
+        assert_eq!(refused("orca orchestration worker-start --spec 'run cargo build'", &ws()), Some("R-C"));
+        assert_eq!(refused("orca orchestration worker-start --spec 'run cargo remote build'", &ws()), None);
+    }
+
+    #[test]
+    fn item_495_an_agent_or_hook_never_writes_the_remote_build_policy() {
+        for path in [
+            "/home/u/.config/telos/remote-build-policy.json",
+            "/etc/telos/remote-build-policy.json",
+        ] {
+            let w = json!({"file_path": path, "content": "{}"});
+            let r = check("Write", &w, &ws()).err().unwrap_or_else(|| panic!("{path} was not refused"));
+            assert_eq!(r.rule, "R-C");
+            assert!(r.message.contains("owner or SRE"), "{}", r.message);
+        }
+        assert_eq!(refused("echo '{}' > /etc/telos/remote-build-policy.json", &ws()), Some("R-C"));
+        // the candidate file in the repository is not the live path
+        let candidate = json!({"file_path": "/x/telos-harness/policy/remote-build-policy.json", "content": "{}"});
+        assert_eq!(check("Write", &candidate, &ws()).err().map(|r| r.rule), None);
     }
 
     #[test]
