@@ -1,8 +1,8 @@
-//! R-C remote-build table through the REAL `telos-hook` binary (Orca item 495).
+//! R-C remote-build table through the REAL `telos-hook` binary (Orca item 495, fix round 2).
 //!
-//! The rows are `telos-harness/tests/r_c_remote_table.tsv` (shared with the in-process half). ADVISORY is the install
-//! default: a local build exits 0 and the sanctioned route is printed. STRICT is switched on by the owner policy
-//! (here `TELOS_REMOTE_BUILD_POLICY_JSON`): the build exits 2 with the `[owner-floor R-C]` tag and the route.
+//! The rows are `telos-harness/tests/r_c_remote_table.tsv`: DEFAULT (recognised workstation, no policy) must still be
+//! item 220's STRICT, STRICT is an owner policy, and OFF is a host that is not a recognised workstation (R-C inert).
+//! ADVISORY is not reachable here: only a root-owned file under /etc may select it.
 
 use serde_json::json;
 use std::io::Write;
@@ -13,8 +13,9 @@ const TABLE: &str = include_str!("../../telos-harness/tests/r_c_remote_table.tsv
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
-    Advisory,
+    Default,
     Strict,
+    Off,
 }
 
 fn rows() -> Vec<(Mode, i32, &'static str)> {
@@ -24,8 +25,9 @@ fn rows() -> Vec<(Mode, i32, &'static str)> {
         .map(|l| {
             let mut it = l.splitn(3, '\t');
             let mode = match it.next().unwrap() {
-                "advisory" => Mode::Advisory,
+                "default" => Mode::Default,
                 "strict" => Mode::Strict,
+                "off" => Mode::Off,
                 other => panic!("bad mode {other:?}"),
             };
             (mode, it.next().unwrap().trim().parse().unwrap(), it.next().unwrap())
@@ -45,22 +47,26 @@ fn fixture() -> PathBuf {
 }
 
 fn run(home: &Path, args: &[&str], stdin: Option<&str>, mode: Mode) -> (i32, String) {
-    let policy = match mode {
-        Mode::Advisory => r#"{"policy":"remote-build","owner":"test","mode":"advisory"}"#,
-        Mode::Strict => r#"{"policy":"remote-build","owner":"test","mode":"strict"}"#,
-    };
     let mut c = Command::new(bin());
     c.args(args)
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("HOME", home)
         .env("TELOS_HARNESS_GATE", "off")
-        .env("TELOS_WORKSTATION", "1")
-        .env("TELOS_REMOTE_BUILD_POLICY_JSON", policy)
         .current_dir(home.join("work"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    match mode {
+        Mode::Off => {}
+        Mode::Default => {
+            c.env("TELOS_WORKSTATION", "1");
+        }
+        Mode::Strict => {
+            c.env("TELOS_WORKSTATION", "1");
+            c.env("TELOS_REMOTE_BUILD_POLICY_JSON", r#"{"policy":"remote-build","owner":"test","mode":"strict","remote_builders":["build-host-a","build-host-b"]}"#);
+        }
+    }
     let mut child = c.spawn().expect("spawn telos-hook");
     {
         let mut si = child.stdin.take().unwrap();
@@ -94,7 +100,7 @@ fn is_local_build(cmd: &str) -> bool {
 }
 
 #[test]
-fn every_row_has_the_expected_exit_through_the_real_binary_in_both_modes() {
+fn every_row_has_the_expected_exit_through_the_real_binary() {
     let home = fixture();
     let mut bad = Vec::new();
     for (mode, want, cmd) in rows() {
@@ -103,11 +109,8 @@ fn every_row_has_the_expected_exit_through_the_real_binary_in_both_modes() {
         if code != want || (want == 2 && !tagged) {
             bad.push(format!("want {want} got {code} (tag {tagged}) :: {cmd}"));
         }
-        if mode == Mode::Strict && want == 2 && is_local_build(cmd) && !text.contains("cargo remote --") {
-            bad.push(format!("strict refusal without the sanctioned command :: {cmd}"));
-        }
-        if mode == Mode::Advisory && want == 0 && is_local_build(cmd) && !text.contains("lore-submit") {
-            bad.push(format!("advisory without the route :: {cmd}"));
+        if mode != Mode::Off && want == 2 && is_local_build(cmd) && !text.contains("cargo remote --") {
+            bad.push(format!("refusal without the sanctioned command :: {cmd}"));
         }
     }
     assert!(bad.is_empty(), "{} row(s) wrong through the binary:\n{}", bad.len(), bad.join("\n"));
@@ -125,4 +128,69 @@ fn gate_and_pi_agree_on_every_row() {
         }
     }
     assert!(bad.is_empty(), "the entry points diverge on {} row(s):\n{}", bad.len(), bad.join("\n"));
+}
+
+/// Run the gate with the pinned fixture environment plus an optional XDG config dir and policy env.
+fn run_extra(home: &Path, cmd: &str, xdg: Option<&Path>, policy_env: Option<&str>) -> (i32, String) {
+    let payload = json!({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": home.join("work"), "session_id": "r-c-remote-extra"}).to_string();
+    let mut c = Command::new(bin());
+    c.arg("gate")
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", home)
+        .env("TELOS_HARNESS_GATE", "off")
+        .env("TELOS_WORKSTATION", "1")
+        .current_dir(home.join("work"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(x) = xdg {
+        c.env("XDG_CONFIG_HOME", x);
+    }
+    if let Some(p) = policy_env {
+        c.env("TELOS_REMOTE_BUILD_POLICY_JSON", p);
+    }
+    let mut child = c.spawn().expect("spawn telos-hook");
+    {
+        let mut si = child.stdin.take().unwrap();
+        let _ = si.write_all(payload.as_bytes());
+    }
+    let o = child.wait_with_output().unwrap();
+    (o.status.code().unwrap_or(-1), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
+}
+
+#[test]
+fn a_user_owned_policy_or_the_environment_can_never_select_advisory() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = fixture();
+    let xdg = home.join(".config");
+    let dir = xdg.join("telos");
+    std::fs::create_dir_all(&dir).unwrap();
+    let policy = dir.join("remote-build-policy.json");
+    let advisory = r#"{"policy":"remote-build","owner":"test","mode":"advisory"}"#;
+    std::fs::write(&policy, advisory).unwrap();
+    std::fs::set_permissions(&policy, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let (code, text) = run_extra(&home, "cargo build", Some(&xdg), None);
+    assert_eq!(code, 2, "a user-owned advisory policy must not weaken: {text}");
+    assert!(text.contains("item 220"), "{text}");
+    // world-writable is ignored with a printed reason
+    std::fs::set_permissions(&policy, std::fs::Permissions::from_mode(0o666)).unwrap();
+    let (code, text) = run_extra(&home, "cargo build", Some(&xdg), None);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("group- or world-writable"), "{text}");
+    // a symlink is refused everywhere, even at the policy path and pointing at a valid file
+    let real = dir.join("real-policy.json");
+    std::fs::write(&real, advisory).unwrap();
+    std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let _ = std::fs::remove_file(&policy);
+    std::os::unix::fs::symlink(&real, &policy).unwrap();
+    let (code, text) = run_extra(&home, "cargo build", Some(&xdg), None);
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("symlink"), "{text}");
+    // the environment override can only strengthen
+    let (code, text) = run_extra(&home, "cargo build", None, Some(advisory));
+    assert_eq!(code, 2, "an advisory environment override must not weaken: {text}");
+    // and a strict environment override is honoured
+    let (code, _) = run_extra(&home, "cargo build", None, Some(r#"{"policy":"remote-build","owner":"test","mode":"strict","remote_builders":["build-host-a","build-host-b"]}"#));
+    assert_eq!(code, 2);
 }

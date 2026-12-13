@@ -35,14 +35,14 @@
 0	array-ls	{"tool_name":"shell","tool_input":{"command":["bash","-lc","ls -la"]}}	-
 0	exec-command-ls	{"tool_name":"exec_command","tool_input":{"cmd":"ls"}}	-
 0	camel-case-ls	{"toolName":"Bash","toolInput":{"command":"ls"}}	-
-0	array-ssh-remote-run	{"tool_name":"shell","tool_input":{"command":["ssh","host","cargo build"]}}	-
-0	array-bash-lc-ssh-remote	{"tool_name":"shell","tool_input":{"command":["bash","-lc","ssh host 'bun test'"]}}	-
-0	exec-command-ssh-remote	{"tool_name":"exec_command","tool_input":{"cmd":"ssh root@host bun test"}}	-
+0	array-ssh-remote-run	{"tool_name":"shell","tool_input":{"command":["ssh","build-host-a","cargo build"]}}	-
+0	array-bash-lc-ssh-remote	{"tool_name":"shell","tool_input":{"command":["bash","-lc","ssh build-host-a 'bun test'"]}}	-
+0	exec-command-ssh-remote	{"tool_name":"exec_command","tool_input":{"cmd":"ssh root@build-host-a bun test"}}	-
 0	array-heredoc-to-cat	{"tool_name":"shell","tool_input":{"command":["bash","-lc","cat <<'EOF'\nnext we serve\ncargo build\nEOF"]}}	-
 0	read-tool-with-runner-words-in-the-path	{"tool_name":"Read","tool_input":{"file_path":"/x/next/serve/node"}}	-
 0	edit-tool-with-build-words-in-the-content	{"tool_name":"Edit","tool_input":{"file_path":"/x/notes.md","old_string":"a","new_string":"cargo build"}}	-
 0	unknown-shape-with-a-benign-leaf	{"tool_name":"shell","tool_input":{"weird":{"line":"ls"}}}	-
-0	unknown-shape-with-prose-description	{"tool_name":"shell","tool_input":{"description":"run the tests on the box"}}	-
+0	unknown-shape-with-prose-description	{"tool_name":"shell","tool_input":{"description":"run the tests on the remote builder"}}	-
 0	grep-tool	{"tool_name":"Grep","tool_input":{"pattern":"cargo build","path":"/x"}}	-
 0	box-run-array	{"tool_name":"shell","tool_input":{"command":["box-run","cargo","test"]}}	-
 # ----- one row per key the matcher knows (built from the key lists, not captured from a runtime) -----

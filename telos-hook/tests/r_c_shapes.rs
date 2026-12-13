@@ -10,6 +10,9 @@ use std::process::{Command, Stdio};
 
 const TABLE: &str = include_str!("../../telos-harness/tests/r_c_shapes.tsv");
 
+/// The ssh shape rows reach a builder the owner policy names; neutral examples, never a fleet host.
+const STRICT_POLICY: &str = r#"{"policy":"remote-build","owner":"test","mode":"strict","remote_builders":["build-host-a","build-host-b"]}"#;
+
 fn bin() -> PathBuf {
     std::env::var_os("TELOS_HOOK_UNDER_TEST").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_telos-hook")))
 }
@@ -19,6 +22,7 @@ fn run(home: &std::path::Path, args: &[&str], stdin: &str, workstation: bool) ->
     c.args(args).env_clear().env("PATH", "/usr/bin:/bin").env("HOME", home).env("TELOS_HARNESS_GATE", "off").current_dir(home.join("work")).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     if workstation {
         c.env("TELOS_WORKSTATION", "1");
+        c.env("TELOS_REMOTE_BUILD_POLICY_JSON", STRICT_POLICY);
     }
     let mut child = c.spawn().unwrap();
     let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
