@@ -798,5 +798,5 @@ fn schema_seven_running_task_reopens_and_lapses() {
         swept[0].task.work.sweep_reason.as_deref(),
         Some("heartbeat_lapsed")
     );
-    assert_eq!(f.frames().last().unwrap().schema, SCHEMA);
+    assert_eq!(f.frames().last().unwrap().schema, TASK_SCHEMA);
 }

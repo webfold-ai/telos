@@ -302,7 +302,9 @@ impl Selection {
 
 /// Journal schema written by this binary. Schema 8 adds the expired phase,
 /// claim time, sweep reason and lease policy; earlier binaries refuse it.
-pub(super) const SCHEMA: u32 = 8;
+const TASK_SCHEMA: u32 = 8;
+// Only frames that carry a durable promotion require a version 9 reader.
+pub(super) const SCHEMA: u32 = 9;
 
 #[derive(Serialize, Deserialize)]
 struct Change {
@@ -313,6 +315,8 @@ struct Change {
     selection: Option<Selection>,
     #[serde(default)]
     context: context::ContextDelta,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    promotion: Option<promotion::Record>,
 }
 
 mod adaptations;
@@ -323,6 +327,8 @@ pub use adaptations::Adaptation;
 pub use templates::PlanTemplate;
 mod projection;
 pub mod projects;
+pub mod promotion;
+mod promotion_definition;
 pub use projection::{GraphQuery, GraphView, MutationEffect};
 mod edits;
 pub use edits::{Approval, Dependency, DependencyKind, PlanAuthority, TaskPatch};
@@ -686,13 +692,24 @@ impl Coordinator {
         selection: Option<Selection>,
         context: context::ContextDelta,
     ) -> Result<()> {
-        let record = Change {
-            schema: SCHEMA,
-            scope: self.scope.clone(),
-            tasks: changes,
-            selection,
-            context,
-        };
+        self.append_frame(
+            log,
+            Change {
+                schema: TASK_SCHEMA,
+                scope: self.scope.clone(),
+                tasks: changes,
+                selection,
+                context,
+                promotion: None,
+            },
+        )
+    }
+
+    fn append_frame(
+        &self,
+        log: &mut iotadb_log::Log<iotadb_log::FileWriter>,
+        record: Change,
+    ) -> Result<()> {
         let bytes = wirefold::serde_bridge::to_msgpack(&record).map_err(err)?;
         log.append(&bytes).map_err(err)?;
         log.sync().map_err(err)?;

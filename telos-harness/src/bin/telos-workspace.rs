@@ -20,6 +20,12 @@ enum Command {
     TaskGraph {
         op: plan_graph::PlanCommand,
     },
+    #[cfg(feature = "plan-graph")]
+    ExportTemplate,
+    #[cfg(feature = "plan-graph")]
+    Promotion {
+        op: plan_graph::promotion::PromotionCommand,
+    },
     Index {
         path: String,
     },
@@ -75,6 +81,13 @@ fn run() -> std::result::Result<serde_json::Value, Box<dyn std::error::Error>> {
     let value = match r.command {
         #[cfg(feature = "plan-graph")]
         Command::TaskGraph { op } => serde_json::to_value(c.plan_tasks(&r.actor, op)?)?,
+        #[cfg(feature = "plan-graph")]
+        Command::ExportTemplate => serde_json::to_value(c.export_plan_template(&r.actor)?)?,
+        #[cfg(feature = "plan-graph")]
+        Command::Promotion { op } => {
+            // This local adapter is invoked by the owner of the state directory.
+            c.promote_workflow(&r.actor, op, plan_graph::PlanAuthority::Editor)?
+        }
         Command::Index { path } => serde_json::to_value(c.index_rust(root()?, &path, now)?)?,
         Command::Plan { writes, reads } => serde_json::to_value(c.plan(&writes, &reads, now)?)?,
         Command::Claim { writes, reads, ttl } => {

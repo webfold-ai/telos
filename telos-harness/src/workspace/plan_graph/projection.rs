@@ -367,27 +367,40 @@ impl Coordinator {
     /// Load a consistent graph using read-only file handles. Missing scopes are
     /// empty. This path does not run maintenance, recovery or log initialization.
     pub(super) fn plan_snapshot(&self) -> Result<Tasks> {
-        Ok(self.read_plan_snapshot(false)?.0)
+        Ok(self.read_plan_snapshot(false, |_| {})?.0)
     }
 
     pub(super) fn plan_snapshot_with_context(
         &self,
     ) -> Result<(Tasks, BTreeMap<String, super::context::ContextEntry>)> {
-        self.read_plan_snapshot(true)
+        self.read_plan_snapshot(true, |_| {})
     }
 
-    fn read_plan_snapshot(
+    pub(super) fn read_plan_snapshot(
         &self,
         context: bool,
+        on_promotion: impl FnMut(super::promotion::Record),
     ) -> Result<(Tasks, BTreeMap<String, super::context::ContextEntry>)> {
         let dir = self.scope_directory()?;
-        let mut tasks = Tasks::new();
         let lock = match File::open(dir.join("writer.lock")) {
             Ok(lock) => lock,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok((tasks, BTreeMap::new())),
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                return Ok((Tasks::new(), BTreeMap::new()))
+            }
             Err(e) => return Err(err(e)),
         };
         lock.lock_shared().map_err(err)?;
+        self.read_plan_locked(context, on_promotion)
+    }
+
+    /// The caller holds the scope's shared or exclusive journal lock.
+    pub(super) fn read_plan_locked(
+        &self,
+        context: bool,
+        mut on_promotion: impl FnMut(super::promotion::Record),
+    ) -> Result<(Tasks, BTreeMap<String, super::context::ContextEntry>)> {
+        let dir = self.scope_directory()?;
+        let mut tasks = Tasks::new();
         let mut entries = if context {
             self.legacy_context()?
         } else {
@@ -406,6 +419,9 @@ impl Coordinator {
             let mut change: Change =
                 wirefold::serde_bridge::from_msgpack(&row.payload).map_err(err)?;
             self.apply_plan_frame(&mut tasks, &mut change)?;
+            if let Some(record) = change.promotion {
+                on_promotion(record);
+            }
             if context {
                 change.context.apply(&mut entries);
             }
@@ -413,14 +429,20 @@ impl Coordinator {
         Ok((tasks, entries))
     }
 
-    pub fn query_plan(&self, actor: &Actor, query: GraphQuery) -> Result<GraphView> {
+    /// Capture a portable template under a shared scope lock.
+    pub fn export_plan_template(&self, actor: &Actor) -> Result<super::PlanTemplate> {
         super::validate_actor(actor)?;
+        let (tasks, entries) = self.plan_snapshot_with_context()?;
+        super::templates::export(&tasks, entries)
+    }
+
+    pub fn query_plan(&self, actor: &Actor, query: GraphQuery) -> Result<GraphView> {
         if matches!(query, GraphQuery::ExportTemplate) {
-            let (tasks, entries) = self.plan_snapshot_with_context()?;
             return Ok(GraphView::ExportTemplate {
-                template: super::templates::export(&tasks, entries)?,
+                template: self.export_plan_template(actor)?,
             });
         }
+        super::validate_actor(actor)?;
         let tasks = self.plan_snapshot()?;
         let nodes = open_nodes(&tasks);
         match query {
