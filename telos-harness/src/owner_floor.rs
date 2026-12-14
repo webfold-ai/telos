@@ -47,7 +47,7 @@ pub enum Enforcement {
 pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-A", Enforcement::Mechanical, "Reporting: every undelivered part of a plan is stated with action, owner and an absolute-clock estimate; a slip is posted with its cause, next action and an absolute time BEFORE the target passes. Outbound reports that mention a slip without all three are refused. KNOWN LIMIT: a `--body-file` written earlier in the SAME shell command does not exist yet when the hook runs, so it is not linted then (it is linted when a later command names it). Reading status from the instruments before reporting is advisory."),
     ("R-B", Enforcement::Advisory, "No idle: a worker idle on an open task is woken, or its stall is named, in the same cycle. ADVISORY: no hook can observe idleness."),
-    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to a remote builder the owner policy names, box-run (runs on the remote builder) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. So is every JavaScript runner (bun, bunx, npm, pnpm, yarn, corepack, node, deno, tsx, ts-node, vitest, jest, tsc, eslint, next, vite, webpack, rollup, esbuild and the other test, build and lint runners in JS_RUNNERS) whatever it is asked to do: test, check, build, lint, dev, `npm run <anything>`, `node file.js`, `bun file.ts`; only --help, -h, --version or -v as the ONLY argument is allowed. A run on the cluster (`ssh host bun test`, box-run, pct exec) stays allowed, and so does the ONE sanctioned remote build route: `cargo remote -- <cargo command> [args...]` (cargo-remote -> lore-submit -> lore-runner on the remote runner, microvm executor), the `cargo-remote` and `lore-submit` binaries, and ssh to a remote builder the owner policy names with the pinned known_hosts. Every refusal for cargo, rustc, nix, docker or a JS runner prints that command and the route. ADVISORY is the install default: it prints the route and ALLOWS the local build. STRICT refuses it, and is switched on ONLY by an owner-placed policy file read at hook start (`$XDG_CONFIG_HOME/telos/remote-build-policy.json` or `/etc/telos/remote-build-policy.json`; `TELOS_REMOTE_BUILD_POLICY_JSON` overrides), whose `owner` and `mode` are checked when it is read; an agent or a hook never writes it. A worker spec or launcher brief that asks for a build without the remote route is refused. R-C is ON by default on a recognised owner workstation (a desktop session, WAYLAND_DISPLAY or XDG_SESSION_TYPE x11/wayland and not a bare Xvfb DISPLAY, not over ssh, on the owner home layout or inside the Orca desktop app) and OFF on hosts with no display session (remote builders, containers, VMs, headless orca serve); TELOS_WORKSTATION=1 forces it on, TELOS_WORKSTATION_HOSTS lists hostnames, there is NO opt-out (an agent could give it to itself; the escape is the cluster: ssh to a remote builder, box-run, pct exec) and a child agent runtime is not launched with a scrubbed environment (env -i, env -u WAYLAND_DISPLAY, TELOS_WORKSTATION=0 claude); every R-C refusal says which signal made it active. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts (a shell script that calls bun), `xargs`/`find -exec` launches, an `env -S` string, and any binary renamed or run through an interpreter other than sh/bash/zsh/dash/ksh/ash -c and eval. tests/r_c_table.tsv lists every spelling that is covered; a spelling that is not in the table is not known to be covered. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except ssh, scp, kill and the closing/inspecting orca subcommands (agent|terminal close, status, list, worktree ps, bot item|work|chats reads, orchestration check|reply and send --type status|reply), so a session can be closed but cannot launch more. MCP sidecars are thin bindings and are never run directly to probe them."),
+    ("R-C", Enforcement::Mechanical, "Workstation protection: no cargo, rustc, nix, docker, vendor, fetch, clone or download runs on the workstation; builds run on the cluster: ssh to another host, box-run (runs on the remote builder) and pct exec over ssh. cargo-slot and cargo-slot2 build ON the workstation (they only gate memory), so they are refused like cargo. Package installs (pip, uv, npm, pnpm, yarn, bun), `git clone` and `gh repo clone` are refused too. So is every JavaScript runner (bun, bunx, npm, pnpm, yarn, corepack, node, deno, tsx, ts-node, vitest, jest, tsc, eslint, next, vite, webpack, rollup, esbuild and the other test, build and lint runners in JS_RUNNERS) whatever it is asked to do: test, check, build, lint, dev, `npm run <anything>`, `node file.js`, `bun file.ts`; only --help, -h, --version or -v as the ONLY argument is allowed. A run on the cluster (`ssh host bun test`, box-run, pct exec) stays allowed, and so does the ONE sanctioned remote build route: `cargo remote -- <cargo command> [args...]` (cargo-remote -> lore-submit -> lore-runner on the remote runner, microvm executor), the `cargo-remote` and `lore-submit` binaries, and ssh with the pinned known_hosts. ssh/scp/rsync are NOT gated by destination: reaching another host never builds here. Only a target that is THIS machine is refused (localhost spellings, loopback and IPv6 loopback, this machine's own hostname and interface addresses, and a -J/ProxyJump hop that lands on it), because that would run the command, and any build in it, locally. `remote_builders` in the policy is a ROUTING HINT only: it may be named in a refusal or the cargo-remote route, it never decides where ssh may go, and an empty or absent policy does not block ssh. Every refusal for cargo, rustc, nix, docker or a JS runner prints that command and the route. ADVISORY is the install default: it prints the route and ALLOWS the local build. STRICT refuses it, and is switched on ONLY by an owner-placed policy file read at hook start (`$XDG_CONFIG_HOME/telos/remote-build-policy.json`, or the system config path when that is absent; `TELOS_REMOTE_BUILD_POLICY_JSON` overrides), whose `owner` and `mode` are checked when it is read; an agent or a hook never writes it. A worker spec or launcher brief that asks for a build without the remote route is refused. R-C is ON by default on a recognised owner workstation (a desktop session, WAYLAND_DISPLAY or XDG_SESSION_TYPE x11/wayland and not a bare Xvfb DISPLAY, not over ssh, on the owner home layout or inside the Orca desktop app) and OFF on hosts with no display session (remote builders, containers, VMs, headless orca serve); TELOS_WORKSTATION=1 forces it on, TELOS_WORKSTATION_HOSTS lists hostnames, there is NO opt-out (an agent could give it to itself; the escape is the cluster: ssh to another host, box-run, pct exec) and a child agent runtime is not launched with a scrubbed environment (env -i, env -u WAYLAND_DISPLAY, TELOS_WORKSTATION=0 claude); every R-C refusal says which signal made it active. This is a command classifier, NOT a complete gate: not covered are `git fetch|pull`, commands built by `$(...)`, variables or scripts (a shell script that calls bun), `xargs`/`find -exec` launches, an `env -S` string, and any binary renamed or run through an interpreter other than sh/bash/zsh/dash/ksh/ash -c and eval. tests/r_c_table.tsv lists every spelling that is covered; a spelling that is not in the table is not known to be covered. Local agent sessions are capped (TELOS_LOCAL_SESSION_CAP, default 1: the lead); tools in an over-cap session are refused except ssh, scp, kill and the closing/inspecting orca subcommands (agent|terminal close, status, list, worktree ps, bot item|work|chats reads, orchestration check|reply and send --type status|reply), so a session can be closed but cannot launch more. MCP sidecars are thin bindings and are never run directly to probe them."),
     ("R-D", Enforcement::Advisory, "Decide, do not ask routine questions; escalate only a missing owner-held secret, naming its exact slot. ADVISORY: no hook can judge a question's necessity."),
     ("R-E", Enforcement::Mechanical, "Every new CT or VM is created with CPU and memory limits: `pct|qm create|clone` must carry --cpuunits, --cpulimit and --memory (cgroup v2 default weight is 100; use cpuunits 20 and a cpulimit for build workloads)."),
     ("R-F", Enforcement::Mechanical, "No separate memory stores: memory, session and folder search are iotaDB + telos + webfold search + agentvfs with conduit. Writing an MCP server entry named memory* or memoryfold* into a harness config is refused; creating other stores is ADVISORY."),
@@ -746,11 +746,12 @@ fn workstation_refusal(cmd: &str, args: &[String], builders: &[&str]) -> Option<
     }
     let clones = (name == "git" && args.first().map(String::as_str) == Some("clone")) || (name == "gh" && args.first().map(String::as_str) == Some("repo") && args.get(1).map(String::as_str) == Some("clone"));
     if CLUSTER_TOOLS.contains(&name) && !clones {
-        // ssh/scp/rsync are cluster tools, but only to a remote builder the policy names: never this machine.
+        // ssh/scp/rsync are cluster tools: not gated by destination. Only a target that is THIS machine is refused,
+        // because that would run the command (and any build in it) here. The policy's remote_builders are hints only.
         return if matches!(name, "ssh" | "scp" | "rsync") {
             let own_name = own_hostname();
             let own = own_addresses(&own_name);
-            remote_builder_refusal(name, args, builders, &own_name, &own)
+            self_target_refusal(name, args, builders, &own_name, &own)
         } else {
             None
         };
@@ -769,13 +770,13 @@ fn workstation_refusal(cmd: &str, args: &[String], builders: &[&str]) -> Option<
         };
     refused.then(|| {
         if js && !(matches!(name, "npm" | "pnpm" | "yarn" | "bun") && has_arg(args, &["install", "i", "add", "ci"])) {
-            format!("`{name}` runs JavaScript tooling (test, check, build, lint, dev, a package script, a bundle or a script file) ON the workstation, so it is refused like cargo: run it on the cluster (ssh to a remote builder the owner policy names, box-run, or pct exec over ssh). Only --help, -h, --version or -v as the only argument is allowed here. {SANCTIONED_REMOTE_COMMAND}. {}.", remote_route())
+            format!("`{name}` runs JavaScript tooling (test, check, build, lint, dev, a package script, a bundle or a script file) ON the workstation, so it is refused like cargo: run it on the cluster (ssh to another host, box-run, or pct exec over ssh). Only --help, -h, --version or -v as the only argument is allowed here. {SANCTIONED_REMOTE_COMMAND}. {}.", remote_route())
         } else if name.starts_with("cargo-slot") {
-            format!("`{name}` builds ON the workstation (it only gates memory), so it is refused like cargo: run the build on the cluster (ssh to a remote builder the owner policy names, box-run, or pct exec over ssh). {SANCTIONED_REMOTE_COMMAND}. {}.", remote_route())
+            format!("`{name}` builds ON the workstation (it only gates memory), so it is refused like cargo: run the build on the cluster (ssh to another host, box-run, or pct exec over ssh). {SANCTIONED_REMOTE_COMMAND}. {}.", remote_route())
         } else if remote_route_applies(name, args) {
             remote_route_message(name)
         } else {
-            format!("`{name}` is not run on the workstation: run it on the cluster (ssh to a remote builder the owner policy names, box-run, or pct exec over ssh). No cargo, rustc, nix, docker, package install, vendor, fetch, clone or download here.")
+            format!("`{name}` is not run on the workstation: run it on the cluster (ssh to another host, box-run, or pct exec over ssh). No cargo, rustc, nix, docker, package install, vendor, fetch, clone or download here.")
         }
     })
 }
@@ -1414,7 +1415,7 @@ pub fn remote_route() -> String {
     let env = |k: &str| std::env::var(k).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     let socket = env(AGENT_SOCKET_ENV).unwrap_or_else(|| AGENT_SOCKET_PLACEHOLDER.to_string());
     let known_hosts = env(KNOWN_HOSTS_ENV).unwrap_or_else(|| KNOWN_HOSTS_PLACEHOLDER.to_string());
-    format!("route: cargo-remote -> lore-submit -> lore-runner on the remote runner (microvm executor), config ~/.config/cargo-remote/cargo-remote.yaml; a JavaScript runner: ssh to the remote builder named by the owner policy and run it there; ssh: SSH_AUTH_SOCK={socket} UserKnownHostsFile={known_hosts} StrictHostKeyChecking=yes")
+    format!("route: cargo-remote -> lore-submit -> lore-runner on the remote runner (microvm executor), config ~/.config/cargo-remote/cargo-remote.yaml; a JavaScript runner: ssh to another host and run it there; ssh: SSH_AUTH_SOCK={socket} UserKnownHostsFile={known_hosts} StrictHostKeyChecking=yes")
 }
 
 /// How R-C treats a local build: advisory (print the route, allow) or strict (print the route, refuse).
@@ -1444,7 +1445,7 @@ pub struct RemoteBuildData {
     pub mode: RemoteBuildMode,
     /// Why this policy is what it is, printed with a build refusal (an ignored file, a bad mode, the item 220 default).
     pub note: &'static str,
-    /// The hosts ssh/scp/rsync may reach as remote builders. Never an address in the public tree.
+    /// Routing hints for the refusal text and the cargo-remote route. They never decide where ssh may go.
     pub remote_builders: &'static [&'static str],
 }
 
@@ -1472,7 +1473,7 @@ impl RemoteBuild {
         self.0.note
     }
 
-    /// The hosts ssh/scp/rsync may reach as remote builders.
+    /// The policy's routing hints (named in the refusal text and the cargo-remote route), not an ssh allowlist.
     pub fn builders(&self) -> &'static [&'static str] {
         self.0.remote_builders
     }
@@ -1754,8 +1755,8 @@ pub fn remote_route_applies(cmd: &str, args: &[String]) -> bool {
     }
 }
 
-/// The default remote builders when the policy names none: NONE. No remote builder is sanctioned until the
-/// owner-placed policy names one, so this public source never carries a fleet host name.
+/// The default routing hints when the policy names none: NONE. They decide nothing about ssh, so this public source
+/// never carries a fleet host name.
 pub const DEFAULT_REMOTE_BUILDERS: &[&str] = &[];
 
 /// Options of ssh that take a separate value, so the next word is not the host.
@@ -1885,10 +1886,56 @@ pub fn own_hostname() -> String {
     std::fs::read_to_string("/etc/hostname").unwrap_or_default().trim().to_ascii_lowercase()
 }
 
-/// This machine's own addresses, from resolving its hostname (loopback included by the caller's check).
+/// This machine's own addresses: its hostname's resolution plus every local interface address the kernel lists
+/// (IPv4 from /proc/net/fib_trie, IPv6 from /proc/net/if_inet6), so an ssh to a LAN address is recognised as this
+/// machine even when /etc/hosts maps the hostname to a loopback address only.
 pub fn own_addresses(hostname: &str) -> Vec<std::net::IpAddr> {
     use std::net::ToSocketAddrs;
-    (hostname, 0u16).to_socket_addrs().map(|it| it.map(|s| s.ip()).collect()).unwrap_or_default()
+    let mut out: Vec<std::net::IpAddr> = (hostname, 0u16).to_socket_addrs().map(|it| it.map(|s| s.ip()).collect()).unwrap_or_default();
+    out.extend(local_interface_addresses());
+    out
+}
+
+/// Every address assigned to a local interface, read from procfs (no external command, no new dependency).
+pub fn local_interface_addresses() -> Vec<std::net::IpAddr> {
+    let mut out = Vec::new();
+    if let Ok(trie) = std::fs::read_to_string("/proc/net/fib_trie") {
+        out.extend(parse_fib_trie(&trie));
+    }
+    if let Ok(v6) = std::fs::read_to_string("/proc/net/if_inet6") {
+        out.extend(parse_if_inet6(&v6));
+    }
+    out
+}
+
+/// IPv4 addresses the kernel marks `/32 host LOCAL` (or another host LOCAL prefix) in /proc/net/fib_trie: the address
+/// is the `|-- a.b.c.d` line above the marker.
+pub fn parse_fib_trie(text: &str) -> Vec<std::net::IpAddr> {
+    let mut out = Vec::new();
+    let mut last: Option<std::net::IpAddr> = None;
+    for line in text.lines() {
+        let t = line.trim();
+        if let Some(rest) = t.strip_prefix("|-- ").or_else(|| t.strip_prefix("+-- ")) {
+            last = rest.split_whitespace().next().and_then(|w| w.parse().ok());
+        } else if t.contains("host LOCAL") {
+            if let Some(ip) = last.take() {
+                out.push(ip);
+            }
+        }
+    }
+    out
+}
+
+/// IPv6 addresses in /proc/net/if_inet6 (`<32 hex chars> <ifindex> <prefix> <scope> <flags> <dev>`).
+pub fn parse_if_inet6(text: &str) -> Vec<std::net::IpAddr> {
+    text.lines()
+        .filter_map(|l| l.split_whitespace().next())
+        .filter(|h| h.len() == 32 && h.chars().all(|c| c.is_ascii_hexdigit()))
+        .filter_map(|h| {
+            let groups: Vec<&str> = (0..8).map(|i| &h[i * 4..i * 4 + 4]).collect();
+            groups.join(":").parse().ok()
+        })
+        .collect()
 }
 
 /// Is `host` this machine (localhost, a loopback address, the own hostname or one of its addresses)?
@@ -1907,28 +1954,29 @@ pub fn is_local_host(host: &str, own_hostname: &str, own: &[std::net::IpAddr]) -
         .unwrap_or(false)
 }
 
-/// R-C over ssh/scp/rsync: only a host the policy names as a remote builder may be reached, and this machine never is.
-/// The own hostname and addresses are parameters so the rule is testable.
-pub fn remote_builder_refusal(cmd: &str, args: &[String], builders: &[&str], own_hostname: &str, own: &[std::net::IpAddr]) -> Option<String> {
+/// R-C over ssh/scp/rsync: NOT gated by destination - connecting to another host never builds here. Only a target
+/// that is THIS machine is refused, because that would run the command (and any build in it) locally. `builders` is
+/// passed only as routing hints for the message; it decides nothing. The own hostname and addresses are parameters
+/// so the rule is testable.
+pub fn self_target_refusal(cmd: &str, args: &[String], builders: &[&str], own_hostname: &str, own: &[std::net::IpAddr]) -> Option<String> {
     let targets = match cmd {
         "ssh" => ssh_targets(args),
         "scp" | "rsync" => copy_targets(args),
         _ => return None,
     };
-    let named = if builders.is_empty() { "none".to_string() } else { builders.join(", ") };
     for raw in targets {
         let h = host_name(&raw);
         if h.is_empty() {
             continue;
         }
         if is_local_host(&h, own_hostname, own) {
+            let hints = if builders.is_empty() {
+                String::new()
+            } else {
+                format!(" The owner policy's routing hints (they do not decide where ssh may go): {}.", builders.join(", "))
+            };
             return Some(format!(
-                "`{cmd}` to `{h}` is a LOCAL connection: this machine is the workstation, so that would run the build here. Use {SANCTIONED_REMOTE_COMMAND}, or ssh to a remote builder the policy names ({named})."
-            ));
-        }
-        if !builders.iter().any(|b| b.eq_ignore_ascii_case(&h)) {
-            return Some(format!(
-                "`{cmd}` to `{h}` is not a remote builder the policy names ({named}), so it is refused: {SANCTIONED_REMOTE_COMMAND}."
+                "`{cmd}` to `{h}` is a LOCAL connection: this machine is the workstation, so the command (and any build it runs) would run here. For a build use {SANCTIONED_REMOTE_COMMAND}, or ssh to another host.{hints}"
             ));
         }
     }
@@ -4085,7 +4133,7 @@ fn check_command(command: &str, host: &Host, depth: u8) -> Result<(), Refusal> {
             // No agent-reachable opt-out: the recognition variables are not changed for a child agent runtime.
             let prefix = &words[..words.len().saturating_sub(args.len() + 1)];
             if ((AGENT_RUNTIMES.contains(&cmd) || remote_route_applies(cmd, args)) && scrubs_recognition(prefix)) || changes_recognition_var(cmd, args) {
-                return Err(Refusal::new("R-C", format!("`{cmd}` would change the variables the workstation gate reads (TELOS_WORKSTATION*, WAYLAND_DISPLAY, XDG_SESSION_TYPE, SSH_*, HOME) for a child agent runtime or a later command, which is an opt-out an agent could give itself: there is none. Run the work on the cluster instead (ssh to a remote builder, box-run, pct exec).")));
+                return Err(Refusal::new("R-C", format!("`{cmd}` would change the variables the workstation gate reads (TELOS_WORKSTATION*, WAYLAND_DISPLAY, XDG_SESSION_TYPE, SSH_*, HOME) for a child agent runtime or a later command, which is an opt-out an agent could give itself: there is none. Run the work on the cluster instead (ssh to another host, box-run, pct exec).")));
             }
             if let Some(mut m) = workstation_refusal(cmd, args, host.remote_build.builders()) {
                 // A build refusal carries why the policy is what it is (an ignored file, the item 220 default).
@@ -4310,7 +4358,7 @@ mod tests {
     }
 
     #[test]
-    fn item_495_ssh_is_only_allowed_to_a_remote_builder_and_never_to_this_machine() {
+    fn item_524_ssh_is_not_gated_by_destination_but_never_targets_this_machine() {
         use std::net::IpAddr;
         let own: Vec<IpAddr> = vec!["192.0.2.50".parse().unwrap()];
         let builders = ["build-host-a", "build-host-b"];
@@ -4323,24 +4371,44 @@ mod tests {
             ("ssh", vec!["192.0.2.50", "cargo", "build"]),
             ("ssh", vec!["workstation-name", "cargo", "build"]),
             ("ssh", vec!["-J", "localhost", "build-host-a", "cargo", "build"]),
+            ("ssh", vec!["-J", "127.0.0.1", "build-host-a", "cargo", "build"]),
+            ("ssh", vec!["-o", "ProxyJump=localhost", "build-host-a", "cargo", "build"]),
             ("ssh", vec!["-o", "Hostname=127.0.0.1", "build-host-a", "cargo", "build"]),
             ("ssh", vec!["-o", "ProxyCommand=ssh localhost", "build-host-a", "cargo", "build"]),
-            ("ssh", vec!["not-a-builder", "cargo", "build"]),
+            ("ssh", vec!["localhost", "ls"]),
             ("scp", vec!["x", "localhost:/tmp"]),
+            ("scp", vec!["x", "[::1]:/tmp"]),
             ("rsync", vec!["-a", "x", "localhost:/y"]),
+            ("rsync", vec!["-a", "x", "[::1]:/y"]),
         ] {
             let args: Vec<String> = args.into_iter().map(str::to_string).collect();
-            assert!(remote_builder_refusal(cmd, &args, &builders, "workstation-name", &own).is_some(), "{cmd} {args:?}");
+            let refusal = self_target_refusal(cmd, &args, &builders, "workstation-name", &own);
+            assert!(refusal.is_some(), "{cmd} {args:?}");
+            // the routing hints may be named, but they decide nothing
+            assert!(refusal.unwrap().contains("build-host-a"), "a policy hint is named for the owner: {cmd} {args:?}");
         }
         for (cmd, args) in [
             ("ssh", vec!["build-host-a", "cargo", "build"]),
             ("ssh", vec!["root@build-host-b", "cargo", "test"]),
+            ("ssh", vec!["not-a-builder", "cargo", "build"]),
+            ("ssh", vec!["any-host.example", "bun", "test"]),
+            ("ssh", vec!["-J", "build-host-a", "build-host-b", "cargo", "build"]),
             ("scp", vec!["x", "build-host-a:/tmp"]),
             ("rsync", vec!["-a", "x", "build-host-b:/y"]),
         ] {
             let args: Vec<String> = args.into_iter().map(str::to_string).collect();
-            assert_eq!(remote_builder_refusal(cmd, &args, &builders, "workstation-name", &own), None, "{cmd} {args:?}");
+            assert_eq!(self_target_refusal(cmd, &args, &builders, "workstation-name", &own), None, "{cmd} {args:?}");
         }
+    }
+
+    #[test]
+    fn item_524_local_interface_addresses_are_parsed_from_procfs() {
+        use std::net::IpAddr;
+        let trie = "Main:\n  +-- 0.0.0.0/0 3 0 4\n     |-- 0.0.0.0\n        /0 universe UNICAST\nLocal:\n  +-- 0.0.0.0/0 3 1 5\n     +-- 192.0.2.0/24 2 0 2\n        |-- 192.0.2.10\n           /32 host LOCAL\n        |-- 192.0.2.255\n           /32 host LOCAL\n     |-- 127.0.0.0\n        /8 host LOCAL\n";
+        let v4 = parse_fib_trie(trie);
+        assert_eq!(v4, vec!["192.0.2.10".parse::<IpAddr>().unwrap(), "192.0.2.255".parse::<IpAddr>().unwrap(), "127.0.0.0".parse::<IpAddr>().unwrap()]);
+        let v6 = parse_if_inet6("00000000000000000000000000000001 01 80 10 80       lo\n20010db8000000000000000000000001 02 40 20 80     eth0\nnot-an-address x\n");
+        assert_eq!(v6, vec!["::1".parse::<IpAddr>().unwrap(), "2001:db8::1".parse::<IpAddr>().unwrap()]);
     }
 
     #[test]
