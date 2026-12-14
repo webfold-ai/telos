@@ -65,6 +65,49 @@ The adapter supplies current time; callers cannot provide a JSON lease clock.
 Snapshot operations deliberately remain a **trusted native adapter interface**,
 not an unauthenticated JSON mount mutation command.
 
+## Promote a workflow between workspaces
+
+Build `telos-workspace` with `--features plan-graph`. Send a request with
+`"command":"export_template"` in the source scope. Its `result` contains
+the portable definition. Use that object as `op.template` in the target scope.
+For example, the following request previews a one-task definition.
+
+```json
+{
+  "state_dir": "./workspace-state",
+  "scope": {"tenant": "demo", "repo": "release"},
+  "actor": {"task": "workflow-release", "agent": "operator"},
+  "command": "promotion",
+  "op": {
+    "action": "preview",
+    "template": {"version": 1, "tasks": [{"task": {"id": "build", "title": "Build the package"}}]}
+  }
+}
+```
+
+| Action | Result |
+| --- | --- |
+| `validate` | Checks the template and its binding references and returns a SHA-256 revision. |
+| `preview` | Reports scoped task IDs to create, the current selection and target-only tasks to keep. |
+| `apply` | Imports tasks and context and records the receipt in one journal frame. Supply a unique `request_id`. The revision becomes selected unless `select` is false. |
+| `status` | Returns the selected revision, installed revisions, binding references and the task IDs a worker can claim. |
+| `select` | Makes a previously applied `revision` current. |
+| `revert` | Selects an explicit `revision` or steps back one revision in order of most recent apply. |
+
+For a task tagged `env:REGION`, include `"bindings":[{"name":"REGION","target":"DEPLOY_REGION"}]`
+in the operation. Bindings carry names. Their target values are resolved by the
+worker. A stable request ID lets clients retry apply, select or revert and
+retrieve the original receipt after a restart. Reusing the ID for a different
+operation returns an error.
+
+A worker reads the selection, claims its task ID, and uses the normal graph
+start and completion operations. Changing the selection leaves existing work
+in place. The revision identifies the definition at installation. Subsequent
+editor changes to live tasks are separate graph operations. Managed adapters call `Coordinator::promote_workflow` with the
+authority derived from the authenticated caller. Apply, select and revert
+require `PlanAuthority::Editor`. The standalone CLI trusts the owner of its
+state directory. Promotion frames require a schema 9 reader.
+
 ## Durable authority and atomicity
 
 The scope hashes to one repo/tenant directory. A persistent OS lock inode

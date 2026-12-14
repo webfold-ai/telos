@@ -7,6 +7,8 @@ pub struct PlanEvent {
     pub cursor: String,
     pub tasks: BTreeSet<String>,
     pub selection: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub promotion: Option<String>,
     pub context: BTreeSet<String>,
 }
 
@@ -89,6 +91,7 @@ impl Coordinator {
                 cursor: cursor.clone(),
                 tasks,
                 selection: row.selection.is_some(),
+                promotion: row.promotion.map(|record| record.revision),
                 context: row
                     .context
                     .removed

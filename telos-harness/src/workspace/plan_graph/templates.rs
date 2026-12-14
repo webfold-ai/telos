@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 const MAX_TASKS: usize = 100;
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlanTemplate {
     pub version: u8,
@@ -14,14 +14,14 @@ pub struct PlanTemplate {
     pub context: Vec<TemplateContext>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TemplateTask {
     pub task: TaskSpec,
     pub parent: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TemplateContext {
     pub id: String,

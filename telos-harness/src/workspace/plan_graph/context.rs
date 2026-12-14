@@ -146,7 +146,7 @@ impl Coordinator {
             let row = row.map_err(|e| err(format!("invalid plan context journal: {e:?}")))?;
             let frame: super::Change =
                 wirefold::serde_bridge::from_msgpack(&row.payload).map_err(err)?;
-            if frame.scope != self.scope || !(1..=7).contains(&frame.schema) {
+            if frame.scope != self.scope || !(1..=super::SCHEMA).contains(&frame.schema) {
                 return Err(err("plan scope or schema mismatch"));
             }
             frame.context.apply(&mut entries);
