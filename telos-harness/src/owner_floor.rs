@@ -4404,11 +4404,11 @@ mod tests {
     #[test]
     fn item_524_local_interface_addresses_are_parsed_from_procfs() {
         use std::net::IpAddr;
-        let trie = "Main:\n  +-- 0.0.0.0/0 3 0 4\n     |-- 0.0.0.0\n        /0 universe UNICAST\nLocal:\n  +-- 0.0.0.0/0 3 1 5\n     +-- 96.0.0.0/3 2 0 2\n        +-- 100.85.0.0/16 2 0 2\n           |-- 100.85.73.31\n              /32 host LOCAL\n           |-- 100.85.255.255\n              /32 host LOCAL\n     |-- 127.0.0.0\n        /8 host LOCAL\n";
+        let trie = "Main:\n  +-- 0.0.0.0/0 3 0 4\n     |-- 0.0.0.0\n        /0 universe UNICAST\nLocal:\n  +-- 0.0.0.0/0 3 1 5\n     +-- 192.0.2.0/24 2 0 2\n        |-- 192.0.2.10\n           /32 host LOCAL\n        |-- 192.0.2.255\n           /32 host LOCAL\n     |-- 127.0.0.0\n        /8 host LOCAL\n";
         let v4 = parse_fib_trie(trie);
-        assert_eq!(v4, vec!["100.85.73.31".parse::<IpAddr>().unwrap(), "100.85.255.255".parse::<IpAddr>().unwrap(), "127.0.0.0".parse::<IpAddr>().unwrap()]);
-        let v6 = parse_if_inet6("00000000000000000000000000000001 01 80 10 80       lo\nfe800000000000000000000000000001 02 40 20 80     eth0\nnot-an-address x\n");
-        assert_eq!(v6, vec!["::1".parse::<IpAddr>().unwrap(), "fe80::1".parse::<IpAddr>().unwrap()]);
+        assert_eq!(v4, vec!["192.0.2.10".parse::<IpAddr>().unwrap(), "192.0.2.255".parse::<IpAddr>().unwrap(), "127.0.0.0".parse::<IpAddr>().unwrap()]);
+        let v6 = parse_if_inet6("00000000000000000000000000000001 01 80 10 80       lo\n20010db8000000000000000000000001 02 40 20 80     eth0\nnot-an-address x\n");
+        assert_eq!(v6, vec!["::1".parse::<IpAddr>().unwrap(), "2001:db8::1".parse::<IpAddr>().unwrap()]);
     }
 
     #[test]
