@@ -10,7 +10,7 @@
 //! every new alternative).
 
 use serde_json::json;
-use telos_harness::owner_floor::{check, Host};
+use telos_harness::owner_floor::{check, Host, RemoteBuild, RemoteBuildSource};
 
 pub const TABLE: &str = include_str!("r_c_table.tsv");
 
@@ -26,7 +26,13 @@ pub fn rows() -> Vec<(i32, &'static str)> {
 }
 
 fn workstation() -> Host {
-    Host { workstation: true, ..Host::default() }
+    // The table is the STRICT rows (the refusal contract). Advisory is a separate table, r_c_remote_table.tsv.
+    let strict = RemoteBuild::parse(
+        r#"{"policy":"remote-build","owner":"test","mode":"strict","remote_builders":["build-host-a","build-host-b"]}"#,
+        RemoteBuildSource::Default,
+    )
+    .unwrap();
+    Host { workstation: true, remote_build: strict, ..Host::default() }
 }
 
 fn exit_of(cmd: &str, host: &Host) -> i32 {
@@ -50,10 +56,19 @@ fn every_row_has_the_expected_exit_in_process_on_the_workstation() {
 }
 
 #[test]
-fn off_the_workstation_every_row_is_allowed() {
+fn off_the_workstation_every_row_is_allowed_except_a_policy_write() {
     let off = Host { workstation: false, ..Host::default() };
-    let bad: Vec<&str> = rows().into_iter().filter(|(_, cmd)| exit_of(cmd, &off) != 0).map(|(_, c)| c).collect();
-    assert!(bad.is_empty(), "R-C must be inert off the workstation:\n{}", bad.join("\n"));
+    // The remote-build policy write-target check is always on (a policy is host-wide, not a workstation matter);
+    // every other R-C row is inert off the workstation.
+    let bad: Vec<String> = rows()
+        .into_iter()
+        .filter_map(|(want, cmd)| {
+            let expect = if want == 2 && cmd.contains("remote-build-policy.json") { 2 } else { 0 };
+            let got = exit_of(cmd, &off);
+            (got != expect).then(|| format!("want {expect} got {got} :: {cmd}"))
+        })
+        .collect();
+    assert!(bad.is_empty(), "R-C must be inert off the workstation (except the policy write):\n{}", bad.join("\n"));
 }
 
 #[test]

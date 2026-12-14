@@ -30,7 +30,10 @@ use serde_json::json;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use telos_harness::owner_floor::{check, Host};
+use telos_harness::owner_floor::{check, Host, RemoteBuild, RemoteBuildSource};
+
+/// The table is the STRICT refusal contract; advisory is a separate table (r_c_remote_table.tsv).
+const STRICT_POLICY: &str = r#"{"policy":"remote-build","owner":"test","mode":"strict","remote_builders":["build-host-a","build-host-b"]}"#;
 
 const TABLE: &str = include_str!("../../telos-harness/tests/r_c_table.tsv");
 
@@ -75,6 +78,7 @@ fn run(home: &Path, args: &[&str], stdin: Option<&str>, workstation: bool) -> Ou
         .stderr(Stdio::piped());
     if workstation {
         c.env("TELOS_WORKSTATION", "1");
+        c.env("TELOS_REMOTE_BUILD_POLICY_JSON", STRICT_POLICY);
     }
     let mut child = c.spawn().expect("spawn telos-hook");
     {
@@ -96,7 +100,8 @@ fn via_pi(home: &Path, cmd: &str, workstation: bool) -> Out {
 }
 
 fn in_process(cmd: &str) -> i32 {
-    match check("Bash", &json!({ "command": cmd }), &Host { workstation: true, ..Host::default() }) {
+    let strict = RemoteBuild::parse(STRICT_POLICY, RemoteBuildSource::Default).unwrap();
+    match check("Bash", &json!({ "command": cmd }), &Host { workstation: true, remote_build: strict, ..Host::default() }) {
         Ok(()) => 0,
         Err(_) => 2,
     }
@@ -139,17 +144,19 @@ fn gate_pi_and_in_process_check_agree_on_every_row() {
 }
 
 #[test]
-fn off_the_workstation_every_row_exits_0_through_both_entry_points() {
+fn off_the_workstation_every_row_exits_0_through_both_entry_points_except_a_policy_write() {
     let home = fixture();
     let mut bad = Vec::new();
-    for (_, cmd) in rows() {
+    for (want, cmd) in rows() {
+        // The remote-build policy write-target check is always on; every other R-C row is inert off the workstation.
+        let expect = if want == 2 && cmd.contains("remote-build-policy.json") { 2 } else { 0 };
         let g = via_gate(&home, cmd, false);
         let p = via_pi(&home, cmd, false);
-        if g.code != 0 || p.code != 0 {
-            bad.push(format!("gate={} pi={} :: {cmd}   [{}]", g.code, p.code, g.text.lines().next().unwrap_or("")));
+        if g.code != expect || p.code != expect {
+            bad.push(format!("want {expect} gate={} pi={} :: {cmd}   [{}]", g.code, p.code, g.text.lines().next().unwrap_or("")));
         }
     }
-    assert!(bad.is_empty(), "R-C must be inert off the workstation:\n{}", bad.join("\n"));
+    assert!(bad.is_empty(), "R-C must be inert off the workstation (except the policy write):\n{}", bad.join("\n"));
 }
 
 #[test]
@@ -182,7 +189,7 @@ fn unset_workstation_flag_is_a_canary() {
     }
     let payload = json!({"tool_name": "Bash", "tool_input": {"command": "bun test"}, "cwd": home.join("work"), "session_id": "r-c-table"}).to_string();
     let mut c = Command::new(bin());
-    c.arg("gate").env_clear().env("PATH", "/usr/bin:/bin").env("HOME", &home).env("TELOS_HARNESS_GATE", "off").env("TELOS_WORKSTATION_HOSTS", host.trim()).current_dir(home.join("work")).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    c.arg("gate").env_clear().env("PATH", "/usr/bin:/bin").env("HOME", &home).env("TELOS_HARNESS_GATE", "off").env("TELOS_WORKSTATION_HOSTS", host.trim()).env("TELOS_REMOTE_BUILD_POLICY_JSON", STRICT_POLICY).current_dir(home.join("work")).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = c.spawn().unwrap();
     let _ = child.stdin.take().unwrap().write_all(payload.as_bytes());
     let o = child.wait_with_output().unwrap();

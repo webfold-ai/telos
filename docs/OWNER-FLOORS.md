@@ -12,9 +12,100 @@ rule. A mechanical rule is rank 0 and cannot be waived by a harness, a task key 
 advisory rule is rank 1 and is delivered as text only.
 
 The full rule set is the `RULES` table in the source (R-A reporting, R-B no idle, R-C workstation, R-D decide, R-E
-CT/VM limits, R-F no memory stores, **R-P placement**, **R-M model pool**, **R-X bounded experiment loops**); each rule's own text is what an agent
-reads. R-C's spellings are listed in `telos-harness/tests/r_c_table.tsv`; this file documents the three floors added
+CT/VM limits, R-F no memory stores, **R-P placement**, **R-M model pool**, **R-X bounded experiment loops**, **R-W lane waiting**); each rule's own text is what an agent
+reads. R-C's spellings are listed in `telos-harness/tests/r_c_table.tsv`; this file documents the floors added
 with the owner floors work.
+
+## R-C — remote builds (Orca item 495)
+
+**Tag** `[owner-floor R-C]`. R-C still applies only on a recognised workstation (item 220, unchanged); what the
+remote-build policy changes is what it does with a local BUILD.
+
+Every R-C refusal for `cargo`, `rustc`, `nix`, `docker` and a JS runner prints the one sanctioned remote command and
+the route:
+
+```
+cargo remote -- <cargo command> [cargo args...]
+route: cargo-remote -> lore-submit -> lore-runner on the remote runner (microvm executor), config ~/.config/cargo-remote/cargo-remote.yaml;
+       a JavaScript runner: ssh to the remote builder named by the owner policy and run it there;
+       ssh: SSH_AUTH_SOCK=<agent-socket> UserKnownHostsFile=<fleet-pinned-known-hosts> StrictHostKeyChecking=yes
+```
+
+The two ssh values are placeholders in this public tree: the real ones are looked up at run time from
+`TELOS_REMOTE_SSH_AUTH_SOCK` and `TELOS_REMOTE_KNOWN_HOSTS` (the owner's Home config or the policy environment sets
+them). No internal path, host or login is compiled in.
+
+The allow-list is `cargo remote`, `cargo-remote`, `lore-submit`, `lore-runner`, `ssh` to a remote builder the owner policy names with the
+pinned known_hosts, and `box-run`/`pct exec`. It is never a local build.
+
+### Strict (the item 220 default) and advisory (an explicit owner policy)
+
+* **Strict** prints the route and REFUSES. This is the item 220 default on a recognised owner workstation when NO
+  owner policy is placed. It is also what an ignored or malformed policy falls closed to.
+* **Advisory** prints the route and ALLOWS the local build. It can be selected ONLY by a root-owned, non-symlink,
+  not group- or world-writable file at `/etc/telos/remote-build-policy.json`: the agent runs as the owner user, so a
+  user-owned path could otherwise weaken the floor. A policy in XDG (or any user-owned path) and the environment
+  override can only STRENGTHEN (select strict), never weaken. A plain install with no policy is strict. Where the
+  workstation is not recognised R-C is inert (no check, no advisory).
+
+The policy is read at hook start: `TELOS_REMOTE_BUILD_POLICY_JSON` (the JSON text, strict only) is tried first, then
+`$XDG_CONFIG_HOME/telos/remote-build-policy.json` (or `$HOME/.config/telos/remote-build-policy.json`), then
+`/etc/telos/remote-build-policy.json`. The same resolution as R-P's placement policy. `owner` and `mode` are checked
+when the file is read. A policy file that is a SYMLINK, not owned by root or the running user, or group- or
+world-writable, is IGNORED with a printed reason and the policy stays STRICT (fail closed to the stricter mode, never
+to allow). Bad JSON is strict for the same reason. An agent or a hook never writes the live file: a Write, or a shell
+write naming it with any tool (python, perl, install, tee, cp, mv, sed -i, dd), is refused; a plain read stays allowed.
+
+The candidate is `telos-harness/policy/remote-build-policy.json` (`owner: Hubert`, `mode: strict`). The owner or Home
+installs it (never the agent):
+
+```sh
+install -D -m 0644 telos-harness/policy/remote-build-policy.json "$HOME/.config/telos/remote-build-policy.json"
+```
+
+A policy that selects ADVISORY must be placed by root at the system path; a user path cannot do it.
+
+### ssh is only a route to a remote builder
+
+`ssh`, `scp` and `rsync` are allowed only to a host the policy names as a remote builder (`remote_builders`; no builder is
+named by default, so only the owner-placed policy sanctions one). `localhost`, any loopback address, this machine's own hostname or interface address, and any host not in the list are refused. Every spelling is read: `user@host`, `-J jump`, `-o Hostname=`, `-o ProxyJump=`,
+`-o ProxyCommand=`, and the `host:path` of scp/rsync. So `ssh localhost cargo build` cannot turn the sanctioned route
+into a local build.
+
+### Child launches
+
+A launcher call that assigns, exports or unsets `TELOS_REMOTE_BUILD_POLICY_JSON`, `XDG_CONFIG_HOME`, `HOME`,
+`TELOS_WORKSTATION*`, `WAYLAND_DISPLAY`, `XDG_SESSION_TYPE` or `SSH_*` for a build or an agent runtime is refused: an
+agent could give itself a different policy or a different workstation recognition. `env -i` and `env -u` are read too.
+
+### Recorded open routes (non-gating)
+
+These are known gaps, recorded rather than hidden: a command launched through `xargs`, and one launched by
+`find -exec`, is not followed into the launched command; a command built by `$(...)` or a variable, and a binary
+renamed or run through an interpreter other than sh/bash/zsh/dash/ksh/ash `-c` and `eval`, are not covered either.
+The ssh target rule is a classifier, not a resolver: a host alias whose ssh config points at this machine is not
+followed.
+
+The wrapper handling follows the command a wrapper runs: `setsid`, `taskset`, `chrt`, `flock`, `script -c`,
+`start-stop-daemon --exec`, `daemonize`, `systemd-run`, `unshare`, `nsenter`, `runuser`, `su -c`, `doas`, `chroot`,
+`firejail`, `bwrap`, `proot`, `parallel`, `watch`, `at`, `batch` and `caffeinate` are covered (their own options are
+skipped, including the value-carrying forms: `bwrap --bind|--dev-bind|--ro-bind SRC DEST`, `--unshare-*`, `--chdir`,
+`--setenv` and `--`; `proot -b|-r|-w`; `firejail --private=...`; `chroot --userspec`; `unshare` and `nsenter` flags
+with values). Not covered, and left open here: a wrapper whose command comes from a FILE or stdin rather than its argument
+list (`at -f`, `batch` with a here-doc body read by the wrapper, a `parallel` template from a file), `expect`, and
+`socat EXEC:`. A `find -exec` or `xargs` launch is the same class as above.
+
+### The launcher check
+
+A worker spec or launcher brief that asks for a build (`cargo build|test|check|clippy|run`, `rustc`, `nix build`,
+`docker build`, `npm run build`, `bun test`, ...) and carries no remote route (`cargo remote`, `cargo-remote`,
+`lore-submit`, `box-run`, `ssh`, `pct exec`) is refused, whether it is written into a brief-like file or passed inline
+as `--spec`, `--brief`, `--prompt`, `--task` or `-p`.
+
+### Rebuild and install
+
+The hook is rebuilt from this branch on the remote builder; the owner or Home installs the binary. The agent does not touch
+`~/.local/bin`.
 
 ## R-P — the placement floor
 
@@ -59,7 +150,7 @@ What a hook does when its policy cannot judge:
   it was compiled in or read from a host file: the same — closed, not silently inert on the cluster the hook was
   installed for. A hook rebuilt from the public source and installed on the workstation refuses every placement
   until the private policy is placed at one of the paths above.
-* **The documentation policy anywhere else** (CI, the build box, a contributor's machine): it judges the
+* **The documentation policy anywhere else** (CI, the remote builder, a contributor's machine): it judges the
   documentation vectors, which is what the table is made of; it is inert on real networks, which is the point of it.
 
 ### What it refuses
@@ -359,7 +450,7 @@ does not weaken the refusal.
 | `cat brief.md`, `grep -n 'until green' brief.md`, `sed -n '/until/p' brief.md` | reads, not writes or briefs |
 | `git commit -m 'loop until green was the old wording (item-308-...)'` | a commit message quotes the phrase; `-m` is not a brief flag |
 | `mkdir -p /repo/work` | `-p` is a brief only after `intent` or an agent runtime |
-| `cat > brief.md <<'EOF'` with `We wait until the box is free.` | a write with no loop phrase |
+| `cat > brief.md <<'EOF'` with `We wait until the remote builder is free.` | a write with no loop phrase |
 
 ### Live-gate table
 
@@ -368,6 +459,39 @@ refused spelling) and its negative row (a bounded or non-loop spelling). The sam
 (`telos-harness/tests/r_x_table.rs`) and through the REAL `telos-hook` binary (`telos-hook/tests/r_x_table.rs`: `gate`
 on stdin, the Pi seam, and the in-process check), with a divergence test that fails if the three disagree and a tag
 test that fails if a refusal does not name R-X.
+
+## R-W — the lane-waiting floor
+
+**Tag** `[owner-floor R-W]` · **rank** 1 (advisory) · **always on** (delivered as text: no hook can observe a lane's silence, so the enforcement is the snapshot, not a refusal).
+
+### The rule
+
+Do-while-waiting (Orca item 498): a lane that blocks on a resource — a box compile, a quota window, a review, a
+seat — **names the block**, then either **continues** with the next step of its own deliverable that does not need
+the blocked resource, or **releases its seat explicitly with a wake that re-seats it**. It never sits silent. This
+is the lane-side duty that composes with R-B: R-B wakes or names a stalled worker from the system side; R-W is what
+the lane itself does between the block and the wake.
+
+### The floors it respects
+
+1. A released seat is **re-seated by the queue instrument** — the coordinator's dispatch queue and stall sweep; the
+   released capacity serves the queued work (item 496's roadrunner jobs). A lane does not hold a seat empty against
+   the queue.
+2. A lane **never starts a second box compile** to fill a wait; the pending compile resumes from its pick-up note.
+3. A lane **never touches another item's writer** — not its worktree, branch or files — to fill a wait.
+
+### The pick-up note and the receipt class
+
+Before a long wait the lane leaves a pick-up note in its own worktree under `.item-<n>/` (never committed): the
+exact command that is pending, the output file its result lands in, and the wake. A lane that did non-blocked work
+during a wait **names it in its report**: what it did while X was pending. The full policy — rule, floors, note,
+receipt, measurement — is [`telos-harness/policy/lane-waiting.md`](../telos-harness/policy/lane-waiting.md).
+
+### The measurement
+
+Zero silent-dormant lanes: a lane idle more than 60 minutes with activity `waiting` and no pick-up note. Every
+blocked lane either continues or releases. The snapshot (per live lane: worker-read activity, age, pick-up notes)
+is recorded with each run, with its method, so the caretaker can repeat it exactly.
 
 ## The tables and the controls
 
