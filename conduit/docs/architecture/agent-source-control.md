@@ -101,6 +101,10 @@ No SQLite. Future entry kinds (`comment`, `event`) are skipped by older readers,
 
 ## 5. Worktrees, parallel agents, governance
 
+Enforced path (item 491): worktrunk is the one worktree manager and grit is the
+one parallel-run coordinator; raw `git worktree` mutations and Orca's own
+worktree route are refused. See `docs/WORKTREE-ENFORCEMENT.md`.
+
 - **worktrunk (SHIPPED as tools).** `wt` is wrapped as a tool, not a library: `worktrees_list`, `worktree_create`,
   `worktree_merge`, `worktree_remove`, each shelling out to `wt` with a fixed argv and returning its JSON
   (`src/sessions/mcp.rs:111-119`, `src/sessions/http.rs:281`). Mutations are off unless the server is started with

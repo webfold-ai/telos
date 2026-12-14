@@ -1,0 +1,21 @@
+{
+  "manifestVersion": 2,
+  "id": "worktrunk-guard",
+  "name": "Worktrunk guard",
+  "version": "0.1.0",
+  "description": "Requires worktrunk for worktree changes: refuses raw git and Orca worktree mutations typed into a terminal.",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "hooks": [
+      {
+        "event": "terminal.send",
+        "onError": "deny"
+      }
+    ]
+  }
+}
