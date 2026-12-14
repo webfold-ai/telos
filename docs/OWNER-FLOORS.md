@@ -27,7 +27,7 @@ the route:
 ```
 cargo remote -- <cargo command> [cargo args...]
 route: cargo-remote -> lore-submit -> lore-runner on the remote runner (microvm executor), config ~/.config/cargo-remote/cargo-remote.yaml;
-       a JavaScript runner: ssh to the remote builder named by the owner policy and run it there;
+       a JavaScript runner: ssh to another host and run it there;
        ssh: SSH_AUTH_SOCK=<agent-socket> UserKnownHostsFile=<fleet-pinned-known-hosts> StrictHostKeyChecking=yes
 ```
 
@@ -35,8 +35,8 @@ The two ssh values are placeholders in this public tree: the real ones are looke
 `TELOS_REMOTE_SSH_AUTH_SOCK` and `TELOS_REMOTE_KNOWN_HOSTS` (the owner's Home config or the policy environment sets
 them). No internal path, host or login is compiled in.
 
-The allow-list is `cargo remote`, `cargo-remote`, `lore-submit`, `lore-runner`, `ssh` to a remote builder the owner policy names with the
-pinned known_hosts, and `box-run`/`pct exec`. It is never a local build.
+The allow-list is `cargo remote`, `cargo-remote`, `lore-submit`, `lore-runner`, `ssh` with the pinned known_hosts, and
+`box-run`/`pct exec`. It is never a local build.
 
 ### Strict (the item 220 default) and advisory (an explicit owner policy)
 
@@ -65,12 +65,19 @@ install -D -m 0644 telos-harness/policy/remote-build-policy.json "$HOME/.config/
 
 A policy that selects ADVISORY must be placed by root at the system path; a user path cannot do it.
 
-### ssh is only a route to a remote builder
+### ssh/scp/rsync are not gated by destination
 
-`ssh`, `scp` and `rsync` are allowed only to a host the policy names as a remote builder (`remote_builders`; no builder is
-named by default, so only the owner-placed policy sanctions one). `localhost`, any loopback address, this machine's own hostname or interface address, and any host not in the list are refused. Every spelling is read: `user@host`, `-J jump`, `-o Hostname=`, `-o ProxyJump=`,
-`-o ProxyCommand=`, and the `host:path` of scp/rsync. So `ssh localhost cargo build` cannot turn the sanctioned route
-into a local build.
+The floor exists to stop BUILDS running on the workstation, and an ssh to another host never builds here. So `ssh`,
+`scp` and `rsync` are NOT restricted to hosts the policy names: any destination other than this machine is allowed,
+including one that runs a build at the far end (that is the sanctioned route). `remote_builders` in the policy is a
+ROUTING HINT only - it may be named in a refusal or in the `cargo remote` route - and an empty or absent policy does
+not block ssh.
+
+What stays refused is a connection to THIS machine: `localhost` and `*.localhost`, any loopback address (`127.0.0.0/8`,
+`::1`), this machine's own hostname, and any of its interface addresses (read from the hostname resolution and from
+procfs). Every spelling is read: `user@host`, a `-J` jump host, `-o Hostname=`, `-o ProxyJump=`, `-o ProxyCommand=`,
+and the `host:path` of scp/rsync. So `ssh localhost cargo build` cannot turn the sanctioned route into a local build,
+while `ssh some-other-host cargo build` is allowed.
 
 ### Child launches
 

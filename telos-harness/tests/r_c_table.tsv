@@ -704,16 +704,24 @@
 0	cat <<EOF\n$(ls)\nEOF
 0	cat <<EOF\nprice is $5 and cargo build\nEOF
 0	cat <<EOF\n\$(cargo build)\nEOF
-# ===== item 495 fix round 2 G1: ssh/scp/rsync only to a remote builder the policy names, never this machine =====
+# ===== item 524: ssh/scp/rsync are NOT gated by destination; only a target that is THIS machine is refused =====
+# The self-target spellings (loopback, IPv6 loopback, jump host and ProxyJump landing here) stay refused.
 2	ssh localhost cargo build
 2	ssh user@localhost cargo build
 2	ssh 127.0.0.1 cargo build
 2	ssh 127.9.9.9 cargo build
 2	ssh ::1 cargo build
 2	ssh -J localhost build-host-a cargo build
+2	ssh -J 127.0.0.1 build-host-a cargo build
 2	ssh -o Hostname=127.0.0.1 build-host-a cargo build
+2	ssh -o ProxyJump=localhost build-host-a cargo build
 2	ssh -o ProxyCommand='ssh localhost' build-host-a cargo build
-2	ssh not-a-builder cargo build
+# any other destination is allowed: reaching it never builds here (the remote command may itself be a build)
+0	ssh not-a-builder cargo build
+0	ssh any-host.example bun test
+0	ssh -J build-host-a build-host-b cargo build
+2	ssh localhost ls
+0	ssh build-host-a ls
 2	scp x localhost:/tmp
 2	rsync -a x localhost:/y
 0	ssh build-host-a cargo build

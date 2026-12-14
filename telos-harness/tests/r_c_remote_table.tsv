@@ -7,7 +7,11 @@
 # The advisory branch of R-C is covered in telos-harness's owner_floor unit tests with an injected policy.
 # Lines starting with # and blank lines are ignored. The tab is the only separator.
 #
-# ===== default: no policy, recognised workstation -> strict (item 220) =====
+# ===== item 524: ssh is not gated by destination; only THIS machine is refused =====
+default	2	ssh localhost cargo build --release
+default	0	ssh build-host-a cargo build --release
+default	0	ssh not-a-builder cargo build --release
+default	0	box-run cargo test
 default	2	cargo build --release
 default	2	cargo test -p telos-harness
 default	2	bun test
@@ -16,8 +20,6 @@ default	2	docker build .
 default	2	rustc x.rs
 default	0	cargo remote build --release
 default	0	cargo-remote build
-default	2	ssh build-host-a cargo build --release
-default	0	box-run cargo test
 #
 # ===== strict: an owner policy says strict =====
 strict	2	cargo build --release
@@ -33,6 +35,8 @@ strict	0	cargo remote -- test -p telos-harness
 strict	0	cargo-remote build
 strict	0	lore-submit --help
 strict	0	ssh build-host-a cargo build --release
+strict	2	ssh localhost cargo build --release
+strict	0	ssh not-a-builder cargo build --release
 strict	0	box-run cargo test
 #
 # ===== off: not a recognised workstation, no policy -> inert =====
