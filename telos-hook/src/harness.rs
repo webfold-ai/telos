@@ -627,6 +627,10 @@ pub fn gate() -> ExitCode {
             eprintln!("{}", r.message);
             return ExitCode::from(2);
         }
+        // Advisory mode allows the local build but still prints the sanctioned remote route.
+        for advisory in telos_harness::owner_floor::advisories() {
+            eprintln!("{advisory}");
+        }
         if let Err(reason) = workspace_preflight(tool, input) {
             eprintln!("{reason}");
             return ExitCode::from(2);
@@ -871,6 +875,9 @@ fn check_for_pi(args: &[String]) -> ExitCode {
     if let Err(r) = telos_harness::owner_floor::check_payload(&json!({"tool_name": tool, "tool_input": input}), &telos_harness::owner_floor::Host::from_env()) {
         audit_refusal(&r);
         return deny(r.message);
+    }
+    for advisory in telos_harness::owner_floor::advisories() {
+        eprintln!("{advisory}");
     }
     if let Err(reason) = workspace_preflight(&tool, &input) {
         return deny(reason);
