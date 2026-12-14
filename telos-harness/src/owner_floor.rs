@@ -12,6 +12,8 @@
 //!
 //! * R-A reporting          mechanical lint on outbound reports (`orca orchestration ...`, `orca bot item comment`)
 //! * R-B no idle            advisory
+//! * R-W lane waiting       advisory: the do-while-waiting pattern (Orca item 498); the policy is
+//!                          telos-harness/policy/lane-waiting.md
 //! * R-C workstation        mechanical: local cargo/rustc/nix/docker/downloads and every JS runner (bun, npm, pnpm, yarn,
 //!                          node, deno, vitest, tsc, ...; help and version forms excepted) on the workstation; over-cap local
 //!                          sessions (tools only, the lead is exempt); running a memory sidecar directly
@@ -4396,6 +4398,26 @@ mod tests {
     }
 
     #[test]
+    fn the_r_w_rule_is_delivered_with_its_policy_file() {
+        let c = constraints();
+        let r = c.iter().find(|x| x.id == "R-W").unwrap();
+        assert!(
+            r.text.contains("telos-harness/policy/lane-waiting.md")
+                && r.text.contains("never sits silent")
+                && r.text.contains("SECOND box compile")
+                && r.text.contains("what it did while X was pending"),
+            "{}",
+            r.text
+        );
+        assert_eq!(r.rank, 1);
+        assert!(r.text.contains("[advisory]"), "{}", r.text);
+        assert!(
+            r.check.is_none(),
+            "R-W is advisory: no hook can observe a lane's silence"
+        );
+    }
+
+    #[test]
     fn r_f_an_mcp_entry_named_memory_is_not_written_into_a_harness_config() {
         let json_entry = json!({"file_path": "/home/u/.claude/settings.json", "new_string": "\"mcpServers\": { \"memoryfold\": { \"command\": \"memoryfold-mcp\" } }"});
         assert_eq!(check("Edit", &json_entry, &Host::default()).err().map(|r| r.rule), Some("R-F"));
@@ -4412,8 +4434,8 @@ mod tests {
     #[test]
     fn the_rules_are_delivered_as_constraints_and_say_which_are_advisory() {
         let c = constraints();
-        assert_eq!(c.len(), 9);
-        for id in ["R-B", "R-D"] {
+        assert_eq!(c.len(), 10);
+        for id in ["R-B", "R-D", "R-W"] {
             let r = c.iter().find(|x| x.id == id).unwrap();
             assert_eq!(r.rank, 1);
             assert!(r.check.is_none());
