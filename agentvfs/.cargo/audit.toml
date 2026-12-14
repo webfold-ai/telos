@@ -1,0 +1,6 @@
+# cargo-audit configuration. cargo-audit reads `.cargo/audit.toml` (not a root-level file) and rejects unknown
+# keys; the previous file was copied from another project and used `database.*`/`dataflow` keys this cargo-audit
+# does not accept, so `cargo audit` aborted with a parse error instead of scanning.
+[advisories]
+ignore = []
+informational_warnings = ["unmaintained", "notice"]

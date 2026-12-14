@@ -49,12 +49,15 @@
 
 pub mod auth;
 pub mod compile;
+pub mod drift;
+pub mod floor_f7;
 pub mod key;
 pub mod owner_floor;
 pub mod read_floor;
 pub mod record;
 pub mod session_io;
 pub mod store;
+pub mod worktree_policy;
 #[cfg(feature = "worktrunk-backend")]
 pub mod worktrees;
 #[cfg(feature = "native-workspace")]

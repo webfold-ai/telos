@@ -284,6 +284,7 @@ fn main() -> std::process::ExitCode {
     // before the git-hook dispatch below, which always exits 0.
     match args.first().map(String::as_str) {
         Some("harness") => return harness::run(&args[1..]),
+        Some("drift-check") => return harness::drift_check::run(&args[1..]),
         Some("gate") => return harness::gate(),
         Some("version") | Some("--version") => {
             println!("{}", harness::version_line());

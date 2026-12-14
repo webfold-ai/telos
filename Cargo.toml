@@ -26,7 +26,7 @@ members = [
 # headroom/ is the memory/compression subsystem, moved in from peregrine-agent (MIGRATION.md step (c)). It keeps its
 # own [workspace] table and its own Cargo.lock, the same pattern telos-gate-core uses, so
 # its maturin-built Python extension never enters this workspace's dependency graph.
-exclude = ["conduit", "telos-shell", "telos-agent/vendor/**", "telos-gate-core", "headroom", "compat/smartstring"]
+exclude = ["conduit", "agentvfs", "telos-shell", "telos-agent/vendor/**", "telos-gate-core", "headroom", "compat/smartstring"]
 
 # SWC's JSX entity reader needs a UTF-8 buffer, borrowing and formatting.
 # The original Webfold adapter supplies that API with std::String under Apache-2.0.

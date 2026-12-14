@@ -2,7 +2,7 @@
 //! `telos-hook/tests/r_c_shapes.rs` (the real binary). No row here is a real codex or opencode capture (item 223).
 
 use serde_json::Value;
-use telos_harness::owner_floor::{check_payload, Host};
+use telos_harness::owner_floor::{check_payload, Host, RemoteBuild, RemoteBuildSource};
 
 const TABLE: &str = include_str!("r_c_shapes.tsv");
 
@@ -18,9 +18,19 @@ fn rows() -> Vec<(i32, &'static str, Value, &'static str)> {
         .collect()
 }
 
+fn host() -> Host {
+    // The ssh rows reach a builder named by the owner policy; the names are neutral examples, never a fleet host.
+    let strict = RemoteBuild::parse(
+        r#"{"policy":"remote-build","owner":"test","mode":"strict","remote_builders":["build-host-a","build-host-b"]}"#,
+        RemoteBuildSource::Default,
+    )
+    .unwrap();
+    Host { workstation: true, remote_build: strict, ..Host::default() }
+}
+
 #[test]
 fn every_shape_row_has_the_expected_verdict_in_process() {
-    let host = Host { workstation: true, ..Host::default() };
+    let host = host();
     let mut bad = Vec::new();
     for (want, name, payload, why) in rows() {
         let r = check_payload(&payload, &host);
