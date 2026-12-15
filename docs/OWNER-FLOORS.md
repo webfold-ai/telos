@@ -528,18 +528,28 @@ writes the receipt.
 * **All-or-nothing.** Every table is read and validated before anything is written. One malformed row
   refuses the WHOLE apply - the other, valid tables are not applied either - because a policy is judged
   as a set, not row by row.
-* **Atomic per file, rolled back across files.** A table is staged beside its destination (0600), fsynced
-  and renamed over it. If a later rename fails, every destination already renamed is restored from its
-  original bytes, so the policy set is never half-old and half-new.
-* **Recorded by the command itself.** The receipt carries each destination's before and after SHA-256,
-  whether it changed, and the unified diff. It is printed, and written atomically to `--record`.
-  The diff carries the policy's values, so the receipt belongs where the policy belongs - **never in a
-  public tree** (the owner rule of 2026-12-09).
-* **No silent narrowing.** A table that drops a host the live remote-build policy names, or a segment the
-  live placement policy names, is refused unless `--allow-narrow` is given: applying an older widening
-  must not remove a later one.
+* **Atomic per file, rolled back across files.** A table is staged beside its destination with its final
+  mode (0600) from creation, fsynced and renamed over it. If a later rename fails, every destination
+  already renamed is restored from its original bytes, and the rollback report names each destination's
+  outcome: a failed rollback is never silent, because it leaves a mixed policy set.
+* **Recorded by the command itself.** The receipt carries the table in force's before hash, the after
+  SHA-256, whether it changed, and the unified diff. It is printed, and written atomically to `--record`
+  (0600). The diff carries the policy's values, so the receipt belongs where the policy belongs -
+  **never in a public tree** (the owner rule of 2026-12-09).
+* **No silent narrowing.** The guard reads the table IN FORCE - the resolved path chain, so an
+  `/etc`-resident table is compared even when the config-dir path is absent - and compares parsed
+  prefixes, not names: a segment that keeps its name but shrinks (a /24 to a /25), a new forbidden
+  network or bridge, a new Webfold guest marker, a dropped guest exemption, or a remote-build host
+  the live table names are all refusals. `--allow-narrow` names the reviewed exception. An unreadable
+  live table refuses loudly; it is never treated as absent.
 * **The documentation policy is refused.** `--allow-documentation` is needed to install the invented-vector
   policy, because on a recognised workstation the hook treats it as closed.
+* **A LIVE apply is owner-only by construction.** It requires an interactive terminal (stdin and stderr
+  are a tty), no agent-session environment (`TELOS_SESSION_ID`, `PI_SESSION_ID`, `CLAUDE_SESSION_ID`,
+  `CODEX_SESSION_ID`), and a confirmation phrase typed at the controlling terminal that names the first
+  12 hex of the after hash of every table being installed. An agent's non-interactive tool call has no
+  terminal to type at; an agent-shaped invocation is refused before it can prompt. A sandbox or dry-run
+  apply (no host path) does not need this.
 
 **What the command covers, and what stays a code change.** R-C's `remote-build-policy.json` and R-P's
 `placement-policy.json` are read at hook start, so they are tables `apply` installs. R-M's pools
