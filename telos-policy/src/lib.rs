@@ -4,6 +4,7 @@
 
 pub mod dec;
 pub mod engine;
+pub mod lane;
 pub mod policy;
 pub mod proposal;
 pub mod staff;
