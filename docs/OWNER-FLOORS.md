@@ -508,6 +508,51 @@ Zero silent-dormant lanes: a lane idle more than 60 minutes with activity `waiti
 blocked lane either continues or releases. The snapshot (per live lane: worker-read activity, age, pick-up notes)
 is recorded with each run, with its method, so the caretaker can repeat it exactly.
 
+## Applying a policy change (Orca item 547)
+
+A floor policy change is a **reviewed diff in the policy table**, applied by **ONE command** - never JSON
+pasted into a live path. The owner order is e14249; the first apply is item 504's R-C/R-P widening.
+
+```sh
+telos-hook policy check --placement <table.json> --remote-build <table.json>
+telos-hook policy apply --placement <table.json> --remote-build <table.json> --record <receipt.json>
+```
+
+`check` validates every table with the same parser the hook uses. `apply` validates first, then installs
+the tables at the paths the hook reads them from (`$XDG_CONFIG_HOME/telos/placement-policy.json`,
+`$XDG_CONFIG_HOME/telos/remote-build-policy.json`; `/etc/telos/...` when the config dir is absent), and
+writes the receipt.
+
+**The guarantees, each one a unit test in `telos-harness/src/policy_apply.rs`:**
+
+* **All-or-nothing.** Every table is read and validated before anything is written. One malformed row
+  refuses the WHOLE apply - the other, valid tables are not applied either - because a policy is judged
+  as a set, not row by row.
+* **Atomic per file, rolled back across files.** A table is staged beside its destination (0600), fsynced
+  and renamed over it. If a later rename fails, every destination already renamed is restored from its
+  original bytes, so the policy set is never half-old and half-new.
+* **Recorded by the command itself.** The receipt carries each destination's before and after SHA-256,
+  whether it changed, and the unified diff. It is printed, and written atomically to `--record`.
+  The diff carries the policy's values, so the receipt belongs where the policy belongs - **never in a
+  public tree** (the owner rule of 2026-12-09).
+* **No silent narrowing.** A table that drops a host the live remote-build policy names, or a segment the
+  live placement policy names, is refused unless `--allow-narrow` is given: applying an older widening
+  must not remove a later one.
+* **The documentation policy is refused.** `--allow-documentation` is needed to install the invented-vector
+  policy, because on a recognised workstation the hook treats it as closed.
+
+**What the command covers, and what stays a code change.** R-C's `remote-build-policy.json` and R-P's
+`placement-policy.json` are read at hook start, so they are tables `apply` installs. R-M's pools
+(`telos-harness/policy/pools.toml`) are compiled into the hook and R-E's numbers live in the rule source:
+both still change the way code changes - a reviewed diff, a test table row, a rebuild from main - and
+`apply` does not pretend to write them at run time.
+
+**Who runs it.** The apply writes the owner-placed paths, so it is the owner's (or SRE acting for the
+owner). An agent may run it only under R-P's placement rule: bytes from the private tree or a mechanical
+derivation of them, the owner's written instruction on record, and a receipt - path, size, mode, sha256,
+the instruction - on the item in the same turn. Otherwise the agent stages the table and the exact
+command, and the owner runs it.
+
 ## The tables and the controls
 
 | table | rows | refused | allowed |
