@@ -508,6 +508,61 @@ Zero silent-dormant lanes: a lane idle more than 60 minutes with activity `waiti
 blocked lane either continues or releases. The snapshot (per live lane: worker-read activity, age, pick-up notes)
 is recorded with each run, with its method, so the caretaker can repeat it exactly.
 
+## Applying a policy change (Orca item 547)
+
+A floor policy change is a **reviewed diff in the policy table**, applied by **ONE command** - never JSON
+pasted into a live path. The owner order is e14249; the first apply is item 504's R-C/R-P widening.
+
+```sh
+telos-hook policy check --placement <table.json> --remote-build <table.json>
+telos-hook policy apply --placement <table.json> --remote-build <table.json> --record <receipt.json>
+```
+
+`check` validates every table with the same parser the hook uses. `apply` validates first, then installs
+the tables at the paths the hook reads them from (`$XDG_CONFIG_HOME/telos/placement-policy.json`,
+`$XDG_CONFIG_HOME/telos/remote-build-policy.json`; `/etc/telos/...` when the config dir is absent), and
+writes the receipt.
+
+**The guarantees, each one a unit test in `telos-harness/src/policy_apply.rs`:**
+
+* **All-or-nothing.** Every table is read and validated before anything is written. One malformed row
+  refuses the WHOLE apply - the other, valid tables are not applied either - because a policy is judged
+  as a set, not row by row.
+* **Atomic per file, rolled back across files.** A table is staged beside its destination with its final
+  mode (0600) from creation, fsynced and renamed over it. If a later rename fails, every destination
+  already renamed is restored from its original bytes, and the rollback report names each destination's
+  outcome: a failed rollback is never silent, because it leaves a mixed policy set.
+* **Recorded by the command itself.** The receipt carries the table in force's before hash, the after
+  SHA-256, whether it changed, and the unified diff. It is printed, and written atomically to `--record`
+  (0600). The diff carries the policy's values, so the receipt belongs where the policy belongs -
+  **never in a public tree** (the owner rule of 2026-12-09).
+* **No silent narrowing.** The guard reads the table IN FORCE - the resolved path chain, so an
+  `/etc`-resident table is compared even when the config-dir path is absent - and compares parsed
+  prefixes, not names: a segment that keeps its name but shrinks (a /24 to a /25), a new forbidden
+  network or bridge, a new Webfold guest marker, a dropped guest exemption, or a remote-build host
+  the live table names are all refusals. `--allow-narrow` names the reviewed exception. An unreadable
+  live table refuses loudly; it is never treated as absent.
+* **The documentation policy is refused.** `--allow-documentation` is needed to install the invented-vector
+  policy, because on a recognised workstation the hook treats it as closed.
+* **A LIVE apply is owner-only by construction.** It requires an interactive terminal (stdin and stderr
+  are a tty), no agent-session environment (`TELOS_SESSION_ID`, `PI_SESSION_ID`, `CLAUDE_SESSION_ID`,
+  `CODEX_SESSION_ID`), and a confirmation phrase typed at the controlling terminal that names the first
+  12 hex of the after hash of every table being installed. An agent's non-interactive tool call has no
+  terminal to type at; an agent-shaped invocation is refused before it can prompt. A sandbox or dry-run
+  apply (no host path) does not need this.
+
+**What the command covers, and what stays a code change.** R-C's `remote-build-policy.json` and R-P's
+`placement-policy.json` are read at hook start, so they are tables `apply` installs. R-M's pools
+(`telos-harness/policy/pools.toml`) are compiled into the hook and R-E's numbers live in the rule source:
+both still change the way code changes - a reviewed diff, a test table row, a rebuild from main - and
+`apply` does not pretend to write them at run time.
+
+**Who runs it.** The apply writes the owner-placed paths, so it is the owner's (or SRE acting for the
+owner). An agent may run it only under R-P's placement rule: bytes from the private tree or a mechanical
+derivation of them, the owner's written instruction on record, and a receipt - path, size, mode, sha256,
+the instruction - on the item in the same turn. Otherwise the agent stages the table and the exact
+command, and the owner runs it.
+
 ## The tables and the controls
 
 | table | rows | refused | allowed |

@@ -248,6 +248,7 @@ Usage:
   telos-hook rules [--bound-task <id>]           the operating rules and the bound task
 
   telos-hook harness <command>                    the keyed per-task harness (generate|state|phase|verify|auth|render|keys)
+  telos-hook policy <check|apply> [flags]         validate and atomically apply an owner-floor policy table
   telos-hook gate                                 the PreToolUse gate: the hook payload on stdin, 0 allows / 2 refuses
   telos-hook harness-mcp                          the harness as an MCP server (conduit federates it)
 
@@ -284,6 +285,7 @@ fn main() -> std::process::ExitCode {
     // before the git-hook dispatch below, which always exits 0.
     match args.first().map(String::as_str) {
         Some("harness") => return harness::run(&args[1..]),
+        Some("policy") => return telos_hook::policy_cmd::run(&args[1..]),
         Some("drift-check") => return harness::drift_check::run(&args[1..]),
         Some("gate") => return harness::gate(),
         Some("version") | Some("--version") => {

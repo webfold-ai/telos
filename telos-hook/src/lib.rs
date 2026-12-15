@@ -2,3 +2,4 @@
 //! `harness-mcp`) and the `telos-mcp` binary (the one MCP surface per session).
 
 pub mod harness;
+pub mod policy_cmd;
