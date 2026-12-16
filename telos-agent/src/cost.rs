@@ -168,6 +168,16 @@ pub struct FoldReport {
 }
 
 impl FoldReport {
+    /// Distinct dispatch ids the join map names: the denominator of both
+    /// coverage fractions. A map with two sessions for one dispatch holds ONE
+    /// dispatch examined, not two.
+    pub fn dispatches_examined(&self, map: &BTreeMap<String, DispatchRef>) -> usize {
+        map.values()
+            .map(|r| r.dispatch.as_str())
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+    }
+
     /// Dispatches in `map` that got at least one usage record.
     pub fn dispatches_with_usage(&self, map: &BTreeMap<String, DispatchRef>) -> usize {
         let got: std::collections::BTreeSet<&str> = self
@@ -176,7 +186,31 @@ impl FoldReport {
             .map(|(dispatch, _, _)| dispatch.as_str())
             .collect();
         map.values()
-            .filter(|r| got.contains(r.dispatch.as_str()))
+            .map(|r| r.dispatch.as_str())
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .filter(|dispatch| got.contains(dispatch))
+            .count()
+    }
+
+    /// Dispatches whose FOLDED usage has both token counts. The cells are
+    /// summed per dispatch first: two usage lines of one dispatch are one
+    /// dispatch, so this can never exceed [`Self::dispatches_examined`].
+    pub fn dispatches_with_both_counts(&self, map: &BTreeMap<String, DispatchRef>) -> usize {
+        let mut per: BTreeMap<&str, CellUsage> = BTreeMap::new();
+        for ((dispatch, _, _), u) in &self.cells {
+            let cell = per.entry(dispatch.as_str()).or_default();
+            cell.input = cell.input.saturating_add(u.input);
+            cell.output = cell.output.saturating_add(u.output);
+            cell.cache_read = cell.cache_read.saturating_add(u.cache_read);
+            cell.cache_write = cell.cache_write.saturating_add(u.cache_write);
+            cell.reasoning = cell.reasoning.saturating_add(u.reasoning);
+            cell.responses = cell.responses.saturating_add(u.responses);
+        }
+        let examined: std::collections::BTreeSet<&str> =
+            map.values().map(|r| r.dispatch.as_str()).collect();
+        per.iter()
+            .filter(|(dispatch, u)| examined.contains(*dispatch) && u.has_both_counts())
             .count()
     }
 }
@@ -479,6 +513,13 @@ pub fn write_count_face(dir: &Path, cells: &BTreeMap<CellKey, CellUsage>) -> Res
         None => iotadb::Lorelake::new(64 * 1024, 256 * 1024, 1024 * 1024),
     };
     let mut written = 0usize;
+    // Per-id totals are ACCUMULATED across cells first: a `put` per cell is
+    // last-cell-wins, and two dispatches on one id would leave only the later
+    // one's tokens on the count face.
+    let mut per_id: BTreeMap<&str, CellUsage> = BTreeMap::new();
+    for (_, _, id) in cells.keys() {
+        per_id.entry(id.as_str()).or_default();
+    }
     for ((dispatch, lane, id), u) in cells {
         let key = format!("{dispatch}|{lane}|{id}");
         for (dim, value) in [
@@ -503,9 +544,15 @@ pub fn write_count_face(dir: &Path, cells: &BTreeMap<CellKey, CellUsage>) -> Res
             );
             written += 1;
         }
+        let total = per_id.get_mut(id.as_str()).expect("seeded from the cells");
+        total.input = total.input.saturating_add(u.input);
+        total.output = total.output.saturating_add(u.output);
+        total.responses = total.responses.saturating_add(u.responses);
+    }
+    for (id, u) in per_id {
         let v = u.input as f64;
         lake.counts.put(
-            (dims::MODEL_INPUT.to_string(), id.clone()),
+            (dims::MODEL_INPUT.to_string(), id.to_string()),
             iotadb::ontology::CountStat {
                 sum: v,
                 sum_sq: v * v,
@@ -514,7 +561,7 @@ pub fn write_count_face(dir: &Path, cells: &BTreeMap<CellKey, CellUsage>) -> Res
         );
         let v = u.output as f64;
         lake.counts.put(
-            (dims::MODEL_OUTPUT.to_string(), id.clone()),
+            (dims::MODEL_OUTPUT.to_string(), id.to_string()),
             iotadb::ontology::CountStat {
                 sum: v,
                 sum_sq: v * v,
@@ -743,6 +790,60 @@ mod tests {
         assert!(get("output"));
         assert!(get("cache_read"), "0 matches 0");
         assert!(!get("cache_write"), "9 against 0 is not within 5 percent");
+    }
+
+    #[test]
+    fn coverage_counts_dispatches_not_cells() {
+        // Two dispatches examined; ctx_a carries two usage lines, both with both
+        // counts, ctx_b carries only an input line. Cells with both counts = 2
+        // over 2 dispatches would read 100 percent met; the dispatch rule is 1
+        // of 2 = 50 percent, NOT met.
+        let s = [
+            r#"{"source":"pi","session":"s1","kind":"meta","text":"usage","model":"zai/glm-5.4","usage":{"input":100,"output":10}}"#,
+            r#"{"source":"pi","session":"s1","kind":"meta","text":"usage","model":"zai/glm-5.4","usage":{"input":50,"output":5}}"#,
+            r#"{"source":"pi","session":"s2","kind":"meta","text":"usage","model":"zai/glm-5.3-flash","usage":{"input":7,"output":0}}"#,
+        ]
+        .join("\n");
+        let m = map();
+        let r = fold(&s, &m).unwrap();
+        assert_eq!(r.cells.len(), 2);
+        assert_eq!(r.dispatches_examined(&m), 2);
+        assert_eq!(r.dispatches_with_both_counts(&m), 1);
+        let pct =
+            (r.dispatches_with_both_counts(&m) as f64) * 100.0 / (r.dispatches_examined(&m) as f64);
+        assert!(pct < 95.0, "{pct} must not read met");
+        // The 200 percent case: 2 cells over 1 dispatch can only count once.
+        let one: BTreeMap<String, DispatchRef> = m
+            .iter()
+            .filter(|(k, _)| k.as_str() == "pi:s1")
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        assert_eq!(r.dispatches_examined(&one), 1);
+        assert_eq!(r.dispatches_with_both_counts(&one), 1);
+    }
+
+    #[test]
+    fn the_count_face_accumulates_one_id_across_cells() {
+        let dir = std::env::temp_dir().join(format!("item576-cost-acc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = [
+            r#"{"source":"pi","session":"s1","kind":"meta","text":"usage","model":"zai/glm-5.4","usage":{"input":100,"output":1}}"#,
+            r#"{"source":"pi","session":"s2","kind":"meta","text":"usage","model":"zai/glm-5.4","usage":{"input":50,"output":2}}"#,
+        ]
+        .join("\n");
+        let r = fold(&s, &map()).unwrap();
+        write_count_face(&dir, &r.cells).unwrap();
+        let back = read_count_face(&dir).unwrap();
+        // Two cells, one id: last-cell-wins would read 50.
+        assert_eq!(
+            back[&(dims::MODEL_INPUT.to_string(), "zai/glm-5.4".to_string())],
+            150.0
+        );
+        assert_eq!(
+            back[&(dims::MODEL_OUTPUT.to_string(), "zai/glm-5.4".to_string())],
+            3.0
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

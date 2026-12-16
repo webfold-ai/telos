@@ -157,13 +157,9 @@ fn run(args: Vec<String>) -> Result<serde_json::Value, String> {
         .map(|((dim, key), sum)| serde_json::json!({"dim": dim, "key": key, "sum": sum}))
         .collect();
 
-    let dispatches = map.len();
+    let dispatches = report.dispatches_examined(&map);
     let with_usage = report.dispatches_with_usage(&map);
-    let both = report
-        .cells
-        .values()
-        .filter(|c| c.has_both_counts())
-        .count();
+    let both = report.dispatches_with_both_counts(&map);
     let coverage = percent(with_usage, dispatches);
     let both_coverage = percent(both, dispatches);
 
@@ -266,6 +262,7 @@ fn run(args: Vec<String>) -> Result<serde_json::Value, String> {
             "path": map_path,
             "sha256": sha256_hex(map_text.as_bytes()),
             "dispatches": dispatches,
+            "map_entries": map.len(),
             "fixed_before_run": "this file is the fixed subset; its sha256 is the receipt",
         },
         "fold": {
