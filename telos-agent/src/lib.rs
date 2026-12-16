@@ -6,6 +6,7 @@
 mod agent_error;
 pub mod approvals;
 pub mod conversation;
+pub mod cost;
 pub mod emission;
 pub mod eventlog;
 mod eventlog_record;

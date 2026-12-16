@@ -47,3 +47,7 @@ path = "src/main.rs"
 [[bin]]
 name = "telos-session"
 path = "src/bin/telos-session.rs"
+
+[[bin]]
+name = "telos-cost"
+path = "src/bin/telos-cost.rs"

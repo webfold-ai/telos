@@ -1,0 +1,11 @@
+{
+  "version": "zai-2026-11-27",
+  "currency": "USD",
+  "input": 150000,
+  "output": 500000,
+  "reasoning": 500000,
+  "cache_read": 30000,
+  "cache_write": 150000,
+  "tiers": [],
+  "effective_from": "2026-11-27"
+}
