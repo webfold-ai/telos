@@ -66,6 +66,8 @@ pub struct CanonicalRecord {
     #[serde(default, rename = "model")]
     pub mdl: String,
     #[serde(default)]
+    pub text: String,
+    #[serde(default)]
     pub usage: Option<Usage>,
 }
 
@@ -155,6 +157,10 @@ pub struct FoldReport {
     pub sessions: usize,
     /// Sessions with no dispatch in the join map, named.
     pub session_less: Vec<String>,
+    /// Usage cells that joined through the Orca session id carried in the
+    /// session's own text (`orca_session_id:<uuid>`) rather than through the
+    /// canonical session id.
+    pub joined_by_orca_session: usize,
     /// The rollup cells.
     pub cells: BTreeMap<CellKey, CellUsage>,
     /// Per-id totals (input and output kept apart).
@@ -185,6 +191,7 @@ pub fn fold(
     let mut report = FoldReport::default();
     let mut sessions: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let mut session_less: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut orca_sessions: BTreeMap<String, String> = BTreeMap::new();
     for (line_no, line) in canonical_jsonl.lines().enumerate() {
         if line.trim().is_empty() {
             continue;
@@ -199,14 +206,36 @@ pub fn fold(
         };
         let session_id = format!("{}:{}", record.source, record.session);
         sessions.insert(session_id.clone());
+        // The Orca session id is in the worker's own preamble text, which the
+        // canonical stream carries as a user record. Reading it here keeps the
+        // join inside the imported stream: no transcript is opened twice.
+        if let Some(rest) = record.text.split("orca_session_id:").nth(1) {
+            let uuid: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_hexdigit() || *c == '-')
+                .collect();
+            if !uuid.is_empty() {
+                orca_sessions.insert(session_id.clone(), uuid);
+            }
+        }
         let Some(usage) = record.usage else {
             continue;
         };
         report.usage_records += 1;
-        let Some(dispatch) = map.get(&session_id) else {
-            session_less.insert(session_id);
-            continue;
+        let by_orca = orca_sessions
+            .get(&session_id)
+            .and_then(|uuid| map.get(&format!("orca:{uuid}")));
+        let (dispatch, joined_orca) = match (map.get(&session_id), by_orca) {
+            (Some(d), _) => (d, false),
+            (None, Some(d)) => (d, true),
+            (None, None) => {
+                session_less.insert(session_id);
+                continue;
+            }
         };
+        if joined_orca {
+            report.joined_by_orca_session += 1;
+        }
         let id = if record.mdl.is_empty() {
             if dispatch.mdl.is_empty() {
                 "unknown".to_string()
@@ -376,6 +405,67 @@ pub fn price_all(
             price_one(registry, provider, id, usage)
         })
         .collect()
+}
+
+/// One bucket's token reconciliation against the provider's usage page.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TokenReconcile {
+    pub bucket: String,
+    pub ours: i64,
+    pub theirs: i64,
+    pub within_5_percent: bool,
+}
+
+/// Compare our folded token buckets with the provider's own counts for the
+/// same window. The comparison is in tokens, not dollars: the subscription
+/// plan reports tokens and credits. Integer arithmetic - `|ours - theirs| * 100
+/// <= 5 * |theirs|` - so no float touches the check. A provider bucket of zero
+/// matches only a zero of ours: a share of nothing is not "within 5 percent".
+pub fn reconcile_tokens(ours: &CellUsage, theirs: &CellUsage) -> Vec<TokenReconcile> {
+    let rows = [
+        ("input", ours.input, theirs.input),
+        ("output", ours.output, theirs.output),
+        ("cache_read", ours.cache_read, theirs.cache_read),
+        ("cache_write", ours.cache_write, theirs.cache_write),
+    ];
+    rows.iter()
+        .map(|(bucket, ours, theirs)| {
+            let within = if *theirs == 0 {
+                *ours == 0
+            } else {
+                (((*ours as i128) - (*theirs as i128)).abs() * 100) <= 5 * (*theirs as i128).abs()
+            };
+            TokenReconcile {
+                bucket: bucket.to_string(),
+                ours: *ours,
+                theirs: *theirs,
+                within_5_percent: within,
+            }
+        })
+        .collect()
+}
+
+/// Plan credits from the published rule
+/// `credits = (input x input_multiplier + cached x cached_multiplier + output x output_multiplier) / 10,000`,
+/// answered in MICRO-credits (1 credit = 1,000,000). The multipliers are
+/// micro-units too (`4.6` -> `4_600_000`), so the whole rule is integer:
+/// `micro_credits = tokens * micro_multiplier / 10_000`, rounded half away
+/// from zero.
+pub fn credits_micro(
+    u: &CellUsage,
+    input_multiplier: i64,
+    cached_multiplier: i64,
+    output_multiplier: i64,
+) -> Result<i64, String> {
+    let num = (u.input as i128) * (input_multiplier as i128)
+        + (u.cache_read as i128) * (cached_multiplier as i128)
+        + (u.output as i128) * (output_multiplier as i128);
+    let den: u128 = 10_000;
+    let neg = num < 0;
+    let n = num.unsigned_abs();
+    let q = (n + den / 2) / den;
+    let signed = i64::try_from(q).map_err(|_| "credits overflow".to_string())?;
+    Ok(if neg { -signed } else { signed })
 }
 
 /// Write the folded cells into an iotadb `Lorelake` count face and seal it.
@@ -580,6 +670,79 @@ mod tests {
         // The id with no table stays named, not zero-priced silently.
         let q = prices.iter().find(|p| p.id == "zai/glm-5.3-flash").unwrap();
         assert!(!q.priced);
+    }
+
+    #[test]
+    fn the_orca_session_id_in_the_preamble_text_is_a_second_join_key() {
+        let mut m = BTreeMap::new();
+        m.insert(
+            "orca:11111111-2222-3333-4444-555555555555".into(),
+            DispatchRef {
+                dispatch: "ctx_c".into(),
+                lane: "lane-3".into(),
+                item: "576".into(),
+                mdl: "zai/glm-5.4".into(),
+                runtime: "pi".into(),
+                provider: "zai".into(),
+            },
+        );
+        let s = [
+            r#"{"source":"pi","session":"s4","role":"user","kind":"text","text":"You are a dispatched worker. Your Orca session ID is: orca_session_id:11111111-2222-3333-4444-555555555555"}"#,
+            r#"{"source":"pi","session":"s4","kind":"meta","text":"usage","model":"zai/glm-5.4","usage":{"input":3,"output":4}}"#,
+        ]
+        .join("\n");
+        let r = fold(&s, &m).unwrap();
+        assert_eq!(r.joined_by_orca_session, 1);
+        let c = r
+            .cells
+            .get(&("ctx_c".into(), "lane-3".into(), "zai/glm-5.4".into()))
+            .unwrap();
+        assert_eq!((c.input, c.output), (3, 4));
+    }
+
+    #[test]
+    fn credits_follow_the_published_rule_in_integers() {
+        let u = CellUsage {
+            input: 1_000_000,
+            cache_read: 1_000_000,
+            output: 1_000_000,
+            ..Default::default()
+        };
+        // (1M x 4.6 + 1M x 1.1 + 1M x 16) / 10,000 = 2_170 credits
+        let c = credits_micro(&u, 4_600_000, 1_100_000, 16_000_000).unwrap();
+        assert_eq!(c, 2_170_000_000, "micro-credits");
+        // A tenth of the multipliers halves it exactly.
+        let half = credits_micro(&u, 2_300_000, 550_000, 8_000_000).unwrap();
+        assert_eq!(half, 1_085_000_000);
+    }
+
+    #[test]
+    fn token_reconciliation_is_integer_and_zero_safe() {
+        let ours = CellUsage {
+            input: 105,
+            output: 100,
+            cache_read: 0,
+            cache_write: 9,
+            ..Default::default()
+        };
+        let theirs = CellUsage {
+            input: 100,
+            output: 100,
+            cache_read: 0,
+            cache_write: 0,
+            ..Default::default()
+        };
+        let rows = reconcile_tokens(&ours, &theirs);
+        let get = |b: &str| {
+            rows.iter()
+                .find(|r| r.bucket == b)
+                .unwrap()
+                .within_5_percent
+        };
+        assert!(get("input"), "5 of 100 is exactly the edge");
+        assert!(get("output"));
+        assert!(get("cache_read"), "0 matches 0");
+        assert!(!get("cache_write"), "9 against 0 is not within 5 percent");
     }
 
     #[test]

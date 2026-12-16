@@ -94,11 +94,33 @@ fn red_record(map: &BTreeMap<String, DispatchRef>, report: &FoldReport) -> serde
     })
 }
 
+/// Token counts as the provider's usage page reports them, per id.
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize)]
+struct ProviderTokens {
+    #[serde(default)]
+    input: i64,
+    #[serde(default)]
+    output: i64,
+    #[serde(default)]
+    cache_read: i64,
+    #[serde(default)]
+    cache_write: i64,
+}
+
+/// The plan's published credit multipliers, as decimal strings so they parse
+/// exactly (no float): `{"input":"4.6","cached":"1.1","output":"16"}`.
+#[derive(Clone, Debug, serde::Deserialize)]
+struct Multipliers {
+    input: String,
+    cached: String,
+    output: String,
+}
+
 fn run(args: Vec<String>) -> Result<serde_json::Value, String> {
     if args.first().map(String::as_str) != Some("rollup") {
         return Err(
             "usage: telos-cost rollup --canonical F --dispatch-map M --rate-dir D --store S \
-                    [--provider-usd P] [--out R]"
+                    [--provider-usd P] [--provider-tokens T] [--credit-multipliers C] [--out R]"
                 .into(),
         );
     }
@@ -107,6 +129,8 @@ fn run(args: Vec<String>) -> Result<serde_json::Value, String> {
     let rate_dir = arg(&args, "--rate-dir");
     let store = arg(&args, "--store").ok_or("rollup needs --store DIR")?;
     let provider_path = arg(&args, "--provider-usd");
+    let provider_tokens_path = arg(&args, "--provider-tokens");
+    let multipliers_path = arg(&args, "--credit-multipliers");
     let out = arg(&args, "--out");
 
     let canonical =
@@ -150,6 +174,81 @@ fn run(args: Vec<String>) -> Result<serde_json::Value, String> {
         }
         None => BTreeMap::new(),
     };
+    let provider_tokens: BTreeMap<String, ProviderTokens> = match &provider_tokens_path {
+        Some(path) => {
+            let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+            serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?
+        }
+        None => BTreeMap::new(),
+    };
+    let multipliers: BTreeMap<String, Multipliers> = match &multipliers_path {
+        Some(path) => {
+            let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+            serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?
+        }
+        None => BTreeMap::new(),
+    };
+    // Threshold (b) as the paste fixes it: tokens per id for the subscription
+    // pool. A provider bucket of zero matches only our zero.
+    let token_reconciliation: Option<Vec<serde_json::Value>> = if provider_tokens_path.is_some() {
+        Some(
+            prices
+                .iter()
+                .map(|p| {
+                    let theirs = provider_tokens.get(&p.id).or_else(|| {
+                        p.id.rsplit_once('/')
+                            .and_then(|(_, short)| provider_tokens.get(short))
+                    });
+                    match theirs {
+                        Some(t) => {
+                            let theirs = cost::CellUsage {
+                                input: t.input,
+                                output: t.output,
+                                cache_read: t.cache_read,
+                                cache_write: t.cache_write,
+                                ..Default::default()
+                            };
+                            let rows = cost::reconcile_tokens(&p.usage, &theirs);
+                            let met = rows.iter().all(|r| r.within_5_percent);
+                            serde_json::json!({"id": p.id, "buckets": rows, "within_5_percent": met})
+                        }
+                        None => serde_json::json!({
+                            "id": p.id,
+                            "within_5_percent": null,
+                            "note": "the provider's page names no figure for this id",
+                        }),
+                    }
+                })
+                .collect(),
+        )
+    } else {
+        None
+    };
+    let tokens_met = token_reconciliation.as_ref().map(|rows| {
+        rows.iter()
+            .filter(|r| r["within_5_percent"] == serde_json::Value::Bool(true))
+            .count()
+    });
+    // Plan credits, from the published multipliers (exact decimal strings).
+    let plan_credits: Vec<serde_json::Value> = prices
+        .iter()
+        .filter_map(|p| {
+            let m = multipliers.get(&p.id).or_else(|| {
+                p.id.rsplit_once('/')
+                    .and_then(|(_, short)| multipliers.get(short))
+            })?;
+            let parse = telos_core::stats::rates::micro_from_decimal_str;
+            let micro = cost::credits_micro(
+                &p.usage,
+                parse(&m.input).ok()?,
+                parse(&m.cached).ok()?,
+                parse(&m.output).ok()?,
+            )
+            .ok()?;
+            Some(serde_json::json!({"id": p.id, "micro_credits": micro}))
+        })
+        .collect();
+
     let reconciliation = if provider_path.is_some() {
         Some(reconcile(&prices, &provider_usd))
     } else {
@@ -177,6 +276,7 @@ fn run(args: Vec<String>) -> Result<serde_json::Value, String> {
             "sessions": report.sessions,
             "malformed": report.malformed,
             "session_less": report.session_less,
+            "joined_by_orca_session": report.joined_by_orca_session,
         },
         "coverage": {
             "dispatches_with_usage": with_usage,
@@ -184,7 +284,8 @@ fn run(args: Vec<String>) -> Result<serde_json::Value, String> {
             "dispatches_with_both_counts": both,
             "percent_both": both_coverage,
         },
-        "prices": prices,
+        "shadow_usd_list_micro": prices,
+        "plan_credits_micro": plan_credits,
         "rollup": {
             "store": store,
             "cells_written": written,
@@ -199,11 +300,14 @@ fn run(args: Vec<String>) -> Result<serde_json::Value, String> {
                 "met": both_coverage >= 95.0,
             },
             "b_reconciliation": {
-                "threshold": "summed micro-USD per id within 5 percent of the provider's usage page for the same window",
-                "evaluated": reconciliation.is_some(),
-                "rows": reconciliation,
-                "ids_within_5_percent": reconciled,
-                "note": if provider_path.is_some() { serde_json::json!("the provider's figures are the coordinator's paste, transcribed") } else { serde_json::json!("NOT EVALUATED: the provider's usage page has not been pasted on the item yet") },
+                "threshold": "the summed per-id figure within 5 percent of the provider's usage page for the same window (tokens for a subscription pool)",
+                "evaluated": reconciliation.is_some() || token_reconciliation.is_some(),
+                "reads_on": if token_reconciliation.is_some() { "tokens per id" } else if reconciliation.is_some() { "micro-USD per id" } else { "nothing pasted" },
+                "token_rows": token_reconciliation,
+                "usd_rows": reconciliation,
+                "ids_within_5_percent_usd": reconciled,
+                "ids_within_5_percent_tokens": tokens_met,
+                "note": if token_reconciliation.is_some() || reconciliation.is_some() { serde_json::json!("the provider's figures are the coordinator's paste, transcribed") } else { serde_json::json!("NOT EVALUATED: the provider's usage page has not been pasted on the item yet") },
             },
             "c_one_page": {
                 "max_pages_per_dispatch": 1,
