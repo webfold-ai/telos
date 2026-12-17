@@ -109,7 +109,11 @@ fn is_digest(input: &str, start: usize, end: usize, token: &str, now_ms: u64) ->
         .find(|c: char| !word_char(c))
         .map_or(input.len(), |i| end + i);
     let raw_word = &input[word_start..word_end];
-    if is_ksuid(raw_word) || is_ulid(raw_word, now_ms) {
+    // The id rules read the token's own segment of a compound identifier, never
+    // the word glued across `:` and `/` the digest rules need (see
+    // [`compound_segment`]).
+    let segment = compound_segment(raw_word, start - word_start);
+    if is_ksuid(segment) || is_ulid(segment, now_ms) {
         return true;
     }
     let word = raw_word.to_ascii_lowercase();
@@ -122,6 +126,52 @@ fn is_digest(input: &str, start: usize, end: usize, token: &str, now_ms: u64) ->
     ]
     .iter()
     .any(|label| word.starts_with(label))
+}
+
+/// The separators a compound identifier is joined with. The LangWatch fork
+/// writes its event-sourcing keys as `custom_role_changed:<event>:<org>:<holder>`
+/// and its aggregate ids as `<org>:billing-source`; a path joins on `/`, a
+/// dotted name on `.`, a row on `,` `;` or `|`; and the JSON punctuation is what
+/// a fragment quoted in prose carries around each value.
+const COMPOUND_SEPARATORS: &[char] = &[':', '.', ',', ';', '|', '/', '"', '\'', '{', '}', '[', ']'];
+
+fn is_compound_separator(c: char) -> bool {
+    COMPOUND_SEPARATORS.contains(&c)
+}
+
+/// The segment of `word` that holds the byte at `offset`: `word` cut at every
+/// compound separator, and the piece the offset lands in returned.
+///
+/// An id inside a compound identifier is still an id. `local_organization_<29>`
+/// followed by `:fixture` is one aggregate id, and before this cut the id rules
+/// were handed the whole glued word. The digest rules glue across `:` and `/`
+/// on purpose, to judge `sha256:<base64>` and a base64 digest split by `/` as
+/// one, so the KSUID in `local_organization_<29>:fixture` was never recognised
+/// and the token was left to the entropy threshold. Every removed substring in
+/// the staging event log the LangWatch chat classified (45 rows, 24 flagged; 27
+/// segments in the idempotency keys, 14 aggregate ids) had this shape: a
+/// `local_` id followed by a separator.
+///
+/// The token regex shares no character with the separators, so a compound is
+/// already cut into one token per segment; what the token's own segment adds is
+/// that the cut survives the glue: the segment tested is the one the token is
+/// in, never a neighbour's. A high-entropy token next to an id is still a key.
+fn compound_segment(word: &str, offset: usize) -> &str {
+    let mut start = 0;
+    let mut end = word.len();
+    for (i, c) in word.char_indices() {
+        if !is_compound_separator(c) {
+            continue;
+        }
+        if i < offset {
+            // Every separator is ASCII, so the next char starts one byte on.
+            start = i + 1;
+        } else {
+            end = i;
+            break;
+        }
+    }
+    &word[start..end]
 }
 
 /// Is this word a bare base64 digest - `47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=` or
@@ -183,10 +233,11 @@ const KSUID_ALPHABET: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijkl
 /// * the standard KSUID, 27 base62 characters encoding 20 bytes, its 4-byte
 ///   timestamp first (`conduit/redact/tests/ksuid_ids.rs`'s first control);
 /// * the LangWatch fork's own id, `[env_]resource_` followed by 29 base62
-///   characters encoding 21 bytes, its 48-bit timestamp in bytes 2..8 and its
-///   prefix from the fork's own resource and environment lists
+///   characters encoding 21 bytes, its 48-bit timestamp in bytes 2..8, its
+///   resource from the fork's own `resources.ts` allowlist and its environment
+///   of the fork's shape
 ///   (`packages/ksuid` `validation.ts` `DECODED_LEN = 21`, `ENCODED_LEN = 29`,
-///   `KSUID_REGEX`).
+///   `KSUID_REGEX`; `tests/compound_ids.rs` reads the `local_` form).
 ///
 /// The fork's `TenantId`, `EventId` and `IdempotencyKey` are the second form,
 /// and a rule that flags "any high-entropy base62 word" eats 41 of 200 of them.
@@ -288,20 +339,38 @@ const LANGWATCH_RESOURCES: &[&str] = &[
     "workflowversion",
 ];
 
-/// The environment prefixes the fork writes. `prod` is never written: it is the
-/// default and `splitPrefixId` refuses an explicit `prod_` ("Production
-/// environment is implied"). The fork has no enum - `node.environment` is any
-/// `checkPrefix`-valid string - so this is the set its README, examples and
-/// tests name plus the deployment names in use; an unlisted name costs one
-/// redacted id, never a leaked token.
-const LANGWATCH_ENVIRONMENTS: &[&str] = &["dev", "staging", "test", "preview", "local", "sandbox"];
+/// The shape of an environment the fork writes: `[a-z][a-z0-9]{0,15}`, then `_`.
+///
+/// The fork has no environment enum. `node.environment` is whatever string
+/// `checkPrefix` accepts (`validation.ts` `PREFIX_REGEX = /^[a-z\d]+$/`), set per
+/// deployment (`setEnvironment`), and `prod` is the implied default that is never
+/// written (`splitPrefixId` refuses an explicit `prod_`). The first rule here
+/// listed six names, and the staging log the LangWatch chat classified ran on
+/// `local` - which the list happened to carry - while the #30 review had already
+/// named the gap: an unlisted real environment is redacted. So the environment
+/// is a shape now, bounded the way a deployment name is bounded, and the next
+/// `e2e` or `preview2` costs no core change.
+///
+/// The shape is not what stops a credential: that is the resource allowlist the
+/// segment must sit before ([`LANGWATCH_RESOURCES`]), so `token_<suffix>` stays
+/// a word, and the credential layer's precedence over `token_project_<suffix>`
+/// is its own rule (`credential.rs` `prefixed_credential`).
+fn is_environment_shape(environment: &str) -> bool {
+    let bytes = environment.as_bytes();
+    (1..=16).contains(&bytes.len())
+        && bytes[0].is_ascii_lowercase()
+        && bytes[1..]
+            .iter()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+}
 
 /// The fork's id: `[env_]resource_` plus 29 base62 chars, the prefix from the
-/// fork's own allowlists rather than any credential-looking word.
+/// fork's own resource allowlist behind an environment of the fork's shape,
+/// rather than any credential-looking word.
 ///
 /// The prefix is what a leaked token would hide behind (`token_<a KSUID-shaped
-/// suffix>`), so it is named exactly: a resource the fork mints, optionally
-/// behind an environment it writes. Anything else is not an id.
+/// suffix>`), so the resource is named exactly: one the fork mints, optionally
+/// behind an environment-shaped word. Anything else is not an id.
 fn is_langwatch_ksuid(word: &str) -> bool {
     let Some((prefix, encoded)) = word.rsplit_once('_') else {
         return false;
@@ -311,7 +380,7 @@ fn is_langwatch_ksuid(word: &str) -> bool {
     }
     let resource = match prefix.rsplit_once('_') {
         Some((environment, resource)) => {
-            if !LANGWATCH_ENVIRONMENTS.contains(&environment) {
+            if !is_environment_shape(environment) {
                 return false;
             }
             resource
@@ -563,34 +632,177 @@ mod tests {
     /// (`project_000000DSl7KYOs2ASeEz4Z9ws6YaG`): plausible timestamp, fixed.
     const LANGWATCH_SUFFIX: &str = "000000DSl7KYOs2ASeEz4Z9ws6YaG";
 
+    /// Environments of the fork's shape: the names its README, examples and
+    /// tests use, the one the staging log ran on, and shapes no list would
+    /// have carried - bounded at both ends.
+    const ENVIRONMENTS: &[&str] = &[
+        "dev",
+        "staging",
+        "test",
+        "preview",
+        "local",
+        "sandbox",
+        "e2e",
+        "preview2",
+        "euwest1",
+        "abcdefghijklmnop",
+    ];
+
     #[test]
     fn every_resource_the_fork_mints_is_an_id() {
         for resource in LANGWATCH_RESOURCES {
             let id = format!("{resource}_{LANGWATCH_SUFFIX}");
             assert!(is_ksuid(&id), "not recognised as an id: {id}");
+            for environment in ENVIRONMENTS {
+                let id = format!("{environment}_{resource}_{LANGWATCH_SUFFIX}");
+                assert!(is_ksuid(&id), "not recognised as an id: {id}");
+            }
         }
-        for environment in LANGWATCH_ENVIRONMENTS {
-            let id = format!("{environment}_project_{LANGWATCH_SUFFIX}");
-            assert!(is_ksuid(&id), "not recognised as an id: {id}");
+        println!(
+            "LANGWATCH_IDS_RECOGNISED={} bare + {} prefixed",
+            LANGWATCH_RESOURCES.len(),
+            LANGWATCH_RESOURCES.len() * ENVIRONMENTS.len()
+        );
+    }
+
+    #[test]
+    fn the_environment_is_a_shape_not_a_list() {
+        // The fork's `checkPrefix` accepts `[a-z\d]+`; a deployment name starts
+        // with a letter and is bounded, so these are environments and these are
+        // not. An explicit `prod_` is shape-valid too: the fork's parser refuses
+        // it, and keeping it costs nothing - it is still a resource id.
+        for environment in ["a", "prod", "z9", "a1b2c3", "abcdefghijklmnop"] {
+            assert!(is_environment_shape(environment), "{environment}");
+            assert!(is_ksuid(&format!(
+                "{environment}_project_{LANGWATCH_SUFFIX}"
+            )));
         }
+        for not in [
+            "",
+            "1abc",
+            "Local",
+            "LOCAL",
+            "local-west",
+            "local.west",
+            "local_",
+            "staging_",
+            "abcdefghijklmnopq",
+        ] {
+            assert!(!is_environment_shape(not), "{not:?} read as an environment");
+        }
+        // Two environments in a row is not the fork's form: the last segment
+        // before the resource must be the whole environment.
+        assert!(!is_ksuid(&format!(
+            "dev_staging_project_{LANGWATCH_SUFFIX}"
+        )));
     }
 
     #[test]
     fn a_credential_word_is_not_a_resource_prefix() {
         // The adversary: a KSUID-shaped suffix behind a word that reads like a
-        // credential. The allowlist, not the character class, is the answer.
+        // credential. The resource allowlist, not the character class, is the
+        // answer - and it is the resource segment that must be minted, whatever
+        // sits before it.
         for prefix in [
             "token",
             "apikey",
             "secret",
             "bearer",
             "key",
-            "token_project",
             "staging_token",
+            "local_apikey",
+            "e2e_secret",
             "invoice",
+            "local_invoice",
+            "authzcmd",
+            "local_authzcmd",
         ] {
             let id = format!("{prefix}_{LANGWATCH_SUFFIX}");
             assert!(!is_ksuid(&id), "exempted a non-resource prefix: {id}");
+        }
+        // A credential word before a *minted* resource reads as an environment
+        // of the fork's shape - the shape cannot tell `token` from `local` - so
+        // the id rule accepts the word and the credential layer keeps
+        // precedence over it. That precedence is measured through the seam in
+        // `tests/compound_ids.rs`; here it is only stated, so the rule's own
+        // behaviour is not mistaken for a leak.
+        assert!(is_ksuid(&format!("token_project_{LANGWATCH_SUFFIX}")));
+        assert!(!is_ksuid(&format!("local_token_{LANGWATCH_SUFFIX}")));
+    }
+
+    #[test]
+    fn a_compound_identifier_is_cut_at_every_separator() {
+        let word = "a:b.c,d;e|f/g\"h{i}'j[k]l";
+        let offsets: Vec<usize> = word
+            .char_indices()
+            .filter(|(_, c)| c.is_ascii_alphabetic())
+            .map(|(i, _)| i)
+            .collect();
+        let segments: Vec<&str> = offsets.iter().map(|&i| compound_segment(word, i)).collect();
+        assert_eq!(
+            segments,
+            ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"]
+        );
+        // A segment is the run between separators, whole: the offset may sit
+        // anywhere inside it.
+        assert_eq!(
+            compound_segment("local_organization_abc:def", 0),
+            "local_organization_abc"
+        );
+        assert_eq!(
+            compound_segment("local_organization_abc:def", 18),
+            "local_organization_abc"
+        );
+        assert_eq!(compound_segment("/orgs/abc/billing", 6), "abc");
+        assert_eq!(compound_segment("bare", 0), "bare");
+        // Nothing in the token alphabet is a separator, so every token the
+        // entropy layer examines is exactly one segment - which is why the id
+        // rules can be handed the token's segment without loss.
+        for c in COMPOUND_SEPARATORS {
+            assert!(
+                !token_pattern().is_match(&c.to_string()),
+                "{c:?} would be part of a token"
+            );
+        }
+    }
+
+    #[test]
+    fn an_id_inside_a_compound_identifier_is_recognised_per_segment() {
+        // The staging shapes: an aggregate id, an idempotency key, a path and a
+        // JSON fragment. The id rules read the token's own segment, so each id
+        // is recognised and its low-entropy neighbours are not tokens at all.
+        let org = format!("local_organization_{LANGWATCH_SUFFIX}");
+        let event = format!("local_event_{LANGWATCH_SUFFIX}");
+        let ulid = ulid(INSIDE_MS, SOME_RANDOM);
+        for word in [
+            format!("{org}:fixture"),
+            format!("{org}:billing-source"),
+            format!("custom_role_changed:{event}:{org}:holder-id"),
+            format!("/orgs/{org}/billing"),
+            format!("{org}.json"),
+            format!("{org},{event};{org}|x"),
+            format!("\"{org}\""),
+            format!("{{\"id\":\"{org}\"}}"),
+            format!("a/{ulid}/b"),
+            format!("x:chg_{ulid}:y"),
+        ] {
+            assert!(
+                detect(&word, NOW_MS).is_empty(),
+                "a compound was redacted: {word}"
+            );
+        }
+        // A high-entropy token beside an id is a key: the segment is what
+        // decides, not the neighbour.
+        let key = "xJ3kQ9vB2mZ7pL5rT8wN4cF6yH1sD0gA";
+        for word in [
+            format!("{key}:{org}"),
+            format!("{org}:{key}"),
+            format!("/orgs/{org}/{key}"),
+            format!("{key}/{org}"),
+        ] {
+            let regions = detect(&word, NOW_MS);
+            assert_eq!(regions.len(), 1, "{word}: {regions:?}");
+            assert_eq!(&word[regions[0].start..regions[0].end], key, "{word}");
         }
     }
 

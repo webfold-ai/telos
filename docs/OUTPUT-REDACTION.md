@@ -99,6 +99,16 @@ proves the seam they call.
   changed** per prefix and **0 of 200** bare (416 of the 3200 replaced before the rule),
   while a credential word before a ULID suffix, an unknown prefix and a timestamp outside
   2020..now + 1 day are still replaced;
+* an id inside a **compound identifier** is still an id: `conduit/redact/tests/compound_ids.rs`
+  reads the LangWatch fork's `local_`-environment ids (`fixtures/langwatch-local-ksuid-ids.txt`,
+  800 ids from the fork's own constructor) and every one of the 68 minted resources under
+  `local_` at **0 of 200 changed per resource**, and holds the staging shapes -
+  `<org>:billing-source`, `custom_role_changed:<event>:<org>:<holder>`, a path, a dotted name, a
+  JSON leaf - byte-identical through every seam, while the credential contexts, a credential
+  word before a minted resource (`token_project_<suffix>`), a compound of which one segment is
+  a credential (only that segment goes) and a resource the fork's list does not name are still
+  replaced (the environment is a shape, `[a-z][a-z0-9]{0,15}_`, not a list: the fork has no
+  environment enum);
 * the mutation controls: with the seam replaced by identity **6** tests go red; with the
   `bearer-token` provider class removed **2** go red; with the terredactal layer removed from the
   output seam **2** go red.
