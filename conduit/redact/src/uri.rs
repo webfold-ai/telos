@@ -74,6 +74,44 @@ pub(crate) fn detect_userinfo_passwords(input: &str) -> Vec<Region> {
     regions
 }
 
+/// Flag the whole userinfo of each credentialed URI, so the replacement reads
+/// `scheme://[REDACTED]@host` and the host, port and path survive.
+///
+/// This is the output seam's rule (the spec's `scheme://user:secret@host ->
+/// scheme://[REDACTED]@host`): the user name is part of the credential pair and
+/// is frequently the account, so it goes with the password, while the link
+/// itself stays useful. [`detect`] keeps its whole-URI rule for prose, where a
+/// half-redacted connection string invites reuse.
+pub(crate) fn detect_userinfo(input: &str) -> Vec<Region> {
+    let mut regions = Vec::new();
+    for captures in credentialed_uri().captures_iter(input) {
+        let whole = captures.get(0).expect("group 0 always present");
+        let Some(password) = captures.get(1) else {
+            continue;
+        };
+        if !is_real_secret_value(password.as_str()) {
+            continue;
+        }
+        // The regex starts at the scheme, so the userinfo begins after `://`.
+        let Some(authority) = input[whole.start()..whole.end()]
+            .find("://")
+            .map(|i| whole.start() + i + 3)
+        else {
+            continue;
+        };
+        let Some(at) = input[authority..whole.end()]
+            .find('@')
+            .map(|i| authority + i)
+        else {
+            continue;
+        };
+        if authority < at {
+            regions.push(Region::new(authority, at, Category::CredentialedUri));
+        }
+    }
+    regions
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,5 +148,28 @@ mod tests {
             spans("redis://:s3cr3tpass@cache:6379/0"),
             vec!["redis://:s3cr3tpass@cache:6379/0"]
         );
+    }
+
+    fn userinfo(input: &str) -> Vec<&str> {
+        detect_userinfo(input)
+            .into_iter()
+            .map(|r| &input[r.start..r.end])
+            .collect()
+    }
+
+    #[test]
+    fn the_output_rule_replaces_the_userinfo_and_keeps_the_link() {
+        let input = "clone https://deploy:S3cr3tP4ss@git.example.com/org/repo.git now";
+        assert_eq!(userinfo(input), vec!["deploy:S3cr3tP4ss"]);
+        let out = crate::redact_output(input);
+        assert_eq!(
+            out.text,
+            "clone https://[REDACTED]@git.example.com/org/repo.git now"
+        );
+    }
+
+    #[test]
+    fn the_output_rule_leaves_a_passwordless_url_alone() {
+        assert!(userinfo("https://github.com/webfold-ai/telos.git").is_empty());
     }
 }

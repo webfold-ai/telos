@@ -53,11 +53,60 @@ pub(crate) fn detect(input: &str) -> Vec<Region> {
             }
         }
 
+        if is_digest(input, start, end, &input[start..end]) {
+            continue;
+        }
         if shannon_entropy(&input[start..end]) > ENTROPY_THRESHOLD {
             regions.push(Region::new(start, end, Category::Entropy));
         }
     }
     regions
+}
+
+/// Is this token a content digest rather than a credential?
+///
+/// A hash is high-entropy by construction, so the layer above flags every one -
+/// and a tool result is full of them: `sha256sum` output, a git commit, a Docker
+/// image digest, an npm lockfile's `sha512-` integrity. Redacting those destroys
+/// the very identifiers a transcript exists to record. The shapes are narrow and
+/// format-anchored (hex of a digest length, an SRI algorithm prefix, an
+/// algorithm label immediately before the value), so a key that merely happens to
+/// be hex is still caught unless it is exactly a digest's length.
+///
+/// The cost is deliberate: a hex-encoded secret of exactly 32/40/64/128
+/// characters passes this layer. The vendor corpus and the provider prefixes
+/// still see it, and a digest is the far more common thing in a tool result.
+fn is_digest(input: &str, start: usize, end: usize, token: &str) -> bool {
+    if matches!(token.len(), 32 | 40 | 64 | 128) && token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return true;
+    }
+    let lower = token.to_ascii_lowercase();
+    if ["sha1-", "sha256-", "sha384-", "sha512-", "md5-", "blake3-"]
+        .iter()
+        .any(|algo| lower.starts_with(algo))
+    {
+        return true;
+    }
+    // The token is one segment of a digest, split by `/` or `+` in its base64:
+    // judge the whole word, not the segment, so every segment of
+    // `sha256:47DEQpj8HBSa+/TImW+...` is exempt, not only the first.
+    let word_char =
+        |c: char| c.is_ascii_alphanumeric() || matches!(c, ':' | '+' | '/' | '_' | '=' | '-');
+    let word_start = input[..start]
+        .char_indices()
+        .rev()
+        .find(|(_, c)| !word_char(*c))
+        .map_or(0, |(i, c)| i + c.len_utf8());
+    let word_end = input[end..]
+        .find(|c: char| !word_char(c))
+        .map_or(input.len(), |i| end + i);
+    let word = input[word_start..word_end].to_ascii_lowercase();
+    [
+        "sha1:", "sha256:", "sha384:", "sha512:", "md5:", "blake3:", "crc32:", "etag:", "sha1-",
+        "sha256-", "sha384-", "sha512-", "md5-", "blake3-",
+    ]
+    .iter()
+    .any(|label| word.starts_with(label))
 }
 
 /// Shannon entropy in bits per byte. Byte-wise rather than char-wise: the input
@@ -107,6 +156,19 @@ mod tests {
                 shannon_entropy(value) <= ENTROPY_THRESHOLD,
                 "{value} would be redacted"
             );
+        }
+    }
+
+    #[test]
+    fn digest_shapes_are_not_credentials() {
+        for value in [
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "da069f1e47761ea0d882a9da21e60aa900e4ea2a",
+            "9e107d9d372bb6826bd81d3542a419d6",
+            "sha512-YnB0bU5vDm9vZ2Z1bmN0aW9uIGlzIG5vdCBhIHNlY3JldCBidXQgaXQgaXMgYmFzZTY0IGFuZCBoYXMgZW5vdWdoIGxlbmd0aCB0byBjbGVhciB0aGUgdGhyZXNob2xk",
+            "image sha256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=",
+        ] {
+            assert!(detect(value).is_empty(), "redacted a digest: {value}");
         }
     }
 

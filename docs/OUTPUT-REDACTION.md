@@ -1,0 +1,97 @@
+# Output redaction at the tool-result seam (seam A: telos)
+
+Status: normative for this seam. The one rule is
+`output-redaction-rule.md` (the owner's order of 17 Dec 2026: "implement it. in telos. in
+ai-gateway, in our observability pipeline, in langwatch fork"); this file is telos's row of it.
+
+## The rule
+
+No credential reaches a model's context, a session transcript, a gateway log, an observability
+store or a published artefact. Every one of those seams passes its text through ONE redaction
+function before the text leaves the process. In this repository that function is
+`conduit_redact::redact_output` (and its JSON-aware and auto-dispatch forms), in `conduit/redact`.
+Nothing else reimplements a detector.
+
+The function is terredactal's secret detector (`pii-core`, its `API_KEY` / `JWT` / `PRIVATE_KEY`
+/ `SECRET` classes only - its PII classes are a different policy) plus the layers conduit already
+carried (entropy, the vendored betterleaks corpus, provider prefixes, DSNs, credential
+assignments) plus the output URL rule:
+
+```
+scheme://user:secret@host   ->   scheme://[REDACTED]@host
+```
+
+The host, port and path survive because the link is the record; the user name and the secret do
+not, because the pair is the credential. `Bearer <opaque>` is a provider shape too - the label is
+the only evidence an opaque token has.
+
+## The seam
+
+`telos-hook post-tool` is the hook's post-tool phase. It reads a tool-result envelope as JSON on
+stdin and writes the same envelope back with the result redacted and a `redactions` count:
+
+```json
+{"tool_name":"bash","is_error":false,"result":[{"type":"text","text":"TOKEN=ghp_..."}]}
+```
+
+comes back as
+
+```json
+{"tool_name":"bash","is_error":false,"result":[{"type":"text","text":"TOKEN=[REDACTED]"}],"redactions":1}
+```
+
+`result` (or `content`) is the only field redacted; it may be a string (bash stdout/stderr, a file
+read), an array of content blocks, or an object (an MCP output, codemode's answer). A JSON object
+or array is walked leaf by leaf so field names and structure survive; unlike the transcript walk,
+an output seam does not skip `id` or `path` fields by name - a token does not stop being one in a
+`path`. Unparseable input is still text and is redacted flat. There is no pass-through case and no
+environment switch that disables the seam.
+
+## Harness wiring
+
+The hook names no harness; each harness calls the same command from its post-tool event and
+replaces the tool result with `result` before it appends it to the transcript and before the next
+model request is built.
+
+| harness | where the hook runs |
+|---|---|
+| pi | the `peregrine-governance` extension's `tool_result` handler (`event.content` -> `result`, the returned `content` patch <- `result`), next to the existing `tool_call` use of `harness check --runtime pi` |
+| codex | the deployed hook's post-tool event, the same `telos-hook post-tool` invocation |
+| claude | the deployed hook's `PostToolUse` entry in `~/.claude/settings.json`, the same invocation |
+
+The deployment of those entries and the Orca projection (item 64's containment half: userinfo
+stripped from `repo list/show`, `project list`, `worktree ps`, and the live registrations cleaned)
+are the Harness-policy project's and Orca's rows, not this repository's. This item implements and
+proves the seam they call.
+
+## The proof
+
+`telos-hook/tests/output_redaction.rs` (7 tests) and `conduit/redact`'s own suite:
+
+* a synthetic `ghp_` token in a bash result: 0 hits in the model-visible result, 0 hits when the
+  result is written to a transcript file and the file is grepped, the `[REDACTED]` marker present;
+* a URL with userinfo printed by a CLI: the user name and password gone, the host and path kept,
+  the same 0-hit check on the transcript;
+* a `Bearer` opaque secret: the same;
+* the same seam for bash, read, codemode and MCP result shapes, and the real
+  `telos-hook post-tool` binary driven over stdin - the command is wired, not only the library function;
+* the mutation control: with the identity function in place of the seam, the token and the
+  password survive and no marker appears - the positive tests go red, which is what proves they
+  measure the seam;
+* no false positives: `telos-hook/tests/fixtures/non-secret-shapes.tsv` holds exactly 200
+  non-secret shapes (sha256, git sha, md5, UUID, base64 image digest, lockfile `sha512-`
+  integrity, guest-id shapes, version strings, paths, timestamps), each measured twice (flat and
+  as a JSON leaf) at **0 redactions**.
+
+## The record
+
+The runbook row (for the swarm/security runbook, item 35's `docs/sre/`) and the Harness-policy M0
+inventory row, both:
+
+> tool output is redacted at the seam; a credential printed by a CLI never reaches a transcript.
+
+The row lives here until the owning repositories carry it: this item writes telos, not the
+runbook's repository or the Harness-policy project's inventory.
+
+Nothing is published. No test reads a real credential; every value above is synthetic and
+assembled at run time.

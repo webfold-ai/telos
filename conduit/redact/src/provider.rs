@@ -67,6 +67,15 @@ const PROVIDER_PATTERNS: &[(&str, &str)] = &[
         "slack-token",
         r"(?:^|[^A-Za-z0-9])(xox[baprse]-[A-Za-z0-9-]{10,})",
     ),
+    // An OAuth bearer credential: `Authorization: Bearer <opaque>` (or any
+    // `Bearer <token>`). The opaque body has no prefix of its own, so nothing
+    // else in the crate can tell it from a random word - the label is the only
+    // evidence, and it is enough. The 16-char floor keeps prose like
+    // `bearer authentication` out.
+    (
+        "bearer-token",
+        r"(?i)\bbearer[ \t]+([A-Za-z0-9\-._~+/]{16,}=*)",
+    ),
 ];
 
 fn patterns() -> &'static [(&'static str, Regex)] {
