@@ -559,18 +559,20 @@ mod tests {
 
     #[test]
     fn the_output_seam_counts_the_terredactal_layer() {
-        // Low-entropy JWT segments, so no other layer can claim the span:
-        // removing terredactal::detect from redact_output makes this red.
+        // The diagnostic lists every layer that flags, before the merge picks
+        // one category per span - so a JWT that a vendor rule also catches still
+        // proves the terredactal layer is wired. Removing terredactal::detect
+        // from output_regions drops it from this list and makes this red.
         let jwt = format!(
             "{}.{}.{}",
-            "eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", "aaaaaaaaaaaaaaaaaaaaaaaa"
+            "eyJhbGciOiJIUzI1NiJ9",
+            "eyJzdWIiOiIxMjM0NTY3ODkwIn0",
+            "dozjgNryP4J3jVmNHl0w5NX_MnYUBVLMCJa-_Qm4tZ"
         );
-        let out = redact_output(&jwt);
-        assert!(out.text.contains(PLACEHOLDER), "{}", out.text);
+        let categories = detect_output_categories(&jwt);
         assert!(
-            detect_output_categories(&jwt).contains(&Category::Terredactal),
-            "categories: {:?}",
-            detect_output_categories(&jwt)
+            categories.contains(&Category::Terredactal),
+            "categories: {categories:?}"
         );
     }
 

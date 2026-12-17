@@ -89,7 +89,10 @@ proves the seam they call.
   integrity, guest-id shapes, version strings, paths, timestamps), each measured twice (flat and
   as a JSON leaf) at **0 redactions**; `conduit/redact/tests/review_shapes.rs` keeps the
   independent review's 87 extra shapes (including a bare unlabelled base64 digest) at
-  **0 redactions**;
+  **0 redactions**; `conduit/redact/tests/ksuid_ids.rs` generates the LangWatch fork's own
+  200 KSUID ids (27-character base62, a leading timestamp) and measures **0 of 200
+  changed**, while a 27-character base62 word without a timestamp, a 40-character
+  unpadded token, a labelled `api_key:` assignment and a URL userinfo are still redacted;
 * the mutation controls: with the seam replaced by identity **6** tests go red; with the
   `bearer-token` provider class removed **2** go red; with the terredactal layer removed from the
   output seam **2** go red.
