@@ -25,6 +25,9 @@ sha2 = "0.10"
 # tools; framing, lifecycle, version negotiation and JSON-RPC error codes are the core's. Same rev as
 # telos-runtime pins, so one conduit-mcp resolves in the graph.
 conduit-mcp = { path = "../conduit/mcp", features = ["client"] }
+# The one redaction function every seam calls (conduit/redact, its own workspace like
+# conduit-mcp). The post-tool phase is this hook's use of it.
+conduit-redact = { path = "../conduit/redact" }
 
 [dev-dependencies]
 tempfile = "3"

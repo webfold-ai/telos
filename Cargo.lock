@@ -914,6 +914,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "conduit-redact"
+version = "0.1.0"
+dependencies = [
+ "pii-core",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
 name = "const-oid"
 version = "0.9.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5950,6 +5959,7 @@ name = "telos-hook"
 version = "0.1.0"
 dependencies = [
  "conduit-mcp",
+ "conduit-redact",
  "serde_json",
  "sha2 0.10.9",
  "telos-harness",
