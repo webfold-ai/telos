@@ -27,7 +27,7 @@ by sha256 in the inventory page.
 
 Today the policy is **code and hand-placed files**: the floors are compiled into `telos-hook` (`RULES`,
 `pools.toml` via `include_str!`, the R-E numbers in the rule text), the two tables that are files are placed by
-hand on each node (`~/.config/telos/*.json` or `/etc/telos/*.json`), and the only record of an apply is the JSON
+hand on each node (the XDG config path or the system path: `owner_floor.rs:1258-1276`, `:1555-1570`), and the only record of an apply is the JSON
 receipt `telos-hook policy apply` prints (`telos-harness/src/policy_apply.rs:179-197`). In the target the policy is
 **one reviewed artefact in caretaker**, signed into caretaker's evidence stream with an apply receipt, distributed by
 meshd as a versioned bundle, read by the hook on every host through the dial path, deployed by a Galvanize unit that
@@ -43,9 +43,9 @@ a saga sequences through caretaker's gates, and measured by a refusal record T10
 | the loader at daemon start | `caretakerd/src/main.rs:1751-1757` | `validate_policy` loads the embedded bundle and prints its digest; `load_authorizer` `:1766-1775` returns `CedarStubAuthorizer::new()` with the comment "Phase 3: replace this with the PolicyLoader-driven Cedar engine" |
 | an authoriser | `caretaker-policy/src/authorize.rs` (394 lines) | `CedarStubAuthorizer` `:55`: explicit `(principal, action)` allowlists, deny by default; "The full Cedar-staffed policy engine is a Phase 3 deliverable" `:9-14` |
 | a Cedar policy file and an engine behind a feature | `caretaker-policy/policies/baseline.cedar` (33 lines); `caretakerd/Cargo.toml:14-16,53`; workspace `Cargo.toml:108` | `baseline.cedar:9-11`: "no Cedar engine is linked in the default build. The optional `telos-review` feature of caretakerd carries a Cedar engine (`telos-policy`)". The feature is `telos-review = ["dep:telos-policy"]`; the dependency is telos's own `telos-policy` crate at tag `v0.1.0` |
-| the signed evidence stream | `caretaker-evidence/src/lib.rs` (1 448 lines) | `SignedEvidence` `:385-397` = the event flattened + `signing_key_id` + hex Ed25519 `signature` over the canonical event; `EvidenceEvent` `:420-490` = **16 kinds** (`rank_0_gate`, `authorizer_verdict`, `review_policy_decision`, `review_model_usage`, `threat_intel_rejection`, `webhook_delivery`, `merge_attempt`, `cargo_audit_result`, `cargo_deny_result`, `redaction_event`, `bench_result`, `reconcile_tick`, `artifact_published`, `forge_bench`, `ossf_compliance`, `runner_git`); "Adding a new variant is a backwards-compatible change" `:417-419`; `Signer::sign` `:327`, `Signer::verify` `:345`, `Signer::from_seed_hex` `:283-293`; `emit` `:886`, `install_sink` `:867` |
+| the signed evidence stream | `caretaker-evidence/src/lib.rs` (1 448 lines) | `SignedEvidence` `:385-397` = the event flattened + `signing_key_id` + hex Ed25519 `signature` over the canonical event; `EvidenceEvent` `:420-490` = **16 kinds** (`rank_0_gate`, `authorizer_verdict`, `review_policy_decision`, `review_model_usage`, `threat_intel_rejection`, `webhook_delivery`, `merge_attempt`, `cargo_audit_result`, `cargo_deny_result`, `redaction_event`, `bench_result`, `reconcile_tick`, `artifact_published`, `forge_bench`, `ossf_compliance`, `runner_git`); "Adding a new variant is a backwards-compatible change" `:415-417`; `Signer::sign` `:327`, `Signer::verify` `:345`, `Signer::from_seed_hex` `:283-293`; `emit` `:886`, `install_sink` `:867` |
 | the signing identity in the daemon | `caretakerd/src/main.rs:2258-2292` | `install_evidence_sink` calls `Signer::generate()` per process and writes to stdout or `CARETAKER_EVIDENCE_FILE`. A stable key exists only in the bump lane: `caretaker-bump/src/apply.rs:678` and `caretakerctl/src/main.rs:619` load an owner-only seed file (`Signer::from_seed_file`, mode 0400/0600); `docs/FEATURES.md:91-103` records that the workflows still use the throwaway default and that key rotation and a key-id registry are not covered |
-| the authoriser verdict as evidence | `caretaker-domain/src/authorize.rs:187-229` | an `Authorizer` wrapper emits `AuthorizerVerdict` (allow or deny, with the reason) to the global stream on every decision; the bump lane co-opts the same schema (`caretaker-bump/src/evidence.rs:56-74`). `Rank0Gate` is defined as a kind (`caretaker-evidence/src/lib.rs:423`) but **no call site emits it** at `20d70c7` (`git grep Rank0Gate -- '*.rs'` outside the evidence crate: 0 hits) |
+| the authoriser verdict as evidence | `caretaker-domain/src/authorize.rs:187-229` | an `Authorizer` wrapper emits `AuthorizerVerdict` (allow or deny, with the reason) to the global stream on every decision; the bump lane co-opts the same schema (`caretaker-bump/src/evidence.rs:56-74`). `Rank0Gate` is defined as a kind (`caretaker-evidence/src/lib.rs:424`) but **no call site emits it** at `20d70c7` (`git grep Rank0Gate -- '*.rs'` outside the evidence crate: 0 hits) |
 | merge authority bound to a policy digest | `caretaker-merge/src/candidate.rs:116,159,175,197-203` | the candidate carries `policy_digest` and takes an injected `Authorizer` (`DenyAllAuthorizer` until wired) |
 | waivers with expiry | `caretaker-policy/src/waiver.rs:49-61` | `IgnoreRule.expires_at`; `ExceptionGrant` per change |
 | what caretaker has NO reference to | whole tree | `git grep -i -E "telos-hook|owner.floor|owner_floor|harness policy|harness-policy" 20d70c7 -- '*.rs' '*.md' '*.toml'` → **0 hits**. `caretaker-harness` is a test orchestrator (`caretaker-harness/src/lib.rs:1-14`), unrelated |
@@ -68,7 +68,7 @@ webhook HMAC and delivery dedup, the merge gating, the waiver expiry, the regist
   gating (`caretaker-merge/src/candidate.rs`; the verdict the authoriser wrapper emits as `authorizer_verdict`,
   `caretaker-domain/src/authorize.rs:187-229`) is the review.
   Present for caretaker's repository; NOT PRESENT as a harness-policy change route.
-* **The signed record**: a new `EvidenceEvent` variant (backwards-compatible by `:417-419`) for a policy apply,
+* **The signed record**: a new `EvidenceEvent` variant (backwards-compatible by `:415-417`) for a policy apply,
   carrying who (principal), what (bundle digest, layer digests), when, and the unified diff digest - the shape
   `policy_apply.rs:179-197` `TableReceipt` already produces per table (`before_sha256`, `after_sha256`,
   `changed`, `diff`). It is signed by a **stable** key (`from_seed_file`, as the bump lane does), not by the
@@ -88,20 +88,22 @@ webhook HMAC and delivery dedup, the merge gating, the waiver expiry, the regist
 | seam | file today | measured |
 |---|---|---|
 | what a dial key is | `src/dialkey.rs` (1 029 lines) | "A dialkey is a shared secret that deterministically derives an Ed25519 identity (`PeerId`)" `:3-4`; `peer_id` `:75`, `native_keypair` `:84`; the secret half never leaves the crate (`secret_seed_do_not_expose` `:55`) |
-| what a grant looks like today | `src/dialkey.rs:108-200, 284-345` | knowing the dialkey: a sidecar **publishes** its `PeerAddr` under the key (`DialkeyService` `:116`, `build_packet` `:201`, `DialkeyTransport::publish` `:284`) and **resolves** peers by theirs. Service records: `_opsfold._tcp` `:41`, `_billing._tcp` `:44`, `_mesh-model._tcp` `:554`. There is no capability, scope, expiry or revocation field on a key |
+| what a grant looks like today | `src/dialkey.rs:108-200, 284-345`; the grant-shaped seams in the core: `src/bastion.rs:128-157`, `src/service_planes/mod.rs:386, 464`; `src/discovery.rs:126` | knowing the dialkey: a sidecar **publishes** its `PeerAddr` under the key (`DialkeyService` `:116`, `build_packet` `:201`, `DialkeyTransport::publish` `:284`) and **resolves** peers by theirs. Service records: `_opsfold._tcp` `:41`, `_billing._tcp` `:44`, `_mesh-model._tcp` `:554`. A dialkey itself carries no capability, scope, expiry or revocation field. The nearest existing grant shapes, which T5 builds on: the bastion's **per-peer grant table** (`bastion.rs:128` `grant(port, peer, label, ttl)`, `:143` `revoke(port, peer)`, `:157` `is_allowed` = a non-expired grant - default deny, TTL, revoke, in memory, keyed by port and peer, not by agent or host); the service-plane **key derivation** (`service_planes/mod.rs:386` "Rotating a parent revokes every child under it at once", `:464` "To revoke everything for a plane at once: rotate the plane dialkey" - revoke-by-rotation with no allocator or registry); the capability map `PeerCapability` (`discovery.rs:126`, last-write-wins per source) |
 | who may publish | `src/bin/meshd.rs:22,55-70`; `allowed-keys.example` | `MESHD_ALLOW_KEYS_FILE`: "One z-base-32 public key per line. Only these keys may publish; reads stay open." - an allowlist by public key, read once at start |
-| anything named grant / capability / revoke in the core | `src/`, `crates/` | `git grep -i -E "\bgrant|capabilit|revoke" 7385a16 -- src crates` → only `edge-lb` tunnel revoke and the console ticket store. **NOT PRESENT** for agents or hosts |
+| anything named grant / capability / revoke in the core | `src/`, `crates/` | `git grep -i -E "\bgrant|capabilit|revoke" 7385a16 -- src crates` → **425 lines in 32 files** (an earlier reading of this grep, filtered to code lines, saw only the `edge-lb` tunnel revoke and the console ticket store - wrong; corrected in review). The grant-shaped seams it finds are named in the row above. None of them is keyed by agent or host: **NOT PRESENT** for agents or hosts |
 
 ### What T5 adds
 
 A **grant record** per (agent, host, capability) - the capabilities T5 names: network egress, registry write,
 credential slot read, container creation, and (from the inventory) model-pool allowance - published under the
 granting identity's key and resolved by the agent's: issuance is a `publish`, rotation is a new keypair whose
-`peer_id` differs by digest, revocation is the record's removal from the allowlist file **and** an expiry the
-resolver enforces (today `RelayStore` has `Limits.max_age` for staleness, `pkarr_relay.rs:62-76`, not a grant
-expiry). The floors then consult the dial, not a static file: R-M's per-model allowance and R-C's remote-build
-hosts are the first two tables to read as grants. NOT PRESENT; the publisher allowlist is the only access control
-today and it is a file read at start.
+`peer_id` differs by digest (the service-plane derivation's revoke-by-rotation, `service_planes/mod.rs:386`, `:464`,
+is the existing mechanism), revocation is the record's removal **and** an expiry the resolver enforces (the
+bastion's `ttl` / non-expired-grant check, `bastion.rs:128-157`, is the existing shape, in memory and per port;
+`RelayStore`'s `Limits.max_age`, `pkarr_relay.rs:62-76`, is staleness, not a grant expiry). The floors then consult
+the dial, not a static file: R-M's per-model allowance and R-C's remote-build hosts are the first two tables to read
+as grants. NOT PRESENT as an agent- or host-keyed grant; the publisher allowlist is the only access control today
+and it is a file read at start.
 
 ## (c) meshd
 
@@ -139,7 +141,7 @@ window; an older bundle is reported, never silently accepted.
 | a policy point for a refusal | `crates/galvanize-playbook/src/policy/` | a Rego (regorus) scaffold: `Decision` `decision.rs:8` (`Allow` / `Deny { reason }`), `DecisionPoint` `:29` with `PreTask` `:31` → `data.galvanize.pre_task.allow` `:54`. **Not wired**: `git grep -E "Evaluator\|DecisionPoint\|policy::" e4adb92 -- crates/galvanize-playbook/src/{exec,lib,main}.rs` → 0 hits ("Status: Scaffold", `policy/mod.rs:22-25`) |
 
 **What T7 adds** - the Galvanize deployment unit: a committed role (hook binary + policy reader + dial client +
-meshd agent + the harness entries) run as `galvanize playbook <unit> --check` (the plan, a `RunOutcome` with no
+meshd agent + the harness entries) run through the Galvanize CLI's `playbook <unit> --check` (the plan, a `RunOutcome` with no
 change applied) and then applied (the receipt = `RunOutcome.per_host` with `changed`/`failed` per host). Rollback is
 re-applying the previous unit version. **The refusal control** - "an apply against a host with a live session that
 would be disrupted refuses and names the session" - is NOT PRESENT: the natural seam is the scaffolded
@@ -176,7 +178,7 @@ sequenceDiagram
     Caretaker->>Dial: publish the bundle under the mesh key (digest = version)
     Dial->>Meshd: PUT /<key> (allowlisted publisher)
     Meshd-->>Hook: GET /<key> at start (and each MESHD_MAX_AGE_SECS)
-    Hook->>Hook: verify the signature + digest; fail closed only if missing or unsigned
+    Hook->>Hook: verify the signature + digest, fail closed only if missing or unsigned
     Hook->>Dial: publish (bundle digest, policy digest) under the agent's key
     Meshd->>Meshd: reconciler: a drifted pair is reported, never accepted
     Agent->>Hook: tool call
@@ -212,7 +214,7 @@ sequenceDiagram
     Unit-->>Saga: PhaseOutcome
     Saga->>Host: phase: verify (the agent's (bundle, policy) pair)
     Host-->>Saga: PhaseOutcome
-    Saga-->>Saga: SagaOutcome: one receipt per stage; compensation = re-apply the previous unit
+    Saga-->>Saga: SagaOutcome, one receipt per stage, compensation = re-apply the previous unit
 ```
 
 The negative control T7 names (an apply against a host with a live session refuses and names the session) is step 8;
@@ -243,11 +245,11 @@ sequenceDiagram
 | the policy artefact | `caretaker-policy/src/lib.rs:46-312` (`PolicyLayer`, `PolicyBundle` + digest, `stack`); loader `:399-410`; `caretakerd/src/main.rs:1751-1757` | **T3**: the floors as layers (tables + rule texts); a reviewed PR as the change route; the bundle digest as the version | a sample change round-trips PR → review → apply → receipt → read back; the refusal of an unreviewed change is recorded |
 | the signed evidence and the apply receipt | `caretaker-evidence/src/lib.rs:385-397` (`SignedEvidence`), `:420-490` (16 kinds), `:327`/`:345` sign/verify, `:283-293` from a seed; the stable-key lane `caretaker-bump/src/apply.rs:678`; the receipt shape `telos-harness/src/policy_apply.rs:179-197`; the two-eyes control `:434-520` | **T3**: a policy-apply event (who, what, when, bundle digest, diff digest) signed by a stable key; unreviewed or unsigned = refused and recorded | the negative control: an unsigned change is refused and the refusal is an evidence line; the before/after refusal count per 100 tool calls (today only R-X audits: 11 lines in 4 days) |
 | the authoriser / engine | `caretaker-policy/src/authorize.rs:55` (stub allowlists); `policies/baseline.cedar:9-11` (Cedar only under `telos-review`, `telos-policy` at tag `v0.1.0`) | **T3**: the harness floor evaluation behind the `Authorizer` trait the merge already injects (`caretaker-merge/src/candidate.rs:175`) | the engine's verdict on an injected violation is a refusal with the rule id |
-| the dial keys (grants) | `transport/src/dialkey.rs:75-84` (identity), `:108-200` (services), `:284-345` (publish/resolve); allowlist `src/bin/meshd.rs:22,55` | **T5**: a grant record per (agent, host, capability) with issue, rotate, revoke; the floors consult it (R-M allowances, R-C hosts) | a grant changes an agent's operations with no host edit; revoke → refusal in seconds (measured); rotation differs by digest; a forged or stale dial is refused and logged |
+| the dial keys (grants) | `transport/src/dialkey.rs:75-84` (identity), `:108-200` (services), `:284-345` (publish/resolve); the grant shapes T5 builds on: `src/bastion.rs:128-157` (a per-peer grant table with TTL and revoke, in memory) and `src/service_planes/mod.rs:386, 464` (revoke-by-rotation of a derived key); allowlist `src/bin/meshd.rs:22,55` | **T5**: a grant record per (agent, host, capability) with issue, rotate, revoke; the floors consult it (R-M allowances, R-C hosts) | a grant changes an agent's operations with no host edit; revoke → refusal in seconds (measured); rotation differs by digest; a forged or stale dial is refused and logged |
 | meshd distribution | `transport/src/bin/meshd.rs:1-70` (relay + zone), `src/pkarr_relay.rs:62-124` (`Limits`, `RelayStore`), `crates/mesh-acl-reconciler/src/lib.rs:1-25` (the drift shape), `src/sync.rs` `archive` (a bundle format) | **T6**: the harness bundle as a versioned packet; each agent reports (bundle, policy); drift detected in one interval | two hosts read the same policy version; a drifted host is reported with the version pair; an older bundle is reported, never accepted |
 | the Galvanize unit | `Galvanize/crates/galvanize-playbook/src/lib.rs:938-990` (`RunOutcome`, `RunOptions.check`), `crates/galvanize-modules-core/src/result.rs:5-15`, the `policy/` scaffold `decision.rs:8-54` (`PreTask`, not wired) | **T7**: the committed unit; `--check` as plan; the `PreTask` refusal on a live session; the per-host receipt | one workstation brought to the deployed harness with zero hand steps; rollback by re-applying the previous unit; the live-session refusal names the session |
 | the saga | `saga/crates/saga-executor/src/types.rs:151-178, 326, 414` (`PhaseOutcome`, `SagaOutcome`, checkpoint, wire), `crates/saga-envelope/src/lib.rs` (signed handover), `crates/recipe-verifier/src/lib.rs:1-14`, `crates/saga-orchestrator/src/orchestrate.rs:109` | **T8**: the five-phase saga; caretaker's verification profile and box gates as the gate phase (`caretaker-verification/src/lib.rs:1-14`, `caretaker-gates/src/{build_box,build_slot}.rs`) | a harness change runs the whole sequence with a receipt per stage; a red gate halts before publish and nothing reaches a host |
-| the hook as a thin reader | `telos-hook/src/harness.rs:601-642` (`gate`), `:867-918` (`check_for_pi`); the compiled-in tables `telos-harness/src/owner_floor.rs:2065` (`pools.toml`), `:1009-1018` and `:1394-1402` (the file paths); `policy_apply.rs` (the apply to retire) | **T4**: read the deployed bundle through the dial/mesh path; fail closed only on missing or unsigned; **T9** retires step 3 of `READ-FLOOR.md`, the staged-files paste, the hand-placed policy and the TypeScript rules (the inventory's RETIRE) | a change made through T3 reaches a running agent with zero hand steps (before/after refusal with the receipt id); a tampered artefact fails closed with the tamper named |
+| the hook as a thin reader | `telos-hook/src/harness.rs:601-642` (`gate`), `:867-918` (`check_for_pi`); the compiled-in tables `telos-harness/src/owner_floor.rs:2065` (`pools.toml`), `:1009-1018` and `:1394-1402` (the file paths); `policy_apply.rs` (the apply to retire) | **T4**: read the deployed bundle through the dial/mesh path; fail closed only on missing or unsigned; give the Pi path the `gate`'s ordering (today `check_for_pi` runs the read floor LAST, `harness.rs:907`, and never reaches the Rust destructive half - `authorize` is called only at `:728` and `:531`); **T9** retires step 3 of `READ-FLOOR.md`, the staged-files paste, the hand-placed policy and the TypeScript rules (the inventory's RETIRE) | a change made through T3 reaches a running agent with zero hand steps (before/after refusal with the receipt id); a tampered artefact fails closed with the tamper named |
 | the output-redaction seam | `telos-hook/src/post_tool.rs:57-300`, `conduit/redact/src/lib.rs:283, 365, 441`, dispatch `telos-hook/src/main.rs:292`; proof `telos-hook/tests/output_redaction.rs` | carried by the bundle (T6) and the unit (T7); wired into each harness's post-tool event (T4); today NOT on the agents (installed binary has no `post-tool`; installed adapter has no `tool_result` handler) | the week's false positives on this seam (the base64 and KSUID digests) stay at 0 redactions; a credential printed by a CLI never reaches a transcript |
 
 ## What is NOT PRESENT, in one list
@@ -259,13 +261,18 @@ sequenceDiagram
 * the Galvanize unit, and the `PreTask` refusal wired into the executor (T7);
 * the saga as a recorded sequence through caretaker's gates (T8);
 * a refusal record for any floor but R-X (T3/T4), without which T10's per-100 count is not computable;
-* the redaction seam on any agent (T4/T6/T7) - in the tree since PR 29 and PR 30, not in a binary or an adapter.
+* the redaction seam on any agent (T4/T6/T7) - in the tree since PR 29 and PR 30, not in a binary or an adapter;
+* on the Pi path, the `gate`'s ordering and the Rust destructive half (T4) - `check_for_pi` runs the read floor last
+  (`harness.rs:907`) and never calls `authorize`; the Pi adapter's TypeScript rules stand in for both.
 
 ## Doc gates run for this page
 
 telos: `python3 -m unittest tools/owner-floors/test_owner_floors_doc.py` (3 tests, OK) and
 `python3 tools/owner-floors/exposure_scan.py` (red on main before this change: 24 hits in 5 files; this change
-adds 0 hits). No mdbook (`docs/book.toml` absent); no CI workflow in the tree. caretaker: the pointer page is
-gated by `scripts/check-features-map.sh .` (every `docs/*.md` page is named in `docs/FEATURES.md`); the DocClaim
-gate is the opt-in `rust-release` profile over release-absence claims in README/INSTALL/releases pages and does not
-cover this page.
+adds 0 hits). The three Mermaid blocks were rendered before every push (mermaid-cli was not installed on the
+host, so the same engine was driven directly: headless chromium + the mermaid 12.3.0 library already on the host;
+parse OK, SVG 36 462 / 35 631 / 28 378 bytes); the pre-fix text - a `;` inside two message lines - fails to parse
+diagrams 1 and 2, which is the control. No mdbook (`docs/book.toml` absent); no CI workflow in the tree. caretaker:
+the pointer page is gated by `scripts/check-features-map.sh .` (every `docs/*.md` page is named in
+`docs/FEATURES.md`); the DocClaim gate is the opt-in `rust-release` profile over release-absence claims in
+README/INSTALL/releases pages and does not cover this page.
