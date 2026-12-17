@@ -51,9 +51,11 @@ itself recognised as a placeholder, so a second pass is a no-op.
 
 Identifiers are held out too, and an identifier inside a compound one still
 is. A KSUID or ULID whose timestamp is plausible, bare or behind a prefix its
-issuer mints (the LangWatch fork's `resources.ts`, caretaker's `typed_id!`),
-is not a secret; the fork's environment segment is a shape (`local_`, `e2e_`,
-any `[a-z][a-z0-9]{0,15}_`), because the fork has no environment enum. The
+issuer mints (the LangWatch fork's id constructors - `resources.ts` and the
+`generate("…")` call sites its source carries, `authzcmd` among them - and
+caretaker's `typed_id!`), is not a secret; the fork's environment segment is a
+shape (`local_`, `e2e_`, any `[a-z][a-z0-9]{0,15}_`), because the fork has no
+environment enum. The
 entropy layer reads one segment of a compound at a time - `:` `.` `,` `;` `|`
 `/` and the JSON punctuation cut it - so `<org-id>:billing-source`,
 `custom_role_changed:<event>:<org>:<holder>` and `/orgs/<id>/billing` keep every

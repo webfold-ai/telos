@@ -234,8 +234,8 @@ const KSUID_ALPHABET: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijkl
 ///   timestamp first (`conduit/redact/tests/ksuid_ids.rs`'s first control);
 /// * the LangWatch fork's own id, `[env_]resource_` followed by 29 base62
 ///   characters encoding 21 bytes, its 48-bit timestamp in bytes 2..8, its
-///   resource from the fork's own `resources.ts` allowlist and its environment
-///   of the fork's shape
+///   resource from the fork's own resource allowlist ([`LANGWATCH_RESOURCES`])
+///   and its environment of the fork's shape
 ///   (`packages/ksuid` `validation.ts` `DECODED_LEN = 21`, `ENCODED_LEN = 29`,
 ///   `KSUID_REGEX`; `tests/compound_ids.rs` reads the `local_` form).
 ///
@@ -266,8 +266,22 @@ fn is_ksuid(word: &str) -> bool {
     false
 }
 
-/// The resource prefixes the LangWatch fork mints, verbatim from
-/// `packages/ksuid/src/resources.ts` (`KSUID_RESOURCES`).
+/// The resource prefixes the LangWatch fork mints.
+///
+/// The rule is *the resources the fork mints*, read from its source - and
+/// `packages/ksuid/src/resources.ts` (`KSUID_RESOURCES`) is one file that names
+/// them, not the boundary. `Node.generate(resource)` checks only that the name
+/// is non-empty (`packages/ksuid/src/node.ts`), so a resource is wherever the
+/// fork calls `generate("<name>")`. The 68 names of `resources.ts` come first,
+/// verbatim and in file order; then the ones its source mints without listing
+/// them there, each with the call site it is read from.
+///
+/// * `authzcmd` - the authorization command id:
+///   `modules/authz/process/src/services/authz-billing-role.service.ts:86`,
+///   `commandId: commandId ?? generate("authzcmd").toString()`, absent from
+///   `resources.ts`. The staging event log the LangWatch chat classified carried
+///   3 of its 27 removed idempotency-key segments as `local_authzcmd_<29>`;
+///   `tests/compound_ids.rs` reads 200 of them, bare and in the staging shapes.
 const LANGWATCH_RESOURCES: &[&str] = &[
     "agent",
     "ait",
@@ -337,6 +351,8 @@ const LANGWATCH_RESOURCES: &[&str] = &[
     "workflow",
     "workflowtrace",
     "workflowversion",
+    // Minted by the fork's source, not listed in `resources.ts`.
+    "authzcmd",
 ];
 
 /// The shape of an environment the fork writes: `[a-z][a-z0-9]{0,15}`, then `_`.
@@ -650,6 +666,8 @@ mod tests {
 
     #[test]
     fn every_resource_the_fork_mints_is_an_id() {
+        // 68 from `resources.ts`, plus `authzcmd` from its call site.
+        assert_eq!(LANGWATCH_RESOURCES.len(), 69);
         for resource in LANGWATCH_RESOURCES {
             let id = format!("{resource}_{LANGWATCH_SUFFIX}");
             assert!(is_ksuid(&id), "not recognised as an id: {id}");
@@ -714,12 +732,14 @@ mod tests {
             "e2e_secret",
             "invoice",
             "local_invoice",
-            "authzcmd",
-            "local_authzcmd",
         ] {
             let id = format!("{prefix}_{LANGWATCH_SUFFIX}");
             assert!(!is_ksuid(&id), "exempted a non-resource prefix: {id}");
         }
+        // The resources the fork mints outside `resources.ts` are ids too, with
+        // the call site that mints them named above the list.
+        assert!(is_ksuid(&format!("authzcmd_{LANGWATCH_SUFFIX}")));
+        assert!(is_ksuid(&format!("local_authzcmd_{LANGWATCH_SUFFIX}")));
         // A credential word before a *minted* resource reads as an environment
         // of the fork's shape - the shape cannot tell `token` from `local` - so
         // the id rule accepts the word and the credential layer keeps

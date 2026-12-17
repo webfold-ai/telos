@@ -19,8 +19,12 @@
 //!    The fork has no environment enum (`node.environment` is any
 //!    `checkPrefix`-valid string), so an unlisted real environment was redacted,
 //!    which the #30 review named as the gap. It is a shape now,
-//!    `[a-z][a-z0-9]{0,15}_`, before a resource from the fork's `resources.ts`
-//!    allowlist (which stays: it is what stops `token_`).
+//!    `[a-z][a-z0-9]{0,15}_`, before a resource from the fork's own resource
+//!    allowlist (which stays: it is what stops `token_`). The list is *the
+//!    resources the fork mints*, read from its source: `resources.ts` is one
+//!    file that names them, and `authzcmd` - minted by
+//!    `authz-billing-role.service.ts:86` `generate("authzcmd")` without being
+//!    listed there - is carried with that citation.
 //! 2. the id rules were handed the *word* the digest rules glue across `:` and
 //!    `/`, so a KSUID followed by `:fixture` was never recognised and the token
 //!    fell to the entropy threshold - which is what replaced every one of the
@@ -31,13 +35,18 @@
 //!
 //! # The fixture is the fork's constructor's output
 //!
-//! `fixtures/langwatch-local-ksuid-ids.txt` is 800 ids printed by the fork's own
+//! `fixtures/langwatch-local-ksuid-ids.txt` is 1000 ids printed by the fork's own
 //! `packages/ksuid` (`new Ksuid({...}).toString()`, each round-tripped through
 //! `Ksuid.parse`) in the `audit.mjs` mode `fixed-id-controls` construction with
-//! environment `local`: 200 each for `organization`, `project`, `rolebinding`
-//! and `event` - the resources the staging log names - from timestamp
+//! environment `local`: 200 each for `organization`, `project`, `rolebinding`,
+//! `event` and `authzcmd` - the resources the staging log names - from timestamp
 //! `1797494400 + i`, `RANDOM` scheme `82`, instance `SHA-256("item625/<i>")[..8]`
-//! and `sequenceId` `i`. The generator below reproduces every line from those
+//! and `sequenceId` `i`. The same script drove the generator the fork uses for
+//! `authzcmd` - `generate("authzcmd")`, the call at
+//! `modules/authz/process/src/services/authz-billing-role.service.ts:86` - with
+//! the environment `local`, the clock and the instance pinned, and checked that
+//! it prints the constructor's string (`local_authzcmd_000000DSl7KYOs2ASeEz4Z9ws6YaG`).
+//! The generator below reproduces every line from those
 //! arguments before measuring, and every minted resource is then read under
 //! `local_` at the same 200 payloads: **0 of 200 changed per resource**.
 //!
@@ -53,9 +62,9 @@
 //! (`token_project_<suffix>` - shape-valid as an environment, so the id rule
 //! accepts it and the credential layer keeps precedence); a compound of which
 //! one segment is a credential (only that segment goes); and a resource the
-//! fork's list does not name. The standard KSUID, the prefixed `prod` form, the
-//! ULID, the digest and the credential controls are the other files' and are
-//! unchanged.
+//! fork does not mint (`invoice`). The standard KSUID, the prefixed `prod` form,
+//! the ULID, the digest and the credential controls are the other files' and
+//! are unchanged.
 //!
 //! Every id here is synthetic; no credential is involved.
 
@@ -68,10 +77,17 @@ use sha2::{Digest, Sha256};
 const ALPHABET: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 /// The resources the committed fixture carries, in file order.
-const FIXTURE_RESOURCES: [&str; 4] = ["organization", "project", "rolebinding", "event"];
+const FIXTURE_RESOURCES: [&str; 5] = [
+    "organization",
+    "project",
+    "rolebinding",
+    "event",
+    "authzcmd",
+];
 
-/// The fork's resource prefixes, verbatim from `packages/ksuid/src/resources.ts`
-/// (`KSUID_RESOURCES`, 68 names) - the same list `entropy.rs` carries.
+/// The fork's resource prefixes as `entropy.rs` carries them: the 68 names of
+/// `packages/ksuid/src/resources.ts` (`KSUID_RESOURCES`) plus `authzcmd`, minted
+/// by `authz-billing-role.service.ts:86` and not listed there.
 const LANGWATCH_RESOURCES: &[&str] = &[
     "agent",
     "ait",
@@ -141,6 +157,7 @@ const LANGWATCH_RESOURCES: &[&str] = &[
     "workflow",
     "workflowtrace",
     "workflowversion",
+    "authzcmd",
 ];
 
 /// The entropy layer's threshold, restated for the samples that must clear it.
@@ -223,8 +240,8 @@ fn fixture() -> Vec<&'static str> {
         .collect();
     assert_eq!(
         ids.len(),
-        800,
-        "the fixture is 200 ids under each of 4 resources"
+        1000,
+        "the fixture is 200 ids under each of 5 resources"
     );
     ids
 }
@@ -305,7 +322,7 @@ fn the_local_environment_control_is_zero_of_two_hundred_per_resource() {
         );
     }
     println!(
-        "LOCAL_KSUID_CHANGED={changed} of {seen} (200 under each of 68 resources, both seams)"
+        "LOCAL_KSUID_CHANGED={changed} of {seen} (200 under each of 69 resources, both seams)"
     );
     assert_eq!(changed, 0);
 }
@@ -392,6 +409,7 @@ fn the_staging_compound_identifiers_survive_byte_for_byte() {
     let event = local_id("event", 0);
     let holder = local_id("rolebinding", 0);
     let project = local_id("project", 0);
+    let authzcmd = local_id("authzcmd", 0);
     let loud_org = loudest("organization")
         .expect("organization has a loud payload")
         .1;
@@ -406,6 +424,8 @@ fn the_staging_compound_identifiers_survive_byte_for_byte() {
         format!("{org}:seat_snapshot"),
         format!("custom_role_changed:{event}:{org}:{holder}"),
         format!("lw.organization.created:{project}:{org}:signed_up"),
+        format!("lw.authz.grant.attached:{authzcmd}:{holder}:7"),
+        format!("{authzcmd}:{holder}:7"),
         format!("{org}.json"),
         format!("{org},{event};{holder}|{project}"),
         format!("/api/v1/organizations/{org}/billing"),
@@ -601,7 +621,13 @@ fn a_credential_word_keeps_precedence_over_a_minted_resource() {
     for word in [
         "token", "apikey", "api_key", "secret", "bearer", "key", "password", "TOKEN",
     ] {
-        for resource in ["project", "organization", "event", "rolebinding"] {
+        for resource in [
+            "project",
+            "organization",
+            "event",
+            "rolebinding",
+            "authzcmd",
+        ] {
             let id = format!("{word}_{resource}_{suffix}");
             // The id beside it carries another payload, so the credential's
             // own value can be told from the neighbour that share its shape.
@@ -648,7 +674,7 @@ fn a_credential_word_keeps_precedence_over_a_minted_resource() {
         "{}",
         out.text
     );
-    println!("CREDENTIAL_WORD_OVER_MINTED_RESOURCE_REDACTED={redacted} of 128");
+    println!("CREDENTIAL_WORD_OVER_MINTED_RESOURCE_REDACTED={redacted} of 160");
 }
 
 #[test]
@@ -762,17 +788,14 @@ fn a_compound_with_one_credential_segment_redacts_only_that_segment() {
 
 #[test]
 fn a_resource_the_fork_does_not_mint_is_still_judged_by_its_entropy() {
-    // The resource allowlist stays: `authzcmd` is generated by the fork's
-    // authorization-command service (`generate("authzcmd")`,
-    // `modules/authz/process/src/services/authz-billing-role.service.ts`) but
-    // `packages/ksuid/src/resources.ts` does not list it, so - like `invoice` -
-    // it is not an id to this rule, and a loud one behind `local_` is replaced
-    // inside a compound exactly as bare. The credential-word resources are
-    // read on the pipe-joined shapes only: their `/`-joined form is swallowed
+    // The resource allowlist stays a list, and a resource the fork does not
+    // mint (`invoice`) is not an id to this rule: a loud one behind `local_` is
+    // replaced inside a compound exactly as bare. The credential-word resources
+    // are read on the pipe-joined shapes only: their `/`-joined form is swallowed
     // whole by the credential layer's prefixed-value run (its value class has
     // `/` in it), which merges with the entropy span - at `main` too.
     let mut replaced = 0;
-    for resource in ["authzcmd", "invoice", "token", "apikey"] {
+    for resource in ["invoice", "token", "apikey"] {
         let (i, id) = loudest(resource).unwrap_or_else(|| panic!("no loud id behind {resource}"));
         let bare = redact_output(&id);
         assert!(
@@ -798,7 +821,98 @@ fn a_resource_the_fork_does_not_mint_is_still_judged_by_its_entropy() {
             replaced += 1;
         }
     }
-    println!("UNKNOWN_RESOURCE_INSIDE_A_COMPOUND_REPLACED={replaced} of 10");
+    println!("UNKNOWN_RESOURCE_INSIDE_A_COMPOUND_REPLACED={replaced} of 7");
+}
+
+#[test]
+fn the_authzcmd_command_ids_survive_the_staging_shapes() {
+    // `authzcmd` is minted by the fork's authorization-command service
+    // (`modules/authz/process/src/services/authz-billing-role.service.ts:86`,
+    // `commandId: commandId ?? generate("authzcmd").toString()`) and not listed
+    // in `resources.ts`; the staging log carried 3 of its 27 removed
+    // idempotency-key segments as `local_authzcmd_<29>` - a 44-character id
+    // followed by `:<digit>`, and once `:local_rolebinding_<29>:<digit>` -
+    // under `lw.authz.grant.attached`. The list is the resources the fork
+    // mints, so the id is an id: 0 of 200 bare and in those shapes, at both
+    // seams. At the previous head (c249297b) 128 of 200 of these were replaced.
+    let fixture = fixture();
+    let mut changed = 0;
+    let mut seen = 0;
+    let mut loud = 0;
+    for (line, id) in fixture.iter().enumerate().skip(800) {
+        let i = line - 800;
+        assert_eq!(id, &local_id("authzcmd", i), "fixture order");
+        assert_eq!(id.len(), 44, "{id}");
+        if shannon(id) > ENTROPY_THRESHOLD {
+            loud += 1;
+        }
+        let rolebinding = local_id("rolebinding", i);
+        for sample in [
+            id.to_string(),
+            format!("{id}:{i}"),
+            format!("{id}:{rolebinding}:{i}"),
+            format!("lw.authz.grant.attached:{id}:{rolebinding}:{i}"),
+            format!("/ledger/commands/{id}"),
+        ] {
+            for (seam, out) in [
+                ("output", redact_output(&sample)),
+                ("transcript", redact(&sample)),
+            ] {
+                seen += 1;
+                if out.counts.total() != 0 || out.text != sample {
+                    changed += 1;
+                    println!("CHANGED ({seam}) {sample} -> {}", out.text);
+                }
+            }
+        }
+    }
+    assert!(
+        loud > 0,
+        "none of the 200 clears the threshold; the control cannot fail"
+    );
+    println!(
+        "AUTHZCMD_CHANGED={changed} of {seen} (200 ids x 5 shapes x 2 seams; {loud} of 200 clear the threshold)"
+    );
+    assert_eq!(changed, 0);
+    // And a credential word before it is still redacted: the resource is
+    // minted, so the id rule accepts `token_authzcmd_<suffix>` and only the
+    // credential layer stands between it and the transcript.
+    let suffix = local_id("authzcmd", 0)
+        .rsplit_once('_')
+        .expect("prefix_encoded")
+        .1
+        .to_string();
+    let mut redacted = 0;
+    for text in [
+        format!("token_authzcmd_{suffix}"),
+        format!("local_organization_{suffix}:token_authzcmd_{suffix}|fixture"),
+        format!("api_key_authzcmd_{suffix}"),
+        format!("secret_authzcmd_{suffix}"),
+    ] {
+        let out = redact_output(&text);
+        assert!(
+            out.counts.total() >= 1,
+            "exempted a credential prefix: {text}"
+        );
+        assert!(
+            !out.text.contains(&format!("authzcmd_{suffix}")),
+            "{text}: {}",
+            out.text
+        );
+        assert!(out.text.contains(PLACEHOLDER), "{text}: {}", out.text);
+        assert!(redact(&text).counts.total() >= 1, "{text}");
+        redacted += 1;
+    }
+    let out = redact_output(&format!(
+        "local_organization_{suffix}:token_authzcmd_{suffix}|fixture"
+    ));
+    assert_eq!(
+        out.text,
+        format!("local_organization_{suffix}:token_{PLACEHOLDER}|fixture"),
+        "{}",
+        out.text
+    );
+    println!("TOKEN_AUTHZCMD_REDACTED={redacted} of 4");
 }
 
 #[test]
