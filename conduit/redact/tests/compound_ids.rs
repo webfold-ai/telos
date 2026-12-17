@@ -1020,3 +1020,129 @@ fn the_other_id_classes_are_unchanged_inside_a_compound() {
     }
     println!("OTHER_ID_CLASSES_KEPT_IN_COMPOUNDS={kept} samples x 2 entries");
 }
+
+/// The review's N2 values: an id each id class keeps on its own.
+fn labelled_values() -> Vec<(&'static str, String)> {
+    let ulids = include_str!("fixtures/caretaker-ulids.txt");
+    let ulid = ulids
+        .lines()
+        .find(|line| !line.is_empty() && !line.starts_with('#'))
+        .expect("the #33 fixture's first id")
+        .to_string();
+    let mut value = [0u8; 20];
+    value[..4].copy_from_slice(&1_797_494_400u32.to_be_bytes());
+    value[4] = 82;
+    value[9..17].copy_from_slice(&Sha256::digest(b"item625/0")[..8]);
+    value[17] = 1;
+    vec![
+        ("fork id", local_id("organization", 0)),
+        (
+            "loud fork id",
+            loudest("organization")
+                .expect("organization has a loud payload")
+                .1,
+        ),
+        ("bare KSUID", encode(value.to_vec(), 27)),
+        ("ULID", ulid.clone()),
+        ("caretaker ULID", format!("chg_{ulid}")),
+    ]
+}
+
+#[test]
+fn a_labelled_credential_word_takes_precedence_over_the_id_rules() {
+    // N2 of the independent review (ctx_25a69fcd959a): the id rules keep an id
+    // on its own, so a credential word, a bare colon and an id - `token:<id>`
+    // - was the one labelled credential the credential layer's prose guard let
+    // through. Measured at 079756d4 over 9 words x 5 id values: transcript seam
+    // 40 of 45 kept, output seam 20 of 45 (pii-core names five words), the JSON
+    // walk 25 of 45 on both. The label wins now: a value of an id's shape
+    // behind a lone credential word honours the bare `:`, and a lone
+    // credential word as a JSON key over an id-shaped value is key evidence.
+    // The fork mints tokens that are KSUID-shaped, so `token:<ksuid>` is
+    // exactly the shape a leaked token's label would take.
+    let values = labelled_values();
+    let mut redacted = 0;
+    for label in ["token", "api_key", "secret", "password"] {
+        for (name, value) in &values {
+            for (form, text) in [
+                ("bare colon", format!("{label}:{value}")),
+                ("spaced colon", format!("{label}: {value}")),
+                ("equals", format!("{label}={value}")),
+                ("json", format!(r#"{{"{label}":"{value}"}}"#)),
+            ] {
+                for (seam, out) in [
+                    ("output", redact_output(&text)),
+                    ("transcript", redact(&text)),
+                    ("output_auto", redact_output_auto(&text)),
+                    ("auto", redact_auto(&text)),
+                ] {
+                    assert!(
+                        !out.text.contains(value.as_str()),
+                        "{seam} {form} {label}:{name} leaked: {}",
+                        out.text
+                    );
+                    assert!(
+                        out.text.contains(PLACEHOLDER),
+                        "{seam} {form} {label}:{name}"
+                    );
+                    assert!(out.counts.total() >= 1, "{seam} {form} {label}:{name}");
+                    redacted += 1;
+                }
+            }
+        }
+    }
+    // The id alone, with no label, is still an id on every seam.
+    for (name, value) in &values {
+        let out = redact_output(value);
+        assert_eq!(out.text, *value, "{name} bare: {:?}", out.counts.entries());
+        assert_eq!(redact(value).text, *value, "{name} bare, transcript seam");
+    }
+    println!("LABELLED_ID_REDACTED={redacted} of 320 (4 labels x 5 id values x 4 forms x 4 seams)");
+}
+
+#[test]
+fn a_labelled_credential_word_with_a_non_id_value_is_unchanged() {
+    // The same labels with a value that is not an id's shape: the prose guard
+    // decides exactly as before the fix - a lone word and a bare colon is
+    // prose unless the value is quoted, an identifier-shaped key is an
+    // assignment whatever the value, and the JSON walk does not read a lone
+    // `token`, `secret` or `credential` field over a word as a credential
+    // (`password` it always has). Measured over the same 9 words before and
+    // after: 72 word rows, identical.
+    for label in ["token", "secret", "credential"] {
+        let bare = format!("{label}:hunter2xyz");
+        assert_eq!(redact(&bare).text, bare, "the prose guard moved: {bare}");
+        let prose = format!("{label}: the parser emits one per line");
+        assert_eq!(redact(&prose).text, prose);
+        let yaml = format!("{label}: \"hunter2xyz\"");
+        let out = redact(&yaml);
+        assert!(
+            !out.text.contains("hunter2xyz"),
+            "the quoted form: {}",
+            out.text
+        );
+        let json = format!(r#"{{"{label}":"hunter2xyz"}}"#);
+        assert_eq!(
+            redact_json(&json).text,
+            json,
+            "a lone word over a word became key evidence: {}",
+            redact_json(&json).text
+        );
+    }
+    // `password:` stays prose on the flat transcript seam, as before.
+    assert_eq!(redact("password:hunter2xyz").text, "password:hunter2xyz");
+    let out = redact("api_key:hunter2xyz");
+    assert!(
+        out.counts.total() >= 1,
+        "an identifier-shaped key: {}",
+        out.text
+    );
+    let out = redact("token=hunter2xyz");
+    assert!(out.counts.total() >= 1, "the equals form: {}", out.text);
+    // And a credential key that is not a credential word is not moved either.
+    let count = r#"{"token_count":"local_organization_000000DSl7KYOs2ASeEz4Z9ws6YaG"}"#;
+    assert_eq!(redact_json(count).text, count);
+    let key = r#"{"key":"local_organization_000000DSl7KYOs2ASeEz4Z9ws6YaG"}"#;
+    assert_eq!(redact_json(key).text, key);
+    println!("NON_ID_LABELLED_ROWS_UNCHANGED=72 word rows + 3 json rows");
+}

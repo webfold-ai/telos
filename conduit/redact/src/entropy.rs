@@ -248,7 +248,9 @@ const KSUID_ALPHABET: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijkl
 /// timestamp bytes happen to fall in that window is exempted. No token class
 /// this crate names has either length, and the labelled and URL-userinfo rules
 /// run before any of this - a credential in a context that names it is still
-/// redacted.
+/// redacted, the credential layer's bare-colon rule included: a value of an
+/// id's shape behind a lone credential word (`token:<id>`) is a labelled
+/// credential, not prose (`credential.rs` `is_id_shaped`).
 ///
 /// No clock is read: both KSUID windows are fixed constants (2015..2100), which
 /// is why the 600 KSUID controls never trapped on `wasm32-unknown-unknown`.
@@ -498,6 +500,44 @@ fn is_timestamped_ulid(word: &str, now_ms: u64) -> bool {
 /// so the suffix need not be plausible.
 pub(crate) fn is_ulid_shaped(word: &str) -> bool {
     word.len() == 26 && word.bytes().all(|b| crockford_digit(b).is_some())
+}
+
+/// Is this word the *shape* of a KSUID, whatever its timestamp and whatever
+/// its resource: 27 base62 characters, or the fork's `[env_]resource_` followed
+/// by 29 (`validation.ts` `KSUID_REGEX`, minus the allowlists)? The credential
+/// layer asks this of the value behind a lone credential word joined by a bare
+/// colon - the one place its prose guard would otherwise let a labelled id
+/// through, because the id rules keep an id on its own (`token:<ksuid>` is a
+/// labelled credential, and a standard KSUID's shape is reachable by 62 per
+/// cent of random 27-character base62 secrets).
+pub(crate) fn is_ksuid_shaped(word: &str) -> bool {
+    let base62 = |s: &str| s.bytes().all(|b| KSUID_ALPHABET.contains(&b));
+    if word.len() == 27 {
+        return base62(word);
+    }
+    // `(?:([a-z\d]+)_)?([a-z\d]+)_([a-zA-Z\d]{29})`: one or two lowercase
+    // segments, each non-empty, before the 29.
+    let Some((prefix, encoded)) = word.rsplit_once('_') else {
+        return false;
+    };
+    encoded.len() == 29
+        && base62(encoded)
+        && (1..=2).contains(&prefix.split('_').count())
+        && prefix.split('_').all(|s| {
+            !s.is_empty()
+                && s.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        })
+}
+
+/// Is this word the shape of a caretaker id - a resource caretaker mints, `_`,
+/// then 26 Crockford base32 characters - whatever its timestamp? For the same
+/// caller as [`is_ksuid_shaped`]: `token:chg_<ULID>` is the labelled form of
+/// an id the id rules keep.
+pub(crate) fn is_prefixed_ulid_shaped(word: &str) -> bool {
+    word.rsplit_once('_').is_some_and(|(prefix, encoded)| {
+        CARETAKER_RESOURCES.contains(&prefix) && is_ulid_shaped(encoded)
+    })
 }
 
 /// The 48-bit millisecond timestamp a ULID-shaped word leads with, or `None`
@@ -966,6 +1006,52 @@ mod tests {
         assert_eq!(ulid_timestamp_ms(&id), Some(INSIDE_MS));
         assert!(!is_ulid_shaped("0".repeat(27).as_str()));
         assert!(!is_ulid_shaped(""));
+    }
+
+    #[test]
+    fn the_ksuid_and_caretaker_shapes_are_clock_free() {
+        // The shape the credential layer honours behind a lone credential word
+        // and a bare colon: whatever the timestamp and, for the fork's form,
+        // whatever the resource - the label is the evidence, the shape only
+        // says the value is an id the id rules would keep.
+        let encoded = LANGWATCH_SUFFIX;
+        for word in [
+            "0zZ9xQ7wE2rT4yU6iO8pA1sD3fG".to_string(),
+            format!("project_{encoded}"),
+            format!("local_project_{encoded}"),
+            format!("e2e_{encoded}"),
+            format!("token_project_{encoded}"),
+            format!("0abc_{encoded}"),
+        ] {
+            assert!(is_ksuid_shaped(&word), "{word}");
+        }
+        for word in [
+            encoded.to_string(),
+            format!("a_b_c_{encoded}"),
+            format!("Project_{encoded}"),
+            format!("local-west_{encoded}"),
+            format!("local__{encoded}"),
+            format!("project_{encoded}x"),
+            format!("project_{}", &encoded[..28]),
+            "0zZ9xQ7wE2rT4yU6iO8pA1sD3f".to_string(),
+            "0zZ9xQ7wE2rT4yU6iO8pA1sD3fGx".to_string(),
+            "0zZ9xQ7wE2rT4yU6iO8pA1sD3f-".to_string(),
+            String::new(),
+        ] {
+            assert!(!is_ksuid_shaped(&word), "{word}");
+        }
+        // A shape with no plausible timestamp is still a shape: the id rules
+        // decline it, the credential layer honours it behind a label.
+        assert!(!is_ksuid("0zZ9xQ7wE2rT4yU6iO8pA1sD3fG"));
+        let id = ulid(INSIDE_MS, SOME_RANDOM);
+        assert!(is_prefixed_ulid_shaped(&format!("chg_{id}")));
+        assert!(is_prefixed_ulid_shaped(&format!(
+            "polrec_{}",
+            id.to_ascii_lowercase()
+        )));
+        assert!(!is_prefixed_ulid_shaped(&format!("invoice_{id}")));
+        assert!(!is_prefixed_ulid_shaped(&id));
+        assert!(!is_prefixed_ulid_shaped(&format!("chg_{}", &id[..25])));
     }
 
     #[test]

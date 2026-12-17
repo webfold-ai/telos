@@ -63,8 +63,12 @@ id and every separator, while a credential segment among them (`token_<opaque>`,
 a provider token, an opaque key) is still replaced and only it. The resource
 allowlist is what stops a credential from buying the exemption (`token_<suffix>`
 is a word; `token_project_<suffix>` is shape-valid as an id and the credential
-layer still redacts its value). `tests/compound_ids.rs` carries the staging
-shapes and the fork's own `local_` ids at 0 of 200 changed per resource.
+layer still redacts its value), and a label beats an id: a value of an id's
+shape behind a credential word is a labelled credential on every seam, in the
+flat forms (`token:<id>`, `token: <id>`, `token=<id>`) and under a JSON key
+the walk otherwise reads as nothing (`{"token":"<id>"}`). `tests/compound_ids.rs`
+carries the staging shapes, the fork's own `local_` ids at 0 of 200 changed per
+resource, and the labelled-id rows.
 
 ## The clock, and the wasm32 binding
 

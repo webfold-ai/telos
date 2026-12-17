@@ -143,14 +143,25 @@ fn quoted_key_separator() -> &'static Regex {
     })
 }
 
+/// Is this the shape of an id the id rules keep on its own - a KSUID (standard,
+/// or the fork's prefixed form), a ULID, or a caretaker-prefixed ULID - whatever
+/// its timestamp? A value of this shape behind a credential word is a labelled
+/// credential, not prose: the credential layer honours a bare `:` for it, and
+/// the JSON walk a lone credential word as its key.
+pub(crate) fn is_id_shaped(value: &str) -> bool {
+    crate::entropy::is_ksuid_shaped(value)
+        || crate::entropy::is_ulid_shaped(value)
+        || crate::entropy::is_prefixed_ulid_shaped(value)
+}
+
 /// Does this key name a credential?
 ///
 /// The rule is that a credential word must be the key's **final** segment, which
 /// is what separates `GITHUB_TOKEN` and `db_password` from `token_count`,
-/// `secret_santa_name` and `password_policy` — all of which a substring match
+/// `secret_santa_name` and `password_policy` - all of which a substring match
 /// would happily redact. Segments split on `_`, `-`, `.` and camelCase humps, so
 /// `authToken` and `x-api-key` classify the same as their snake-case spellings.
-fn is_credential_key(key: &str) -> bool {
+pub(crate) fn is_credential_key(key: &str) -> bool {
     let segments = segments(key);
     let Some(last) = segments.last() else {
         return false;
@@ -254,10 +265,16 @@ pub(crate) fn detect(input: &str) -> Vec<Region> {
         };
         // A bare `:` after a lone credential word is usually prose — unless the
         // value is quoted, which is the YAML spelling (`password: "hunter2"`);
-        // prose does not quote what follows its colon.
+        // prose does not quote what follows its colon. And unless the value is
+        // an id on its own: the id rules keep an id bare, so `token:<ksuid>` -
+        // a credential word, a colon, an id, no space - would be the one
+        // labelled credential the prose guard let through. An id is not a
+        // secret until a credential word names it; then the label wins.
+        let id_shaped = is_id_shaped(trim_trailing_delimiters(&input[start..end]));
         if separator.as_str() == ":"
             && !is_identifier_shaped(key.as_str())
             && !is_quoted(&input[start..end])
+            && !id_shaped
         {
             continue;
         }
@@ -546,5 +563,38 @@ mod tests {
         ] {
             assert!(spans(input).is_empty(), "over-redacted: {input}");
         }
+    }
+
+    #[test]
+    fn a_lone_credential_word_before_a_bare_colon_honours_an_id_shaped_value() {
+        // The prose guard keeps `the secret: it was a race condition`; it does
+        // not keep `token:<id>` - a value of an id's shape behind a credential
+        // word is a labelled credential, the one form the id rules kept on its
+        // own (review N2). A word that is not an id's shape is still prose.
+        let suffix = "000000DSl7KYOs2ASeEz4Z9ws6YaG";
+        for input in [
+            format!("token:local_organization_{suffix}"),
+            format!("password:local_organization_{suffix}"),
+            format!("secret:project_{suffix}"),
+            "token:0zZ9xQ7wE2rT4yU6iO8pA1sD3fG".to_string(),
+            "token:01JCNQ9XTYQY3VR1R3M4TTAB5S".to_string(),
+            "password:chg_01JCNQ9XTYQY3VR1R3M4TTAB5S".to_string(),
+            // Trailing syntax is not part of the value.
+            format!("f(token:local_organization_{suffix})"),
+        ] {
+            assert!(!detect(&input).is_empty(), "kept a labelled id: {input}");
+        }
+        for input in [
+            "token:hunter2xyz",
+            "password: still the weakest link in the chain",
+            "the secret: it was a race condition",
+            "token: the lexer emits one per line",
+        ] {
+            assert!(spans(input).is_empty(), "over-redacted: {input}");
+        }
+        // The value region is the id, trimmed of the syntax around it.
+        let input = format!("token:local_organization_{suffix}");
+        let wanted = format!("local_organization_{suffix}");
+        assert_eq!(spans(&input), vec![wanted.as_str()]);
     }
 }
