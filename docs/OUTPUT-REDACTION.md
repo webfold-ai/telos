@@ -93,6 +93,12 @@ proves the seam they call.
   200 KSUID ids (27-character base62, a leading timestamp) and measures **0 of 200
   changed**, while a 27-character base62 word without a timestamp, a 40-character
   unpadded token, a labelled `api_key:` assignment and a URL userinfo are still redacted;
+  `conduit/redact/tests/ulid_ids.rs` reads the 200 ULIDs caretaker's own generator prints
+  (`fixtures/caretaker-ulids.txt`, the `ulid` crate at the version caretaker's lockfile
+  pins) under each of the 16 resource prefixes its id module mints and measures **0 of 200
+  changed** per prefix and **0 of 200** bare (416 of the 3200 replaced before the rule),
+  while a credential word before a ULID suffix, an unknown prefix and a timestamp outside
+  2020..now + 1 day are still replaced;
 * the mutation controls: with the seam replaced by identity **6** tests go red; with the
   `bearer-token` provider class removed **2** go red; with the terredactal layer removed from the
   output seam **2** go red.
