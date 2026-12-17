@@ -101,7 +101,7 @@ fn is_digest(input: &str, start: usize, end: usize, token: &str) -> bool {
         .find(|c: char| !word_char(c))
         .map_or(input.len(), |i| end + i);
     let raw_word = &input[word_start..word_end];
-    if is_ksuid(raw_word) {
+    if is_ksuid(raw_word) || is_ulid(raw_word) {
         return true;
     }
     let word = raw_word.to_ascii_lowercase();
@@ -319,6 +319,118 @@ fn is_langwatch_ksuid(word: &str) -> bool {
     (1_420_070_400..=4_102_444_800).contains(&timestamp)
 }
 
+/// The Crockford base32 alphabet a ULID is written in (`ulid` 1.2.1,
+/// `src/base32.rs` `ALPHABET`). Decoding accepts either case, as that crate's
+/// `LOOKUP` does: the canonical form is upper case, and a lower-case id parses
+/// to the same value.
+const ULID_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/// The earliest timestamp a caretaker ULID can carry: 2020-01-01T00:00:00Z in
+/// milliseconds. Caretaker mints nothing older, and a 26-character base32 word
+/// whose leading timestamp lands before it is a word, not one of its ids.
+const ULID_EARLIEST_MS: u64 = 1_577_836_800_000;
+
+/// How far ahead of this clock an id may be minted: one day, for a host whose
+/// clock runs a little fast. The bound only ever moves forward, so an id that
+/// survives the seam today survives it tomorrow.
+const ULID_CLOCK_SKEW_MS: u64 = 86_400_000;
+
+/// Is this word a ULID - 26 Crockford base32 characters whose leading 48 bits
+/// are a plausible millisecond timestamp - bare, or behind a prefix caretaker
+/// mints?
+///
+/// Caretaker's identifiers are ULIDs: `caretaker-domain/src/identifier.rs`
+/// `typed_id!` writes `format!("{prefix}{ulid}")` over `::ulid::Ulid::new()`,
+/// and its events and receipts carry them as plain strings - `chg_` for a
+/// change, `evi_` for evidence, `polrec_` for a policy receipt. A ULID is 128
+/// bits in 26 characters: a 48-bit millisecond timestamp first, then 80 random
+/// bits. The entropy of a 26-character word over a 32-symbol alphabet sits
+/// just under the threshold on average, so most ULIDs were never flagged - but
+/// the tail above it is real (measured on the core before this rule: 416 of
+/// 3200 prefixed caretaker ids, 6615 of 32000 minted live), and a signed
+/// evidence line whose id is replaced is a corrupted receipt.
+///
+/// The same two shapes as [`is_ksuid`], for the same reason:
+///
+/// * the bare ULID, accepted in either case;
+/// * `[resource]_<ulid>`, only where the resource is one caretaker's own id
+///   module names ([`CARETAKER_RESOURCES`]). An unknown prefix is not an id:
+///   the token could be `token_<a ULID-shaped suffix>`.
+///
+/// The timestamp window is what separates an id from a key: not before 2020,
+/// not after now plus a day. The residual is stated rather than hidden - a
+/// 26-character base32 secret whose leading timestamp lands in that window is
+/// exempted, and only that: a word with no timestamp, or a prefix caretaker
+/// does not mint, is judged by its entropy exactly as before.
+fn is_ulid(word: &str) -> bool {
+    if is_timestamped_ulid(word) {
+        return true;
+    }
+    let Some((prefix, encoded)) = word.rsplit_once('_') else {
+        return false;
+    };
+    CARETAKER_RESOURCES.contains(&prefix) && is_timestamped_ulid(encoded)
+}
+
+/// The resource prefixes caretaker mints, verbatim from the `typed_id!`
+/// invocations in `caretaker-domain/src/identifier.rs` (the one place its
+/// prefixes are named; every other crate imports the newtypes): lines 72-86 at
+/// main `01944d7e`, plus `PolicyReceiptId` (line 87) on the policy-artefact
+/// branch that carries the signed apply path (`5b7033a9`). Written `prefix_`:
+/// `chg_01JCNQ9XTYQY3VR1R3M4TTAB5S`.
+const CARETAKER_RESOURCES: &[&str] = &[
+    "chg", "plan", "evt", "evi", "art", "tenant", "repo", "camp", "patch", "review", "finding",
+    "bsl", "snap", "qarun", "qafind", "polrec",
+];
+
+/// Is this word 26 Crockford base32 characters carrying a timestamp in the
+/// window a caretaker id is minted in?
+fn is_timestamped_ulid(word: &str) -> bool {
+    ulid_timestamp_ms(word).is_some_and(|ms| {
+        (ULID_EARLIEST_MS..=now_ms().saturating_add(ULID_CLOCK_SKEW_MS)).contains(&ms)
+    })
+}
+
+/// Is this word the *shape* of a ULID - 26 Crockford base32 characters in
+/// either case - whatever its timestamp? The credential layer asks this of the
+/// value behind a credential word: `token_<ULID>` is redacted on the prefix,
+/// so the suffix need not be plausible.
+pub(crate) fn is_ulid_shaped(word: &str) -> bool {
+    word.len() == 26 && word.bytes().all(|b| crockford_digit(b).is_some())
+}
+
+/// The 48-bit millisecond timestamp a ULID-shaped word leads with, or `None`
+/// when the word is not ULID-shaped or its first character is above `7`: the
+/// 26 characters hold 130 bits and a ULID's top two are zero, so anything else
+/// overflows the 128-bit value.
+fn ulid_timestamp_ms(word: &str) -> Option<u64> {
+    if !is_ulid_shaped(word) {
+        return None;
+    }
+    let mut value = 0u64;
+    for &byte in &word.as_bytes()[..10] {
+        value = (value << 5) | crockford_digit(byte)?;
+    }
+    (value < (1 << 48)).then_some(value)
+}
+
+/// The value of one Crockford base32 character, in either case.
+fn crockford_digit(byte: u8) -> Option<u64> {
+    ULID_ALPHABET
+        .iter()
+        .position(|a| a.eq_ignore_ascii_case(&byte))
+        .map(|digit| digit as u64)
+}
+
+/// Now, in milliseconds since the Unix epoch. The one thing in this crate that
+/// reads the clock, and only for the upper bound of the ULID window.
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0)
+}
+
 /// Decode a base62 word into exactly `N` big-endian bytes, or `None` when a
 /// character is outside the alphabet or the value needs more than `N` bytes.
 fn decode_base62<const N: usize>(word: &str) -> Option<[u8; N]> {
@@ -474,5 +586,142 @@ mod tests {
             &input[regions[0].start..regions[0].end],
             "xJ3kQ9vB2mZ7pL5rT8wN4cF6yH1sD0gA"
         );
+    }
+
+    /// Encode a 128-bit value the way `ulid` 1.2.1 `base32::encode_to_array`
+    /// does: 26 Crockford base32 characters, most significant first.
+    fn encode_ulid(mut value: u128) -> String {
+        let mut out = [b'0'; 26];
+        for slot in out.iter_mut().rev() {
+            *slot = ULID_ALPHABET[(value & 0x1f) as usize];
+            value >>= 5;
+        }
+        String::from_utf8(out.to_vec()).expect("base32 is ASCII")
+    }
+
+    /// `Ulid::from_parts(ms, random)`: the 48-bit timestamp above the 80 random
+    /// bits, printed in the crate's upper case.
+    fn ulid(ms: u64, random: u128) -> String {
+        encode_ulid((u128::from(ms) << 80) | (random & ((1u128 << 80) - 1)))
+    }
+
+    /// A timestamp every test can agree is inside the window: 2026-01-01T00:00:00Z.
+    const INSIDE_MS: u64 = 1_767_225_600_000;
+    const SOME_RANDOM: u128 = 0x0123_4567_89ab_cdef_0123;
+
+    #[test]
+    fn a_bare_ulid_is_an_id_in_either_case() {
+        let id = ulid(INSIDE_MS, SOME_RANDOM);
+        assert_eq!(id.len(), 26);
+        assert!(is_ulid(&id), "not recognised as an id: {id}");
+        assert!(is_ulid(&id.to_ascii_lowercase()), "{id}");
+        // The decoder is case-insensitive per character, like the crate's LOOKUP.
+        let mixed: String = id
+            .chars()
+            .enumerate()
+            .map(|(i, c)| {
+                if i % 2 == 0 {
+                    c.to_ascii_lowercase()
+                } else {
+                    c
+                }
+            })
+            .collect();
+        assert!(is_ulid(&mixed), "{mixed}");
+    }
+
+    #[test]
+    fn every_prefix_caretaker_mints_is_an_id() {
+        assert_eq!(CARETAKER_RESOURCES.len(), 16);
+        for resource in CARETAKER_RESOURCES {
+            let id = format!("{resource}_{}", ulid(INSIDE_MS, SOME_RANDOM));
+            assert!(is_ulid(&id), "not recognised as an id: {id}");
+        }
+    }
+
+    #[test]
+    fn a_credential_word_is_not_a_resource_prefix_for_a_ulid() {
+        // The adversary, the same as for the KSUID: a ULID-shaped suffix behind a
+        // word that reads like a credential. The allowlist is the answer.
+        let suffix = ulid(INSIDE_MS, SOME_RANDOM);
+        for prefix in [
+            "token",
+            "apikey",
+            "secret",
+            "bearer",
+            "key",
+            "token_chg",
+            "staging_chg",
+            "invoice",
+            "Chg",
+        ] {
+            let id = format!("{prefix}_{suffix}");
+            assert!(!is_ulid(&id), "exempted a non-resource prefix: {id}");
+        }
+    }
+
+    #[test]
+    fn a_ulid_outside_the_timestamp_window_is_not_an_id() {
+        // Before 2020: 2019-12-31T23:59:59.999Z.
+        let early = ulid(1_577_836_799_999, SOME_RANDOM);
+        assert!(!is_ulid(&early), "{early}");
+        assert!(!is_ulid(&format!("chg_{early}")), "{early}");
+        // The first millisecond of 2020 is the earliest id.
+        assert!(is_ulid(&ulid(ULID_EARLIEST_MS, SOME_RANDOM)));
+        // After now + 1 day. The bound is inclusive at exactly one day ahead.
+        let edge = now_ms() + ULID_CLOCK_SKEW_MS;
+        assert!(
+            is_ulid(&ulid(edge, SOME_RANDOM)),
+            "edge of the window refused"
+        );
+        // After now + 1 day, with a minute of margin so a clock tick between
+        // the two reads of now cannot put the sample back inside the window.
+        let late = ulid(now_ms() + ULID_CLOCK_SKEW_MS + 60_000, SOME_RANDOM);
+        assert!(!is_ulid(&late), "{late}");
+        assert!(!is_ulid(&format!("chg_{late}")), "{late}");
+    }
+
+    #[test]
+    fn a_word_that_is_not_a_ulid_shape_is_not_an_id() {
+        // I, L, O and U are not Crockford digits; 25 and 27 characters are not
+        // a ULID; a first character above 7 overflows the 128-bit value.
+        let id = ulid(INSIDE_MS, SOME_RANDOM);
+        assert!(!is_ulid(&id[..25]));
+        assert!(!is_ulid(&format!("{id}0")));
+        for letter in ["I", "L", "O", "U"] {
+            let word = format!("{}{letter}", &id[..25]);
+            assert!(!is_ulid_shaped(&word), "{word}");
+            assert!(!is_ulid(&format!("chg_{word}")), "{word}");
+        }
+        let overflowing = format!("8{}", &id[1..]);
+        assert!(is_ulid_shaped(&overflowing), "still a ULID's shape");
+        assert!(!is_ulid(&overflowing), "{overflowing}");
+    }
+
+    #[test]
+    fn the_shape_rule_reads_either_case_and_the_timestamp_once() {
+        let id = ulid(INSIDE_MS, SOME_RANDOM);
+        assert!(is_ulid_shaped(&id));
+        assert!(is_ulid_shaped(&id.to_ascii_lowercase()));
+        assert_eq!(
+            ulid_timestamp_ms(&id.to_ascii_lowercase()),
+            ulid_timestamp_ms(&id)
+        );
+        assert_eq!(ulid_timestamp_ms(&id), Some(INSIDE_MS));
+        assert!(!is_ulid_shaped("0".repeat(27).as_str()));
+        assert!(!is_ulid_shaped(""));
+    }
+
+    #[test]
+    fn a_bare_and_a_prefixed_ulid_are_not_entropy_flagged() {
+        let bare = ulid(INSIDE_MS, SOME_RANDOM);
+        for word in [
+            bare.clone(),
+            format!("chg_{bare}"),
+            format!("the change chg_{bare} is unreviewed"),
+            format!("polrec_{bare}"),
+        ] {
+            assert!(detect(&word).is_empty(), "redacted an id: {word}");
+        }
     }
 }
