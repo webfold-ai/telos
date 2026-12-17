@@ -175,7 +175,8 @@ const KSUID_ALPHABET: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijkl
 /// * the standard KSUID, 27 base62 characters encoding 20 bytes, its 4-byte
 ///   timestamp first (`conduit/redact/tests/ksuid_ids.rs`'s first control);
 /// * the LangWatch fork's own id, `[env_]resource_` followed by 29 base62
-///   characters encoding 21 bytes, its 48-bit timestamp in bytes 2..8
+///   characters encoding 21 bytes, its 48-bit timestamp in bytes 2..8 and its
+///   prefix from the fork's own resource and environment lists
 ///   (`packages/ksuid` `validation.ts` `DECODED_LEN = 21`, `ENCODED_LEN = 29`,
 ///   `KSUID_REGEX`).
 ///
@@ -190,23 +191,8 @@ const KSUID_ALPHABET: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijkl
 /// run before any of this - a credential in a context that names it is still
 /// redacted.
 fn is_ksuid(word: &str) -> bool {
-    // The fork's form: [env_]resource_<29 base62 chars>, 21 bytes, a 48-bit
-    // timestamp at bytes 2..8.
-    if let Some((prefix, encoded)) = word.rsplit_once('_') {
-        let prefix_ok = !prefix.is_empty()
-            && prefix
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
-        if prefix_ok && encoded.len() == 29 {
-            if let Some(value) = decode_base62::<21>(encoded) {
-                let timestamp = value[2..8]
-                    .iter()
-                    .fold(0u64, |acc, byte| (acc << 8) | u64::from(*byte));
-                if (1_420_070_400..=4_102_444_800).contains(&timestamp) {
-                    return true;
-                }
-            }
-        }
+    if is_langwatch_ksuid(word) {
+        return true;
     }
     // The standard KSUID: 27 base62 chars, 20 bytes, a 32-bit timestamp first.
     if word.len() == 27 {
@@ -216,6 +202,121 @@ fn is_ksuid(word: &str) -> bool {
         }
     }
     false
+}
+
+/// The resource prefixes the LangWatch fork mints, verbatim from
+/// `packages/ksuid/src/resources.ts` (`KSUID_RESOURCES`).
+const LANGWATCH_RESOURCES: &[&str] = &[
+    "agent",
+    "ait",
+    "agenttesttrace",
+    "agenttestworkflow",
+    "annotationscore",
+    "automationclaim",
+    "batchresult",
+    "bulkfile",
+    "call",
+    "cost",
+    "eval",
+    "event",
+    "experiment",
+    "exprunresult",
+    "mdcfg",
+    "mdcs",
+    "provider",
+    "mpscope",
+    "monitor",
+    "organization",
+    "pod",
+    "presignedupload",
+    "project",
+    "record",
+    "scenario",
+    "scenariobatch",
+    "scenariorun",
+    "suite",
+    "span",
+    "storedobject",
+    "team",
+    "thread",
+    "trigger",
+    "logrecord",
+    "tracesummary",
+    "trackedevent",
+    "user",
+    "promptthread",
+    "datasetrecord",
+    "group",
+    "insight",
+    "insightreader",
+    "insightrun",
+    "invite",
+    "rolebinding",
+    "apikeyrole",
+    "bugreport",
+    "dataset",
+    "langyconv",
+    "langymsg",
+    "langyturn",
+    "langycall",
+    "langywait",
+    "langyctlreq",
+    "langyinst",
+    "langyaction",
+    "topicrun",
+    "topicrunhist",
+    "topicmodel",
+    "pminstance",
+    "pminbox",
+    "pmoutbox",
+    "webhookendpoint",
+    "export",
+    "traceedit",
+    "workflow",
+    "workflowtrace",
+    "workflowversion",
+];
+
+/// The environment prefixes the fork writes. `prod` is never written: it is the
+/// default and `splitPrefixId` refuses an explicit `prod_` ("Production
+/// environment is implied"). The fork has no enum - `node.environment` is any
+/// `checkPrefix`-valid string - so this is the set its README, examples and
+/// tests name plus the deployment names in use; an unlisted name costs one
+/// redacted id, never a leaked token.
+const LANGWATCH_ENVIRONMENTS: &[&str] = &["dev", "staging", "test", "preview", "local", "sandbox"];
+
+/// The fork's id: `[env_]resource_` plus 29 base62 chars, the prefix from the
+/// fork's own allowlists rather than any credential-looking word.
+///
+/// The prefix is what a leaked token would hide behind (`token_<a KSUID-shaped
+/// suffix>`), so it is named exactly: a resource the fork mints, optionally
+/// behind an environment it writes. Anything else is not an id.
+fn is_langwatch_ksuid(word: &str) -> bool {
+    let Some((prefix, encoded)) = word.rsplit_once('_') else {
+        return false;
+    };
+    if encoded.len() != 29 {
+        return false;
+    }
+    let resource = match prefix.rsplit_once('_') {
+        Some((environment, resource)) => {
+            if !LANGWATCH_ENVIRONMENTS.contains(&environment) {
+                return false;
+            }
+            resource
+        }
+        None => prefix,
+    };
+    if !LANGWATCH_RESOURCES.contains(&resource) {
+        return false;
+    }
+    let Some(value) = decode_base62::<21>(encoded) else {
+        return false;
+    };
+    let timestamp = value[2..8]
+        .iter()
+        .fold(0u64, |acc, byte| (acc << 8) | u64::from(*byte));
+    (1_420_070_400..=4_102_444_800).contains(&timestamp)
 }
 
 /// Decode a base62 word into exactly `N` big-endian bytes, or `None` when a
@@ -326,6 +427,41 @@ mod tests {
             !detect(&token).is_empty(),
             "an opaque 40-char token was exempted"
         );
+    }
+
+    /// The 29-character part of the first committed LangWatch fixture id
+    /// (`project_000000DSl7KYOs2ASeEz4Z9ws6YaG`): plausible timestamp, fixed.
+    const LANGWATCH_SUFFIX: &str = "000000DSl7KYOs2ASeEz4Z9ws6YaG";
+
+    #[test]
+    fn every_resource_the_fork_mints_is_an_id() {
+        for resource in LANGWATCH_RESOURCES {
+            let id = format!("{resource}_{LANGWATCH_SUFFIX}");
+            assert!(is_ksuid(&id), "not recognised as an id: {id}");
+        }
+        for environment in LANGWATCH_ENVIRONMENTS {
+            let id = format!("{environment}_project_{LANGWATCH_SUFFIX}");
+            assert!(is_ksuid(&id), "not recognised as an id: {id}");
+        }
+    }
+
+    #[test]
+    fn a_credential_word_is_not_a_resource_prefix() {
+        // The adversary: a KSUID-shaped suffix behind a word that reads like a
+        // credential. The allowlist, not the character class, is the answer.
+        for prefix in [
+            "token",
+            "apikey",
+            "secret",
+            "bearer",
+            "key",
+            "token_project",
+            "staging_token",
+            "invoice",
+        ] {
+            let id = format!("{prefix}_{LANGWATCH_SUFFIX}");
+            assert!(!is_ksuid(&id), "exempted a non-resource prefix: {id}");
+        }
     }
 
     #[test]

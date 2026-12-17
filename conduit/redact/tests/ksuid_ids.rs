@@ -174,6 +174,26 @@ fn a_ksuid_in_a_credential_context_is_still_redacted() {
 }
 
 #[test]
+fn a_credential_word_before_a_ksuid_suffix_is_redacted() {
+    // The adversary the narrow review found: the suffix is the fixture's own,
+    // so only the prefix can decide - and a credential word is not a resource.
+    let suffix = langwatch_id("project", 0)
+        .rsplit_once('_')
+        .expect("prefix_encoded")
+        .1
+        .to_string();
+    for prefix in ["token", "apikey", "secret", "bearer", "key"] {
+        let text = format!("{prefix}_{suffix}");
+        let out = redact_output(&text);
+        assert!(
+            out.counts.total() >= 1,
+            "exempted a credential prefix: {text}"
+        );
+        assert!(!out.text.contains(&suffix), "{prefix}: {}", out.text);
+    }
+}
+
+#[test]
 fn a_base62_word_without_a_timestamp_is_still_flagged() {
     // A leading `0` keeps the decoded value below 62^26, so its leading four
     // bytes cannot reach a plausible timestamp - it is not KSUID-shaped.
