@@ -16,6 +16,11 @@ CT/VM limits, R-F no memory stores, **R-P placement**, **R-M model pool**, **R-X
 reads. R-C's spellings are listed in `telos-harness/tests/r_c_table.tsv`; this file documents the floors added
 with the owner floors work.
 
+The floors as data (every rule, where it lives, its recorded false positives, a KEEP / MOVE / RETIRE verdict) and the
+deployed target architecture are [`harness-policy/floors-as-data.md`](harness-policy/floors-as-data.md) and
+[`harness-policy/target-architecture.md`](harness-policy/target-architecture.md) (Operately project Harness policy by
+deployment, milestone M0).
+
 ## R-C — remote builds (Orca item 495)
 
 **Tag** `[owner-floor R-C]`. R-C still applies only on a recognised workstation (item 220, unchanged); what the

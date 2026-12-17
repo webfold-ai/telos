@@ -7,6 +7,10 @@ Edit/Write only. The read floor (`telos-harness/src/read_floor.rs`) makes it mec
 Policy is Rust, in `telos-harness` beside `floor_trip`/`destructive`. `telos-hook gate` and
 `telos-hook harness check` are thin bindings over `read_floor::check` (R16, R23: no new Python or shell checker).
 
+Its row in the inventory of every floor (where it lives, its recorded false positives, its verdict) and in the deployed
+target architecture: [`harness-policy/floors-as-data.md`](harness-policy/floors-as-data.md),
+[`harness-policy/target-architecture.md`](harness-policy/target-architecture.md).
+
 ## What is refused
 
 A path is a secret by **component**, not substring (so `.gitignore`, `.github`, `CLAUDE.md`, `.env.example` and
