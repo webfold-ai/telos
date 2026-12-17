@@ -117,7 +117,9 @@ as `--spec`, `--brief`, `--prompt`, `--task` or `-p`.
 ### Rebuild and install
 
 The hook is rebuilt from this branch on the remote builder; the owner or Home installs the binary. The agent does not touch
-`~/.local/bin`.
+`~/.local/bin`. Since T4 this is for a change to the hook's CODE: a change to a floor's TABLE is a change to the signed
+policy artefact in caretaker, deployed to the host and read by the same binary at its next start
+([`harness-policy/deployed-policy.md`](harness-policy/deployed-policy.md)); no rebuild, no install per change.
 
 ## R-P — the placement floor
 
@@ -309,11 +311,15 @@ reason = "free route inside the opencode-go provider; …"
 
 R-M is **model-granular**: an entry refuses the model it names, and a provider's exhaustion does not refuse that
 provider's other models. A `[[pool]]` entry therefore exists only for a provider with no model of its own to allow or
-to time separately (`openai-codex`, `anthropic`, and the three banned providers). Resolution order: the hard-coded
-bans, then the model's own entry, then its provider's entry, then refused. The file is compiled into the hook
-(`include_str!`), so **it is the only way to change a model's state, and it changes the way code changes**: a commit,
-a review, a rebuild from main. There is no environment variable and no flag — an override an agent can set is not a
-floor.
+to time separately (`openai-codex`, `anthropic`, and the three banned providers). Resolution order: the absolute
+bans, then the model's own entry, then its provider's entry, then refused. **Where the entries come from (T4):** the
+deployed, signed policy artefact caretaker applies (`policy/harness-policy.toml`, `[model_pools]`; reviewed pull
+request, `caretakerctl policy sign`, `policy apply` with a receipt, deployed to the host), read by the hook at every
+start - so a change to a model's state is a reviewed, signed change and a deployment, never a rebuild, and every R-M
+refusal names the deployed artefact's digest and the receipt. On a host with no deployment anywhere the compiled-in
+copy (`telos-harness/policy/pools.toml`, `include_str!`) is the bootstrap table, and the refusal says so. There is
+still no environment variable and no flag an agent could set - the artefact is verified by signature, the override
+would not be.
 
 Today's states (2026-12-08): `openai-codex/*` exhausted until the owner's reset (the policy sets no date), `anthropic/*`
 until 2026-12-11T13:00:00Z, the named opencode-go paid models until 2026-12-26T00:00:00Z; allowed `minimax/MiniMax-M4`,
@@ -420,16 +426,20 @@ critic-gated by construction
 
 ### The audit receipt
 
-Every refused unbounded loop and every exhausted budget produces one JSONL line, appended by the hook to
-`$TELOS_AUDIT_PATH`, else `$XDG_STATE_HOME/telos/audit.jsonl`, else `~/.local/state/telos/audit.jsonl`:
+Every refusal, every floor, produces one JSONL line (T4 widened the R-X record to every refusal), appended by the hook
+to `$TELOS_AUDIT_PATH`, else `$XDG_STATE_HOME/telos/audit.jsonl`, else `~/.local/state/telos/audit.jsonl`. An R-X
+refusal (and an exhausted budget) carries its structured fields as before:
 
 ```json
-{"ts":1766000000,"rule":"R-X","event":"unbounded_loop_refused","loop":"until green","lane":"telos-floor","item":"item-308","rounds":null}
+{"ts":1766000000,"rule":"R-X","tag":"[owner-floor R-X]","class":null,"event":"unbounded_loop_refused","loop":"until green","lane":"telos-floor","item":"item-308","rounds":null,"tool":"write","policy":{"source":"deployed","digest":"sha256:…","receipt_id":"polrec_…"}}
 ```
 
 It carries the loop phrase, the lane (`TELOS_LANE`), the item (`TELOS_TASK_ID`) and the rounds, never the brief's
-text, so the sweep can measure how often a loop was about to be unbounded. A failed write is reported on stderr and
-does not weaken the refusal.
+text, so the sweep can measure how often a loop was about to be unbounded. Every other refusal carries the rule, the
+tag, the class (a read floor's `secret-path`, the destructive half's class), the tool and the policy in force - the
+deployed artefact's digest and the receipt of its apply, or `bootstrap` with the paths looked in - so the refusals
+per 100 tool calls can be counted per rule ([`harness-policy/deployed-policy.md`](harness-policy/deployed-policy.md)).
+A failed write is reported on stderr and does not weaken the refusal.
 
 ### The mutation matrix (each control, the mutation that removes it, the row that goes red)
 
@@ -556,11 +566,13 @@ writes the receipt.
   terminal to type at; an agent-shaped invocation is refused before it can prompt. A sandbox or dry-run
   apply (no host path) does not need this.
 
-**What the command covers, and what stays a code change.** R-C's `remote-build-policy.json` and R-P's
-`placement-policy.json` are read at hook start, so they are tables `apply` installs. R-M's pools
-(`telos-harness/policy/pools.toml`) are compiled into the hook and R-E's numbers live in the rule source:
-both still change the way code changes - a reviewed diff, a test table row, a rebuild from main - and
-`apply` does not pretend to write them at run time.
+**What the command covers, and what is no longer a code change.** R-C's `remote-build-policy.json` and R-P's
+`placement-policy.json` are read at hook start, so they are tables `apply` installs - the hand-placed forms, which
+T9 retires. Since T4, R-M's pools, R-X's phrases, R-P's map, R-C's remote-build record, the destructive-command
+classes and the rule texts are also read at hook start from the **deployed, signed policy artefact** caretaker
+applies ([`harness-policy/deployed-policy.md`](harness-policy/deployed-policy.md)): they change through a pull
+request on caretaker's `policy/harness-policy.toml`, the forge's review, `caretakerctl policy sign` and `policy
+apply` with a receipt, and a deployment - no rebuild. R-E's numbers still live in the rule source (T6's bundle).
 
 **Who runs it.** The apply writes the owner-placed paths, so it is the owner's (or SRE acting for the
 owner). An agent may run it only under R-P's placement rule: bytes from the private tree or a mechanical

@@ -19,8 +19,12 @@ path = "src/telos_mcp.rs"
 [dependencies]
 telos-window = { path = "../telos-window" }
 telos-harness = { path = "../telos-harness" }
+serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.10"
+# The policy reader spells an apply's time the way the record does (RFC 3339 with its offset), so a pointer and
+# the reader's report agree; the same chrono caretaker's receipts carry.
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 # The one MCP server protocol core (telos#32 merged `telos-runtime-mcp` onto it). The harness server supplies only its
 # tools; framing, lifecycle, version negotiation and JSON-RPC error codes are the core's. Same rev as
 # telos-runtime pins, so one conduit-mcp resolves in the graph.
@@ -28,6 +32,25 @@ conduit-mcp = { path = "../conduit/mcp", features = ["client"] }
 # The one redaction function every seam calls (conduit/redact, its own workspace like
 # conduit-mcp). The post-tool phase is this hook's use of it.
 conduit-redact = { path = "../conduit/redact" }
+# The policy reader (Operately T4): the hook embeds no policy data; it reads the deployed, signed harness policy
+# artefact and verifies it through the crate that signed it - the record's signature under the trusted keys, the
+# digest chain, the applied copy against the record's digest, a tamper by byte - and the schema the artefact parses
+# under (caretaker-domain). Pinned by the canonical dependency law: by revision until caretaker cuts a tag that
+# carries `caretaker-harness-policy` (its v0.5.0 predates the crate; #122 landed it), then by that tag. The
+# reader never re-compiles a pattern, so the crate's `regex-checks` feature is off. The redaction core it pulls in
+# is caretaker's verbatim vendor of the conduit-redact above (caretaker's third_party/conduit-redact/UPSTREAM.md),
+# the same core at a pinned commit: a second copy in the graph, not a second detector.
+caretaker-harness-policy = { git = "https://github.com/webfold-ai/caretaker", rev = "1dadbf67f1e0c740397f1eba2bac0c647b308b62", default-features = false }
+caretaker-domain = { git = "https://github.com/webfold-ai/caretaker", rev = "1dadbf67f1e0c740397f1eba2bac0c647b308b62" }
+caretaker-evidence = { git = "https://github.com/webfold-ai/caretaker", rev = "1dadbf67f1e0c740397f1eba2bac0c647b308b62" }
 
 [dev-dependencies]
 tempfile = "3"
+hex = "0.4"
+# The deployed-policy proof (tests/policy_reader.rs) drives the change path itself - sign and apply with the
+# stand-in review the T3 tests use - so the engine is a test dependency too, with its pattern checks on: `sign`
+# and `apply` run `policy check`, which reports `pattern-not-compiled` as a finding when the feature is off.
+# Feature unification turns it on for test builds only; the hook itself never compiles a pattern.
+caretaker-harness-policy = { git = "https://github.com/webfold-ai/caretaker", rev = "1dadbf67f1e0c740397f1eba2bac0c647b308b62", features = ["regex-checks"] }
+caretaker-domain = { git = "https://github.com/webfold-ai/caretaker", rev = "1dadbf67f1e0c740397f1eba2bac0c647b308b62" }
+caretaker-evidence = { git = "https://github.com/webfold-ai/caretaker", rev = "1dadbf67f1e0c740397f1eba2bac0c647b308b62" }

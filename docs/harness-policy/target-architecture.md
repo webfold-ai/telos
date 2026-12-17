@@ -14,8 +14,8 @@ not exist the page says NOT PRESENT and names the task that adds it.
 
 | repository | commit measured (2026-12-17) |
 |---|---|
-| `webfold-ai/telos` | `f33c9ee9` |
-| `webfold-ai/caretaker` | `20d70c7` |
+| `webfold-ai/telos` | `f33c9ee9` (T4 landed on `cc6867a9`'s tree; see "T4 as landed" below) |
+| `webfold-ai/caretaker` | `20d70c7` (T3 landed at `1dadbf67`, PR #122) |
 | `webfold-ai/transport` | `7385a16` |
 | `webfold-ai/Galvanize` | `e4adb92` |
 | `webfold-ai/saga` | `35c5224` |
@@ -237,6 +237,13 @@ sequenceDiagram
     Agent->>Redact: tool result
     Redact-->>Agent: result with every string leaf redacted (no credential reaches the transcript)
 ```
+
+## T4 as landed (2026-12-17; one line per T4 cell above, confirming or correcting it)
+
+* *the hook as a thin reader* - confirmed, with two corrections: the hook reads the artefact from a **deployment directory** a deployment writes on the host (`TELOS_POLICY_DIR`, else the user then the system path; [`deployed-policy.md`](deployed-policy.md)), not yet from the dial/mesh path (T6's); and it fails closed on a deployment that **exists and cannot be verified** (missing pointer, unsigned, untrusted key, broken chain, tampered - the byte named), while a host with no deployment anywhere judges by the compiled-in tables and says so in every refusal (the bootstrap case). The gate's ordering and the Rust destructive half are on the Pi path; the destructive classes, the pools, the phrases, the placement map, the remote-build record and the rule texts are read from the artefact.
+* *the output-redaction seam* - confirmed NOT on the agents: the installed adapter has no `tool_result` handler and its source is in no repository's main (`peregrine-harness` #64 dropped it); the handler is specified as a reference extension in telos and proven on a scratch Pi profile (`telos-hook/tests/pi_redaction_path.rs`). The adapter change is the owning repository's; see [`OUTPUT-REDACTION.md`](../OUTPUT-REDACTION.md)'s Pi row.
+* *a refusal record for any floor but R-X* - landed: every refusal is one JSONL line carrying the rule, the class and the policy in force (digest, receipt id), so T10's per-100 count is computable; the table's "NOT PRESENT" list entry is closed.
+* *the policy artefact / the signed evidence* (T3's cells) - confirmed at caretaker `1dadbf67` (PR #122): `policy load --digest` is what the reader calls through the crate.
 
 ## The seams table
 

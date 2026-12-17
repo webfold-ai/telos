@@ -6,6 +6,11 @@
 //! (`telos-hook gate`, `telos-hook check-for-pi`) builds the host from the environment and calls [`check`] before any
 //! harness state is read, so the verdict does not depend on a task key, a repository or `TELOS_HARNESS_GATE`.
 //!
+//! The DATA the floors judge by -- the model pools, the loop phrases, the placement map, the remote-build record, the
+//! destructive-command classes, the rule texts -- is read from [`crate::policy_tables`]: the deployed, signed policy
+//! artefact when the hook's reader installed one, else the compiled-in copies compiled into this file (the bootstrap
+//! case, named in every refusal).
+//!
 //! Each rule is either MECHANICAL (a tool call is refused) or ADVISORY (delivered as text only); [`RULES`] says which,
 //! and [`constraints`] puts both kinds into the harness constraint list so Claude Code, Codex, Pi and Peregrine all
 //! receive them.
@@ -34,6 +39,7 @@ use std::path::Path;
 use serde_json::{json, Value};
 
 use crate::floor_f7;
+use crate::policy_tables::{self, PolicyTables};
 use crate::record::Constraint;
 
 /// How a rule is enforced. Stated plainly in the delivered text so nobody mistakes advice for a gate.
@@ -43,7 +49,8 @@ pub enum Enforcement {
     Advisory,
 }
 
-/// (id, enforcement, text). The text is what the agent reads.
+/// (id, enforcement, text). The text is what the agent reads. The compiled-in bootstrap table: what the floors
+/// deliver when no policy is deployed (`policy_tables`); a deployed artefact's `[[rules]]` replaces it.
 pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-A", Enforcement::Mechanical, "Reporting: every undelivered part of a plan is stated with action, owner and an absolute-clock estimate; a slip is posted with its cause, next action and an absolute time BEFORE the target passes. Outbound reports that mention a slip without all three are refused. KNOWN LIMIT: a `--body-file` written earlier in the SAME shell command does not exist yet when the hook runs, so it is not linted then (it is linted when a later command names it). Reading status from the instruments before reporting is advisory."),
     ("R-B", Enforcement::Advisory, "No idle: a worker idle on an open task is woken, or its stall is named, in the same cycle. ADVISORY: no hook can observe idleness."),
@@ -63,34 +70,41 @@ pub const RULES: &[(&str, Enforcement, &str)] = &[
 ];
 
 /// The rules as harness constraints. Mechanical ones are rank 0 with a `check`; advisory ones are rank 1 with none.
+/// The texts are the deployed artefact's when one is in force, else the compiled-in ones (`policy_tables`).
 pub fn constraints() -> Vec<Constraint> {
-    RULES
-        .iter()
+    let tables = policy_tables::tables();
+    tables
+        .rules()
+        .into_iter()
         .map(|(id, enforcement, text)| Constraint {
             id: (*id).into(),
-            rank: if *enforcement == Enforcement::Mechanical { 0 } else { 1 },
+            rank: if enforcement == Enforcement::Mechanical {
+                0
+            } else {
+                1
+            },
             source: "owner rules".into(),
             text: format!(
                 "{text}{} [{}]",
                 // the policy in force is delivered with the rule: an agent on the owner's workstation reads the real
                 // segments there, and the public source carries only the documentation map
-                if *id == "R-P" {
+                if id == "R-P" {
                     format!(
                         " [placement policy: {}]",
                         placement_summary(&delivered_placement())
                     )
-                } else if *id == "R-M" {
-                    format!(" [model policy in force: {}]", pools_summary(POOLS_POLICY))
+                } else if id == "R-M" {
+                    format!(" [model policy in force: {}]", pools_summary_of(&tables))
                 } else {
                     String::new()
                 },
-                if *enforcement == Enforcement::Mechanical {
+                if enforcement == Enforcement::Mechanical {
                     "mechanical"
                 } else {
                     "advisory"
                 }
             ),
-            check: (*enforcement == Enforcement::Mechanical).then(|| format!("owner:{id}")),
+            check: (enforcement == Enforcement::Mechanical).then(|| format!("owner:{id}")),
         })
         .collect()
 }
@@ -1014,8 +1028,10 @@ pub const POLICY_DIR: &str = "telos";
 pub const POLICY_FILE_NAME: &str = "placement-policy.json";
 /// The system-wide placement policy, the second path a hook looks in.
 pub const SYSTEM_POLICY_PATH: &str = "/etc/telos/placement-policy.json";
-/// How a build gets a policy that knows a real cluster: the sentence every closed R-P refusal carries.
-pub const POLICY_REMEDY: &str = "a build of this repository carries the documentation placement policy, which names no real network; the owner's hook reads the private one from $XDG_CONFIG_HOME/telos/placement-policy.json (or /etc/telos/placement-policy.json), or compiles it by setting TELOS_PLACEMENT_POLICY_JSON (a commit, a review, a rebuild)";
+/// How a build gets a policy that knows a real cluster: the sentence every closed R-P refusal carries. The deployed
+/// route first (a reviewed, signed policy artefact; `docs/harness-policy/deployed-policy.md`), the hand-placed file
+/// and the compile-time override as the bootstrap forms.
+pub const POLICY_REMEDY: &str = "the deployed route is a `private` instance of the harness policy artefact, reviewed and signed through caretaker and deployed to this host (docs/harness-policy/deployed-policy.md); until then a build of this repository carries the documentation placement policy, which names no real network, and the hook reads a private one from $XDG_CONFIG_HOME/telos/placement-policy.json (or /etc/telos/placement-policy.json), or compiles it by setting TELOS_PLACEMENT_POLICY_JSON (a commit, a review, a rebuild)";
 /// The sentence every R-M refusal carries, in the owner's words.
 pub const POOL_REMEDY: &str = "use a pool listed allowed in the pools policy (telos-harness/policy/pools.toml)";
 /// The policy file, named in every R-M refusal.
@@ -1050,6 +1066,13 @@ pub enum PolicySource {
     Environment,
     /// A policy read from a file on this host; the path it was read from.
     Host(&'static str),
+    /// The deployed, signed policy artefact (`policy_tables`): its content digest, and whether it is the
+    /// `documentation` vocabulary (inert on real networks, and CLOSED on a recognised workstation like the
+    /// compiled-in map) or a `private` one.
+    Deployed {
+        digest: &'static str,
+        documentation: bool,
+    },
     /// Nothing that can judge a placement: R-P refuses every placement and every deployment-tree write.
     Closed(&'static str),
 }
@@ -1350,12 +1373,28 @@ impl Drop for Entered {
     }
 }
 
-/// The policy the live gate judges by on this machine, from the environment and the host paths.
+/// The policy the live gate judges by on this machine: the deployed artefact's when one is in force
+/// (`policy_tables`), else from the environment and the host paths.
 pub fn placement_for(workstation: bool) -> Placement {
+    if let Some(p) = policy_tables::tables().placement {
+        return placement_for_deployed(workstation, p);
+    }
     let env = |k: &str| std::env::var(k).ok();
     let paths = policy_paths(env("XDG_CONFIG_HOME").as_deref(), env("HOME").as_deref());
     let override_json = env("TELOS_PLACEMENT_POLICY_JSON");
     placement_for_dirs(workstation, &paths, override_json.as_deref())
+}
+
+/// A deployed placement map on this machine. On a recognised workstation, a deployed `documentation` vocabulary is
+/// CLOSED exactly as the compiled-in documentation map is: it names no real network and cannot judge the cluster
+/// the hook was installed for; the refusal names the artefact and the change route.
+fn placement_for_deployed(workstation: bool, p: Placement) -> Placement {
+    match p.0.source {
+        PolicySource::Deployed { digest, documentation: true } if workstation => Placement::closed(format!(
+            "this telos-hook runs on a recognised workstation and the deployed policy {digest} carries the DOCUMENTATION placement vocabulary, which names no real network and cannot judge the real cluster; deploy a `private` instance of the same schema (a reviewed, signed policy artefact)"
+        )),
+        _ => p,
+    }
 }
 
 /// [`placement_for`] with the paths and the override given: what the gate judges by on this machine. On a recognised
@@ -1372,9 +1411,17 @@ pub fn placement_for_dirs(workstation: bool, paths: &[std::path::PathBuf], env_j
     p
 }
 
-/// The policy summarised with the R-P rule: the private one when the build or this host has one that parses, else the
-/// documentation map (a closed policy's reason is carried by the refusals themselves).
+/// The policy summarised with the R-P rule: the deployed one when in force, else the private one when the build or
+/// this host has one that parses, else the documentation map (a closed policy's reason is carried by the refusals
+/// themselves).
 pub fn delivered_placement() -> Placement {
+    if let Some(p) = policy_tables::tables().placement {
+        return if p.closed_why().is_some() {
+            documentation()
+        } else {
+            p
+        };
+    }
     let env = |k: &str| std::env::var(k).ok();
     let paths = policy_paths(env("XDG_CONFIG_HOME").as_deref(), env("HOME").as_deref());
     let override_json = env("TELOS_PLACEMENT_POLICY_JSON");
@@ -1434,6 +1481,8 @@ pub enum RemoteBuildSource {
     Environment,
     /// A policy file on this host; the path it was read from.
     Host(&'static str),
+    /// The deployed, signed policy artefact (`policy_tables`); its content digest.
+    Deployed(&'static str),
 }
 
 /// The owner-placed remote-build policy. `owner` and `mode` are both checked when the policy is read: a policy with no
@@ -1547,6 +1596,30 @@ pub fn strict_with_note(source: RemoteBuildSource, note: impl Into<String>) -> R
         mode: RemoteBuildMode::Strict,
         note: &*Box::leak(note.into().into_boxed_str()),
         remote_builders: DEFAULT_REMOTE_BUILDERS,
+    })))
+}
+
+/// The record of a deployed policy artefact: `mode` as the artefact carries it (an `advisory` is honoured here,
+/// because the signature is the authority the owner-placed file's ownership check stands in for), the owner the
+/// artefact names (empty when it names none: the documentation instance), and the routing hints. Every string is
+/// leaked: a record is built once per process.
+pub fn remote_build_deployed(
+    mode: RemoteBuildMode,
+    owner: &str,
+    builders: &[&str],
+    digest: &str,
+) -> RemoteBuild {
+    let digest: &'static str = Box::leak(digest.to_string().into_boxed_str());
+    let builders: Vec<&'static str> = builders
+        .iter()
+        .map(|b| &*Box::leak(b.to_string().into_boxed_str()))
+        .collect();
+    RemoteBuild(Box::leak(Box::new(RemoteBuildData {
+        source: RemoteBuildSource::Deployed(digest),
+        owner: Box::leak(owner.to_string().into_boxed_str()),
+        mode,
+        note: "",
+        remote_builders: Box::leak(builders.into_boxed_slice()),
     })))
 }
 
@@ -1699,8 +1772,13 @@ pub fn live_remote_build(paths: &[std::path::PathBuf], env_json: Option<&str>) -
     remote_build_on_host(paths)
 }
 
-/// The remote-build policy on this machine, from the environment and the host paths.
+/// The remote-build policy on this machine: the deployed artefact's record when one is in force (`policy_tables`;
+/// its `advisory` is honoured because a signature, not a file's owner, is its authority), else from the
+/// environment and the host paths.
 pub fn remote_build_for() -> RemoteBuild {
+    if let Some(r) = policy_tables::tables().remote_build {
+        return r;
+    }
     let env = |k: &str| std::env::var(k).ok();
     let paths = remote_build_policy_paths(env("XDG_CONFIG_HOME").as_deref(), env("HOME").as_deref());
     live_remote_build(&paths, env(REMOTE_BUILD_POLICY_ENV).as_deref())
@@ -2058,10 +2136,13 @@ pub fn is_brief_path(path: &str) -> bool {
     ["brief", "spec", "worker", "dispatch", "task", "launch"].iter().any(|w| lower.contains(w))
 }
 
-/// The pools the owner banned absolutely. The policy file cannot un-ban these.
+/// Providers the owner banned absolutely; the policy file cannot un-ban them. The compiled-in bootstrap table
+/// (`policy_tables`); a deployed artefact's `model_pools.absolute_bans` replaces it for the process.
 pub const BANNED_POOLS: &[&str] = &["kimi-coding", "kimi", "moonshotai"];
 
-/// The versioned pool policy, compiled in: the only way to change a pool's state.
+/// The versioned pool policy, compiled in: the bootstrap table the floor reads when no policy is deployed
+/// (`policy_tables`). A deployed artefact's `[model_pools]` replaces it for the process, which is what makes a
+/// pool's state a reviewed, signed change instead of a rebuild.
 pub const POOLS_POLICY: &str = include_str!("../policy/pools.toml");
 
 /// Unix seconds now. Every time-dependent rule takes the clock as an argument so a test can pin it.
@@ -2511,6 +2592,9 @@ pub fn placement_summary(p: &Placement) -> String {
             PolicySource::Private => "the private policy compiled into this build",
             PolicySource::Environment => "the private policy in TELOS_PLACEMENT_POLICY_JSON",
             PolicySource::Host(path) => path,
+            PolicySource::Deployed { documentation, .. } => {
+                if documentation { "the deployed policy's documentation placement map" } else { "the deployed policy's private placement map" }
+            }
             PolicySource::Closed(_) => "closed",
         }
     )
@@ -3399,8 +3483,40 @@ pub fn pools_summary(toml: &str) -> String {
         .lines()
         .find_map(|l| l.trim().strip_prefix("version").map(|v| v.trim_start_matches([' ', '=']).trim().to_string()))
         .unwrap_or_else(|| "?".into());
+    pools_summary_parts(&pools, &models, POLICY_FILE, Some(version))
+}
+
+/// [`pools_summary`] over the tables in force: the deployed artefact's entries under its digest, else the
+/// compiled-in file under its name.
+pub fn pools_summary_of(tables: &PolicyTables) -> String {
+    let version = match &tables.origin {
+        policy_tables::PolicyOrigin::Deployed(_) => None,
+        policy_tables::PolicyOrigin::Bootstrap { .. } => POOLS_POLICY.lines().find_map(|l| {
+            l.trim()
+                .strip_prefix("version")
+                .map(|v| v.trim_start_matches([' ', '=']).trim().to_string())
+        }),
+    };
+    pools_summary_parts(
+        &tables.pools,
+        &tables.models,
+        &tables.pools_label(),
+        version,
+    )
+}
+
+fn pools_summary_parts(
+    pools: &[Pool],
+    models: &[Pool],
+    label: &str,
+    version: Option<String>,
+) -> String {
     let describe = |e: &Pool, star: bool| {
-        let name = if star { format!("{}/*", e.name) } else { e.name.clone() };
+        let name = if star {
+            format!("{}/*", e.name)
+        } else {
+            e.name.clone()
+        };
         let when = match (e.state.as_str(), &e.until, &e.reset) {
             ("exhausted", Some(u), _) => format!(" until {u}"),
             ("exhausted", None, Some(r)) => format!(" until the next {r} reset"),
@@ -3412,7 +3528,10 @@ pub fn pools_summary(toml: &str) -> String {
     let mut parts: Vec<String> = pools.iter().map(|p| describe(p, true)).collect();
     parts.extend(models.iter().map(|m| describe(m, false)));
     parts.push("anything unlisted refused".into());
-    format!("{POLICY_FILE} version {version}: {}", parts.join("; "))
+    match version {
+        Some(v) => format!("{label} version {v}: {}", parts.join("; ")),
+        None => format!("{label}: {}", parts.join("; ")),
+    }
 }
 
 /// The parsed policy: every entry, in file order.
@@ -3515,18 +3634,48 @@ pub fn rfc3339_to_unix(s: &str) -> Option<i64> {
 
 /// R-M over a list of model operands: is any of them forbidden? `now` is unix seconds.
 ///
-/// Resolution, in order: the hard-coded absolute bans; the model's own `[[model]]` entry; the `[[pool]]` entry of its
-/// provider; and otherwise REFUSED, because a floor that allows whatever is new is not a floor. Every refusal names
-/// the MODEL and the policy line that decided it.
+/// Resolution, in order: the absolute bans; the model's own entry; the entry of its provider; and otherwise
+/// REFUSED, because a floor that allows whatever is new is not a floor. Every refusal names the MODEL and the
+/// policy line that decided it. The entries are the tables in force (`policy_tables`): the deployed artefact's
+/// when one is in force, else the compiled-in `pools.toml`.
 pub fn refuse_model_operands(operands: Vec<String>, now: i64) -> Option<String> {
-    let (pools, models) = parse_pools(POOLS_POLICY);
+    let tables = policy_tables::tables();
+    refuse_model_operands_by(
+        &tables.pools,
+        &tables.models,
+        &tables.absolute_bans,
+        &tables.pools_label(),
+        tables.pools_change_route(),
+        operands,
+        now,
+    )
+}
+
+/// [`refuse_model_operands`] over explicit entries, for a table test and for the deployed reader.
+#[allow(clippy::too_many_arguments)]
+pub fn refuse_model_operands_by(
+    pools: &[Pool],
+    models: &[Pool],
+    absolute_bans: &[String],
+    label: &str,
+    change_route: &str,
+    operands: Vec<String>,
+    now: i64,
+) -> Option<String> {
     for op in operands {
         // a sed replacement escapes the delimiter (`kimi-coding\/k3.1-pro`); the model id is the unescaped text
-        let op = op.trim().trim_matches(|c| c == '\'' || c == '"').replace("\\/", "/").to_ascii_lowercase();
+        let op = op
+            .trim()
+            .trim_matches(|c| c == '\'' || c == '"')
+            .replace("\\/", "/")
+            .to_ascii_lowercase();
         if op.is_empty() {
             continue;
         }
-        if let Some(banned) = BANNED_POOLS.iter().find(|b| op == **b || op.starts_with(&format!("{b}/"))) {
+        if let Some(banned) = absolute_bans
+            .iter()
+            .find(|b| op == **b || op.starts_with(&format!("{b}/")))
+        {
             return Some(format!(
                 "the model `{op}` is in the pool `{banned}`, which the owner banned absolutely: no override exists, not even in the policy file. {POOL_REMEDY}."
             ));
@@ -3538,21 +3687,21 @@ pub fn refuse_model_operands(operands: Vec<String>, now: i64) -> Option<String> 
         });
         let Some(e) = entry else {
             return Some(format!(
-                "the model `{op}` is not listed in {POLICY_FILE}, and an unlisted model is refused. To allow it, add this line to the policy (and rebuild the hook from main):\n[[model]]\nid = \"{op}\"\nstate = \"allowed\""
+                "the model `{op}` is not listed in {label}, and an unlisted model is refused. To allow it, make {change_route}:\n[[model]]\nid = \"{op}\"\nstate = \"allowed\""
             ));
         };
         match e.state.as_str() {
             "allowed" => continue,
             "banned" => {
                 return Some(format!(
-                    "the model `{op}` is banned by the owner ({POLICY_FILE}: {}). {POOL_REMEDY}.",
+                    "the model `{op}` is banned by the owner ({label}: {}). {POOL_REMEDY}.",
                     e.line()
                 ));
             }
             "exhausted" => match e.lapses_at(now) {
                 Some(until) if now < until => {
                     return Some(format!(
-                        "the model `{op}` is exhausted until {} ({POLICY_FILE}: {}{}). {POOL_REMEDY}.",
+                        "the model `{op}` is exhausted until {} ({label}: {}{}). {POOL_REMEDY}.",
                         e.until.clone().unwrap_or_else(|| format!("the next daily reset ({})", e.reset.clone().unwrap_or_default())),
                         e.line(),
                         e.reason.as_ref().map(|r| format!("; {r}")).unwrap_or_default()
@@ -3561,7 +3710,7 @@ pub fn refuse_model_operands(operands: Vec<String>, now: i64) -> Option<String> 
                 Some(_) => continue, // the exhaustion has lapsed: the route answers again
                 None => {
                     return Some(format!(
-                        "the model `{op}` is exhausted with no end date ({POLICY_FILE}: {}{}). {NO_END_DATE}. {POOL_REMEDY}.",
+                        "the model `{op}` is exhausted with no end date ({label}: {}{}). {NO_END_DATE}. {POOL_REMEDY}.",
                         e.line(),
                         e.reason.as_ref().map(|r| format!("; {r}")).unwrap_or_default()
                     ));
@@ -3805,6 +3954,10 @@ pub fn check_at(tool: &str, input: &Value, host: &Host, now: i64) -> Result<(), 
         if r.rule == "R-C" && !host.workstation_why.is_empty() {
             r.message.push_str(&format!(" [R-C is active here: {}]", host.workstation_why));
         }
+        // And one says WHICH POLICY decided: the deployed artefact's digest and receipt, or the bootstrap tables.
+        r.message.push(' ');
+        r.message
+            .push_str(&policy_tables::tables().origin.in_force());
         r
     })
 }
@@ -4947,6 +5100,14 @@ fn shellish(name_lower: &str) -> bool {
     ["bash", "shell", "exec", "terminal"].iter().any(|k| name_lower.contains(k)) || name_lower == "run_command"
 }
 
+/// The command a tool call carries, found the way [`check_payload`] finds it (`tool` is the runtime's tool name, any
+/// case): the command of a shell-like tool, or a `command`-like key of any other tool's input. `None` when the call
+/// carries no command to judge. The hook's policy gate uses it to tell a call the floors judge from a pure read.
+pub fn command_in(input: &Value, tool: &str) -> Option<String> {
+    let name = tool.to_ascii_lowercase();
+    find_command(input, 0, shellish(&name))
+}
+
 const COMMAND_KEYS: &[&str] = &["command", "cmd", "script", "shell_command", "command_line", "commandLine"];
 const EXPLICIT_COMMAND_KEYS: &[&str] = &["command", "cmd", "shell_command", "command_line", "commandLine"];
 const INPUT_KEYS: &[&str] = &["tool_input", "toolInput", "input", "arguments", "args", "parameters", "params"];
@@ -5049,7 +5210,8 @@ pub struct LoopFinding {
 }
 
 /// The phrases that describe an iterate-until-good loop. Deliberately a closed list: `until` alone is ordinary prose
-/// ("wait until the build finishes", "the file stays until the next run") and is never judged.
+/// ("wait until the build finishes", "the file stays until the next run") and is never judged. The compiled-in
+/// bootstrap table (`policy_tables`); a deployed artefact's `bounded_loops.phrases` replaces it for the process.
 pub const LOOP_PHRASES: &[&str] = &[
     "until green",
     "until it passes",
@@ -5127,14 +5289,16 @@ impl AuditEvent {
     }
 }
 
-/// The loop phrases in `text`, one per line and phrase.
+/// The loop phrases in `text`, one per line and phrase. The phrases are the tables in force (`policy_tables`):
+/// the deployed artefact's closed list when one is in force, else [`LOOP_PHRASES`].
 pub fn loop_phrases(text: &str) -> Vec<LoopFinding> {
     let mut out = Vec::new();
+    let tables = policy_tables::tables();
     for (i, line) in text.lines().enumerate() {
         let lower = line.to_ascii_lowercase();
-        for phrase in LOOP_PHRASES {
+        for phrase in &tables.loop_phrases {
             if contains_phrase(&lower, phrase) {
-                out.push(LoopFinding { phrase: (*phrase).to_string(), line: i + 1 });
+                out.push(LoopFinding { phrase: phrase.clone(), line: i + 1 });
             }
         }
     }
@@ -5243,7 +5407,7 @@ pub fn line_has_round_bound(line: &str) -> bool {
     let Some(pos) = at else { return false; };
     let rest = &l[pos..];
     !UNBOUNDED_QUALIFIERS.iter().any(|q| rest.contains(*q))
-        && !LOOP_PHRASES.iter().any(|p| contains_phrase(rest, p))
+        && !policy_tables::tables().loop_phrases.iter().any(|p| contains_phrase(rest, p))
 }
 
 /// A standalone declaration line (`max_rounds: 6`, `round limit: 4`) is the lane's budget and bounds every loop in
