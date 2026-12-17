@@ -248,10 +248,16 @@ Usage:
   telos-hook rules [--bound-task <id>]           the operating rules and the bound task
 
   telos-hook harness <command>                    the keyed per-task harness (generate|state|phase|verify|auth|render|keys)
-  telos-hook policy <check|apply> [flags]         validate and atomically apply an owner-floor policy table
+  telos-hook policy <check|apply|status|deploy> [flags]
+                                                 the owner-floor tables; the deployed policy the hook reads
   telos-hook gate                                 the PreToolUse gate: the hook payload on stdin, 0 allows / 2 refuses
   telos-hook post-tool                            the post-tool phase: a tool result on stdin comes back redacted
   telos-hook harness-mcp                          the harness as an MCP server (conduit federates it)
+
+The gate and `harness check` read the deployed policy at every start (the reviewed, signed artefact caretaker
+applies, verified through caretaker-harness-policy: docs/harness-policy/deployed-policy.md) and refuse every
+call the floors judge when a deployment exists and cannot be verified; with no deployment anywhere they judge by
+the compiled-in bootstrap tables and say so. `telos-hook policy status` prints what they read.
 
 `telos-hook harness --help` describes the harness flags. A harness is keyed by (task or session, repo)
 and stored in iotadb-log outside every repository, so two tasks never share one.

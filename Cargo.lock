@@ -653,6 +653,73 @@ dependencies = [
 ]
 
 [[package]]
+name = "caretaker-domain"
+version = "0.5.0"
+source = "git+https://github.com/webfold-ai/caretaker?rev=1dadbf67f1e0c740397f1eba2bac0c647b308b62#1dadbf67f1e0c740397f1eba2bac0c647b308b62"
+dependencies = [
+ "caretaker-evidence",
+ "caretaker-redact",
+ "chrono",
+ "hex",
+ "schemars 0.8.22",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 1.0.69",
+ "toml 0.8.23",
+ "tracing",
+ "ulid",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "caretaker-evidence"
+version = "0.1.0"
+source = "git+https://github.com/webfold-ai/caretaker?rev=1dadbf67f1e0c740397f1eba2bac0c647b308b62#1dadbf67f1e0c740397f1eba2bac0c647b308b62"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "blake3",
+ "caretaker-redact",
+ "chrono",
+ "ed25519-compact",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "serde_with",
+ "thiserror 1.0.69",
+ "tracing",
+]
+
+[[package]]
+name = "caretaker-harness-policy"
+version = "0.5.0"
+source = "git+https://github.com/webfold-ai/caretaker?rev=1dadbf67f1e0c740397f1eba2bac0c647b308b62#1dadbf67f1e0c740397f1eba2bac0c647b308b62"
+dependencies = [
+ "caretaker-domain",
+ "caretaker-evidence",
+ "chrono",
+ "fancy-regex 0.19.2",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 1.0.69",
+ "tracing",
+]
+
+[[package]]
+name = "caretaker-redact"
+version = "0.5.0"
+source = "git+https://github.com/webfold-ai/caretaker?rev=1dadbf67f1e0c740397f1eba2bac0c647b308b62#1dadbf67f1e0c740397f1eba2bac0c647b308b62"
+dependencies = [
+ "conduit-redact 0.1.0 (git+https://github.com/webfold-ai/caretaker?rev=1dadbf67f1e0c740397f1eba2bac0c647b308b62)",
+ "pii-core",
+ "serde_json",
+]
+
+[[package]]
 name = "cast-cli-macro"
 version = "0.1.0"
 source = "git+https://github.com/webfold-ai/modelfold?rev=1c19cc8c98b48834e72b325c8a172543190d6ad6#1c19cc8c98b48834e72b325c8a172543190d6ad6"
@@ -923,6 +990,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "conduit-redact"
+version = "0.1.0"
+source = "git+https://github.com/webfold-ai/caretaker?rev=1dadbf67f1e0c740397f1eba2bac0c647b308b62#1dadbf67f1e0c740397f1eba2bac0c647b308b62"
+dependencies = [
+ "pii-core",
+ "regex",
+ "serde_json",
+]
+
+[[package]]
 name = "const-oid"
 version = "0.9.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1107,6 +1184,12 @@ dependencies = [
  "crypto-bigint",
  "rand_core 0.10.1",
 ]
+
+[[package]]
+name = "ct-codecs"
+version = "1.1.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8fd9f3db6f2cfef61c10613071955154ffdc9e515daebff26de4b54e35038fdd"
 
 [[package]]
 name = "ctutils"
@@ -1368,6 +1451,16 @@ checksum = "29fcf32e6c73d1079f83ab4d782de2d81620346a5f38c6237a86a22f8368980a"
 dependencies = [
  "pkcs8 0.11.0",
  "signature 3.0.0",
+]
+
+[[package]]
+name = "ed25519-compact"
+version = "2.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9547879431a90e352a35863a54416d92898a787b9af09e6ae2e09a96bd78be80"
+dependencies = [
+ "ct-codecs",
+ "getrandom 0.4.3",
 ]
 
 [[package]]
@@ -3780,7 +3873,7 @@ version = "3.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e67ba7e9b2b56446f1d419b1d807906278ffa1a658a8a5d8a39dcb1f5a78614f"
 dependencies = [
- "toml_edit",
+ "toml_edit 0.25.21+spec-1.1.0",
 ]
 
 [[package]]
@@ -4759,6 +4852,19 @@ dependencies = [
 
 [[package]]
 name = "schemars"
+version = "0.8.22"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3fbf2ae1b8bc8e02df939598064d22402220cd5bbcca1c76f7d6a310974d5615"
+dependencies = [
+ "chrono",
+ "dyn-clone",
+ "schemars_derive 0.8.22",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "schemars"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4cd191f9397d57d581cddd31014772520aa448f65ef991055d7f61582c65165f"
@@ -4777,9 +4883,21 @@ checksum = "ab508826f74a77ca9d5aba6ff19b522583ee3eaf28a19384ff3d0e5835fadf6e"
 dependencies = [
  "dyn-clone",
  "ref-cast",
- "schemars_derive",
+ "schemars_derive 1.2.3",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "schemars_derive"
+version = "0.8.22"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32e265784ad618884abaea0600a9adf15393368d840e0222d101a072f3f7534d"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "serde_derive_internals 0.29.1",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -4954,6 +5072,15 @@ dependencies = [
  "itoa",
  "serde",
  "serde_core",
+]
+
+[[package]]
+name = "serde_spanned"
+version = "0.6.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bf41e0cfaf7226dca15e8197172c295a782857fcb97fad1808a166870dee75a3"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -5914,7 +6041,7 @@ dependencies = [
  "telos-receipt",
  "telos-signature",
  "toml 0.9.12+spec-1.1.0",
- "toml_edit",
+ "toml_edit 0.25.21+spec-1.1.0",
  "ureq",
 ]
 
@@ -5958,8 +6085,14 @@ dependencies = [
 name = "telos-hook"
 version = "0.1.0"
 dependencies = [
+ "caretaker-domain",
+ "caretaker-evidence",
+ "caretaker-harness-policy",
+ "chrono",
  "conduit-mcp",
- "conduit-redact",
+ "conduit-redact 0.1.0",
+ "hex",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "telos-harness",
@@ -6266,13 +6399,25 @@ dependencies = [
 
 [[package]]
 name = "toml"
+version = "0.8.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc1beb996b9d83529a9e75c17a1686767d148d70663143c7854d8b4a09ced362"
+dependencies = [
+ "serde",
+ "serde_spanned 0.6.9",
+ "toml_datetime 0.6.11",
+ "toml_edit 0.22.27",
+]
+
+[[package]]
+name = "toml"
 version = "0.9.12+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf92845e79fc2e2def6a5d828f0801e29a2f8acc037becc5ab08595c7d5e9863"
 dependencies = [
  "indexmap 2.14.2",
  "serde_core",
- "serde_spanned",
+ "serde_spanned 1.1.3",
  "toml_datetime 0.7.5+spec-1.1.0",
  "toml_parser",
  "toml_writer",
@@ -6287,11 +6432,20 @@ checksum = "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073"
 dependencies = [
  "indexmap 2.14.2",
  "serde_core",
- "serde_spanned",
+ "serde_spanned 1.1.3",
  "toml_datetime 1.1.3+spec-1.1.0",
  "toml_parser",
  "toml_writer",
  "winnow 1.0.5",
+]
+
+[[package]]
+name = "toml_datetime"
+version = "0.6.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22cddaf88f4fbc13c51aebbf5f8eceb5c7c5a9da2ac40a13519eb5b0a0e8f11c"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -6314,13 +6468,27 @@ dependencies = [
 
 [[package]]
 name = "toml_edit"
+version = "0.22.27"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41fe8c660ae4257887cf66394862d21dbca4a6ddd26f04a3560410406a2f819a"
+dependencies = [
+ "indexmap 2.14.2",
+ "serde",
+ "serde_spanned 0.6.9",
+ "toml_datetime 0.6.11",
+ "toml_write",
+ "winnow 0.7.15",
+]
+
+[[package]]
+name = "toml_edit"
 version = "0.25.21+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "88497dab46de5bf343ec66b05c251e48c6213f3e9170c70a70a823f7abe886a4"
 dependencies = [
  "indexmap 2.14.2",
  "serde_core",
- "serde_spanned",
+ "serde_spanned 1.1.3",
  "toml_datetime 1.1.3+spec-1.1.0",
  "toml_parser",
  "toml_writer",
@@ -6335,6 +6503,12 @@ checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
 dependencies = [
  "winnow 1.0.5",
 ]
+
+[[package]]
+name = "toml_write"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d99f8c9a7727884afe522e9bd5edbfc91a3312b36a77b5fb8926e4c31a41801"
 
 [[package]]
 name = "toml_writer"
@@ -6562,6 +6736,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
+name = "ulid"
+version = "1.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "470dbf6591da1b39d43c14523b2b469c86879a53e8b758c8e090a470fe7b1fbe"
+dependencies = [
+ "rand 0.9.5",
+ "serde",
+ "web-time",
+]
+
+[[package]]
 name = "unicode-general-category"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6668,6 +6853,7 @@ dependencies = [
  "idna",
  "percent-encoding",
  "serde",
+ "serde_derive",
 ]
 
 [[package]]
@@ -7252,6 +7438,9 @@ name = "winnow"
 version = "0.7.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df79d97927682d2fd8adb29682d1140b343be4ac0f08fd68b7765d9c059d3945"
+dependencies = [
+ "memchr",
+]
 
 [[package]]
 name = "winnow"
@@ -7380,7 +7569,7 @@ dependencies = [
  "tempfile",
  "terminal_size",
  "toml 1.2.3+spec-1.1.0",
- "toml_edit",
+ "toml_edit 0.25.21+spec-1.1.0",
  "tracing",
  "unicode-segmentation",
  "unicode-width 0.2.3",

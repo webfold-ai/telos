@@ -114,6 +114,10 @@ impl Handler for HarnessServer {
         ) {
             return Err(CallError::UnknownTool(name.to_string()));
         }
+        // The policy in force is read at every call: this server is long-lived, and `harness_generate` delivers the
+        // deployed rule texts and `harness_authorize` judges by the deployed tables, whatever the deployment holds
+        // now (G2 of the item 637 review). `load` installs the tables it read for this thread.
+        let _policy = crate::policy_reader::load();
         let mut argv: Vec<String> = Vec::new();
         for (key, flag) in [
             ("repo", "--repo"),

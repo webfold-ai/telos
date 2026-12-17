@@ -22,6 +22,10 @@ use telos_harness::{
     auth::{floor_trip, Action, Verdict},
     compile, Freshness, HarnessKey, HarnessStore, KeyedLogStore, Receipt,
 };
+use telos_harness::policy_tables::RefusalRecord;
+use telos_harness::read_floor::Floor;
+
+use crate::policy_reader::{self, Loaded};
 
 mod completion;
 pub mod drift_check;
@@ -64,6 +68,16 @@ $XDG_STATE_HOME/telos/harness, else ~/.local/state/telos/harness, one durable lo
 
 /// `telos-hook harness …`
 pub fn run(argv: &[String]) -> ExitCode {
+    // The policy in force is read before any subcommand judges or delivers: `generate` and `render` deliver the
+    // deployed rule texts through `constraints`, `auth` and `verdict` judge by the deployed tables, and every
+    // record names the policy in force (G2 of the item 637 review: the tables were installed by the gate and the
+    // Pi seam only, so every other process delivered the compiled-in texts).
+    let policy = policy_reader::load();
+    run_with_policy(argv, &policy)
+}
+
+/// [`run`] with the policy already read (the MCP server and the tests read it once and call this).
+pub fn run_with_policy(argv: &[String], policy: &Loaded) -> ExitCode {
     let Some(command) = argv.first().map(String::as_str) else {
         println!("{USAGE}");
         return ExitCode::SUCCESS;
@@ -180,7 +194,7 @@ pub fn run(argv: &[String]) -> ExitCode {
             println!("{}", version_line());
             ExitCode::SUCCESS
         }
-        "check" => check_for_pi(&argv[1..]),
+        "check" => check_for_pi(&argv[1..], policy),
         "verdict" => verdict_command(&argv[1..]),
         "auth" => {
             let args = &argv[1..];
@@ -555,28 +569,40 @@ fn tail(s: &str, n: usize) -> String {
 // The PreToolUse gate
 // ---------------------------------------------------------------------------
 
-/// Append an R-X audit line for a refusal that carries one. Best effort by design: the refusal stands whatever the
-/// log does, and a failed write is reported on stderr rather than swallowed.
+/// The refusal record: every refusal, every floor, is one JSONL line (`RefusalRecord`): the rule, the floor's tag,
+/// the class, the tool, the lane and item, and the policy in force (the deployed artefact's digest and the receipt of
+/// its apply, or the bootstrap tables). R-X lines carry their structured fields too (`event`, `loop`, `rounds`), as
+/// they always have. The record never carries a message or a path: a refusal's text is for the agent, and the sweep
+/// that counts refusals per 100 tool calls needs the rule and the policy, never the content (the M0 inventory found
+/// only R-X recording; T10's count was not computable).
 ///
 /// The path is `$TELOS_AUDIT_PATH`, else `$XDG_STATE_HOME/telos/audit.jsonl`, else `~/.local/state/telos/audit.jsonl`.
-/// The line is JSONL (see `AuditEvent::jsonl`): timestamp, rule, event, loop phrase, lane, item and rounds, so the
-/// sweep can measure how often a loop was about to be unbounded without storing the brief.
-fn audit_refusal(r: &telos_harness::owner_floor::Refusal) {
-    if let Some(event) = r.audit.as_ref() {
-        append_audit(event);
-    }
+/// Best effort by design: the refusal stands whatever the log does, and a failed write is reported on stderr rather
+/// than swallowed.
+fn audit_path() -> PathBuf {
+    std::env::var_os("TELOS_AUDIT_PATH")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("XDG_STATE_HOME").map(|d| PathBuf::from(d).join("telos/audit.jsonl"))
+        })
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+                .join(".local/state/telos/audit.jsonl")
+        })
 }
 
-/// Append one R-X audit event. Best effort by design: the refusal stands whatever the log does, and a failed write is
-/// reported on stderr rather than swallowed.
-fn append_audit(event: &telos_harness::owner_floor::AuditEvent) {
-    let path = std::env::var_os("TELOS_AUDIT_PATH")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("XDG_STATE_HOME").map(|d| PathBuf::from(d).join("telos/audit.jsonl")))
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state/telos/audit.jsonl"));
-    let lane = std::env::var("TELOS_LANE").unwrap_or_default();
-    let item = std::env::var("TELOS_TASK_ID").unwrap_or_default();
-    let line = event.jsonl(telos_harness::owner_floor::now_unix(), &lane, &item);
+fn lane() -> String {
+    std::env::var("TELOS_LANE").unwrap_or_default()
+}
+
+fn item() -> String {
+    std::env::var("TELOS_TASK_ID").unwrap_or_default()
+}
+
+/// Append one refusal record.
+fn append_audit(record: RefusalRecord) {
+    let path = audit_path();
+    let line = record.jsonl(telos_harness::owner_floor::now_unix());
     let append = || -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
@@ -585,8 +611,100 @@ fn append_audit(event: &telos_harness::owner_floor::AuditEvent) {
         std::io::Write::write_all(&mut f, format!("{line}\n").as_bytes())
     };
     if let Err(e) = append() {
-        eprintln!("[owner-floor R-X] the audit line could not be written to {}: {e}", path.display());
+        eprintln!(
+            "[refusal-record] the audit line could not be written to {}: {e}",
+            path.display()
+        );
     }
+}
+
+fn policy_record() -> serde_json::Value {
+    policy_reader::record_in_force()
+}
+
+/// Record an owner-floor refusal: every rule, R-X's structured fields included.
+fn audit_refusal(r: &telos_harness::owner_floor::Refusal, tool: &str) {
+    append_audit(RefusalRecord {
+        rule: r.rule.to_owned(),
+        tag: format!("[owner-floor {}]", r.rule),
+        class: None,
+        event: r.audit.as_ref().map(|a| a.event.to_owned()),
+        loop_phrase: r.audit.as_ref().map(|a| a.loop_phrase.clone()),
+        rounds: r.audit.as_ref().and_then(|a| a.rounds),
+        tool: tool.to_owned(),
+        lane: lane(),
+        item: item(),
+        policy: policy_record(),
+    });
+}
+
+/// Record a read-floor refusal: the floor as the rule, its class.
+fn audit_read_floor(r: &telos_harness::read_floor::Refusal, tool: &str) {
+    let (rule, tag) = match r.floor {
+        Floor::Secrets => ("secrets-floor", "[secrets-floor]"),
+        Floor::SessionTranscript => ("session-io-floor", "[session-io-floor]"),
+        Floor::MemoryScatter => ("memory-floor", "[memory-floor]"),
+    };
+    append_audit(RefusalRecord {
+        rule: rule.to_owned(),
+        tag: tag.to_owned(),
+        class: Some(r.rule.to_owned()),
+        event: None,
+        loop_phrase: None,
+        rounds: None,
+        tool: tool.to_owned(),
+        lane: lane(),
+        item: item(),
+        policy: policy_record(),
+    });
+}
+
+/// Record a read-floor refusal the floor itself did not produce (a payload that could not be read or parsed):
+/// the read floor's tag and rule, the class `unparseable`.
+fn audit_secrets_floor(class: &str, tool: &str) {
+    append_audit(RefusalRecord {
+        rule: "secrets-floor".to_owned(),
+        tag: "[secrets-floor]".to_owned(),
+        class: Some(class.to_owned()),
+        event: None,
+        loop_phrase: None,
+        rounds: None,
+        tool: tool.to_owned(),
+        lane: lane(),
+        item: item(),
+        policy: policy_record(),
+    });
+}
+
+/// Record a refusal of the harness half: the destructive-command floor, the machine floor, freshness, a preflight,
+/// or a policy deployment that cannot be verified. `rule` is the floor, `class` what tripped.
+fn audit_harness(rule: &str, class: &str, tool: &str) {
+    append_audit(RefusalRecord {
+        rule: rule.to_owned(),
+        tag: "[harness]".to_owned(),
+        class: Some(class.to_owned()),
+        event: None,
+        loop_phrase: None,
+        rounds: None,
+        tool: tool.to_owned(),
+        lane: lane(),
+        item: item(),
+        policy: policy_record(),
+    });
+}
+
+/// Does a closed policy refuse this call? A deployment that exists and cannot be verified refuses every call the
+/// floors judge - an edit or write, or any tool carrying a command - and lets a pure read through (it carries no
+/// text the floors judge; the read floor has already had its say).
+fn closed_refusal(policy: &Loaded, tool: &str, input: &Value) -> Option<String> {
+    let closed = policy.closed()?;
+    let name = tool.to_ascii_lowercase();
+    let is_edit = matches!(
+        name.as_str(),
+        "edit" | "write" | "notebookedit" | "apply_patch" | "multiedit"
+    );
+    let judged = is_edit || telos_harness::owner_floor::command_in(input, &name).is_some();
+    judged.then(|| closed.message())
 }
 
 /// `telos-hook gate` — the PreToolUse hook. Exit 0 allows, exit 2 blocks and
@@ -602,17 +720,42 @@ pub fn gate() -> ExitCode {
     let mut payload = String::new();
     let read_ok = std::io::stdin().read_to_string(&mut payload).is_ok();
     let parsed = serde_json::from_str::<Value>(&payload).ok();
+    // The policy in force is read before anything else in this process judges: the deployed, signed artefact is
+    // verified and its tables installed (R-P and R-C read them when the host is built below), or the compiled-in
+    // bootstrap tables stay, or the deployment is CLOSED and every judged call is refused.
+    let policy = policy_reader::load();
     // The read floor runs FIRST and is not behind `TELOS_HARNESS_GATE=off`, a repository, a task key or a
     // read-only allowance: a secret is refused whatever the harness says. An unreadable or unparseable
     // payload is refused too (fail closed).
     match (&parsed, read_ok) {
         (Some(v), true) => {
+            let tool = v.get("tool_name").and_then(Value::as_str).unwrap_or("");
             if let Some(refusal) = read_floor_verdict(v) {
+                audit_read_floor(&refusal, tool);
                 eprintln!("{}", refusal.message());
                 return ExitCode::from(2);
             }
+            if let Some(reason) = closed_refusal(&policy, tool, v.get("tool_input").unwrap_or(&Value::Null)) {
+                audit_harness("policy", "closed", tool);
+                eprintln!("{reason}");
+                return ExitCode::from(2);
+            }
+            // The Rust destructive half, always on (T4): the command position, like `authorize` below judges it,
+            // but not behind the task key or TELOS_HARNESS_GATE - the ordering the read floor has.
+            let input = v.get("tool_input").cloned().unwrap_or(Value::Null);
+            if let Some(command) = telos_harness::owner_floor::command_in(&input, tool) {
+                if let Some(class) = telos_harness::auth::destructive(&command) {
+                    audit_harness("destructive-command", class, tool);
+                    eprintln!(
+                        "[harness] blocked (destructive-command): `{class}` is a destructive command and is never run (rank 0 floor). {}",
+                        policy.in_force()
+                    );
+                    return ExitCode::from(2);
+                }
+            }
         }
         _ => {
+            audit_secrets_floor("unparseable", "");
             eprintln!(
                 "[secrets-floor] blocked (unparseable): the hook payload could not be read; refused fail-closed."
             );
@@ -624,7 +767,7 @@ pub fn gate() -> ExitCode {
         let input = v.get("tool_input").unwrap_or(&Value::Null);
         // The owner floor (item 189) is always on, like the read floor: not behind a task key or TELOS_HARNESS_GATE.
         if let Err(r) = telos_harness::owner_floor::check_payload(v, &telos_harness::owner_floor::Host::from_env()) {
-            audit_refusal(&r);
+            audit_refusal(&r, tool);
             eprintln!("{}", r.message);
             return ExitCode::from(2);
         }
@@ -633,10 +776,12 @@ pub fn gate() -> ExitCode {
             eprintln!("{advisory}");
         }
         if let Err(reason) = workspace_preflight(tool, input) {
+            audit_harness("workspace", "preflight", tool);
             eprintln!("{reason}");
             return ExitCode::from(2);
         }
         if let Err(reason) = worktree_preflight(tool, input) {
+            audit_harness("worktree", "preflight", tool);
             eprintln!("{reason}");
             return ExitCode::from(2);
         }
@@ -674,6 +819,7 @@ pub fn gate() -> ExitCode {
             ) {
                 Ok(path) => path,
                 Err(reason) => {
+                    audit_harness("machine-floor", "edit-target", &tool);
                     eprintln!("{reason}");
                     return ExitCode::from(2);
                 }
@@ -735,6 +881,9 @@ pub fn gate() -> ExitCode {
     if verdict.allowed() {
         return ExitCode::SUCCESS;
     }
+    if let Verdict::Refuse { rule, .. } = &verdict {
+        audit_harness("harness", rule.name(), &tool);
+    }
     eprintln!("{}", verdict.message());
     eprintln!("(key {})", key.uri());
     if verdict.exit_code() == 0 {
@@ -763,8 +912,14 @@ fn read_floor_verdict(v: &Value) -> Option<telos_harness::read_floor::Refusal> {
 
 /// The one canonical version line: `telos-hook version` and `telos-hook harness version` both print it, and the
 /// install step compares it between the new and the live binary.
+/// The one canonical version line: `telos-hook version` and `telos-hook harness version` both print it, and the
+/// install step compares it between the new and the live binary. `policy-reader 1` names the build that reads the
+/// deployed policy (T4): one that prints only `read-floor 1` predates it and embeds its tables.
 pub fn version_line() -> String {
-    format!("telos-hook {} (read-floor 1)", env!("CARGO_PKG_VERSION"))
+    format!(
+        "telos-hook {} (read-floor 1, policy-reader 1)",
+        env!("CARGO_PKG_VERSION")
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -853,7 +1008,18 @@ fn verdict_command(args: &[String]) -> ExitCode {
         }
         Err(e) => {
             if let Some(event) = e.audit.as_ref() {
-                append_audit(event);
+                append_audit(RefusalRecord {
+                    rule: "R-X".to_owned(),
+                    tag: "[owner-floor R-X]".to_owned(),
+                    class: None,
+                    event: Some(event.event.to_owned()),
+                    loop_phrase: Some(event.loop_phrase.clone()),
+                    rounds: event.rounds,
+                    tool: "verdict".to_owned(),
+                    lane: lane(),
+                    item: item(),
+                    policy: policy_record(),
+                });
             }
             eprintln!("{}", e.message);
             ExitCode::from(2)
@@ -864,7 +1030,12 @@ fn verdict_command(args: &[String]) -> ExitCode {
 /// `telos-hook harness check --runtime pi --tool T --input JSON` — the seam peregrine-governance calls for
 /// every Pi tool call. Prints `{"decision":"allow|deny","reason":...}` and exits 0; an input that does not
 /// parse is a deny. Pi spells the tools `read`/`grep`/`bash`/`write`/`edit`; the floor is the same.
-fn check_for_pi(args: &[String]) -> ExitCode {
+///
+/// The ordering is the `gate`'s (T4): the read floor FIRST, then the policy in force (a deployment that cannot be
+/// verified refuses every judged call), then the Rust destructive half — always on, judged on the command position
+/// like the gate's `authorize`, which the Pi path never reached before — then the owner floor, the preflights and
+/// the edit target. Every refusal is recorded.
+fn check_for_pi(args: &[String], policy: &Loaded) -> ExitCode {
     let tool = flag(args, "--tool").unwrap_or_default();
     let input = flag(args, "--input").unwrap_or_default();
     let deny = |reason: String| {
@@ -873,23 +1044,9 @@ fn check_for_pi(args: &[String]) -> ExitCode {
         ExitCode::from(2)
     };
     let Ok(input) = serde_json::from_str::<Value>(&input) else {
-        return deny(
-            "[secrets-floor] the tool input could not be parsed; refused fail-closed.".into(),
-        );
+        audit_secrets_floor("unparseable", &tool);
+        return deny("[secrets-floor] the tool input could not be parsed; refused fail-closed.".into());
     };
-    if let Err(r) = telos_harness::owner_floor::check_payload(&json!({"tool_name": tool, "tool_input": input}), &telos_harness::owner_floor::Host::from_env()) {
-        audit_refusal(&r);
-        return deny(r.message);
-    }
-    for advisory in telos_harness::owner_floor::advisories() {
-        eprintln!("{advisory}");
-    }
-    if let Err(reason) = workspace_preflight(&tool, &input) {
-        return deny(reason);
-    }
-    if let Err(reason) = worktree_preflight(&tool, &input) {
-        return deny(reason);
-    }
     let cwd = input
         .get("cwd")
         .and_then(Value::as_str)
@@ -897,20 +1054,57 @@ fn check_for_pi(args: &[String]) -> ExitCode {
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_else(|| PathBuf::from("/"));
     let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()));
+    // 1. The read floor, first.
+    if let Err(r) = telos_harness::read_floor::check(&tool, &input, &cwd, &home) {
+        audit_read_floor(&r, &tool);
+        return deny(r.message());
+    }
+    // 2. The policy in force.
+    if let Some(reason) = closed_refusal(policy, &tool, &input) {
+        audit_harness("policy", "closed", &tool);
+        return deny(reason);
+    }
+    // 3. The Rust destructive half: the command position of each segment, never the raw text (the Pi adapter's
+    //    own regular expression over the whole command is the copy that refused a status body for the word it
+    //    treated as a power command and a file read for a file name; this half exempts both by construction).
+    //    Where the gate runs it: before the owner floor, so both seams refuse the same call by the same rule.
+    if let Some(command) = telos_harness::owner_floor::command_in(&input, &tool) {
+        if let Some(class) = telos_harness::auth::destructive(&command) {
+            audit_harness("destructive-command", class, &tool);
+            return deny(format!(
+                "[harness] blocked (destructive-command): `{class}` is a destructive command and is never run (rank 0 floor). {}",
+                policy.in_force()
+            ));
+        }
+    }
+    // 4. The owner floor.
+    if let Err(r) = telos_harness::owner_floor::check_payload(
+        &json!({"tool_name": tool, "tool_input": input}),
+        &telos_harness::owner_floor::Host::from_env(),
+    ) {
+        audit_refusal(&r, &tool);
+        return deny(r.message);
+    }
+    for advisory in telos_harness::owner_floor::advisories() {
+        eprintln!("{advisory}");
+    }
+    // 5. The preflights and the edit target.
+    if let Err(reason) = workspace_preflight(&tool, &input) {
+        audit_harness("workspace", "preflight", &tool);
+        return deny(reason);
+    }
+    if let Err(reason) = worktree_preflight(&tool, &input) {
+        audit_harness("worktree", "preflight", &tool);
+        return deny(reason);
+    }
     if matches!(tool.to_ascii_lowercase().as_str(), "write" | "edit") {
-        if let Err(reason) =
-            checked_edit_target(EditRuntime::Pi, &tool, Some(&input), input.get("cwd"))
-        {
+        if let Err(reason) = checked_edit_target(EditRuntime::Pi, &tool, Some(&input), input.get("cwd")) {
+            audit_harness("machine-floor", "edit-target", &tool);
             return deny(reason);
         }
     }
-    match telos_harness::read_floor::check(&tool, &input, &cwd, &home) {
-        Ok(()) => {
-            println!("{}", json!({"decision": "allow"}));
-            ExitCode::SUCCESS
-        }
-        Err(r) => deny(r.message()),
-    }
+    println!("{}", json!({"decision": "allow"}));
+    ExitCode::SUCCESS
 }
 
 /// Managed coordination is deliberately fail-closed for direct writes: a hook
@@ -1091,14 +1285,17 @@ mod edit_target_tests {
     }
 
     fn pi(tool: &str, input: Value) -> ExitCode {
-        check_for_pi(&[
-            "--runtime".into(),
-            "pi".into(),
-            "--tool".into(),
-            tool.into(),
-            "--input".into(),
-            input.to_string(),
-        ])
+        check_for_pi(
+            &[
+                "--runtime".into(),
+                "pi".into(),
+                "--tool".into(),
+                tool.into(),
+                "--input".into(),
+                input.to_string(),
+            ],
+            &Loaded::Bootstrap { looked: Vec::new() },
+        )
     }
 
     // Exercise the production adapter's tool-specific selection without

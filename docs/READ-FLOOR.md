@@ -52,20 +52,41 @@ The read floor runs **first** in `telos-hook gate`: before the repository, task-
 
 1. Build: `box-run . -- cargo build --release -p telos-hook` (one package; `df -m /` first).
 2. Version check, like with like: `telos-hook version` and `telos-hook harness version` print the same line,
-   `telos-hook 0.1.0 (read-floor 1)`. The live binary predates this: it has no `version` command, so
+   `telos-hook 0.1.0 (read-floor 1, policy-reader 1)`. The live binary predates this: it has no `version` command, so
    `telos-hook version` prints `unknown command version` plus the usage text on stdout and exits 0. Do not treat
-   exit 0 as proof of the new build; require the output to contain `read-floor 1`.
-3. Install side by side, then swap atomically after a smoke test (do not overwrite a binary other sessions use
-   without checking it): `install -m755 new ~/.local/bin/telos-hook.next && ~/.local/bin/telos-hook.next version | grep -q "read-floor 1" &&
-   mv -f ~/.local/bin/telos-hook.next ~/.local/bin/telos-hook` (keep the old one as `telos-hook.bak-pre-read-floor`).
+   exit 0 as proof of the new build; require the output to contain `policy-reader 1`.
+3. Deploy the policy, not a rebuild. Since T4 the hook embeds no policy data: a change to a floor's table (the model
+   pools, the loop phrases, the placement map, the remote-build record, the destructive classes, the rule texts) is
+   a change to `policy/harness-policy.toml` in caretaker - a pull request, the forge's review, `caretakerctl policy
+   sign`, `policy apply` with a receipt - and a deployment of the directory the hook reads at every start
+   ([`harness-policy/deployed-policy.md`](harness-policy/deployed-policy.md)); the same binary judges by the new
+   table at its next start, and every refusal names the artefact's digest and the receipt. No rebuild, no install,
+   per change: `telos-hook policy status` is the check.
+
+   Until T6 (meshd) and T7 (the unit) write that directory, its test-harness form is
+   `telos-hook policy deploy --from <caretaker repo> --to <deployment dir>`, run as root into a root-owned directory:
+   it copies the repository's `.caretaker/policy/` with the latest applied receipt as the pointer, writes no keys
+   (the trusted keys are the root-owned anchor `/etc/telos-policy/keys`, which only the owner places), and reads
+   what it wrote back the way the hook does. The
+   hook BINARY itself still travels by hand until the unit carries it (the step this replaces, kept for that case
+   only: `install -m755 new ~/.local/bin/telos-hook.next && ~/.local/bin/telos-hook.next version | grep -q "policy-reader 1" &&
+   mv -f ~/.local/bin/telos-hook.next ~/.local/bin/telos-hook`, keeping the old one as `telos-hook.bak-pre-read-floor`) - a
+   code change to the hook, not a policy change.
 4. Claude Code: in `~/.claude/settings.json` change the telos-hook PreToolUse matcher
    `Bash|Edit|Write|NotebookEdit` to `Bash|Read|Grep|Glob|Monitor|NotebookRead|Edit|Write|NotebookEdit`. Until the
    binary is swapped the extra matches are no-ops (the old gate abstains on unknown tools), so the order is safe
    either way.
 5. Pi: peregrine-governance already calls `<HARNESS_BIN> harness check --runtime pi --tool T --input JSON` for every
    tool, and expects `{"decision","reason"}`. Set `TELOS_HARNESS_BIN=telos-hook` (the extension's default is
-   `intent`) and no TypeScript changes. Note for that lane: `policySeam` returns `null` (= allow) when the binary is
-   absent or errors, so a missing binary silently disables this floor for Pi; that fallthrough is fail-open.
+   `intent`) and no TypeScript changes. Since T4 the Pi seam runs the floors in the gate's order - the read floor
+   first, then the policy in force, the owner floor, and the Rust destructive half on the command position (the
+   adapter's own regular expression over the whole command text can shrink to the seam call: its two recorded
+   false positives, a status body refused for a word and a file read refused for a file name, are exempt here by
+   construction). Note for that lane: `policySeam` returns `null` (= allow) when the binary is absent or errors, so
+   a missing binary silently disables this floor for Pi; that fallthrough is fail-open. The post-tool half - the
+   `tool_result` handler that passes every result through `telos-hook post-tool` - is
+   [`OUTPUT-REDACTION.md`](OUTPUT-REDACTION.md)'s Pi row: the adapter has none today; the reference handler is
+   `telos-hook/tests/fixtures/pi-profile/extensions/telos-post-tool-seam/index.ts`.
 
 ## Gate-off and exit codes
 

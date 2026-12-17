@@ -3,6 +3,9 @@
 # Every row is run with TELOS_WORKSTATION=1 through telos-hook gate, telos-hook harness check --runtime pi, and
 # owner_floor::check; with the workstation flag off every row must exit 0 (R-C is inert off the workstation).
 # Lines starting with # and blank lines are ignored. Commands are single-line; the tab is the only separator.
+# The sudo wrapper rows: R-C reads through the wrapper, and the row's exit is R-C's verdict (the in-process check).
+# Since T4 the Rust destructive-command floor is always on through the two seams, so those rows exit 2 there with
+# the [harness] destructive tag, on or off the workstation; telos-hook/tests/r_c_table.rs expects exactly that.
 #
 # ===== JS runners: bare spellings, one row per runner (a runner missing from the list is a red row) =====
 2	bun
