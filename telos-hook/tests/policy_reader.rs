@@ -449,6 +449,15 @@ fn a_change_made_through_caretaker_reaches_the_running_hook_with_zero_hand_steps
         binary_before,
         "the same binary, nothing rebuilt"
     );
+    // The proof's identities, for the record (shown with --nocapture): the artefact before and after, the receipts.
+    eprintln!(
+        "the sample change: {ARTEFACT_DIGEST} (receipt {}) -> {} (receipt {}), review basis {:?}, merged as {}",
+        first.receipt_id,
+        d2,
+        second.receipt_id,
+        second.review.as_ref().map(|r| r.basis),
+        second.review.as_ref().and_then(|r| r.pull_request.as_ref().map(|p| p.merge_commit.to_string())).unwrap_or_default(),
+    );
 
     // AFTER: the same call on the same binary is refused, by the deployed table, with the receipt on the record.
     let (code, v, _) = fx.pi(
