@@ -44,12 +44,15 @@ def run(hook, workspace):
                    "max_retries": 2, "retry_delay_ms": 0}
         config = base / "binding.json"
         config.write_text(json.dumps(binding))
-        harness("bind-review", "--binding", config)
+        env["TELOS_REVIEW_BINDING"] = str(config)
+        harness("generate", "Verify the review fixture")
+        env.pop("TELOS_REVIEW_BINDING")
         harness("bind-review", "--binding", config)
         config.write_text(json.dumps(dict(binding, agent="other")))
         harness("bind-review", "--binding", config, good=False)
+        harness("resume-review", good=False)  # no successful qualification yet
         harness("verify", "--json", good=False)  # zero executable checks
-        assert not (store / "review-plans").exists()
+        harness("resume-review", good=False)
 
         (repo / "src").mkdir()
         (repo / "Cargo.toml").write_text('[package]\nname = "fixture"\nversion = "0.1.0"\nedition = "2021"\n')
@@ -60,7 +63,7 @@ def run(hook, workspace):
         harness("generate", "Verify the review fixture")
         failed = json.loads(harness("verify", "--json", good=False).splitlines()[-1])
         assert failed["failed"] > 0 and failed.get("review") is None
-        assert not (store / "review-plans").exists()
+        harness("resume-review", good=False)
         source.write_text('#[test]\nfn fixture() {}\n')
         harness("verify", "--json", good=False)  # dirty checkout
         head = commit()
@@ -71,18 +74,30 @@ def run(hook, workspace):
         harness("verify", "--json", good=False)  # durable work, no configured reviewer
         env["TELOS_REVIEW_WAKE_BIN"] = "/bin/true"
         harness("verify", "--json", good=False)  # a successful wake alone proves nothing
-        wake = base / "wake"
+        env["TELOS_REVIEW_WAKE_BIN"] = str(Path(__file__).resolve().parents[1] / "tools/review/orca-wake")
+        env.pop("TELOS_ORCA_REVIEW_DISPATCH", None)
+        harness("verify", "--json", good=False)
+        wake = base / "fixture-orca"
         wake.write_text(
             "#!/usr/bin/env python3\n"
             "import json, os, subprocess, sys\n"
-            "state, tenant, repo, review = sys.argv[1:]\n"
+            "args = sys.argv[1:]\n"
+            "assert args[:2] == ['orchestration','send'] and args[args.index('--to')+1] == 'dispatch:ctx_fixture'\n"
+            "payload = json.loads(args[args.index('--payload')+1])\n"
+            "state = os.environ['FIXTURE_REVIEW_STATE']\n"
+            "tenant, repo, review = payload['tenant'], payload['repo'], payload['op']['id']\n"
+            "assert payload['op']['action'] == 'claim'\n"
             "request = {'state_dir':state, 'scope':{'tenant':tenant,'repo':repo},"
             "'actor':{'task':'review-task','agent':'independent'},'command':'task_graph',"
             "'op':{'action':'claim','id':review}}\n"
             "subprocess.run([os.environ['TELOS_WORKSPACE_BIN']],input=json.dumps(request), text=True,check=True)\n")
         wake.chmod(0o700)
-        env["TELOS_REVIEW_WAKE_BIN"] = str(wake)
+        env["TELOS_ORCA_REVIEW_DISPATCH"] = "ctx_fixture"
+        env["TELOS_ORCA_BIN"] = str(wake)
+        env["FIXTURE_REVIEW_STATE"] = str(store / "review-plans")
+        resumed = json.loads(harness("resume-review"))
         receipt = json.loads(harness("verify", "--json").splitlines()[-1])
+        assert resumed == receipt["review"]
         assert receipt["failed"] == 0 and len(receipt["steps"]) == 3, receipt
         rows = receipt["review"]
         assert [r["state"] for r in rows] == ["completed", "claimed"], rows
@@ -116,6 +131,7 @@ def run(hook, workspace):
         assert json.loads(harness("completion", "reconcile"))["state"] == "awaiting_review"
         (repo / "README").write_text("corrected fixture\n")
         new_head = commit()
+        harness("resume-review", good=False)
         corrected = json.loads(harness("verify", "--json").splitlines()[-1])["review"][1]
         new_id = f"review:demo/fixture#7@{new_head}"
         assert corrected["task"]["spec"]["id"] == new_id and new_id != review_id

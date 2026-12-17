@@ -161,13 +161,31 @@ pub(super) fn outstanding(ctx: &Ctx) -> Result<Option<Value>> {
         .then(|| json!({"state":"awaiting_review","review_id":id,"review_state":row["state"]})))
 }
 
+pub(super) enum Qualification {
+    VerifiedNow,
+    PreviouslyVerified,
+}
+
 impl Qualified {
-    pub(super) fn submit(self, ctx: &Ctx) -> Result<Value> {
+    pub(super) fn handoff(self, ctx: &Ctx, qualification: Qualification) -> Result<Value> {
         if head(&ctx.root, &self.binding)? != self.head {
             return Err("qualified revision changed during verification".into());
         }
         let b = self.binding;
         let request = b.request(ctx)?;
+        if matches!(qualification, Qualification::PreviouslyVerified) {
+            let source = format!(
+                "qualified:{}#{}@{}",
+                b.repository.to_ascii_lowercase(),
+                b.pull,
+                self.head
+            );
+            // An unknown head errors. Only a completed source can be replayed by its author.
+            let rows = graph(&request, json!({"action":"get","id":source}))?;
+            if rows[0]["state"] != "completed" || rows[0]["task"]["owner"]["agent"] != b.agent {
+                return Err("no matching qualification to resume".into());
+            }
+        }
         let submission = graph(
             &request,
             json!({"action":"submit_review","repository":b.repository,"pull":b.pull,"head":self.head,
@@ -201,22 +219,32 @@ impl Qualified {
                 .stdout(Stdio::null())
                 .spawn()?;
             let deadline = Instant::now() + Duration::from_secs(15);
-            loop {
-                if wake.try_wait()?.is_some() {
-                    break;
+            let sent = loop {
+                if let Some(status) = wake.try_wait()? {
+                    break status.success();
                 }
                 if Instant::now() >= deadline {
                     let _ = wake.kill();
                     wake.wait()?;
-                    break;
+                    break false;
                 }
                 std::thread::sleep(Duration::from_millis(50));
+            };
+            // A message transport can return before the reviewer has received it.
+            let mut delay = Duration::from_millis(100);
+            loop {
+                rows[1] = graph(&request, json!({"action":"get","id":id}))?
+                    .as_array()
+                    .and_then(|records| records.first())
+                    .cloned()
+                    .ok_or("review missing after wake")?;
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if !sent || rows[1]["state"] != "ready" || remaining.is_zero() {
+                    break;
+                }
+                std::thread::sleep(delay.min(remaining));
+                delay = (delay * 2).min(Duration::from_secs(2));
             }
-            rows[1] = graph(&request, json!({"action":"get","id":id}))?
-                .as_array()
-                .and_then(|records| records.first())
-                .cloned()
-                .ok_or("review missing after wake")?;
         }
         if !matches!(
             rows[1]["state"].as_str(),

@@ -223,6 +223,9 @@ telos-hook harness bind-review --binding review.json --repo . --task-id source-t
 telos-hook harness verify --repo . --task-id source-task --json
 ```
 
+A source-task launcher can set `TELOS_REVIEW_BINDING` to the binding file.
+Normal CLI or MCP harness generation then registers it for that task.
+
 Install the companion `telos-workspace` built with `--features plan-graph`.
 `TELOS_WORKSPACE_BIN` can select its executable. Bindings and executable
 locations are operator configuration. The local CLI trusts the owner of its
@@ -239,9 +242,19 @@ also checks the graph on its regular wake so a disappeared worker's lease can
 expire and its work can be picked up. Pi and Orca can deliver that signal
 during migration. Telos owns the claim, retry policy, and recorded result.
 
+For a preassigned Orca reviewer, point `TELOS_REVIEW_WAKE_BIN` at
+`tools/review/orca-wake` and set `TELOS_ORCA_REVIEW_DISPATCH` to that reviewer's
+dispatch. The adapter sends a scoped claim request to the configured dispatch.
+The retained worker uses its own configured Telos store and identity.
+`TELOS_ORCA_BIN` selects the local Orca executable if it differs from
+`orca-ide`. Receipt of an Orca message alone cannot acknowledge a Telos claim.
+
 The receipt names the qualified revision and the review's current claimant. A
 missing receiver or a wake that leaves the review ready makes verification fail
-and leaves the durable review available for retry. Changed code earns its own
+and leaves the durable review available for retry. A supervisor can invoke
+`telos-hook harness resume-review --repo . --task-id source-task` to redeliver
+the recorded qualification without rerunning package tests. An unverified head
+refuses this command. Changed code earns its own
 review. For tracker reconciliation the reviewer completes the exact review
 with `output.result` set to `merge_ready` and a review artifact in
 `output.files`. An open review or findings yield `awaiting_review`. The tracker

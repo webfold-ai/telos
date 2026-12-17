@@ -470,3 +470,39 @@ fn submitting_the_same_qualified_revision_twice_creates_one_ready_review() {
         format!("review:acme/api#60@{next}")
     );
 }
+
+#[test]
+fn a_silent_reviewer_loses_its_claim_and_cannot_complete_the_replacement() {
+    let state = tempfile::tempdir().unwrap();
+    let run = |actor: &str, op: Value| call(state.path(), "team", actor, op);
+    let qualified = run(
+        "author",
+        json!({"action":"submit_review","repository":"acme/api","pull":2,
+        "head":"ab".repeat(20),"recovery":{"heartbeat_interval_ms":200}}),
+    );
+    let id = qualified["result"][1]["task"]["spec"]["id"]
+        .as_str()
+        .unwrap();
+    let go = json!({"action":"go","filter":{"kind":"review"}});
+    assert_eq!(
+        run("first", go.clone())["result"][0]["task"]["work"]["generation"],
+        1
+    );
+    // No failure report or release. Each command opens the same on-disk journal afresh.
+    std::thread::sleep(std::time::Duration::from_millis(800));
+    assert_eq!(
+        run("replacement", go)["result"][0]["task"]["work"]["generation"],
+        2
+    );
+    assert_eq!(
+        run("first", json!({"action":"complete","id":id,"generation":1}))["ok"],
+        false
+    );
+    assert_eq!(
+        run(
+            "replacement",
+            json!({"action":"complete","id":id,"generation":2})
+        )["ok"],
+        true
+    );
+}
