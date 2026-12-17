@@ -163,6 +163,17 @@ mod tests {
     }
 
     #[test]
+    fn a_bearer_credential_is_found_by_its_label_alone() {
+        // Low entropy on purpose: no other layer can see it, so removing the
+        // bearer rule makes this test (and the seam test built on it) red.
+        let opaque = "0123456789abcdef0123456789abcdef";
+        let input = format!("Authorization: Bearer {opaque}");
+        let regions = detect(&input);
+        assert_eq!(regions.len(), 1);
+        assert_eq!(&input[regions[0].start..regions[0].end], opaque);
+    }
+
+    #[test]
     fn github_and_slack_prefixes_are_found() {
         assert_eq!(
             detect(&token("ghp", "_z63FfkCzJr4i0B3JrTAwR4y9ojfljoQoaF1L")).len(),

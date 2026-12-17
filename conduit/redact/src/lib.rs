@@ -253,6 +253,7 @@ pub(crate) fn redact_link(input: &str) -> Redacted {
 /// name and the secret both stop being readable. The terredactal layer runs too.
 fn redact_link_output(input: &str) -> Redacted {
     let mut regions = uri::detect_userinfo(input);
+    regions.extend(uri::detect_truncated_userinfo(input));
     regions.extend(dsn::detect_password_values(input));
     regions.extend(provider::detect(input));
     regions.extend(terredactal::detect(input));
@@ -283,14 +284,37 @@ pub fn redact_output(input: &str) -> Redacted {
     if input.is_empty() {
         return Redacted::clean(input);
     }
+    finish(input, output_regions(input))
+}
+
+/// Every layer the output seam runs, over one string.
+///
+/// One list, so [`redact_output`] and [`detect_output_categories`] cannot drift
+/// apart - and so a mutation that removes a layer turns the diagnostic red too.
+fn output_regions(input: &str) -> Vec<region::Region> {
     let mut regions = entropy::detect(input);
     regions.extend(vendor::detect(input));
     regions.extend(provider::detect(input));
     regions.extend(uri::detect_userinfo(input));
+    regions.extend(uri::detect_truncated_userinfo(input));
     regions.extend(dsn::detect(input));
     regions.extend(credential::detect(input));
     regions.extend(terredactal::detect(input));
-    finish(input, regions)
+    regions
+}
+
+/// Which layers flag something in `input` at the output seam, each once - the
+/// diagnostic twin of [`redact_output`], for tests and for a caller that wants
+/// to know *what kind* of secret it is without the text.
+pub fn detect_output_categories(input: &str) -> Vec<Category> {
+    let mut found: Vec<Category> = output_regions(input)
+        .into_iter()
+        .filter(|r| r.start < r.end)
+        .map(|r| r.category)
+        .collect();
+    found.sort();
+    found.dedup();
+    found
 }
 
 /// Which seam is calling: a transcript keeps structure, an output seam keeps
@@ -531,6 +555,23 @@ mod tests {
         assert!(!out.text.contains(&jwt), "{}", out.text);
         assert!(out.text.contains(PLACEHOLDER));
         assert!(out.counts.total() >= 1);
+    }
+
+    #[test]
+    fn the_output_seam_counts_the_terredactal_layer() {
+        // Low-entropy JWT segments, so no other layer can claim the span:
+        // removing terredactal::detect from redact_output makes this red.
+        let jwt = format!(
+            "{}.{}.{}",
+            "eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", "aaaaaaaaaaaaaaaaaaaaaaaa"
+        );
+        let out = redact_output(&jwt);
+        assert!(out.text.contains(PLACEHOLDER), "{}", out.text);
+        assert!(
+            detect_output_categories(&jwt).contains(&Category::Terredactal),
+            "categories: {:?}",
+            detect_output_categories(&jwt)
+        );
     }
 
     #[test]

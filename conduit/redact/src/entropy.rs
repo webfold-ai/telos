@@ -101,12 +101,42 @@ fn is_digest(input: &str, start: usize, end: usize, token: &str) -> bool {
         .find(|c: char| !word_char(c))
         .map_or(input.len(), |i| end + i);
     let word = input[word_start..word_end].to_ascii_lowercase();
+    if is_base64_digest(&word) {
+        return true;
+    }
     [
         "sha1:", "sha256:", "sha384:", "sha512:", "md5:", "blake3:", "crc32:", "etag:", "sha1-",
         "sha256-", "sha384-", "sha512-", "md5-", "blake3-",
     ]
     .iter()
     .any(|label| word.starts_with(label))
+}
+
+/// Is this word a bare base64 digest - `47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=`?
+///
+/// The shape is narrow on purpose: standard base64, a whole multiple of four,
+/// padding only at the end, and the decoded length exactly one a hash produces
+/// (MD5 16, SHA-1 20, SHA-224 28, SHA-256 32, SHA-384 48, SHA-512 64). A random
+/// 40-character token with no padding decodes to 30 bytes and stays flagged, so
+/// the entropy layer still catches an unknown key format - this only stops it
+/// eating the identifiers a transcript exists to record.
+fn is_base64_digest(word: &str) -> bool {
+    let len = word.len();
+    if len < 24 || !len.is_multiple_of(4) {
+        return false;
+    }
+    let pad = word.bytes().rev().take_while(|b| *b == b'=').count();
+    if pad > 2 {
+        return false;
+    }
+    let body = &word[..len - pad];
+    if !body
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/'))
+    {
+        return false;
+    }
+    matches!(len / 4 * 3 - pad, 16 | 20 | 28 | 32 | 48 | 64)
 }
 
 /// Shannon entropy in bits per byte. Byte-wise rather than char-wise: the input
@@ -167,6 +197,9 @@ mod tests {
             "9e107d9d372bb6826bd81d3542a419d6",
             "sha512-YnB0bU5vDm9vZ2Z1bmN0aW9uIGlzIG5vdCBhIHNlY3JldCBidXQgaXQgaXMgYmFzZTY0IGFuZCBoYXMgZW5vdWdoIGxlbmd0aCB0byBjbGVhciB0aGUgdGhyZXNob2xk",
             "image sha256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=",
+            // A bare base64 digest with no label at all (review finding 3).
+            "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=",
+            "XUFAKrxLKna5cZ2REBfFkg==",
         ] {
             assert!(detect(value).is_empty(), "redacted a digest: {value}");
         }

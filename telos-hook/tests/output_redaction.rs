@@ -243,3 +243,16 @@ fn the_post_tool_command_is_wired_to_the_seam() {
     let parsed: Value = serde_json::from_str(answer.trim()).expect("the answer is JSON");
     assert!(parsed["redactions"].as_u64().unwrap_or(0) >= 1);
 }
+
+#[test]
+fn a_userinfo_cut_by_truncation_is_redacted_in_the_envelope() {
+    // The cap lands mid-userinfo: no `@`, no host, nothing for the complete-URL
+    // rule to match - and the secret fragment must still be gone.
+    let out = redact_payload(&bash_payload("$ git clone https://deploy:S3cr3tP4ssw0rd"));
+    let visible = out.envelope["result"].to_string();
+    assert!(
+        !visible.contains("S3cr3tP4ssw0rd"),
+        "the truncated secret survived into {visible}"
+    );
+    assert!(visible.contains(MARKER), "no marker in {visible}");
+}

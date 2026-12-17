@@ -40,12 +40,18 @@ comes back as
 {"tool_name":"bash","is_error":false,"result":[{"type":"text","text":"TOKEN=[REDACTED]"}],"redactions":1}
 ```
 
-`result` (or `content`) is the only field redacted; it may be a string (bash stdout/stderr, a file
-read), an array of content blocks, or an object (an MCP output, codemode's answer). A JSON object
-or array is walked leaf by leaf so field names and structure survive; unlike the transcript walk,
-an output seam does not skip `id` or `path` fields by name - a token does not stop being one in a
-`path`. Unparseable input is still text and is redacted flat. There is no pass-through case and no
-environment switch that disables the seam.
+Every string field of the envelope is redacted, recursively - `result`, `content`, `stderr`,
+`error`, `metadata`, `structuredContent`, a truncation tail, and any field added later. A value
+may be a string (bash stdout/stderr, a file read), an array of content blocks, or an object (an
+MCP output, codemode's answer); each string leaf is redacted on its own so field names and JSON
+structure survive. Unlike the transcript walk, an output seam does not skip `id` or `path` fields
+by name - a token does not stop being one in a `path`. Unparseable input is still text and is
+redacted flat. There is no pass-through case and no environment switch that disables the seam.
+
+The URL rule has a truncation form: output is routinely capped, so a URL can end mid-userinfo
+with no `@` and no host (`$ git clone https://deploy:S3cr3tP4ssw0rd`). That fragment is matched up
+to the cut and replaced (`https://[REDACTED]`), while a plain `host:port` is not a secret and is
+left alone.
 
 ## Harness wiring
 
@@ -66,7 +72,7 @@ proves the seam they call.
 
 ## The proof
 
-`telos-hook/tests/output_redaction.rs` (7 tests) and `conduit/redact`'s own suite:
+`telos-hook/tests/output_redaction.rs` (8 tests) and `conduit/redact`'s own suite:
 
 * a synthetic `ghp_` token in a bash result: 0 hits in the model-visible result, 0 hits when the
   result is written to a transcript file and the file is grepped, the `[REDACTED]` marker present;
@@ -81,7 +87,12 @@ proves the seam they call.
 * no false positives: `telos-hook/tests/fixtures/non-secret-shapes.tsv` holds exactly 200
   non-secret shapes (sha256, git sha, md5, UUID, base64 image digest, lockfile `sha512-`
   integrity, guest-id shapes, version strings, paths, timestamps), each measured twice (flat and
-  as a JSON leaf) at **0 redactions**.
+  as a JSON leaf) at **0 redactions**; `conduit/redact/tests/review_shapes.rs` keeps the
+  independent review's 87 extra shapes (including a bare unlabelled base64 digest) at
+  **0 redactions**;
+* the mutation controls: with the seam replaced by identity **6** tests go red; with the
+  `bearer-token` provider class removed **2** go red; with the terredactal layer removed from the
+  output seam **2** go red.
 
 ## The record
 
