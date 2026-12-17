@@ -163,6 +163,7 @@ is the seat that continued it.
 | P3 | the default brief and `check_brief`; this lane is a policy lane, so its own subset field reads `not applicable - policy text, no benchmark` | policy + check |
 | P4 | the Evolver over item 308's real trace (below) | outcome receipt |
 | P5, P6 | `adopt` and `check_ablation` with their tables | policy + check |
+| P2, P5 | the aging seat's replay: the re-scope spent 1 of 2 verdict rounds (refine then accept); the install/head candidate was discarded on a measured tie and the outcome proof adopted on a strict improvement (2 -> 3 outcome-receipt rows, counted from this document by `telos-policy/tests/lane_item308_outcome.rs`) | outcome receipt |
 | P8 | item 308 after R-X merged: the PR was merge-ready and the ITEM was not, so the work went back to the idea (below) | outcome receipt |
 | P9 | this document audited by its own rule: every citation has a source and a read date, and the method commit (the base) is `25acb96f` plus this lane's diff | policy + check applied |
 
