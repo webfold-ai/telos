@@ -64,8 +64,10 @@ The read floor runs **first** in `telos-hook gate`: before the repository, task-
    per change: `telos-hook policy status` is the check.
 
    Until T6 (meshd) and T7 (the unit) write that directory, its test-harness form is
-   `telos-hook policy deploy --from <caretaker repo> --to <deployment dir> --keys-dir <pem dir>`, which copies the
-   repository's `.caretaker/policy/` with the latest applied receipt as the pointer and verifies what it wrote. The
+   `telos-hook policy deploy --from <caretaker repo> --to <deployment dir>`, run as root into a root-owned directory:
+   it copies the repository's `.caretaker/policy/` with the latest applied receipt as the pointer, writes no keys
+   (the trusted keys are the root-owned anchor `/etc/telos-policy/keys`, which only the owner places), and reads
+   what it wrote back the way the hook does. The
    hook BINARY itself still travels by hand until the unit carries it (the step this replaces, kept for that case
    only: `install -m755 new ~/.local/bin/telos-hook.next && ~/.local/bin/telos-hook.next version | grep -q "policy-reader 1" &&
    mv -f ~/.local/bin/telos-hook.next ~/.local/bin/telos-hook`, keeping the old one as `telos-hook.bak-pre-read-floor`) - a

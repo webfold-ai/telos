@@ -11,14 +11,15 @@
 //!   deployment that cannot be verified - the same read `gate` and `harness check` make at start.
 //! * `deploy`: the test-harness deployer - write a deployment directory from a repository's `.caretaker/policy/`
 //!   (what `caretakerctl policy sign` and `policy apply` wrote) with the latest applied receipt as the pointer,
-//!   verified with the keys the hook will read. The contract is `docs/harness-policy/deployed-policy.md`; T6's
-//!   meshd and T7's unit write the same directory.
+//!   read back the way the hook reads it. It writes no keys: the trusted keys are the root-owned anchor
+//!   (`/etc/telos-policy/keys`), which only the owner places. The contract is `docs/harness-policy/deployed-policy.md`;
+//!   T7's unit writes the same directory, as root.
 
 use std::path::PathBuf;
 
 use telos_harness::policy_apply::{self, ApplyOptions, PolicyInput, PolicyKind};
 
-use crate::policy_reader::{self, DeployOutcome};
+use crate::policy_reader::{self, DEPLOY_DIR_ENV};
 
 pub fn usage() -> &'static str {
     "telos-hook policy: the owner-floor policy tables, and the deployed policy the hook reads
@@ -29,7 +30,7 @@ Usage:
                           [--record <file>] [--dry-run] [--allow-narrow]
                           [--allow-documentation]
   telos-hook policy status [--json]
-  telos-hook policy deploy --from <repo> --to <dir> [--keys-dir <dir>]
+  telos-hook policy deploy --from <repo> --to <dir>
 
   check   validate every table completely; one invalid row refuses the whole set
   apply   validate, then install into the host policy paths atomically, recording the
@@ -40,8 +41,11 @@ Usage:
   status                 what the hook reads at start: deployed (digest, receipt, tables), bootstrap
                           (the compiled-in tables, the paths looked in), or closed (exit 2)
   deploy                 the test-harness deployment: copy a repository's .caretaker/policy/ into <dir>
-                          with the latest applied receipt as the pointer; --keys-dir's *.pem are copied
-                          to <dir>/keys; a copy the hook would refuse is left without its pointer (exit 2)
+                          with the latest applied receipt as the pointer, swapped in whole; it writes NO keys
+                          (the trusted keys are the root-owned /etc/telos-policy/keys, placed by the owner);
+                          the result is read back as the hook reads it, and a deployment the hook would
+                          refuse is reported with its reason (exit 2) - the pointer stays, so the hook
+                          names that cause too. Run as root: the hook requires the directory root-owned
 
 The policy table is the source of truth; `apply` is the only writer of the hand-placed tables. The hook reads
 the applied file, never the table. The deployed policy (`deploy`, then `status`) is the reviewed, signed
@@ -197,24 +201,26 @@ fn status(args: &[String]) -> std::process::ExitCode {
     }
 }
 
-/// `telos-hook policy deploy --from <repo> --to <dir> [--keys-dir <dir>]`: the test-harness deployment.
+/// `telos-hook policy deploy --from <repo> --to <dir>`: the test-harness deployment (no keys: see [`policy_reader::deploy`]).
 fn deploy(args: &[String]) -> std::process::ExitCode {
     let mut from: Option<PathBuf> = None;
     let mut to: Option<PathBuf> = None;
-    let mut keys: Option<PathBuf> = None;
     let mut i = 0;
     while i < args.len() {
         let arg = args[i].as_str();
-        let value = |i: &mut usize| -> Result<PathBuf, String> {
-            *i += 1;
-            args.get(*i)
-                .map(PathBuf::from)
-                .ok_or_else(|| format!("{arg} needs a value"))
-        };
         match arg {
-            "--from" => from = Some(value(&mut i).unwrap_or(PathBuf::from("."))),
-            "--to" => to = Some(value(&mut i).unwrap_or(PathBuf::from("."))),
-            "--keys-dir" => keys = Some(value(&mut i).unwrap_or(PathBuf::from("."))),
+            "--from" | "--to" => {
+                let Some(value) = args.get(i + 1).filter(|v| !v.starts_with("--")) else {
+                    eprintln!("telos-hook policy deploy: {arg} needs a value\n{}", usage());
+                    return std::process::ExitCode::from(2);
+                };
+                if arg == "--from" {
+                    from = Some(PathBuf::from(value));
+                } else {
+                    to = Some(PathBuf::from(value));
+                }
+                i += 1;
+            }
             other => {
                 eprintln!(
                     "telos-hook policy deploy: unknown argument {other}\n{}",
@@ -232,11 +238,11 @@ fn deploy(args: &[String]) -> std::process::ExitCode {
         );
         return std::process::ExitCode::from(2);
     };
-    match policy_reader::deploy(&from, &to, keys.as_deref()) {
-        Ok(DeployOutcome::Deployed(current)) => {
+    match policy_reader::deploy(&from, &to) {
+        Ok(policy_reader::DeployOutcome::Deployed(current)) => {
             println!(
-                "deployed {} (receipt {}, applied {}, signed by {}) to {}; the hook reads it at its next start (TELOS_POLICY_DIR={} or the deployment path)",
-                current.policy_digest, current.receipt_id, current.applied_at, current.signed_by, to.display(), to.display()
+                "deployed {} (receipt {}, applied {}, signed by {}) to {} and read it back as the hook does: deployed; the hook reads it at its next start ({} or the system path)",
+                current.policy_digest, current.receipt_id, current.applied_at, current.signed_by, to.display(), DEPLOY_DIR_ENV
             );
             println!(
                 "{}",
@@ -244,14 +250,19 @@ fn deploy(args: &[String]) -> std::process::ExitCode {
             );
             std::process::ExitCode::SUCCESS
         }
-        Ok(DeployOutcome::NothingApplied { repo }) => {
+        Ok(policy_reader::DeployOutcome::NothingApplied { repo }) => {
             eprintln!(
                 "telos-hook policy deploy: nothing to deploy: {repo}'s evidence stream holds no applied record; run `caretakerctl policy sign` and `policy apply` there first"
             );
             std::process::ExitCode::from(2)
         }
-        Ok(DeployOutcome::Unverifiable { reason, detail }) => {
-            eprintln!("telos-hook policy deploy REFUSED: {reason}: {detail}; the copy at {} is left without a pointer, so the hook reads it as closed", to.display());
+        Ok(policy_reader::DeployOutcome::Refused(current, reason, detail)) => {
+            eprintln!(
+                "telos-hook policy deploy REFUSED: the deployment at {} ({} receipt {}) is written, and the hook refuses it: {reason}: {detail}",
+                to.display(),
+                current.policy_digest,
+                current.receipt_id
+            );
             std::process::ExitCode::from(2)
         }
         Err(e) => {

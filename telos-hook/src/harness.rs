@@ -68,6 +68,16 @@ $XDG_STATE_HOME/telos/harness, else ~/.local/state/telos/harness, one durable lo
 
 /// `telos-hook harness …`
 pub fn run(argv: &[String]) -> ExitCode {
+    // The policy in force is read before any subcommand judges or delivers: `generate` and `render` deliver the
+    // deployed rule texts through `constraints`, `auth` and `verdict` judge by the deployed tables, and every
+    // record names the policy in force (G2 of the item 637 review: the tables were installed by the gate and the
+    // Pi seam only, so every other process delivered the compiled-in texts).
+    let policy = policy_reader::load();
+    run_with_policy(argv, &policy)
+}
+
+/// [`run`] with the policy already read (the MCP server and the tests read it once and call this).
+pub fn run_with_policy(argv: &[String], policy: &Loaded) -> ExitCode {
     let Some(command) = argv.first().map(String::as_str) else {
         println!("{USAGE}");
         return ExitCode::SUCCESS;
@@ -184,7 +194,7 @@ pub fn run(argv: &[String]) -> ExitCode {
             println!("{}", version_line());
             ExitCode::SUCCESS
         }
-        "check" => check_for_pi(&argv[1..]),
+        "check" => check_for_pi(&argv[1..], policy),
         "verdict" => verdict_command(&argv[1..]),
         "auth" => {
             let args = &argv[1..];
@@ -649,6 +659,23 @@ fn audit_read_floor(r: &telos_harness::read_floor::Refusal, tool: &str) {
     });
 }
 
+/// Record a read-floor refusal the floor itself did not produce (a payload that could not be read or parsed):
+/// the read floor's tag and rule, the class `unparseable`.
+fn audit_secrets_floor(class: &str, tool: &str) {
+    append_audit(RefusalRecord {
+        rule: "secrets-floor".to_owned(),
+        tag: "[secrets-floor]".to_owned(),
+        class: Some(class.to_owned()),
+        event: None,
+        loop_phrase: None,
+        rounds: None,
+        tool: tool.to_owned(),
+        lane: lane(),
+        item: item(),
+        policy: policy_record(),
+    });
+}
+
 /// Record a refusal of the harness half: the destructive-command floor, the machine floor, freshness, a preflight,
 /// or a policy deployment that cannot be verified. `rule` is the floor, `class` what tripped.
 fn audit_harness(rule: &str, class: &str, tool: &str) {
@@ -728,7 +755,7 @@ pub fn gate() -> ExitCode {
             }
         }
         _ => {
-            audit_harness("secrets-floor", "unparseable", "");
+            audit_secrets_floor("unparseable", "");
             eprintln!(
                 "[secrets-floor] blocked (unparseable): the hook payload could not be read; refused fail-closed."
             );
@@ -1005,10 +1032,10 @@ fn verdict_command(args: &[String]) -> ExitCode {
 /// parse is a deny. Pi spells the tools `read`/`grep`/`bash`/`write`/`edit`; the floor is the same.
 ///
 /// The ordering is the `gate`'s (T4): the read floor FIRST, then the policy in force (a deployment that cannot be
-/// verified refuses every judged call), then the owner floor, then the Rust destructive half — always on, judged on
-/// the command position like the gate's `authorize`, which the Pi path never reached before — then the preflights
-/// and the edit target. Every refusal is recorded.
-fn check_for_pi(args: &[String]) -> ExitCode {
+/// verified refuses every judged call), then the Rust destructive half — always on, judged on the command position
+/// like the gate's `authorize`, which the Pi path never reached before — then the owner floor, the preflights and
+/// the edit target. Every refusal is recorded.
+fn check_for_pi(args: &[String], policy: &Loaded) -> ExitCode {
     let tool = flag(args, "--tool").unwrap_or_default();
     let input = flag(args, "--input").unwrap_or_default();
     let deny = |reason: String| {
@@ -1017,10 +1044,9 @@ fn check_for_pi(args: &[String]) -> ExitCode {
         ExitCode::from(2)
     };
     let Ok(input) = serde_json::from_str::<Value>(&input) else {
-        audit_harness("secrets-floor", "unparseable", &tool);
+        audit_secrets_floor("unparseable", &tool);
         return deny("[secrets-floor] the tool input could not be parsed; refused fail-closed.".into());
     };
-    let policy = policy_reader::load();
     let cwd = input
         .get("cwd")
         .and_then(Value::as_str)
@@ -1034,11 +1060,24 @@ fn check_for_pi(args: &[String]) -> ExitCode {
         return deny(r.message());
     }
     // 2. The policy in force.
-    if let Some(reason) = closed_refusal(&policy, &tool, &input) {
+    if let Some(reason) = closed_refusal(policy, &tool, &input) {
         audit_harness("policy", "closed", &tool);
         return deny(reason);
     }
-    // 3. The owner floor.
+    // 3. The Rust destructive half: the command position of each segment, never the raw text (the Pi adapter's
+    //    own regular expression over the whole command is the copy that refused a status body for the word it
+    //    treated as a power command and a file read for a file name; this half exempts both by construction).
+    //    Where the gate runs it: before the owner floor, so both seams refuse the same call by the same rule.
+    if let Some(command) = telos_harness::owner_floor::command_in(&input, &tool) {
+        if let Some(class) = telos_harness::auth::destructive(&command) {
+            audit_harness("destructive-command", class, &tool);
+            return deny(format!(
+                "[harness] blocked (destructive-command): `{class}` is a destructive command and is never run (rank 0 floor). {}",
+                policy.in_force()
+            ));
+        }
+    }
+    // 4. The owner floor.
     if let Err(r) = telos_harness::owner_floor::check_payload(
         &json!({"tool_name": tool, "tool_input": input}),
         &telos_harness::owner_floor::Host::from_env(),
@@ -1048,18 +1087,6 @@ fn check_for_pi(args: &[String]) -> ExitCode {
     }
     for advisory in telos_harness::owner_floor::advisories() {
         eprintln!("{advisory}");
-    }
-    // 4. The Rust destructive half: the command position of each segment, never the raw text (the Pi adapter's
-    //    own regular expression over the whole command is the copy that refused a status body for the word it
-    //    treated as a power command and a file read for a file name; this half exempts both by construction).
-    if let Some(command) = telos_harness::owner_floor::command_in(&input, &tool) {
-        if let Some(class) = telos_harness::auth::destructive(&command) {
-            audit_harness("destructive-command", class, &tool);
-            return deny(format!(
-                "[harness] blocked (destructive-command): `{class}` is a destructive command and is never run (rank 0 floor). {}",
-                policy.in_force()
-            ));
-        }
     }
     // 5. The preflights and the edit target.
     if let Err(reason) = workspace_preflight(&tool, &input) {
@@ -1258,14 +1285,17 @@ mod edit_target_tests {
     }
 
     fn pi(tool: &str, input: Value) -> ExitCode {
-        check_for_pi(&[
-            "--runtime".into(),
-            "pi".into(),
-            "--tool".into(),
-            tool.into(),
-            "--input".into(),
-            input.to_string(),
-        ])
+        check_for_pi(
+            &[
+                "--runtime".into(),
+                "pi".into(),
+                "--tool".into(),
+                tool.into(),
+                "--input".into(),
+                input.to_string(),
+            ],
+            &Loaded::Bootstrap { looked: Vec::new() },
+        )
     }
 
     // Exercise the production adapter's tool-specific selection without

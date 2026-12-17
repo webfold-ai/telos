@@ -16,7 +16,8 @@ phrases (R-X), the placement map (R-P), the remote-build record (R-C), the destr
 ## The deployment directory
 
 A deployment writes ONE directory on the host. It is caretaker's `.caretaker/policy/` layout copied whole, plus a
-pointer and the trusted keys:
+pointer. It holds NO keys: a signature proves nothing about whose key signed it, so the trusted keys live in the
+root-owned anchor (next section), never beside the artefact.
 
 ```text
 <deployment dir>/current              the pointer (JSON, `caretaker/harness-policy-deployment`, version 1)
@@ -24,8 +25,10 @@ pointer and the trusted keys:
 <deployment dir>/applied/<sha256>.toml   the bytes in force (content-addressed)
 <deployment dir>/signed/<sha256>.toml    the signed bytes: the second witness, so a tamper is named by byte
 <deployment dir>/receipts/<polrec_>.json the receipts (advisory: the receipt id the pointer names)
-<deployment dir>/keys/<key id>.pem    the trusted signing keys (PEM, the stem is the key id), or $TELOS_POLICY_KEYS_DIR
 ```
+
+The deployment directory is **root-owned, mode 0755, its files 0644 or stricter, no symlinks** - a directory the
+agent can write is not a deployment (item 637 review, G3). The reader checks this before it reads the pointer.
 
 The pointer:
 
@@ -46,8 +49,19 @@ line in the stream; `applied_at` the record's own `ts`; `signed_by` the key that
 deployment's statement of which applied artefact is in force; everything it says is checked against the stream.
 
 **Where the hook looks.** `TELOS_POLICY_DIR` when set - and then nowhere else; an explicit path that names nothing
-is a missing policy, not an undeployed host. Else `$XDG_CONFIG_HOME/telos/deployed-policy` (or
-`$HOME/.config/telos/deployed-policy`), then `/etc/telos/deployed-policy`: the first that exists is read.
+is a missing policy, not an undeployed host. Else `/etc/telos/deployed-policy` only. There is no user path: a
+deployment under `$HOME` would be the agent's to write, so before fix round 1 an agent's own signed deployment was
+read as deployed (the review's G3).
+
+## The trust anchor
+
+The trusted keys are the `*.pem` files (the stem is the key id) in ONE fixed directory, **`/etc/telos-policy/keys`**
+- root-owned, 0755; every key a plain root-owned file, 0644 or stricter, no symlink - the interim form of the
+directory T7's unit manages. Nothing selects it: no variable (the `TELOS_POLICY_KEYS_DIR` of the first cut is
+gone), no deployment-directory `keys/` (refused by name, `keys-in-deployment`), no user path. Only root places a
+key there; the owner decides whose key is trusted by placing it. A key the agent generated, an artefact the agent
+signed and deployed with the hook's own deployer, and a `keys/` copied beside it, are refused - the compiled-in
+floors hold meanwhile (the proof's agent row: kimi's absolute ban stays, R-C stays strict).
 
 ## What the reader verifies, and the three outcomes
 
@@ -62,7 +76,7 @@ Then the pointer against what was verified: the record digest, and the receipt i
 |---|---|---|
 | **deployed** | verified | installs the artefact's tables; every owner-floor refusal says `[policy in force: the deployed artefact <digest> (receipt <polrec_…>, applied <ts>, signed by <key>), read from <dir>]` |
 | **bootstrap** | no deployment directory exists anywhere and none was named | the compiled-in tables (`pools.toml`, `LOOP_PHRASES`, the documentation placement map, the strict default, `BOOTSTRAP_DESTRUCTIVE`, `RULES`) stay in force, and every refusal says so: `[policy in force: the compiled-in bootstrap tables; no deployed policy was found at <paths>]`. This is a host the deployment has not reached yet - the one case the compiled-in copies exist for |
-| **closed** | a deployment exists and cannot be verified: `deployment-missing` (an explicit path that is not there), `deployment-missing-pointer`, `pointer-invalid`, `no-trusted-keys`, `not-applied`, `unsigned-record`, `unknown-signing-key`, `bad-signature`, `chain-broken`, `copy-missing`, `tampered-artefact`, `pointer-mismatch`, `schema-invalid`, `deployment-unreadable` | nothing is installed; every call the floors judge - an edit or write, or any tool carrying a command - is refused with `[policy] closed: the deployed policy at <dir> cannot be verified (<reason>): <detail>`. A pure read (no command, no written text) still passes the read floor and is allowed: it carries nothing the policy judges |
+| **closed** | a deployment exists and cannot be verified: `deployment-missing` (an explicit path that is not there), `deployment-unreadable`, `keys-in-deployment` (a `keys` entry beside the artefact), `deployment-untrusted` (the directory is not root's, or its mode is looser than 0755), `deployment-missing-pointer`, `pointer-invalid`, `pointer-stale` (the pointer names an applied record other than the stream's last), `pointer-mismatch`, `anchor-untrusted` (the anchor directory or one of its keys is not root's, not plain, or too loose - or it holds no `*.pem`), `unsigned-record`, `unknown-signing-key`, `bad-signature`, `chain-broken`, `not-applied`, `copy-missing`, `tampered-artefact`, `schema-invalid` | nothing is installed; every call the floors judge - an edit or write, or any tool carrying a command - is refused with `[policy] closed: the deployed policy at <dir> cannot be verified (<reason>): <detail>`. A pure read (no command, no written text) still passes the read floor and is allowed: it carries nothing the policy judges |
 
 Fail closed is for a deployment that exists. The bootstrap tables are not a fallback for a broken deployment:
 a host whose policy was tampered with, or signed by a key nobody trusts, refuses work until a verified policy is
@@ -107,23 +121,28 @@ that counts refusals per 100 tool calls (T10) needs the rule, the class and the 
 
 ## Who writes the directory
 
-* **Until T6 and T7 land: the test-harness deployer**, `telos-hook policy deploy --from <repo> --to <dir>
-  [--keys-dir <dir>]`. It copies a repository's `.caretaker/policy/` (what `caretakerctl policy sign` and
-  `policy apply` wrote) into the deployment directory, takes the latest applied receipt as the pointer, copies the
-  keys, and verifies what it wrote with the keys the hook will read; a copy the hook would refuse is left WITHOUT
-  its pointer (exit 2), so the hook reads it as closed, never as bootstrap. The proof in
-  `telos-hook/tests/policy_reader.rs` runs it after every apply.
+* **Until T6 and T7 land: the test-harness deployer**, `telos-hook policy deploy --from <repo> --to <dir>`. It
+  copies a repository's `.caretaker/policy/` (what `caretakerctl policy sign` and `policy apply` wrote) into the
+  deployment directory and takes the latest applied receipt as the pointer. **It writes no keys** (there is no
+  `--keys-dir`): it reads what it wrote the way the hook does - ownership, keys beside the artefact, pointer,
+  anchor, verification - and reports the hook's own reason (`REFUSED … <reason>`), exit 2, with the pointer left in
+  place so the hook names the cause too; a deployment it cannot verify is never reported as deployed on its own
+  word. Run as a user, it is refused on the directory's ownership; as root with the anchor in place, it is read
+  back as deployed. The proof in `telos-hook/tests/policy_reader.rs` runs it as root after every apply.
 * **T6 (meshd)** writes the same directory from the published bundle: the stream, the two copies and the receipts
-  as the bundle carries them, `current` from the bundle's receipt, `keys/` from the key registry. It needs nothing
-  from telos-hook beyond this page: the directory layout, the pointer's schema, and the rule that an explicit path
-  that is empty is closed.
+  as the bundle carries them, `current` from the bundle's receipt - as root, into a root-owned directory. It
+  writes no keys; the key registry reaches the host as the anchor, by the owner's hand (T7's unit, until the
+  registry's own deployment lands). It needs nothing from telos-hook beyond this page: the directory layout, the
+  pointer's schema, the ownership rules, and the rule that an explicit path that is empty is closed.
 * **T7 (the Galvanize unit)** installs the hook binary beside it and runs the reader's own check
   (`telos-hook policy status`) as the unit's `assert`: a host whose deployment reads closed fails the unit's verify
   phase, naming the reason. The unit's `PreTask` refusal on a live session is T7's own.
 * **T8 (the saga)** sequences build → gates → publish → deploy → verify; the verify phase is `policy status`.
 
-What T4 needs from T6/T7, exactly: this directory, written whole, with `current` naming an applied record the
-stream holds and `keys/` holding the key that signed it. Nothing else; nothing here is stubbed.
+What T4 needs from T6/T7, exactly: this directory, written whole and root-owned (0755, files 0644), with
+`current` naming an applied record the stream holds, and no `keys/` inside it; and the anchor
+`/etc/telos-policy/keys` (root, 0755; keys 0644, plain files) holding the owner's trusted keys. Nothing else;
+nothing here is stubbed.
 
 ## The proof (the test harness)
 
@@ -148,6 +167,19 @@ stream holds and `keys/` holding the key that signed it. Nothing else; nothing h
 * the tables read from the artefact, not the binary: a phrase the binary does not know, a destructive class it
   does not have, and the deployed map's bridges - each refused under the deployed policy and allowed under the
   bootstrap tables;
+* **the rule texts are delivered** (review G2): `harness generate` and `harness render` read the policy at start
+  and the MCP server reads it at every call, so a reworded R-B in the artefact is in the rendered harness without
+  a rebuild - and a running `harness-mcp` writes the old wording again at its next `harness_generate` after a
+  rollback is deployed under it (the same process, before and after);
+* **the anchor** (review G3): an artefact the agent signed and deployed with the hook's own deployer, run as a
+  user with its own `keys/` copied in, is refused by name and kimi's ban and R-C's strict mode hold; the SAME
+  artefact is accepted once the owner places the agent's key in the root anchor and deploys as root; an anchor
+  with a user-owned key, a group-writable directory or key, or a symlinked key is refused by name and nothing is
+  installed; a pointer edited back to an earlier record is `pointer-stale`. The mutation control: a reader that
+  admits deployment-dir keys again turns two of these tests red;
+* these rows are ownership facts, so the tests that deploy run AS ROOT - in a root container on the build box
+  (`.item-637/run-policy-root.sh`; sudo is never an agent's to use) - and say so and pass vacuously without root;
+  the bootstrap-only rows run anywhere.
 * the Pi path's ordering (the read floor first) and its destructive half (judged on the command position: `sudo`
   refused, `grep -rn sudo docs/` and a file read of a path carrying a power command's name allowed).
 
@@ -159,7 +191,15 @@ none; nothing inside `telos-hook` can see a Pi tool result. The handler is speci
 `telos-hook/tests/fixtures/pi-profile/extensions/telos-post-tool-seam/index.ts`, and proven on a scratch profile
 (`telos-hook/tests/pi_redaction_path.rs`: a fake model on loopback asks for one `bash` call whose OUTPUT carries a
 synthetic token; the session file and the next request the model receives hold 0 occurrences and the `[REDACTED]`
-marker; without the handler both hold the token - the mutation control). The handler is filed where the adapter's
+marker; without the handler both hold the token - the mutation control). **The handler fails closed** (review G1):
+the spawn, the exit status, the stdout read, the parse and the shape are all inside one path, and any of {hook
+absent, non-zero exit, empty answer, non-JSON, JSON without the redaction fields, timeout, abort} replaces the
+result with the marker and writes one record naming the cause (`hook-absent`, `hook-exit-N`, `hook-empty`,
+`hook-non-json`, `hook-no-fields`, `hook-timeout`, `hook-aborted`). The cause is classified from what the hook DID
+- its exit status and its stdout - never from the error of our own stdin write: a hook that exits before reading
+the payload (the installed 2026-12-13 `telos-hook`, which has no post-tool phase) is `hook-empty`, not
+`hook-failed`. That installed binary is the fixture for the fail-closed rows (`TELOS_HOOK_OLD` naming a copy);
+each failure mode is a test, and with the handler as it was before the fix two of them are red. The handler is filed where the adapter's
 source now lives: [webfold-ai/peregrine-harness#114](https://github.com/webfold-ai/peregrine-harness/pull/114), which
 restores `extensions/peregrine-governance/` (a verbatim copy of the installed adapter, except four private-shape
 defaults a public tree cannot carry) with the handler beside `tool_call`; the reference extension here is the test

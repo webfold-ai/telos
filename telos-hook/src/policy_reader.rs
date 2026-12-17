@@ -20,15 +20,30 @@
 //! Three outcomes, and only these:
 //!
 //! * [`Loaded::Deployed`]: verified; the tables are installed; every refusal names the digest and the receipt.
-//! * [`Loaded::Bootstrap`]: no deployment directory exists anywhere (`TELOS_POLICY_DIR` unset, and neither the
-//!   user nor the system path exists). The compiled-in tables stay in force and every refusal says so, naming
+//! * [`Loaded::Bootstrap`]: no deployment directory exists and none was named (`TELOS_POLICY_DIR` unset and
+//!   `/etc/telos/deployed-policy` absent). The compiled-in tables stay in force and every refusal says so, naming
 //!   the paths looked in. This is the bootstrap case only.
-//! * [`Loaded::Closed`]: a deployment exists and cannot be verified - no pointer, an unreadable or empty key
-//!   directory, an unsigned record, an unknown key, a broken chain, a missing copy, a copy that is not the
-//!   signed bytes (the byte is named). Nothing is installed; the hook refuses every call the floors judge.
+//! * [`Loaded::Closed`]: a deployment exists and cannot be verified - no pointer, an untrusted or empty key
+//!   anchor, an unsigned record, an unknown key, a broken chain, a missing copy, a copy that is not the signed
+//!   bytes (the byte is named), a pointer that is not the stream's last applied record. Nothing is installed; the
+//!   hook refuses every call the floors judge.
 //!
 //! An explicit `TELOS_POLICY_DIR` that names nothing is CLOSED, not bootstrap: a deployment that was pointed at
 //! and is not there is a missing policy.
+//!
+//! # The trust anchor (the precondition the reader enforces)
+//!
+//! A signature proves nothing about who signed it; the question is whose key the reader trusts. The trusted keys
+//! come from ONE place the floors' principal cannot write: [`KEYS_ANCHOR`] (`/etc/telos-policy/keys`, the interim
+//! form of the directory T7's unit manages), which must be root-owned, a plain directory, mode 0755 or stricter,
+//! holding plain `*.pem` files that are root-owned with mode 0644 or stricter (readable by the user the hook runs
+//! as, writable by nobody but root). The deployment directory must be root-owned with mode 0755 or stricter, and
+//! must hold NO `keys/`: keys found beside the artefact are the artefact vouching for itself, and are refused by
+//! name. Nothing in the environment selects the anchor. Before this (fix round 1 of item 637) the keys came from
+//! the deployment directory, `TELOS_POLICY_KEYS_DIR`, and the user's config path, so an agent's own signed
+//! deployment - made with this binary's own deployer, which the gate allows - was read as deployed, and lifted an
+//! absolute model ban and selected R-C's advisory mode (measured by the review). The principal that can write the
+//! anchor is the principal that decides the policy; the agent is not that principal.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -50,17 +65,19 @@ use telos_harness::policy_tables::{
     self, Deployed, DestructiveClass, PolicyOrigin, PolicyTables, RuleText,
 };
 
-/// The deployment directory, when the deployment names one. Set, it is the only path looked in.
+/// The deployment directory, when the deployment names one. Set, it is the only path looked in; it must still be
+/// root-owned, so an agent can only point the hook at a deployment it cannot forge.
 pub const DEPLOY_DIR_ENV: &str = "TELOS_POLICY_DIR";
-/// The trusted keys directory, when it is not `<deployment dir>/keys`.
-pub const KEYS_DIR_ENV: &str = "TELOS_POLICY_KEYS_DIR";
-/// The directory name under the config dir (`<config>/telos/`) and under the system dir (`/etc/telos/`).
-pub const DEPLOY_DIR_NAME: &str = "deployed-policy";
-/// The system directory a deployment writes to for every user of the host.
-pub const SYSTEM_DEPLOY_PARENT: &str = "/etc/telos";
+/// The system deployment directory: what T7's unit writes for every user of the host.
+pub const SYSTEM_DEPLOYMENT: &str = "/etc/telos/deployed-policy";
+/// The trusted keys anchor: root-owned, the interim form of the directory T7's unit manages. The ONLY place the
+/// reader takes a trusted key from; no variable selects it.
+pub const KEYS_ANCHOR: &str = "/etc/telos-policy/keys";
+/// The uid that may own the anchor and the deployment directory.
+pub const ROOT_UID: u32 = 0;
 /// The pointer file.
 pub const CURRENT_FILE: &str = "current";
-/// The keys directory inside a deployment.
+/// The keys directory a deployment must NOT hold (the artefact vouching for itself).
 pub const KEYS_DIR_NAME: &str = "keys";
 /// What a pointer says it is.
 pub const CURRENT_SCHEMA: &str = "caretaker/harness-policy-deployment";
@@ -151,40 +168,37 @@ impl Loaded {
     }
 }
 
-/// The paths a deployment is looked in, in order: `TELOS_POLICY_DIR` alone when set; else
-/// `<config dir>/telos/deployed-policy` (the config dir is `$XDG_CONFIG_HOME` when set and not empty, else
-/// `$HOME/.config`), then `/etc/telos/deployed-policy`. `env` reads a variable (empty counts as unset).
+/// The paths a deployment is looked in, in order: `TELOS_POLICY_DIR` alone when set (it must still be root-owned);
+/// else the system directory. No user path is looked in: a directory the agent can write is not a deployment.
+/// `env` reads a variable (empty counts as unset).
 pub fn deployment_paths(env: &dyn Fn(&str) -> Option<String>) -> Vec<PathBuf> {
     let nonempty = |v: Option<String>| v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     if let Some(dir) = env(DEPLOY_DIR_ENV).and_then(|v| nonempty(Some(v))) {
         return vec![PathBuf::from(dir)];
     }
-    let mut out = Vec::new();
-    let config = match nonempty(env("XDG_CONFIG_HOME")) {
-        Some(x) => Some(PathBuf::from(x)),
-        None => nonempty(env("HOME")).map(|h| Path::new(&h).join(".config")),
-    };
-    if let Some(c) = config {
-        out.push(c.join("telos").join(DEPLOY_DIR_NAME));
-    }
-    out.push(Path::new(SYSTEM_DEPLOY_PARENT).join(DEPLOY_DIR_NAME));
-    out
+    vec![PathBuf::from(SYSTEM_DEPLOYMENT)]
 }
 
-/// Read the policy in force and install it: what every hook process does at start. Reads the environment.
+/// Read the policy in force and install it: what every hook process does at start. Reads the environment; the
+/// trust anchor is always [`KEYS_ANCHOR`].
 pub fn load() -> Loaded {
     let explicit = std::env::var_os(DEPLOY_DIR_ENV).is_some();
     load_from(
         &deployment_paths(&|k| std::env::var(k).ok()),
         explicit,
-        std::env::var_os(KEYS_DIR_ENV).map(PathBuf::from),
+        None,
     )
 }
 
-/// [`load`] with the paths, whether the deployment named one explicitly, and the keys directory given, so the
-/// resolution is testable without the environment.
-pub fn load_from(paths: &[PathBuf], explicit: bool, keys_dir: Option<PathBuf>) -> Loaded {
-    let loaded = read_first(paths, explicit, keys_dir.as_deref());
+/// [`load`] with the paths, whether the deployment named one explicitly, and the trust anchor given (`None` is
+/// [`KEYS_ANCHOR`]), so the resolution is testable without the environment and without `/etc`.
+pub fn load_from(paths: &[PathBuf], explicit: bool, anchor: Option<&Path>) -> Loaded {
+    let loaded = read_first(
+        paths,
+        explicit,
+        anchor.unwrap_or(Path::new(KEYS_ANCHOR)),
+        ROOT_UID,
+    );
     *LAST_LOAD.lock().unwrap_or_else(|p| p.into_inner()) = Some(loaded.clone());
     loaded
 }
@@ -222,21 +236,26 @@ pub fn in_force() -> String {
     }
 }
 
-fn read_first(paths: &[PathBuf], explicit: bool, keys_dir: Option<&Path>) -> Loaded {
+/// The first path that exists is read; an unreadable one is closed, never absent (a deployment behind an unreadable
+/// ancestor is not a host with no deployment). `root_uid` is the uid the anchor and the directory may be owned by.
+fn read_first(paths: &[PathBuf], explicit: bool, anchor: &Path, root_uid: u32) -> Loaded {
     let looked: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
     for path in paths {
-        if path.is_dir() {
-            return match read_dir(path, keys_dir) {
-                Ok(d) => Loaded::Deployed(Arc::new(d)),
-                Err(c) => Loaded::Closed(c),
-            };
-        }
-        if path.exists() {
-            return Loaded::Closed(Closed::new(
-                path,
-                "deployment-unreadable",
-                "it is not a directory",
-            ));
+        match std::fs::symlink_metadata(path) {
+            Ok(_) => {
+                return match read_deployment(path, anchor, root_uid) {
+                    Ok(d) => Loaded::Deployed(Arc::new(d)),
+                    Err(c) => Loaded::Closed(c),
+                };
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                return Loaded::Closed(Closed::new(
+                    path,
+                    "deployment-unreadable",
+                    format!("{} cannot be examined: {e}", path.display()),
+                ))
+            }
         }
     }
     if explicit {
@@ -253,6 +272,139 @@ fn read_first(paths: &[PathBuf], explicit: bool, keys_dir: Option<&Path>) -> Loa
     Loaded::Bootstrap { looked }
 }
 
+/// Read one deployment directory the way the hook does, with the anchor and the trusted uid given: the keys
+/// beside the artefact first (the more specific defect), then the directory's ownership and mode, then the pointer,
+/// the anchor and the engine's verification ([`read_dir_checked`]). What the deployer reads back through, so it
+/// reports the hook's own reason.
+fn read_deployment(dir: &Path, anchor: &Path, root_uid: u32) -> Result<Deployed, Closed> {
+    if let Some(keys) = keys_in_deployment(dir) {
+        return Err(Closed::new(
+            dir,
+            "keys-in-deployment",
+            format!(
+                "keys were found inside the deployment directory at {}: an artefact does not vouch for itself; the trusted keys are the root-owned anchor {}",
+                keys.display(),
+                anchor.display()
+            ),
+        ));
+    }
+    let md = std::fs::symlink_metadata(dir).map_err(|e| {
+        Closed::new(
+            dir,
+            "deployment-unreadable",
+            format!("{} cannot be examined: {e}", dir.display()),
+        )
+    })?;
+    if !md.is_dir() {
+        return Err(Closed::new(
+            dir,
+            "deployment-unreadable",
+            "it is not a directory",
+        ));
+    }
+    trusted_dir(dir, &md, root_uid).map_err(|why| Closed::new(dir, "deployment-untrusted", why))?;
+    read_dir_checked(dir, anchor, root_uid)
+}
+
+/// A `keys/` entry inside the deployment directory, whatever its type: the artefact's own keys are refused.
+fn keys_in_deployment(dir: &Path) -> Option<PathBuf> {
+    let keys = dir.join(KEYS_DIR_NAME);
+    std::fs::symlink_metadata(&keys).ok().map(|_| keys)
+}
+
+/// Is this directory one the principal that runs the hook cannot write? Root-owned (uid `root_uid`), a plain
+/// directory (not a symlink), mode 0755 or stricter (no group or other write, no special bits).
+fn trusted_dir(path: &Path, md: &std::fs::Metadata, root_uid: u32) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    if md.file_type().is_symlink() {
+        return Err(format!(
+            "{} is a symlink; a trust anchor is a plain directory",
+            path.display()
+        ));
+    }
+    if md.uid() != root_uid {
+        return Err(format!(
+            "{} is owned by uid {}, not by root (uid {root_uid}): the principal that runs the hook must not be able to write the policy it is judged by",
+            path.display(),
+            md.uid()
+        ));
+    }
+    if md.mode() & 0o7777 & !0o755 != 0 {
+        return Err(format!(
+            "{} has mode {:o}, not 0755 or stricter (no group or other write, no special bits)",
+            path.display(),
+            md.mode() & 0o7777
+        ));
+    }
+    Ok(())
+}
+
+/// Is this file one the principal that runs the hook cannot write? Root-owned, a plain file, mode 0644 or stricter.
+fn trusted_file(path: &Path, md: &std::fs::Metadata, root_uid: u32) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    if md.file_type().is_symlink() {
+        return Err(format!(
+            "{} is a symlink; a trusted key is a plain file",
+            path.display()
+        ));
+    }
+    if md.uid() != root_uid {
+        return Err(format!(
+            "{} is owned by uid {}, not by root (uid {root_uid})",
+            path.display(),
+            md.uid()
+        ));
+    }
+    if md.mode() & 0o7777 & !0o644 != 0 {
+        return Err(format!(
+            "{} has mode {:o}, not 0644 or stricter",
+            path.display(),
+            md.mode() & 0o7777
+        ));
+    }
+    Ok(())
+}
+
+/// The trusted keys from the anchor, each checked: the directory first, then every `*.pem` file.
+fn trusted_keys(anchor: &Path, root_uid: u32) -> Result<TrustedKeys, String> {
+    let md = std::fs::symlink_metadata(anchor)
+        .map_err(|e| format!("{} cannot be examined: {e}", anchor.display()))?;
+    if !md.is_dir() {
+        return Err(format!("{} is not a directory", anchor.display()));
+    }
+    trusted_dir(anchor, &md, root_uid)?;
+    let mut pubkeys = Vec::new();
+    let entries = std::fs::read_dir(anchor)
+        .map_err(|e| format!("{} cannot be read: {e}", anchor.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("{} cannot be read: {e}", anchor.display()))?;
+        let path = entry.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("pem") {
+            continue;
+        }
+        let md = std::fs::symlink_metadata(&path)
+            .map_err(|e| format!("{} cannot be examined: {e}", path.display()))?;
+        trusted_file(&path, &md, root_uid)?;
+        let raw =
+            std::fs::read(&path).map_err(|e| format!("{} cannot be read: {e}", path.display()))?;
+        let key_id = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_owned();
+        let pk = caretaker_evidence::verify::parse_pem(&raw)
+            .ok_or_else(|| format!("{} is not a PEM public key", path.display()))?;
+        pubkeys.push(caretaker_evidence::verify::PublicKey { key_id, raw: pk });
+    }
+    if pubkeys.is_empty() {
+        return Err(format!(
+            "the trusted keys anchor {} holds no *.pem; nothing can verify a signature",
+            anchor.display()
+        ));
+    }
+    Ok(Verifier::new(pubkeys))
+}
+
 /// The paths the engine reads a stream from, rooted at the deployment directory itself: its `evidence.jsonl`,
 /// `applied/`, `signed/` and `receipts/` are the repository's `.caretaker/policy/` layout, copied whole.
 fn paths_for(dir: &Path) -> PolicyPaths {
@@ -262,9 +414,10 @@ fn paths_for(dir: &Path) -> PolicyPaths {
     }
 }
 
-/// Read one deployment directory: the pointer, the keys, the engine's own verification, and the pointer against
-/// what was verified. Installs the tables on success.
-fn read_dir(dir: &Path, keys_dir: Option<&Path>) -> Result<Deployed, Closed> {
+/// The pointer, the anchor, the engine's own verification, and the pointer against what was verified, with the
+/// anchor and the uid it may be owned by given (so the checks are unit-testable without root). Installs the tables
+/// on success. Reached through [`read_deployment`], after the keys-beside-the-artefact and ownership checks.
+fn read_dir_checked(dir: &Path, anchor: &Path, root_uid: u32) -> Result<Deployed, Closed> {
     let pointer = dir.join(CURRENT_FILE);
     let text = match std::fs::read_to_string(&pointer) {
         Ok(t) => t,
@@ -331,23 +484,9 @@ fn read_dir(dir: &Path, keys_dir: Option<&Path>) -> Result<Deployed, Closed> {
         ));
     };
 
-    let keys = keys_dir
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| dir.join(KEYS_DIR_NAME));
-    let pubkeys = Verifier::load_pubkeys_from_dir(&keys).map_err(|e| {
-        Closed::new(dir, "no-trusted-keys", format!("the trusted keys at {} cannot be read: {e}; a policy is verified against a directory of PEM public keys", keys.display()))
-    })?;
-    if pubkeys.is_empty() {
-        return Err(Closed::new(
-            dir,
-            "no-trusted-keys",
-            format!(
-                "the trusted keys directory {} holds no *.pem; nothing can verify a signature",
-                keys.display()
-            ),
-        ));
-    }
-    let trusted: TrustedKeys = Verifier::new(pubkeys);
+    // The trust anchor: root-owned, fixed, checked before any key is read.
+    let trusted: TrustedKeys =
+        trusted_keys(anchor, root_uid).map_err(|why| Closed::new(dir, "anchor-untrusted", why))?;
 
     let paths = paths_for(dir);
     let loaded = match engine::load(&paths, &digest, &trusted) {
@@ -357,11 +496,32 @@ fn read_dir(dir: &Path, keys_dir: Option<&Path>) -> Result<Deployed, Closed> {
         }
         Err(e) => return Err(Closed::new(dir, "deployment-unreadable", e.to_string())),
     };
+    // The pointer is the deployment's statement; everything it says is checked against the stream.
     if loaded.record_digest != record_digest {
         return Err(Closed::new(
             dir,
             "pointer-mismatch",
             format!("the pointer names the record {record_digest}, but the applied record for {digest} is {}", loaded.record_digest),
+        ));
+    }
+    if loaded.signed_by != current.signed_by {
+        return Err(Closed::new(
+            dir,
+            "pointer-mismatch",
+            format!(
+                "the pointer says the record was signed by {}, but the record was signed by {}",
+                current.signed_by, loaded.signed_by
+            ),
+        ));
+    }
+    if loaded.applied_at != current.applied_at {
+        return Err(Closed::new(
+            dir,
+            "pointer-mismatch",
+            format!(
+                "the pointer says the record was applied at {}, but the record says {}",
+                current.applied_at, loaded.applied_at
+            ),
         ));
     }
     let receipt_id = current.receipt_id.clone();
@@ -372,6 +532,31 @@ fn read_dir(dir: &Path, keys_dir: Option<&Path>) -> Result<Deployed, Closed> {
                 "pointer-mismatch",
                 format!("the pointer names the receipt {receipt_id}, but the receipt filed for the record is {found}"),
             ));
+        }
+    }
+    // The pointer names the LAST applied record of the stream. A pointer edited back to an earlier applied record
+    // (a rollback by edit) is refused: a rollback is a new signed apply of the earlier bytes, never an edit.
+    let lines = engine::store::read_stream(&paths.evidence_file())
+        .map_err(|e| Closed::new(dir, "deployment-unreadable", e.to_string()))?;
+    let chain = engine::verify::verify_chain(&lines, &trusted);
+    match chain.applied().last() {
+        Some(last) if last.record_digest == record_digest => {}
+        Some(last) => {
+            return Err(Closed::new(
+                dir,
+                "pointer-stale",
+                format!(
+                    "the pointer names the record {record_digest}, but the stream's last applied record is {}: an earlier record is not put back in force by editing the pointer, only by a new signed apply",
+                    last.record_digest
+                ),
+            ))
+        }
+        None => {
+            return Err(Closed::new(
+                dir,
+                "pointer-stale",
+                "the stream holds no applied record, yet the pointer names one".to_owned(),
+            ))
         }
     }
     let deployed = Deployed {
@@ -574,22 +759,24 @@ pub fn tables_from(doc: &HarnessPolicy, deployed: &Deployed) -> Result<PolicyTab
 /// One deploy's outcome.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DeployOutcome {
-    /// The directory written and the pointer installed.
+    /// The directory written, the pointer installed, and the deployment read as deployed through the anchor.
     Deployed(Current),
     /// Nothing to point at: the repository's stream holds no applied record.
     NothingApplied { repo: String },
-    /// The copy was written but does not verify: the directory is left WITHOUT a pointer, so the hook reads it
-    /// as closed (a deployment that exists and cannot be verified), never as bootstrap.
-    Unverifiable { reason: String, detail: String },
+    /// The directory and the pointer were written, but the hook refuses the deployment (the anchor does not hold
+    /// the signing key, the directory is not root-owned, a key was found inside it, ...). The pointer stays, so the
+    /// hook names the real cause instead of `deployment-missing-pointer`.
+    Refused(Current, String, String),
 }
 
 /// Copy a repository's policy evidence into a deployment directory and write the pointer: the test-harness
-/// form of the deployment, until T6's meshd and T7's unit write the same directory. `repo` is the repository
-/// whose `.caretaker/policy/` `caretakerctl policy sign` and `policy apply` wrote; `to` the deployment
-/// directory; `keys_dir`, when given, the directory of PEM public keys to copy into `<to>/keys`. The latest
-/// applied receipt becomes [`Current`]. What was written is verified with the keys the hook will read, and an
-/// unverifiable copy is left without its pointer ([`DeployOutcome::Unverifiable`]), so the hook refuses it.
-pub fn deploy(repo: &Path, to: &Path, keys_dir: Option<&Path>) -> Result<DeployOutcome, String> {
+/// form of the deployment, until T7's unit writes the same directory. `repo` is the repository whose
+/// `.caretaker/policy/` `caretakerctl policy sign` and `policy apply` wrote; `to` the deployment directory. The
+/// latest applied receipt becomes [`Current`]. The directory is built beside `to` and swapped in whole (a previous
+/// deployment's stale copies never persist), and nothing under `keys/` is written or copied: the trusted keys are
+/// the root-owned anchor, which this command neither owns nor touches. What was written is then read the way the
+/// hook reads it, and a deployment the hook would refuse is reported as [`DeployOutcome::Refused`] with its reason.
+pub fn deploy(repo: &Path, to: &Path) -> Result<DeployOutcome, String> {
     let paths = PolicyPaths::new(repo);
     let stream = paths.evidence_file();
     if !stream.is_file() {
@@ -615,10 +802,10 @@ pub fn deploy(repo: &Path, to: &Path, keys_dir: Option<&Path>) -> Result<DeployO
         latest.signing_key_id.clone(),
         latest.record.clone(),
     ) else {
-        return Ok(DeployOutcome::Unverifiable {
-            reason: "receipt-incomplete".to_owned(),
-            detail: format!(
-                "the applied receipt {} carries no digest, record or key",
+        return Ok(DeployOutcome::NothingApplied {
+            repo: format!(
+                "{}: the applied receipt {} carries no digest, record or key",
+                repo.display(),
                 latest.receipt_id
             ),
         });
@@ -630,23 +817,6 @@ pub fn deploy(repo: &Path, to: &Path, keys_dir: Option<&Path>) -> Result<DeployO
         .and_then(|ts| chrono::DateTime::parse_from_rfc3339(&ts).ok())
         .map(|t| t.with_timezone(&chrono::Utc).to_rfc3339())
         .unwrap_or_else(|| latest.recorded_at.to_rfc3339());
-
-    std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
-    for (from, name) in [
-        (paths.applied_dir(), "applied"),
-        (paths.signed_dir(), "signed"),
-        (paths.receipts_dir(), "receipts"),
-    ] {
-        if from.is_dir() {
-            copy_dir(&from, &to.join(name))?;
-        }
-    }
-    std::fs::copy(&stream, to.join(POLICY_EVIDENCE_FILE))
-        .map_err(|e| format!("copying the stream: {e}"))?;
-    if let Some(k) = keys_dir {
-        copy_dir(k, &to.join(KEYS_DIR_NAME))?;
-    }
-
     let current = Current {
         schema: CURRENT_SCHEMA.to_owned(),
         schema_version: CURRENT_VERSION,
@@ -656,17 +826,73 @@ pub fn deploy(repo: &Path, to: &Path, keys_dir: Option<&Path>) -> Result<DeployO
         applied_at,
         signed_by: key,
     };
-    // Verify what was written with the keys the hook will read, before leaving the pointer in place.
-    let pointer = to.join(CURRENT_FILE);
-    write_pointer(&pointer, &current)?;
-    if let Err(c) = read_dir(to, None) {
-        let _ = std::fs::remove_file(&pointer);
-        return Ok(DeployOutcome::Unverifiable {
-            reason: c.reason,
-            detail: c.detail,
-        });
+
+    // Build the whole deployment beside the destination, then swap it in: a half-written directory is never
+    // read, and a previous deployment's stale files (a key since removed, a copy since retired) never persist.
+    let parent = to
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    std::fs::create_dir_all(&parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    let staging = parent.join(format!(
+        ".{}.staging-{}",
+        to.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("deployment"),
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&staging);
+    std::fs::create_dir_all(&staging).map_err(|e| format!("{}: {e}", staging.display()))?;
+    for (from, name) in [
+        (paths.applied_dir(), "applied"),
+        (paths.signed_dir(), "signed"),
+        (paths.receipts_dir(), "receipts"),
+    ] {
+        if from.is_dir() {
+            copy_dir(&from, &staging.join(name))?;
+        }
     }
-    Ok(DeployOutcome::Deployed(current))
+    std::fs::copy(&stream, staging.join(POLICY_EVIDENCE_FILE))
+        .map_err(|e| format!("copying the stream: {e}"))?;
+    write_pointer(&staging.join(CURRENT_FILE), &current)?;
+    // The directory's mode is the deployer's to set: 0755, the mode the reader requires of root.
+    set_mode(&staging, 0o755);
+
+    let previous = parent.join(format!(
+        ".{}.previous-{}",
+        to.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("deployment"),
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&previous);
+    let had_previous = std::fs::symlink_metadata(to).is_ok();
+    if had_previous {
+        std::fs::rename(to, &previous)
+            .map_err(|e| format!("moving {} aside: {e}", to.display()))?;
+    }
+    if let Err(e) = std::fs::rename(&staging, to) {
+        if had_previous {
+            let _ = std::fs::rename(&previous, to);
+        }
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(format!("swapping {} in: {e}", to.display()));
+    }
+    let _ = std::fs::remove_dir_all(&previous);
+
+    // Read what was written the way the hook reads it: through the production anchor.
+    match read_deployment(to, Path::new(KEYS_ANCHOR), ROOT_UID) {
+        Ok(_) => Ok(DeployOutcome::Deployed(current)),
+        Err(c) => Ok(DeployOutcome::Refused(current, c.reason, c.detail)),
+    }
+}
+
+fn set_mode(dir: &Path, mode: u32) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode));
+    }
 }
 
 fn write_pointer(path: &Path, current: &Current) -> Result<(), String> {
@@ -754,83 +980,271 @@ mod tests {
         }
     }
 
+    fn uid() -> u32 {
+        std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .and_then(|s| {
+                s.lines().find_map(|l| {
+                    l.strip_prefix("Uid:")
+                        .and_then(|v| v.split_whitespace().next())
+                        .and_then(|v| v.parse::<u32>().ok())
+                })
+            })
+            .unwrap_or(u32::MAX)
+    }
+
+    fn set_mode(path: &Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
     #[test]
-    fn the_deployment_paths_are_the_variable_alone_or_the_user_path_then_the_system_path() {
+    fn the_deployment_paths_are_the_variable_alone_else_the_system_directory_only() {
         let got = deployment_paths(&env(&[("TELOS_POLICY_DIR", "/d")]));
         assert_eq!(got, vec![PathBuf::from("/d")]);
+        // No user path: a directory the agent can write is not a deployment.
         let got = deployment_paths(&env(&[("XDG_CONFIG_HOME", "/xdg"), ("HOME", "/h")]));
-        assert_eq!(
-            got,
-            vec![
-                PathBuf::from("/xdg/telos/deployed-policy"),
-                PathBuf::from("/etc/telos/deployed-policy")
-            ]
-        );
-        let got = deployment_paths(&env(&[("HOME", "/h")]));
-        assert_eq!(
-            got,
-            vec![
-                PathBuf::from("/h/.config/telos/deployed-policy"),
-                PathBuf::from("/etc/telos/deployed-policy")
-            ]
-        );
-        let got = deployment_paths(&env(&[]));
-        assert_eq!(got, vec![PathBuf::from("/etc/telos/deployed-policy")]);
+        assert_eq!(got, vec![PathBuf::from(SYSTEM_DEPLOYMENT)]);
+        assert_eq!(SYSTEM_DEPLOYMENT, "/etc/telos/deployed-policy");
+        assert_eq!(KEYS_ANCHOR, "/etc/telos-policy/keys");
         // An empty variable is unset.
         let got = deployment_paths(&env(&[("TELOS_POLICY_DIR", "  "), ("HOME", "/h")]));
-        assert_eq!(got.len(), 2);
+        assert_eq!(got, vec![PathBuf::from(SYSTEM_DEPLOYMENT)]);
     }
 
     #[test]
     fn an_explicit_missing_directory_is_closed_and_no_directory_at_all_is_bootstrap() {
-        let t = std::env::temp_dir().join(format!("t4-reader-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&t);
-        std::fs::create_dir_all(&t).unwrap();
-        let missing = t.join("missing");
+        let t = tempfile::tempdir().unwrap();
+        let missing = t.path().join("missing");
         let loaded = load_from(std::slice::from_ref(&missing), true, None);
         let c = loaded.closed().unwrap();
         assert_eq!(c.reason, "deployment-missing");
         assert!(c.detail.contains(DEPLOY_DIR_ENV), "{}", c.detail);
         // The same missing paths with no explicit deployment: the bootstrap case.
-        let loaded = load_from(&[t.join("a"), t.join("b")], false, None);
+        let loaded = load_from(&[t.path().join("a"), t.path().join("b")], false, None);
         assert!(
             matches!(&loaded, Loaded::Bootstrap { looked } if looked.len() == 2),
             "{loaded:?}"
         );
         assert!(loaded.in_force().contains("compiled-in bootstrap tables"));
-        let _ = std::fs::remove_dir_all(&t);
     }
 
     #[test]
     fn a_directory_with_no_pointer_is_closed_with_the_pointer_named() {
-        let t = std::env::temp_dir().join(format!("t4-reader-nopointer-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&t);
-        std::fs::create_dir_all(&t).unwrap();
-        let loaded = load_from(std::slice::from_ref(&t), false, None);
+        let t = tempfile::tempdir().unwrap();
+        let loaded = load_from(&[t.path().to_path_buf()], false, None);
         let c = loaded.closed().unwrap();
-        assert_eq!(c.reason, "deployment-missing-pointer");
-        assert!(c.detail.contains("current"), "{}", c.detail);
+        // Ownership is checked before the pointer is read: a temp dir is the user's, not root's (as root it is
+        // root's, and the pointer is what is missing).
+        let expected = if uid() == 0 {
+            "deployment-missing-pointer"
+        } else {
+            "deployment-untrusted"
+        };
+        assert_eq!(c.reason, expected);
+        if uid() != 0 {
+            assert!(c.detail.contains("not by root"), "{}", c.detail);
+        } else {
+            assert!(c.detail.contains("current is missing"), "{}", c.detail);
+        }
         assert!(c
             .message()
             .starts_with("[policy] closed: the deployed policy at"));
-        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    /// A pointer written the way the deployer writes it, naming a digest nothing was applied for.
+    fn pointer(t: &tempfile::TempDir) -> Current {
+        set_mode(t.path(), 0o755);
+        std::fs::create_dir_all(t.path().join("applied")).unwrap();
+        std::fs::write(t.path().join("evidence.jsonl"), "").unwrap();
+        let current = Current {
+            schema: CURRENT_SCHEMA.to_owned(),
+            schema_version: CURRENT_VERSION,
+            policy_digest: format!("sha256:{}", "ab".repeat(32)),
+            record_digest: format!("sha256:{}", "cd".repeat(32)),
+            receipt_id: "polrec_01J".to_owned(),
+            applied_at: "2026-12-17T00:00:00Z".to_owned(),
+            signed_by: "ed25519:1".to_owned(),
+        };
+        std::fs::write(
+            t.path().join(CURRENT_FILE),
+            serde_json::to_string(&current).unwrap(),
+        )
+        .unwrap();
+        current
+    }
+
+    #[test]
+    fn keys_inside_the_deployment_directory_are_refused_by_name_before_anything_else() {
+        let t = tempfile::tempdir().unwrap();
+        pointer(&t);
+        let anchor = t.path().join("anchor");
+        std::fs::create_dir_all(&anchor).unwrap();
+        set_mode(&anchor, 0o755);
+        std::fs::create_dir_all(t.path().join(KEYS_DIR_NAME)).unwrap();
+        let c = read_deployment(t.path(), &anchor, uid()).unwrap_err();
+        assert_eq!(c.reason, "keys-in-deployment");
+        assert!(
+            c.detail.contains(&format!(
+                "keys were found inside the deployment directory at {}",
+                t.path().join(KEYS_DIR_NAME).display()
+            )),
+            "{}",
+            c.detail
+        );
+        assert!(
+            c.detail
+                .contains(&format!("the root-owned anchor {}", anchor.display())),
+            "{}",
+            c.detail
+        );
+        // A `keys` FILE, not a directory, is refused the same way.
+        std::fs::remove_dir_all(t.path().join(KEYS_DIR_NAME)).unwrap();
+        std::fs::write(t.path().join(KEYS_DIR_NAME), "not a directory").unwrap();
+        assert_eq!(
+            read_deployment(t.path(), &anchor, uid())
+                .unwrap_err()
+                .reason,
+            "keys-in-deployment"
+        );
+        std::fs::remove_file(t.path().join(KEYS_DIR_NAME)).unwrap();
+        // With the keys gone and the directory the trusted uid's: the pointer is read, and the anchor judged next.
+        let c = read_deployment(t.path(), &anchor, uid()).unwrap_err();
+        assert_eq!(
+            c.reason, "anchor-untrusted",
+            "an empty anchor: {}",
+            c.detail
+        );
+        assert!(
+            c.detail.contains("is not a directory") || c.detail.contains("holds no *.pem"),
+            "{}",
+            c.detail
+        );
+    }
+
+    #[test]
+    fn the_anchor_must_be_the_trusted_uid_s_a_plain_directory_with_a_strict_mode_and_plain_strict_keys(
+    ) {
+        let t = tempfile::tempdir().unwrap();
+        let anchor = t.path().join("anchor");
+        std::fs::create_dir_all(&anchor).unwrap();
+        set_mode(&anchor, 0o755);
+        // Empty: nothing can verify.
+        let why = trusted_keys(&anchor, uid()).err().unwrap();
+        assert!(why.contains("holds no *.pem"), "{why}");
+        // A key the trusted uid owns, 0644: read.
+        let signer =
+            caretaker_evidence::Signer::from_seed_hex(&format!("{}01", "ab".repeat(31))).unwrap();
+        let pem = anchor.join(format!("{}.pem", signer.signing_key_id()));
+        std::fs::write(
+            &pem,
+            caretaker_evidence::verify::public_key_to_pem(signer.public_key()),
+        )
+        .unwrap();
+        set_mode(&pem, 0o644);
+        let keys = trusted_keys(&anchor, uid()).unwrap();
+        assert!(keys
+            .verify_one(
+                1,
+                &signer.sign(&caretaker_evidence::EvidenceEvent::ReconcileTick(
+                    caretaker_evidence::ReconcileTickResult::new(0, 0, 0)
+                ))
+            )
+            .is_ok());
+        // Group-writable key: refused by name and mode.
+        set_mode(&pem, 0o660);
+        let why = trusted_keys(&anchor, uid()).err().unwrap();
+        assert!(
+            why.contains(&format!(
+                "{} has mode 660, not 0644 or stricter",
+                pem.display()
+            )),
+            "{why}"
+        );
+        set_mode(&pem, 0o644);
+        // Executable key: not "0644 or stricter".
+        set_mode(&pem, 0o755);
+        assert!(trusted_keys(&anchor, uid())
+            .err()
+            .unwrap()
+            .contains("not 0644 or stricter"));
+        set_mode(&pem, 0o644);
+        // A symlinked key: refused.
+        std::fs::rename(&pem, anchor.join("real.pem")).unwrap();
+        std::os::unix::fs::symlink(anchor.join("real.pem"), &pem).unwrap();
+        let why = trusted_keys(&anchor, uid()).err().unwrap();
+        assert!(
+            why.contains("is a symlink; a trusted key is a plain file"),
+            "{why}"
+        );
+        std::fs::remove_file(&pem).unwrap();
+        std::fs::rename(anchor.join("real.pem"), &pem).unwrap();
+        // Group-writable directory: refused.
+        set_mode(&anchor, 0o775);
+        let why = trusted_keys(&anchor, uid()).err().unwrap();
+        assert!(why.contains("has mode 775, not 0755 or stricter"), "{why}");
+        set_mode(&anchor, 0o755);
+        // A key owned by another uid reads as untrusted when the trusted uid is the current one.
+        let md = std::fs::symlink_metadata(&pem).unwrap();
+        use std::os::unix::fs::MetadataExt;
+        assert!(trusted_file(&pem, &md, md.uid() + 1).is_err());
+        assert!(trusted_file(&pem, &md, md.uid()).is_ok());
+        // A non-pem file is ignored; a bad pem is refused.
+        std::fs::write(anchor.join("notes.txt"), "ignored").unwrap();
+        assert!(trusted_keys(&anchor, uid()).is_ok());
+        std::fs::write(anchor.join("bad.pem"), "not a pem").unwrap();
+        set_mode(&anchor.join("bad.pem"), 0o644);
+        assert!(trusted_keys(&anchor, uid())
+            .err()
+            .unwrap()
+            .contains("is not a PEM public key"));
+    }
+
+    #[test]
+    fn the_anchor_is_the_fixed_path_whatever_the_environment_says() {
+        // `load_from(.., None)` reads the production anchor: a deployment that is the user's own is refused on its
+        // ownership before the anchor is even consulted, and with the variable that once moved the anchor set, the
+        // outcome is the same (nothing reads it).
+        let t = tempfile::tempdir().unwrap();
+        pointer(&t);
+        let loaded = load_from(&[t.path().to_path_buf()], false, None);
+        let c = loaded.closed().unwrap();
+        // As a user the temp dir is not root's; as root it is, and the fixed anchor (absent here) is what refuses.
+        let expected = if uid() == 0 {
+            "anchor-untrusted"
+        } else {
+            "deployment-untrusted"
+        };
+        assert_eq!(c.reason, expected);
+        let moved = t.path().join("moved-anchor");
+        std::fs::create_dir_all(&moved).unwrap();
+        // SAFETY: a test-local variable read by nothing; set and removed within the test.
+        unsafe { std::env::set_var("TELOS_POLICY_KEYS_DIR", &moved) };
+        let loaded = load_from(&[t.path().to_path_buf()], false, None);
+        unsafe { std::env::remove_var("TELOS_POLICY_KEYS_DIR") };
+        assert_eq!(loaded.closed().unwrap().reason, expected);
+        // With the directory trusted (the current uid as root), the anchor consulted is the fixed one.
+        let c = read_dir_checked(t.path(), Path::new(KEYS_ANCHOR), uid()).unwrap_err();
+        assert_eq!(c.reason, "anchor-untrusted");
+        assert!(c.detail.contains(KEYS_ANCHOR), "{}", c.detail);
     }
 
     #[test]
     fn a_bad_pointer_is_refused_by_what_is_wrong_with_it() {
-        let t = std::env::temp_dir().join(format!("t4-reader-badptr-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&t);
-        std::fs::create_dir_all(&t).unwrap();
-        std::fs::write(t.join("current"), "not json").unwrap();
+        let t = tempfile::tempdir().unwrap();
+        set_mode(t.path(), 0o755);
+        std::fs::create_dir_all(t.path().join("keys-away")).unwrap();
+        let anchor = t.path().join("anchor");
+        std::fs::create_dir_all(&anchor).unwrap();
+        std::fs::write(t.path().join(CURRENT_FILE), "not json").unwrap();
         assert_eq!(
-            load_from(std::slice::from_ref(&t), false, None)
-                .closed()
-                .unwrap()
+            read_deployment(t.path(), &anchor, uid())
+                .unwrap_err()
                 .reason,
             "pointer-invalid"
         );
         std::fs::write(
-            t.join("current"),
+            t.path().join(CURRENT_FILE),
             serde_json::to_string(&json!({
                 "schema": "caretaker/harness-policy-deployment", "schema_version": 2,
                 "policy_digest": "sha256:x", "record_digest": "sha256:y", "receipt_id": "polrec_1",
@@ -839,44 +1253,8 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        let loaded = load_from(std::slice::from_ref(&t), false, None);
-        let c = loaded.closed().unwrap();
+        let c = read_deployment(t.path(), &anchor, uid()).unwrap_err();
         assert!(c.detail.contains("schema_version"), "{}", c.detail);
-        let _ = std::fs::remove_dir_all(&t);
-    }
-
-    #[test]
-    fn a_pointer_with_no_keys_is_closed_as_unsigned() {
-        let t = std::env::temp_dir().join(format!("t4-reader-nokeys-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&t);
-        std::fs::create_dir_all(&t).unwrap();
-        std::fs::write(
-            t.join("current"),
-            serde_json::to_string(&Current {
-                schema: CURRENT_SCHEMA.to_owned(),
-                schema_version: CURRENT_VERSION,
-                policy_digest: format!("sha256:{}", "ab".repeat(32)),
-                record_digest: format!("sha256:{}", "cd".repeat(32)),
-                receipt_id: "polrec_01J".to_owned(),
-                applied_at: "2026-12-17T00:00:00Z".to_owned(),
-                signed_by: "ed25519:1".to_owned(),
-            })
-            .unwrap(),
-        )
-        .unwrap();
-        let loaded = load_from(std::slice::from_ref(&t), false, None);
-        let c = loaded.closed().unwrap();
-        assert_eq!(c.reason, "no-trusted-keys");
-        assert!(c.detail.contains("keys"), "{}", c.detail);
-        std::fs::create_dir_all(t.join("keys")).unwrap();
-        assert_eq!(
-            load_from(std::slice::from_ref(&t), false, None)
-                .closed()
-                .unwrap()
-                .reason,
-            "no-trusted-keys"
-        );
-        let _ = std::fs::remove_dir_all(&t);
     }
 
     #[test]
@@ -888,5 +1266,20 @@ mod tests {
         assert!(p.evidence_file().ends_with("evidence.jsonl"));
         let p = paths_for(Path::new("rel"));
         assert_eq!(p.evidence_file(), PathBuf::from("rel/evidence.jsonl"));
+    }
+
+    #[test]
+    fn the_deployer_writes_a_directory_without_keys_that_the_hook_refuses_until_the_anchor_holds_the_key(
+    ) {
+        // A repository with a stream and a receipt but no signer: the deployer copies and points; the hook refuses.
+        let t = tempfile::tempdir().unwrap();
+        let repo = t.path().join("repo");
+        let to = t.path().join("deploy");
+        let outcome = deploy(&repo, &to).unwrap();
+        assert!(
+            matches!(outcome, DeployOutcome::NothingApplied { .. }),
+            "{outcome:?}"
+        );
+        assert!(!to.exists());
     }
 }

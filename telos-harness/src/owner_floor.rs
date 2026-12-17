@@ -1415,12 +1415,10 @@ pub fn placement_for_dirs(workstation: bool, paths: &[std::path::PathBuf], env_j
 /// this host has one that parses, else the documentation map (a closed policy's reason is carried by the refusals
 /// themselves).
 pub fn delivered_placement() -> Placement {
+    // A deployed map that is closed (the documentation vocabulary on a recognised workstation) is delivered as
+    // what it is - closed, with its reason - never summarised from the compiled-in map (item 637 review, N1).
     if let Some(p) = policy_tables::tables().placement {
-        return if p.closed_why().is_some() {
-            documentation()
-        } else {
-            p
-        };
+        return p;
     }
     let env = |k: &str| std::env::var(k).ok();
     let paths = policy_paths(env("XDG_CONFIG_HOME").as_deref(), env("HOME").as_deref());
