@@ -203,3 +203,51 @@ Environment: `TELOS_TASK_ID` (or `OPERATELY_TASK_ID`) identifies the task;
 `TELOS_HARNESS_DIR` overrides the store; `TELOS_HARNESS_GATE=off` (or the older
 `SYNDESI_HARNESS_GATE=off`) disables the gate for a human, in the environment that
 launches the agent — an inline assignment on a tool command does not reach the hook.
+
+## Independent review for qualified pull requests
+
+An operator can bind a source task to a pull request before verification. Both
+the CLI and the federated MCP tool use this binding. They submit the checked-out
+commit after executable checks pass on a clean branch, and confirm that the
+review has an independent claimant. All consumers for the same tenant and
+repository must reach the same Telos state directory.
+
+```json
+{"task_id":"source-task","repository":"example/project","branch":"feature","pull":7,
+ "tenant":"example","agent":"source-author","heartbeat_interval_ms":60000,
+ "max_retries":2,"retry_delay_ms":10000}
+```
+
+```sh
+telos-hook harness bind-review --binding review.json --repo . --task-id source-task
+telos-hook harness verify --repo . --task-id source-task --json
+```
+
+Install the companion `telos-workspace` built with `--features plan-graph`.
+`TELOS_WORKSPACE_BIN` can select its executable. Bindings and executable
+locations are operator configuration. The local CLI trusts the owner of its
+store. A managed service must authenticate the stable agent identity and grant
+editor authority to the process reporting source qualification.
+
+Set `TELOS_REVIEW_WAKE_BIN` to the existing supervisor's wake executable. Its
+four arguments are the absolute review state directory, tenant, canonical
+repository, and exact review task ID. It signals a reviewer and returns within
+15 seconds. Two verification clients can signal the same ID. The consumer
+claims the ID through Telos before starting work, heartbeats while reviewing,
+and reports `fail` with the claim generation on a provider error. The supervisor
+also checks the graph on its regular wake so a disappeared worker's lease can
+expire and its work can be picked up. Pi and Orca can deliver that signal
+during migration. Telos owns the claim, retry policy, and recorded result.
+
+The receipt names the qualified revision and the review's current claimant. A
+missing receiver or a wake that leaves the review ready makes verification fail
+and leaves the durable review available for retry. Changed code earns its own
+review. For tracker reconciliation the reviewer completes the exact review
+with `output.result` set to `merge_ready` and a review artifact in
+`output.files`. An open review or findings yield `awaiting_review`. The tracker
+then applies its own delivery checks. Other clients which write directly to a
+tracker must enforce their own completion contract.
+
+Run the cross-entry-point regression against both built binaries with
+`python3 tests/test_review_handoff.py <telos-hook> <telos-workspace>`. It uses
+a disposable repository and a local reviewer fixture.

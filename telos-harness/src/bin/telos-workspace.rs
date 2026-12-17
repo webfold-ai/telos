@@ -80,7 +80,15 @@ fn run() -> std::result::Result<serde_json::Value, Box<dyn std::error::Error>> {
     let now = telos_harness::store::now_unix();
     let value = match r.command {
         #[cfg(feature = "plan-graph")]
-        Command::TaskGraph { op } => serde_json::to_value(c.plan_tasks(&r.actor, op)?)?,
+        Command::TaskGraph { op } => {
+            // The local store owner can report checks. Managed services must grant this separately.
+            let authority = if matches!(op, plan_graph::PlanCommand::SubmitReview { .. }) {
+                plan_graph::PlanAuthority::Editor
+            } else {
+                plan_graph::PlanAuthority::Agent
+            };
+            serde_json::to_value(c.plan_tasks_with_authority(&r.actor, op, authority)?)?
+        }
         #[cfg(feature = "plan-graph")]
         Command::ExportTemplate => serde_json::to_value(c.export_plan_template(&r.actor)?)?,
         #[cfg(feature = "plan-graph")]

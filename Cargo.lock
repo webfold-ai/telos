@@ -5950,6 +5950,7 @@ name = "telos-hook"
 version = "0.1.0"
 dependencies = [
  "conduit-mcp",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "telos-harness",

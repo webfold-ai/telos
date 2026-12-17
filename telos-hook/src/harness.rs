@@ -26,6 +26,7 @@ use telos_harness::{
 mod completion;
 pub mod drift_check;
 pub mod mcp;
+mod review;
 
 const USAGE: &str = "\
 telos-hook harness <command> — the per-task harness, keyed by (task, repo), stored in iotadb-log.
@@ -35,6 +36,7 @@ telos-hook harness <command> — the per-task harness, keyed by (task, repo), st
   state   [--repo <path>] [--task-id <id>] [--session-id <s>] [--store <dir>] [--json]
         the key, the phase, the counts and FRESH|STALE|ABSENT
   phase <label> [same flags]        move this task's phase (a record, not an edit)
+  bind-review --binding <file> [same flags]        bind this task and checkout branch to its review
   verify  [same flags] [--json]     run this task's verification steps, truthfully
   auth <edit|bash> <target> [same flags]
         the engine's decision for one action: exit 0 allows, exit 2 refuses
@@ -165,6 +167,16 @@ pub fn run(argv: &[String]) -> ExitCode {
                 } else {
                     Ok(())
                 }
+            })
+        }
+        "bind-review" => {
+            let args = &argv[1..];
+            with_ctx(args, |ctx| {
+                let path =
+                    flag(args, "--binding").ok_or_else(|| review::error("missing --binding"))?;
+                review::bind(ctx, Path::new(&path)).map_err(review::error)?;
+                println!("review binding recorded");
+                Ok(())
             })
         }
         "completion" => {
@@ -453,6 +465,7 @@ pub(crate) fn do_verify(ctx: &Ctx, quiet: bool) -> Result<Value, ExitCode> {
         }
         Err(e) => return Err(io_err(e)),
     };
+    let review = review::before(ctx, Path::new(&state.harness.repo_root)).map_err(review::error)?;
     let mut results = Vec::new();
     let mut failed = 0usize;
     for step in &state.harness.steps {
@@ -507,12 +520,28 @@ pub(crate) fn do_verify(ctx: &Ctx, quiet: bool) -> Result<Value, ExitCode> {
     if state.harness.steps.is_empty() && !quiet {
         println!("no executable verification steps for this repo root");
     }
+    let review = match review {
+        Some(bound) if failed == 0 => {
+            if !results.iter().any(|step| step["passed"] == true) {
+                return Err(review::error(
+                    "bound review needs at least one executed check",
+                ));
+            }
+            bound.submit(ctx).map_err(review::error)?
+        }
+        _ => Value::Null,
+    };
     let completion = if failed == 0 {
         completion::lifecycle(ctx)?
     } else {
         Value::Null
     };
-    Ok(json!({"key": ctx.key.uri(), "failed": failed, "steps": results, "completion": completion}))
+    let mut result =
+        json!({"key": ctx.key.uri(), "failed": failed, "steps": results, "completion": completion});
+    if !review.is_null() {
+        result["review"] = review;
+    }
+    Ok(result)
 }
 
 pub(crate) fn do_authorize(ctx: &Ctx, kind: &str, target: &str) -> Result<Value, ExitCode> {

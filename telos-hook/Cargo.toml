@@ -26,5 +26,5 @@ sha2 = "0.10"
 # telos-runtime pins, so one conduit-mcp resolves in the graph.
 conduit-mcp = { path = "../conduit/mcp", features = ["client"] }
 
-[dev-dependencies]
+serde = { workspace = true }
 tempfile = "3"

@@ -15,6 +15,7 @@ pub enum PlanAuthority {
 pub enum DependencyKind {
     Blocks,
     FeedsInto,
+    IndependentReview,
     Suggests,
 }
 
@@ -62,8 +63,30 @@ pub(super) fn can_complete(task: &Task) -> bool {
         })
 }
 
+pub(super) fn has_review_successor(tasks: &Tasks, task: &Task) -> bool {
+    !task.spec.requires_review
+        || tasks.iter().any(|(_, review)| {
+            !review.work.superseded
+                && !review.work.phase.retired()
+                && review.spec.dependencies.iter().any(|edge| {
+                    edge.kind == DependencyKind::IndependentReview && edge.id == task.spec.id
+                })
+        })
+}
+
 /// Validate inherited edges as well as direct edges before appending an edit.
 pub(super) fn validate_dependencies(tasks: &Tasks) -> Result<()> {
+    let review_sources: BTreeSet<_> = tasks
+        .iter()
+        .flat_map(|(_, task)| task.spec.dependencies.iter())
+        .filter(|edge| edge.kind == DependencyKind::IndependentReview)
+        .map(|edge| &edge.id)
+        .collect();
+    for (id, task) in tasks.iter() {
+        if task.spec.requires_review && !review_sources.contains(id) {
+            return Err(err(format!("missing independent review task for {id}")));
+        }
+    }
     let mut outstanding = BTreeMap::new();
     let mut dependents = BTreeMap::<&String, Vec<&String>>::new();
     let mut ready = Vec::new();

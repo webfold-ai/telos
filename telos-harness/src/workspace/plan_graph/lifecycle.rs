@@ -72,7 +72,35 @@ pub struct WorkState {
 
 type Changes = (Vec<String>, Vec<Task>);
 
-fn ready(tasks: &Tasks, filter: &ReadyFilter) -> Result<Vec<String>> {
+// Review work can move between runtimes, but the submitting agent remains the same
+// principal across its sessions. Children inherit their parent's review boundaries.
+pub(super) fn independent_reviewer(
+    tasks: &Tasks,
+    task: &Task,
+    reviewer: Option<&Actor>,
+) -> Result<bool> {
+    let mut ancestor = Some(task);
+    while let Some(current) = ancestor {
+        for edge in &current.spec.dependencies {
+            if edge.kind != super::DependencyKind::IndependentReview {
+                continue;
+            }
+            let author = find(tasks, &edge.id)?.owner.as_ref();
+            match (author, reviewer) {
+                (Some(author), Some(reviewer)) if author.agent != reviewer.agent => {}
+                _ => return Ok(false),
+            }
+        }
+        ancestor = current
+            .parent
+            .as_ref()
+            .map(|id| find(tasks, id))
+            .transpose()?;
+    }
+    Ok(true)
+}
+
+fn ready(tasks: &Tasks, actor: &Actor, filter: &ReadyFilter) -> Result<Vec<String>> {
     let mut ranked = Vec::new();
     for (id, task) in tasks.iter() {
         if task.completed || task.owner.is_some() || task.work.phase != Phase::Open {
@@ -87,7 +115,8 @@ fn ready(tasks: &Tasks, filter: &ReadyFilter) -> Result<Vec<String>> {
         if !filter.tags.is_empty() && !task.spec.tags.iter().any(|tag| filter.tags.contains(tag)) {
             continue;
         }
-        if view(tasks, id)?.blocked_by.is_empty() {
+        if view(tasks, id)?.blocked_by.is_empty() && independent_reviewer(tasks, task, Some(actor))?
+        {
             ranked.push((Reverse(task.spec.priority), task.work.order, id.clone()));
         }
     }
@@ -123,7 +152,7 @@ fn next(
     start: bool,
     now: u64,
 ) -> Result<Changes> {
-    let Some(id) = ready(tasks, filter)?.into_iter().next() else {
+    let Some(id) = ready(tasks, actor, filter)?.into_iter().next() else {
         return Ok((vec![], vec![]));
     };
     if !claim && !start {
@@ -202,6 +231,9 @@ fn complete(
         return Ok((ids, vec![]));
     }
     active(&task)?;
+    if !super::edits::has_review_successor(tasks, &task) {
+        return Err(err("independent review task is no longer active"));
+    }
     if !super::edits::can_complete(&task) {
         return Err(err("approval required for this claim"));
     }
@@ -232,7 +264,7 @@ pub(super) fn apply(
 ) -> Result<Changes> {
     use PlanCommand::*;
     let id = match &command {
-        Ready { filter } => return Ok((ready(tasks, filter)?, vec![])),
+        Ready { filter } => return Ok((ready(tasks, actor, filter)?, vec![])),
         Next {
             filter,
             claim,
@@ -309,6 +341,11 @@ pub(super) fn apply(
             let blockers = view(tasks, &id)?.blocked_by;
             if !blockers.is_empty() {
                 return Err(err(format!("unfinished dependencies: {blockers:?}")));
+            }
+            if !independent_reviewer(tasks, &task, Some(actor))? {
+                return Err(err(
+                    "review requires an agent independent of the submitting agent",
+                ));
             }
             assign(&mut task, actor, false, now)?;
         }
