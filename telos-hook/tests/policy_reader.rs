@@ -131,13 +131,13 @@ impl Fixture {
         let signer = Signer::from_seed_hex(&format!("{}01", "ab".repeat(31))).unwrap();
         let trusted = Verifier::new(vec![PublicKey {
             key_id: signer.signing_key_id().to_owned(),
-            raw: *signer.public_key(),
+            raw: signer.public_key(),
         }]);
         let keys = dir.path().join("keys");
         std::fs::create_dir_all(&keys).unwrap();
         std::fs::write(
             keys.join(format!("{}.pem", signer.signing_key_id())),
-            public_key_to_pem(signer.public_key()),
+            public_key_to_pem(&signer.public_key()),
         )
         .unwrap();
         // The audit log lives under the fixture HOME: the agent (uid 1000) must be able to write its own refusals.
@@ -319,7 +319,7 @@ impl Fixture {
         }
         for s in add {
             let to = anchor.join(format!("{}.pem", s.signing_key_id()));
-            std::fs::write(&to, public_key_to_pem(s.public_key())).unwrap();
+            std::fs::write(&to, public_key_to_pem(&s.public_key())).unwrap();
             std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o644)).unwrap();
         }
     }
@@ -332,7 +332,7 @@ impl Fixture {
         std::fs::set_permissions(anchor, std::fs::Permissions::from_mode(0o755)).unwrap();
         for s in signers {
             let to = anchor.join(format!("{}.pem", s.signing_key_id()));
-            std::fs::write(&to, public_key_to_pem(s.public_key())).unwrap();
+            std::fs::write(&to, public_key_to_pem(&s.public_key())).unwrap();
             std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o644)).unwrap();
         }
     }
@@ -1451,7 +1451,7 @@ fn an_agent_signed_artefact_deployed_with_its_own_keys_is_refused_and_the_bans_h
     let agent = Signer::from_seed_hex(&format!("{}02", "ab".repeat(31))).unwrap();
     let agent_trusted = Verifier::new(vec![PublicKey {
         key_id: agent.signing_key_id().to_owned(),
-        raw: *agent.public_key(),
+        raw: agent.public_key(),
     }]);
     fx.pr_merge(
         1,
@@ -1499,7 +1499,7 @@ fn an_agent_signed_artefact_deployed_with_its_own_keys_is_refused_and_the_bans_h
     std::fs::create_dir_all(&keys).unwrap();
     std::fs::write(
         keys.join(format!("{}.pem", agent.signing_key_id())),
-        public_key_to_pem(agent.public_key()),
+        public_key_to_pem(&agent.public_key()),
     )
     .unwrap();
     chown_tree(&agent_deploy, AGENT_UID);

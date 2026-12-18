@@ -655,7 +655,7 @@ dependencies = [
 [[package]]
 name = "caretaker-domain"
 version = "0.5.0"
-source = "git+https://github.com/webfold-ai/caretaker?rev=1dadbf67f1e0c740397f1eba2bac0c647b308b62#1dadbf67f1e0c740397f1eba2bac0c647b308b62"
+source = "git+https://github.com/webfold-ai/caretaker?rev=404c26c2dbb0a4a81139fc3bf2282a2268bf7705#404c26c2dbb0a4a81139fc3bf2282a2268bf7705"
 dependencies = [
  "caretaker-evidence",
  "caretaker-redact",
@@ -676,14 +676,14 @@ dependencies = [
 [[package]]
 name = "caretaker-evidence"
 version = "0.1.0"
-source = "git+https://github.com/webfold-ai/caretaker?rev=1dadbf67f1e0c740397f1eba2bac0c647b308b62#1dadbf67f1e0c740397f1eba2bac0c647b308b62"
+source = "git+https://github.com/webfold-ai/caretaker?rev=404c26c2dbb0a4a81139fc3bf2282a2268bf7705#404c26c2dbb0a4a81139fc3bf2282a2268bf7705"
 dependencies = [
  "async-trait",
+ "aws-lc-rs",
  "base64 0.22.1",
  "blake3",
  "caretaker-redact",
  "chrono",
- "ed25519-compact",
  "parking_lot",
  "serde",
  "serde_json",
@@ -695,7 +695,7 @@ dependencies = [
 [[package]]
 name = "caretaker-harness-policy"
 version = "0.5.0"
-source = "git+https://github.com/webfold-ai/caretaker?rev=1dadbf67f1e0c740397f1eba2bac0c647b308b62#1dadbf67f1e0c740397f1eba2bac0c647b308b62"
+source = "git+https://github.com/webfold-ai/caretaker?rev=404c26c2dbb0a4a81139fc3bf2282a2268bf7705#404c26c2dbb0a4a81139fc3bf2282a2268bf7705"
 dependencies = [
  "caretaker-domain",
  "caretaker-evidence",
@@ -712,9 +712,9 @@ dependencies = [
 [[package]]
 name = "caretaker-redact"
 version = "0.5.0"
-source = "git+https://github.com/webfold-ai/caretaker?rev=1dadbf67f1e0c740397f1eba2bac0c647b308b62#1dadbf67f1e0c740397f1eba2bac0c647b308b62"
+source = "git+https://github.com/webfold-ai/caretaker?rev=404c26c2dbb0a4a81139fc3bf2282a2268bf7705#404c26c2dbb0a4a81139fc3bf2282a2268bf7705"
 dependencies = [
- "conduit-redact 0.1.0 (git+https://github.com/webfold-ai/caretaker?rev=1dadbf67f1e0c740397f1eba2bac0c647b308b62)",
+ "conduit-redact 0.1.0 (git+https://github.com/webfold-ai/caretaker?rev=404c26c2dbb0a4a81139fc3bf2282a2268bf7705)",
  "pii-core",
  "serde_json",
 ]
@@ -992,7 +992,7 @@ dependencies = [
 [[package]]
 name = "conduit-redact"
 version = "0.1.0"
-source = "git+https://github.com/webfold-ai/caretaker?rev=1dadbf67f1e0c740397f1eba2bac0c647b308b62#1dadbf67f1e0c740397f1eba2bac0c647b308b62"
+source = "git+https://github.com/webfold-ai/caretaker?rev=404c26c2dbb0a4a81139fc3bf2282a2268bf7705#404c26c2dbb0a4a81139fc3bf2282a2268bf7705"
 dependencies = [
  "pii-core",
  "regex",
@@ -1184,12 +1184,6 @@ dependencies = [
  "crypto-bigint",
  "rand_core 0.10.1",
 ]
-
-[[package]]
-name = "ct-codecs"
-version = "1.1.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8fd9f3db6f2cfef61c10613071955154ffdc9e515daebff26de4b54e35038fdd"
 
 [[package]]
 name = "ctutils"
@@ -1451,16 +1445,6 @@ checksum = "29fcf32e6c73d1079f83ab4d782de2d81620346a5f38c6237a86a22f8368980a"
 dependencies = [
  "pkcs8 0.11.0",
  "signature 3.0.0",
-]
-
-[[package]]
-name = "ed25519-compact"
-version = "2.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9547879431a90e352a35863a54416d92898a787b9af09e6ae2e09a96bd78be80"
-dependencies = [
- "ct-codecs",
- "getrandom 0.4.3",
 ]
 
 [[package]]
