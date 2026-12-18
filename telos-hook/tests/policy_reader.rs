@@ -45,6 +45,8 @@ use caretaker_harness_policy::forge::{
 };
 use caretaker_harness_policy::{apply, sign, PolicyPaths};
 use serde_json::{json, Value};
+
+const BOUND_TASK: &str = "orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR";
 use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -59,7 +61,7 @@ use telos_hook::policy_reader::{Current, DeployOutcome, KEYS_ANCHOR, SYSTEM_DEPL
 /// the default mode - the one caretaker's tree reads the file in - it reads 0.
 const ARTEFACT: &str = include_str!("../fixtures/harness-policy.toml");
 const ARTEFACT_DIGEST: &str =
-    "sha256:5f56de9f8de59a2e16f3d2f519d8c6df6e07c476f29afa7a40f24368ca76f6eb";
+    "sha256:db43d7ea682501d0e3708fd1ed892c478f3f98a0e12bc7f973d8d6de4411ddd1";
 const POLICY: &str = "policy/harness-policy.toml";
 /// The compiled-in documentation placement map (`telos-harness/policy/placement.json`), for the bootstrap
 /// comparison: the hand-placed route reads it from `TELOS_PLACEMENT_POLICY_JSON`.
@@ -141,6 +143,14 @@ impl Fixture {
         // The audit log lives under the fixture HOME: the agent (uid 1000) must be able to write its own refusals.
         let home = dir.path().join("home");
         std::fs::create_dir_all(home.join("work/.git")).unwrap();
+    // The hook's binding record is the source of a bound session (never a tool argument).
+    let binding = home.join(".pi/state/peregrine-governance");
+    std::fs::create_dir_all(&binding).unwrap();
+    std::fs::write(
+        binding.join("binding.json"),
+        r#"{"taskId":"orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR","sessionId":null,"cwd":"","verified":true,"at":"2026-12-18T00:00:00+00:00"}"#,
+    )
+    .unwrap();
         let audit = home.join("audit.jsonl");
         std::fs::write(home.join("work/.git/config"), "[core]\n bare = false\n").unwrap();
         let fx = Self {
@@ -416,6 +426,12 @@ impl Fixture {
         extra: &[(&str, &str)],
         uid: Option<u32>,
     ) -> (i32, Value, String) {
+        // The workflow floors have their own suite; these tests judge the policy and the
+        // gate ordering, so the session is bound.
+        let mut input = input;
+        if let Some(m) = input.as_object_mut() {
+            m.entry("bound_task").or_insert_with(|| json!(BOUND_TASK));
+        }
         let (code, out, err) = self.run_as(
             &[
                 "harness",
@@ -739,7 +755,7 @@ fn a_change_made_through_caretaker_reaches_the_running_hook_with_zero_hand_steps
     assert_eq!(s["tables"]["loop_phrases"], 24);
     assert_eq!(
         s["tables"]["destructive_classes"].as_array().unwrap().len(),
-        10
+        13
     );
 
     // A rollback by editing the pointer back to the first apply is refused: the pointer must name the stream's
@@ -1262,7 +1278,7 @@ fn the_tables_are_read_from_the_artefact_not_the_binary() {
     assert_eq!(s["tables"]["loop_phrases"], 25);
     assert_eq!(
         s["tables"]["destructive_classes"].as_array().unwrap().len(),
-        11
+        14
     );
     assert_eq!(s["tables"]["placement"]["source"], "deployed");
     assert_eq!(s["tables"]["placement"]["documentation"], true);

@@ -115,6 +115,14 @@ fn bin() -> PathBuf {
 fn fixture() -> PathBuf {
     let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("r-p-table-home");
     std::fs::create_dir_all(home.join("work/.git")).unwrap();
+    // The hook's binding record is the source of a bound session (never a tool argument).
+    let binding = home.join(".pi/state/peregrine-governance");
+    std::fs::create_dir_all(&binding).unwrap();
+    std::fs::write(
+        binding.join("binding.json"),
+        r#"{"taskId":"orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR","sessionId":null,"cwd":"","verified":true,"at":"2026-12-18T00:00:00+00:00"}"#,
+    )
+    .unwrap();
     std::fs::write(home.join("work/.git/config"), "[core]\n bare = false\n[remote \"origin\"]\n url = https://example.invalid/synthetic/r-p-table.git\n").unwrap();
     // Orca item 331 follow-up: the live gate reads its placement policy from the host paths, so the fixture installs
     // the DOCUMENTATION policy there (HOME/.config/telos/placement-policy.json) and the rows are judged as the table
@@ -172,10 +180,12 @@ fn via_gate(home: &Path, tool: &str, payload: &str) -> Out {
     run(home, &["gate"], Some(&body))
 }
 
+const BOUND_TASK: &str = "orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR";
 fn via_pi(home: &Path, tool: &str, payload: &str) -> Out {
     let mut input = input_of(tool, payload);
     if let Some(m) = input.as_object_mut() {
         m.insert("cwd".into(), json!(home.join("work")));
+        m.insert("bound_task".into(), json!(BOUND_TASK));
     }
     let input = input.to_string();
     let tool_arg = if tool == "Bash" { "bash" } else { "write" };

@@ -59,7 +59,9 @@ pub const BOOTSTRAP_DESTRUCTIVE: &[DestructiveClass] = &[
     DestructiveClass {
         id: "dd",
         programs: &["dd"],
-        any_argument_prefix: &["of=/dev/", "if=/dev/"],
+        // The device targets, and any `if=` at all: the TypeScript half refused a dd reading
+        // from a file image too, and a dd that reads an arbitrary file can overwrite one.
+        any_argument_prefix: &["of=/dev/", "if=/dev/", "if="],
         ..DestructiveClass::empty("dd")
     },
     DestructiveClass {
@@ -78,10 +80,35 @@ pub const BOOTSTRAP_DESTRUCTIVE: &[DestructiveClass] = &[
         ..DestructiveClass::empty("recursive-force-delete of a root")
     },
     DestructiveClass {
+        // The TypeScript half's first alternative: a recursive delete of ANY target, force or
+        // not (`rm -rf build`, `rm -r notes`, `rm --recursive x`). A class with recursive flags
+        // and no root targets is the any-target rule: `root_targets` empty means every target.
+        id: "recursive-delete",
+        programs: &["rm"],
+        recursive_short_cluster_letters: &["r"],
+        recursive_long_flags: &["--recursive"],
+        root_targets: &[],
+        ..DestructiveClass::empty("recursive-delete")
+    },
+    DestructiveClass {
+        // 777 on anything, chmod or chown, with or without -R (the TypeScript half's
+        // `\b(chmod|chown)\b.*\b777\b`). The root class above stays the more specific id.
+        id: "world-writable",
+        programs: &["chmod", "chown"],
+        all_arguments: &["777"],
+        ..DestructiveClass::empty("world-writable")
+    },
+    DestructiveClass {
+        // The filesystem check tool: it can repair (write) a mounted filesystem.
+        id: "filesystem-check",
+        programs: &["fsck"],
+        ..DestructiveClass::empty("filesystem-check")
+    },
+    DestructiveClass {
         id: "force-push",
         programs: &["git"],
         all_arguments: &["push"],
-        any_argument: &["--force", "-f", "--mirror"],
+        any_argument: &["--force", "-f", "--mirror", "--force-with-lease"],
         any_argument_prefix: &["+refs/"],
         ..DestructiveClass::empty("force-push")
     },
@@ -415,8 +442,9 @@ impl DestructiveClass {
             {
                 return false;
             }
-            if !self.recursive_short_cluster_letters.is_empty()
-                && !recursive_force_delete_of_a_root_by(self, args)
+            if (!self.recursive_short_cluster_letters.is_empty()
+                || !self.recursive_long_flags.is_empty())
+                && !recursive_delete_by(self, args)
             {
                 return false;
             }
@@ -439,7 +467,7 @@ impl DestructiveClass {
 /// A recursive force delete aimed at a filesystem root, `~`, `$HOME` or `/*` — the delete a human cannot undo.
 /// The flags and the literal roots come from the class; an absolute path of depth one or less is a root by
 /// construction, whichever the table lists.
-fn recursive_force_delete_of_a_root_by(class: &DestructiveClass, args: &[&str]) -> bool {
+fn recursive_delete_by(class: &DestructiveClass, args: &[&str]) -> bool {
     let recursive = args.iter().any(|w| {
         w.starts_with('-')
             && !w.starts_with("--")
@@ -450,6 +478,9 @@ fn recursive_force_delete_of_a_root_by(class: &DestructiveClass, args: &[&str]) 
     }) || class.recursive_long_flags.iter().any(|f| args.contains(f));
     if !recursive {
         return false;
+    }
+    if class.root_targets.is_empty() {
+        return true; // the any-target rule
     }
     args.iter().filter(|w| !w.starts_with('-')).any(|target| {
         let t = target.trim_end_matches('/');
@@ -1018,6 +1049,43 @@ mod tests {
                 "{cmd}: {}",
                 v.message()
             );
+        }
+    }
+
+    #[test]
+    fn the_typescript_destructive_classes_all_have_a_rust_counterpart() {
+        // Each fixture is the TypeScript half's own pattern example (rules.ts:58-68, kept as data
+        // in the deployed artefact's raw_patterns). Red: with no classes the command passes.
+        // Green: in force it is refused. The near misses stay allowed, so each rule is not a
+        // blanket.
+        let refused: &[&str] = &[
+            "rm -rf build",
+            "rm -r notes",
+            "rm -fr x",
+            "rm --recursive x",
+            "chmod 777 file",
+            "chown 777 file",
+            "fsck /dev/sda1",
+            "dd if=image.iso of=disk.img",
+            "git push --force-with-lease origin main",
+        ];
+        for cmd in refused {
+            assert!(
+                destructive_by(&[], cmd).is_none(),
+                "red (rule absent) but refused: {cmd}"
+            );
+            assert!(
+                destructive(cmd).is_some(),
+                "green (rule in force) but allowed: {cmd}"
+            );
+        }
+        for cmd in [
+            "rm file",
+            "chmod 644 file",
+            "dd of=disk.img",
+            "git push origin main",
+        ] {
+            assert!(destructive(cmd).is_none(), "near miss refused: {cmd}");
         }
     }
 

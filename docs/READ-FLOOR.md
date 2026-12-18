@@ -76,16 +76,16 @@ The read floor runs **first** in `telos-hook gate`: before the repository, task-
    `Bash|Edit|Write|NotebookEdit` to `Bash|Read|Grep|Glob|Monitor|NotebookRead|Edit|Write|NotebookEdit`. Until the
    binary is swapped the extra matches are no-ops (the old gate abstains on unknown tools), so the order is safe
    either way.
-5. Pi: peregrine-governance already calls `<HARNESS_BIN> harness check --runtime pi --tool T --input JSON` for every
-   tool, and expects `{"decision","reason"}`. Set `TELOS_HARNESS_BIN=telos-hook` (the extension's default is
-   `intent`) and no TypeScript changes. Since T4 the Pi seam runs the floors in the gate's order - the read floor
-   first, then the policy in force, the owner floor, and the Rust destructive half on the command position (the
-   adapter's own regular expression over the whole command text can shrink to the seam call: its two recorded
-   false positives, a status body refused for a word and a file read refused for a file name, are exempt here by
-   construction). Note for that lane: `policySeam` returns `null` (= allow) when the binary is absent or errors, so
-   a missing binary silently disables this floor for Pi; that fallthrough is fail-open. The post-tool half - the
-   `tool_result` handler that passes every result through `telos-hook post-tool` - is
-   [`OUTPUT-REDACTION.md`](OUTPUT-REDACTION.md)'s Pi row: the adapter has none today; the reference handler is
+5. Pi: peregrine-governance calls `telos-hook harness pi-floor --tool T --input JSON` for every tool, and expects
+   `{"decision","reason"}`. `pi-floor` is this check plus the adapter's workflow floors, which are Rust now (item
+   653: the task binding, the write boundary, the lane, commit and completion-claim rules, the read-only allowance
+   - `telos-hook/src/harness/pi_floors.rs` and `binding.rs`; `rules.ts` is deleted). Set `TELOS_HOOK_BIN` (or put
+   `telos-hook` on `PATH`). Since T4 the Pi seam runs the floors in the gate's order - the read floor first, then
+   the policy in force, the owner floor, and the Rust destructive half on the command position. Note for that lane:
+   `policySeam` returns `null` (= allow) when the binary is absent or errors, so a missing binary silently disables
+   these floors for Pi; that fallthrough is fail-open, and the adapter carries no rule of its own any more. The
+   post-tool half - the `tool_result` handler that passes every result through `telos-hook post-tool` - is
+   [`OUTPUT-REDACTION.md`](OUTPUT-REDACTION.md)'s Pi row; the reference handler is
    `telos-hook/tests/fixtures/pi-profile/extensions/telos-post-tool-seam/index.ts`.
 
 ## Gate-off and exit codes

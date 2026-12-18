@@ -775,7 +775,7 @@ program_prefix = "mkfs"
 [[destructive_commands.classes]]
 id = "dd"
 programs = ["dd"]
-any_argument_prefix = ["of=/dev/", "if=/dev/"]
+any_argument_prefix = ["of=/dev/", "if=/dev/", "if="]
 
 [[destructive_commands.classes]]
 id = "world-writable-root"
@@ -791,10 +791,27 @@ recursive_long_flags = ["--recursive", "--force"]
 root_targets = ["", "~", "$HOME", "*", "an absolute path of depth 1 or less"]
 
 [[destructive_commands.classes]]
+id = "recursive-delete"
+# Recursive flags with no root targets: the any-target rule (the TypeScript half's first
+# alternative).
+programs = ["rm"]
+recursive_short_cluster_letters = ["r"]
+recursive_long_flags = ["--recursive"]
+
+[[destructive_commands.classes]]
+id = "world-writable"
+programs = ["chmod", "chown"]
+all_arguments = ["777"]
+
+[[destructive_commands.classes]]
+id = "filesystem-check"
+programs = ["fsck"]
+
+[[destructive_commands.classes]]
 id = "force-push"
 programs = ["git"]
 all_arguments = ["push"]
-any_argument = ["--force", "-f", "--mirror"]
+any_argument = ["--force", "-f", "--mirror", "--force-with-lease"]
 any_argument_prefix = ["+refs/"]
 
 [[destructive_commands.classes]]

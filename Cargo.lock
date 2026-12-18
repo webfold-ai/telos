@@ -6092,12 +6092,14 @@ dependencies = [
  "conduit-mcp",
  "conduit-redact 0.1.0",
  "hex",
+ "regex",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "telos-harness",
  "telos-window",
  "tempfile",
+ "ureq",
 ]
 
 [[package]]
