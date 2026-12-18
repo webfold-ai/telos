@@ -45,12 +45,13 @@ host a privileged path that is not an agent with root, and which host class each
 ## Method
 
 Every upstream was read at the default branch on 18 December 2026 through GitHub's API; each repository's
-`HEAD` commit is named in its section, and the last push is the API's `pushed_at`. Every file cited was fetched
-whole and hashed; the sha256 of each fetched file is in [the appendix](#appendix-fetched-files-and-sha256). A
-line anchor (`:42`) is a line number in the file at that commit. Where a file was not read, the claim is marked
-**unverified**.
+commit is named in its section, and the last push is the API's `pushed_at`. A default branch moves: the sha in
+the table is the commit every anchor on this page was read at, not a claim about where the branch is now. Every
+file cited was fetched whole and hashed; the sha256 of each fetched file is in
+[the appendix](#appendix-fetched-files-and-sha256). A line anchor (`:42`) is a line number in the file at that
+commit. Where a file was not read, the claim is marked **unverified**.
 
-| upstream | repository | default branch | HEAD (18 Dec 2026) | last push | licence |
+| upstream | repository | default branch | commit measured (18 Dec 2026) | last push | licence |
 |---|---|---|---|---|---|
 | OpenShell | `ai-openshell/openshell` | `main` | `25e6a84c19a6a95aad5026fda36289feca638509` | 2026-12-18 | Apache-2.0 |
 | Talos Linux | `siderolabs/talos` | `main` | `c0f65e4308c7a2f1a5defc5cc3f90e29ce7ab18c` | 2026-12-17 | MPL-2.0 |
@@ -69,7 +70,7 @@ The verdicts, in one place (each section carries the reason and the first builda
 | upstream | verdict | the reason in one line |
 |---|---|---|
 | OpenShell | **TAKE-THE-IDEA** | the mediated-exec and OCSF model is the broker's shape; it is a sandbox, not host root |
-| Talos Linux | **ADOPT** for nodes/appliances; **NOT-US** for the desktop | the API is the only door, but there is no desktop or user session to host the adapter |
+| Talos Linux | **ADOPT** for nodes/appliances, the first host class for the T7 re-target; **NOT-US** for the desktop | the DebugService is an explicit, admin-gated host-root exec through the API, and there is no desktop or user session to host the adapter |
 | Wolfi / Chainguard | **ADOPT** | a declarative, reproducible apk image with a generated SBOM replaces the Dockerfile's Debian userland |
 | Crane / nix | **ADOPT** | the artefact pin and the host configuration become one declarative unit |
 | Cubicle | **ADOPT** for the computer path; **TAKE-THE-IDEA** for the receipt format | a disposable, gVisor-isolated computer with an egress proxy and a signed receipt |
@@ -81,7 +82,7 @@ The verdicts, in one place (each section carries the reason and the first builda
 **Measured:** `ai-openshell/openshell` `25e6a84c` (main, last push 2026-12-18), Apache-2.0 (`LICENSE`, sha256
 `d07c0367…`).
 
-**What it is.** "OpenShell is the safe, private runtime for autonomous AI agents" (`README.md`). The pieces are a
+**What it is.** "OpenShell is the safe, private runtime for fleets of autonomous AI agents" (`README.md:24`). The pieces are a
 **gateway** (the control plane: sandboxes, users, policy, providers), a **compute driver** (Docker, Podman,
 Kubernetes or a VM), a **supervisor** (the trusted half of a sandbox), a **sandbox** (the untrusted half, beside the
 agent), and a **policy engine** with Cedar policies (`docs/how-it-works/policies/cedar.mdx`).
@@ -156,7 +157,41 @@ Public License Version 2.0").
 **What it is.** "Talos is a modern OS for running Kubernetes: secure, immutable, and minimal ... All system
 management is done via an API - there is no shell or interactive console" (`README.md:15-17`); "All API access is
 secured with mutual TLS (mTLS) authentication" (`:21`). The machine's whole state is its machine configuration,
-applied through the Talos API.
+applied through the Talos API. The "no shell" sentence has one measured exception: the debug service below.
+
+**The host-root channel: `DebugService`.** Talos is API-only, but the API carries a root exec:
+
+* `machine.DebugService/ContainerRun` is a bidirectional stream that "runs a debug container, attaches to it, and
+  streams I/O" (`api/machine/debug.proto:10-13`).
+* The request's `Profile` has `PROFILE_PRIVILEGED = 1` and `PROFILE_HOST_NS = 2`; the latter is documented as
+  "forks the host mount namespace, overlays image tools at /nix, and runs the shell directly on the host rootfs
+  without nsenter" (`debug.proto:27-38`).
+* `internal/app/debug/hostns.go:31-38` describes the implementation: it builds a debug root in the HOST mount
+  namespace and execs the requested command chrooted into it; "Because it runs in the host mount namespace (no
+  fork), host binaries work at their native paths and tools that manage host mounts (zpool, mount) affect the
+  host".
+* The service is registered unconditionally in the machine API
+  (`internal/app/machined/internal/server/v1alpha1/v1alpha1_server.go:171`).
+* `talosctl` registers the `--host-ns` flag only in debug builds, but "The server-side PROFILE_HOST_NS API is
+  always available" (`cmd/talosctl/cmd/talos/debug.go:42-43`); the client defaults to `PROFILE_PRIVILEGED` and
+  selects host-ns with the flag (`:141-143`).
+
+**Its auth.** mTLS with a client certificate whose Organization is the role (`pkg/machinery/role/role.go:26-28`:
+`os:admin` is "every API is available"). The API authorizer maps `/machine.DebugService/ContainerRun` to
+`role.Admin` only (`internal/app/machined/pkg/system/services/machined.go:57`), with an Admin fallback for methods
+without a rule (`:184-186`). So the grant is the owner's `talosconfig` client certificate: one credential, held by
+the owner or the unit's service identity, never by the agent workload.
+
+**Its audit.** The debug service logs the request's metadata - image, argument count, environment count, profile -
+and not the command text (`internal/app/debug/debug.go:60`). The kernel audit daemon is part of the image
+(`internal/app/auditd/auditd.go:5-6`, `:31`), but whether it records the host-ns exec is **unverified**: no audit
+rule for it was found in what I read. The authorization decision itself is annotated by the gRPC middleware
+(`pkg/grpc/middleware/authz/authorizer.go:33-50`).
+
+**The risk, stated plainly.** This is a root exec API on every Talos node, and its only boundary is the admin
+credential. The mitigations are the credential's own: Talos RBAC roles (admin only for this RPC), a certificate
+TTL (`GenerateTalosAPIClientCertificateWithTTL`, `v1alpha1_server.go:2604-2611`), the mTLS requirement, and the
+owner holding the key. A design that hands an agent a `talosconfig` hands it root on the node; ours must not.
 
 **How the hook, the adapter, the anchor and the deployment directory are declared.** Talos's current machine
 config is a set of typed documents, and the ones that matter here exist:
@@ -174,8 +209,10 @@ config is a set of typed documents, and the ones that matter here exist:
 users and no desktop. The Pi adapter the T7 unit installs lives under a harness user's home and is loaded by an
 interactive Pi process (`harness.toml` `[pi_adapter]`, `[harness_user]`); Talos cannot host it. The hosts Talos can
 serve are the **appliance and node class**: servers, build/CI nodes, or a dedicated harness node where the hook is
-a root service and no interactive agent runs. The owner's desktop stays a general-purpose OS, and the desktop path
-is §4's or §1's.
+a root service and no interactive agent runs. It is the natural first host class for the T7 re-target, because the
+privileged channel exists, is authenticated and can be audited - but a re-target there proves the deployment
+mechanics, not the Pi seam. The owner's desktop is never Talos: it stays a general-purpose OS under §4's nix unit
+or the harness unit.
 
 **Our closest implementation.** The Galvanize unit (`peregrine-sre infra/harness/harness.yml`; `harness.py` steps
 3-6: the hook, the adapter, the anchor, the deployment) and the modules it uses - `copy`, `file`, `template`,
@@ -183,19 +220,24 @@ is §4's or §1's.
 anchor contract are `deployed-policy.md`'s.
 
 **The remaining difference, in one buildable sentence.** The unit mutates a running host under a lock with
-journalled renames and needs root on it, while Talos has no host to log in to: the same bytes must be expressed as
-machine-config documents and applied atomically through the API, and the adapter has no user session there.
+journalled renames and needs interactive root, whereas Talos gives the same effect through two API surfaces -
+machine-config documents for the files, and the admin-only `DebugService` host-ns exec for a one-off command -
+with no user session for the adapter and with a root exec whose command text is not audited.
 
-**Verdict: ADOPT (for the node/appliance class); NOT-US for the owner's desktop.** MPL-2.0 is a file-level
-copyleft: our own files can be anything, and modifications to Talos's own files must be published - acceptable for
-configuration documents and an extension service we write. The reason to adopt is that it removes the root
-channel entirely: the API is the only door, and its mTLS identity is per-machine.
+**Verdict: ADOPT (the node/appliance class), and the first host class for the T7 re-target; NOT-US for the owner's
+desktop.** MPL-2.0 is a file-level copyleft: our own files can be anything, and modifications to Talos's own files
+must be published - acceptable for configuration documents and an extension service we write. The reason to adopt
+is that the privileged channel is explicit, role-gated and certificate-bound: the API is the only door, and the
+root exec behind it is a named RPC with an owner-held credential, which is exactly the "privileged path that is not
+an agent with root" this page is looking for. The desktop stays out because there is no desktop.
 
 **First buildable step.** Write the machine-config document set for one Talos worker - an `EtcFileConfig` for the
-anchor's public key, an `ExtensionServiceConfig` for a `telos-hook` service, and the extension in the installer
-image - and validate it with `talosctl apply-config --dry-run`. Done means: a Talos node boots with
-`/etc/telos-policy/keys/<key id>.pem` root-owned 0644, the hook service is active, `talosctl get` shows both, and no
-ssh or shell was used at any point.
+anchor's public key, an `ExtensionServiceConfig` for a `telos-hook` service, the extension in the installer image -
+and validate it with `talosctl apply-config --dry-run`; then open one `DebugService.ContainerRun` stream with
+`PROFILE_HOST_NS` running `id` and `ls -la /etc/telos-policy/keys`. Done means: the dry-run is clean; a Talos node
+boots with `/etc/telos-policy/keys/<key id>.pem` root-owned 0644 and the hook service active; `talosctl get` shows
+both; the host-ns exec returns uid 0 and the anchor as placed; the node log carries the request's metadata line with
+`profile=PROFILE_HOST_NS`; and no ssh or shell was used at any point.
 
 ---
 
@@ -209,8 +251,8 @@ provided under the license terms provided by each FOSS project supplying the pac
 
 **What Wolfi is.** "a lightweight GNU software distribution ... designed around minimalism, making it
 well-suited for containerized environments built with apko. It is built using melange" (`wolfi-dev/os README.md`).
-It is apk-based, like Alpine, but "Mixing packages with other distributions is not supported" (same README). The
-`wolfi-base.yaml` in the OS repo is a three-key apko file:
+It is apk-based, like Alpine, but "Mixing packages with other distributions is not supported" (same README).
+apko's `examples/wolfi-base.yaml` (`698f9c02`) is the minimal apko file:
 
 ```yaml
 contents:
@@ -221,8 +263,15 @@ contents:
   packages:
     - wolfi-base
 cmd: /bin/sh -l
-archs: [x86_64, aarch64]
+archs:
+- x86_64
+- aarch64
 ```
+
+`wolfi-dev/os`'s own `wolfi-base.yaml` (`2796395c`) is not an apko file: it is the melange package definition for
+the `wolfi-base` metapackage - `package: name: wolfi-base`, version 1 epoch 8, runtime dependencies `apk-tools`,
+`busybox` and `wolfi-keys`, an install pipeline that only creates the destination, and tests that assert `apk` and
+`sh` exist while `curl`, `git` and `wget` do not.
 
 **The exact seams.** apko is the image builder: "Apko files are a YAML based declarative definition of an image ...
 there is no support for running arbitrary Unix commands (i.e. there is no equivalent of `RUN` statements). This
@@ -232,9 +281,11 @@ melange is the package builder (`docs/BUILD-FILE.md`; a Cargo pipeline example i
 `melange examples/cargo-build.yaml`).
 
 **How a released artefact's image is built from a Wolfi base by caretaker.** The measured caretaker runtime image
-today is not Wolfi: `caretaker/Dockerfile` builds on `rust:1.89` (`:16`) and runs on
-`gcr.io/distroless/cc-debian12` (`:17`), as uid 65532 (`:76`). The release path in the tree is release-plz
-(`.github/workflows/release.yml:1-44`), which cuts crate versions; the container image is the `Dockerfile`. The
+today is not Wolfi: `caretaker/Dockerfile` builds on `rust:1.99` (`:16`) and runs on
+`gcr.io/distroless/cc-debian12` (`:17`), as uid 65532 (`:76`). The release path in the tree is `release-plz.toml`
+(a release PR on merge, `release_always = false`) plus `.github/workflows/semver.yml` (caretaker-bump's semver gate
+over conventional commits); the container image is the `Dockerfile`, and the image release target is PR #121's
+`kind = "image"` target (item 629, merged 2026-12-17), not a workflow. The
 runner image is not defined in this tree: `caretaker-runner` resolves its registry credentials from the image's own
 secret store (`caretaker-runner/src/registry.rs:7-11`), so the same apko basis applies to it without a code change.
 With Wolfi the same artefact becomes: melange builds an apk carrying the `caretakerd` binary, and apko composes the
@@ -378,7 +429,8 @@ The five bases do not compete; they sit at different layers, and PR #57's findin
    change is a signed bundle the helper deploys; the anchor itself never changes again except by an owner key
    rotation. This is the answer to F1 and the reason F3's PATH shadowing must be fixed in the same item.
 3. **Then: the node/appliance class (Talos).** Where no desktop exists, the machine config is the whole state and
-   there is no root channel to design - the API is it. This is the cheapest host to prove end-to-end.
+the privileged channel is the admin-only `DebugService` host-ns exec: the design question is who holds the admin
+certificate, not how to get root. This is the cheapest host to prove end-to-end.
 4. **Throughout: the computer (Cubicle) and the sandbox (OpenShell).** These wrap the agent side, not the host apply.
    Cubicle for the disposable computer the computer-use path needs, OpenShell where the mediated-exec model is
    worth its weight - they are adopted behind our MCP seam, so the harness never depends on their API directly.
@@ -389,8 +441,12 @@ privileged helper (or the nix generation). On a Talos node, applies the machine 
 (digest-pinned releases), and every agent sandbox (created by the gateway, not by root on the host).
 
 **What stays unverified on this page, and is not claimed:** whether OpenShell's VM runtime supervisor can ever be
-given host-root duties (nothing I read says it is), how a Talos extension for `telos-hook` is built and signed (not
-inspected), and whether Cubicle's Kubernetes path is production-ready (its own README says pre-1.0).
+given host-root duties (nothing I read says it is; the gateway's host Docker socket mount at
+`deploy/docker/docker-compose.yml:68-87` is root-equivalent on the host, but that is the gateway's deployment, not
+§1's supervisor/sandbox finding), how a Talos extension for `telos-hook` is built and signed (not inspected),
+whether Talos's kernel audit records the host-ns exec (no rule was found), and whether Cubicle's Kubernetes path is
+production-ready (its own README says pre-1.0). Omni (`siderolabs/omni`), Talos's fleet-management plane, is a
+separate product and is out of scope for this page.
 
 ## The T7 re-target, as its own follow-on item
 
@@ -401,9 +457,10 @@ This page does not change the T7 unit. The re-target is a separate item, and its
 * **The owner's choice of the first host**, with what each proves:
   * **(a) the owner's workstation** - proves the desktop path (the Pi adapter in daily use). It needs the root
     channel (F1), the PATH fix (F3), the live-session fix (F5/F6) and a real policy bundle (F2) first.
-  * **(b) a fresh Talos node** - proves the API-only path with no root channel and no adapter; the cheapest place
-    to prove plan/apply/verify/rollback and the live-session refusal's replacement (there are no sessions on a
-    node, so the refusal becomes "the service is running").
+  * **(b) a fresh Talos node** - proves the API-only path and the privileged channel (the admin certificate, the
+    machine config, the `DebugService` host-ns exec) with no adapter; the cheapest place to prove
+    plan/apply/verify/rollback and the live-session refusal's replacement (there are no sessions on a node, so the
+    refusal becomes "the service is running").
   * **(c) a server or the build box** - proves the server path with the hook as a root service and no desktop;
     the adapter is absent, the same as (b), but the OS is general-purpose.
 * **Done means:** on the chosen host, the unit's `plan` prints the diff and its inverse; `apply` installs the
@@ -428,7 +485,8 @@ in the repository); the ref is the HEAD in the table above unless the row says o
 `crates/openshell-core/src/policy.rs` `08bb9f20…`, `crates/openshell-sandbox/src/boundary_server.rs`
 `cd8049dd…`, `crates/openshell-sandbox/src/boundary_exec.rs` `7ca0d001…`,
 `crates/openshell-sandbox/src/native_api.rs` `5a11bf63…`, `crates/openshell-sandbox-backend/src/audit.rs`
-`ea1aa7b7…`, `crates/openshell-cli/src/ssh.rs` `c503b4cc…`, `crates/openshell-cli/src/run.rs` `83720772…`.
+`ea1aa7b7…`, `crates/openshell-cli/src/ssh.rs` `c503b4cc…`, `crates/openshell-cli/src/run.rs` `83720772…`,
+`deploy/docker/docker-compose.yml` `79840419…`.
 
 **Talos** (`siderolabs/talos`, `c0f65e43`): `LICENSE` `1f256eca…`, `README.md` `fa55513e…`,
 `pkg/machinery/config/types/runtime/etc_file.go` `f6b0476a…`,
@@ -437,7 +495,14 @@ in the repository); the ref is the HEAD in the table above unless the row says o
 `website/content/v1.15/reference/configuration/extensions/extensionserviceconfig.md` `acb6cbc8…`,
 `cmd/talosctl/cmd/talos/apply-config.go` `c908cb07…`, `cmd/talosctl/cmd/mgmt/machineconfig/patch.go`
 `2501437d…`, `pkg/machinery/config/config/machine.go` `36bb6217…`,
-`pkg/machinery/config/types/v1alpha1/v1alpha1_types.go` `f58a9659…`.
+`pkg/machinery/config/types/v1alpha1/v1alpha1_types.go` `f58a9659…`, `api/machine/debug.proto` `7bb5cc4b…`,
+`cmd/talosctl/cmd/talos/debug.go` `9cf92d7b…`, `internal/app/apid/main.go` `26a501f2…`,
+`internal/app/apid/service.go` `cda0a3c3…`, `internal/app/auditd/auditd.go` `d0dde9c2…`,
+`internal/app/debug/debug.go` `c4eb1478…`, `internal/app/debug/hostns.go` `cc1185e2…`,
+`internal/app/machined/internal/server/v1alpha1/v1alpha1_server.go` `2e68bca9…`,
+`internal/app/machined/pkg/system/services/apid.go` `9f90b459…`,
+`internal/app/machined/pkg/system/services/machined.go` `d91b5603…`,
+`pkg/grpc/middleware/authz/authorizer.go` `814af7d2…`, `pkg/machinery/role/role.go` `26debca9…`.
 
 **Wolfi / Chainguard**: `wolfi-dev/os` `d56699d1`: `LICENSE` `5f7a5745…`, `README.md` `d821dafb…`,
 `wolfi-base.yaml` `2796395c…`, `wolfi-baselayout.yaml` `8e4fe2e6…`. `chainguard-dev/apko` `65cf20dd`: `LICENSE`
@@ -458,7 +523,8 @@ in the repository); the ref is the HEAD in the table above unless the row says o
 **Our trees**: `peregrine-sre` at `897f383d`: `infra/harness/README.md` `7cba318f…`, `infra/harness/harness.toml`
 `93e9424f…`, `infra/harness/harness.yml` `c79a89aa…`, `infra/harness/receipts/item-639/RECEIPT.md`
 `1caf2d8d…`, `infra/harness/receipts/item-639/releases/harness-v1.toml` `1278e2c3…`. `caretaker` at `9aaca7c`:
-`caretaker-policy/src/lib.rs` `acee97b0…`, `policy/harness-policy.toml` `5f56de9f…`. `transport` at `7385a16`:
+`caretaker-policy/src/lib.rs` `acee97b0…`, `policy/harness-policy.toml` `5f56de9f…`, `Dockerfile` `90cfc736…`,
+`release-plz.toml` `1910c9a0…`, `.github/workflows/semver.yml` `89713184…`. `transport` at `7385a16`:
 `src/dialkey.rs` `e86a860d…`, `src/bastion.rs` `1b4b3998…`, `src/service_planes/mod.rs` `1d8f526b…`. `saga` at
 `35c5224`: `crates/saga-executor/src/types.rs` `87a632f3…`. `Galvanize` at `e4adb92`:
 `crates/galvanize-playbook/src/policy/decision.rs` `77737f87…`.
