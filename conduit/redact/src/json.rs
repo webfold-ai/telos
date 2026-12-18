@@ -103,9 +103,11 @@ fn walk(
             // - names nothing on its own here (a `token` field may be a count),
             // but over a value that is an id on its own it is a labelled
             // credential: the same precedence the flat layer's bare-colon rule
-            // gives `token:<id>`. The label wins over the id rules.
-            let labelled_id = crate::credential::is_id_shaped(text)
-                && crate::credential::is_credential_key(&key.to_ascii_lowercase());
+            // gives `token:<id>`. The label wins over the id rules. The key goes
+            // in unmangled: that function splits the camelCase humps itself, and
+            // a lower-cased `accessToken` arrives as one segment (review R2-1).
+            let labelled_id =
+                crate::credential::is_id_shaped(text) && crate::credential::is_credential_key(key);
             if is_real_secret_value(text)
                 && (is_credential_key(&key.to_ascii_lowercase(), credential_context) || labelled_id)
             {
@@ -250,6 +252,7 @@ mod tests {
             r#"{"use_token":true}"#,
             r#"{"ref":"local_organization_000000DSl7KYOs2ASeEz4Z9ws6YaG"}"#,
             r#"{"key":"local_organization_000000DSl7KYOs2ASeEz4Z9ws6YaG"}"#,
+            r#"{"tokenId":"local_organization_000000DSl7KYOs2ASeEz4Z9ws6YaG"}"#,
         ] {
             let out = redact_json(input);
             assert_eq!(
@@ -259,6 +262,31 @@ mod tests {
                 out.text
             );
             assert_eq!(out.text, input);
+        }
+    }
+
+    #[test]
+    fn a_camel_case_credential_key_is_read_by_the_walk() {
+        // Review R2-1: the labelled-id clause lower-cased the key before a
+        // segmenter that splits the humps itself, so `accessToken` arrived as
+        // one segment. Unmangled, the humps split and the key is a credential
+        // word over an id-shaped value; `tokenId` is not.
+        let id = "local_organization_000000DSl7KYOs2ASeEz4Z9ws6YaG";
+        for key in [
+            "accessToken",
+            "sessionToken",
+            "refreshToken",
+            "authToken",
+            "AuthToken",
+        ] {
+            let input = format!(r#"{{"{key}":"{id}"}}"#);
+            let out = redact_json(&input);
+            assert!(!out.text.contains(id), "{key}: {}", out.text);
+            assert_eq!(out.counts.get(Category::CredentialValue), 1, "{key}");
+        }
+        for key in ["tokenId", "tokenCount", "invitedBy", "ref"] {
+            let input = format!(r#"{{"{key}":"{id}"}}"#);
+            assert_eq!(redact_json(&input).text, input, "{key}");
         }
     }
 

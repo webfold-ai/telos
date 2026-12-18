@@ -102,8 +102,9 @@ proves the seam they call.
 * an id inside a **compound identifier** is still an id: `conduit/redact/tests/compound_ids.rs`
   reads the LangWatch fork's `local_`-environment ids (`fixtures/langwatch-local-ksuid-ids.txt`,
   1000 ids from the fork's own constructor and its `generate("authzcmd")` path) and every one of
-  the 69 resources the fork mints (`resources.ts` plus `authzcmd`, read from the call site that
-  mints it) under `local_` at **0 of 200 changed per resource**, and holds the staging shapes -
+  the 67 resources the fork mints as ids (66 of `resources.ts` plus `authzcmd`, read from the call
+  site that mints it; the other two names, `ait` and `invite`, are capability tokens - the token
+  class, replaced whole on every seam, `CAPABILITY_TOKEN_REDACTED=720 of 720`) under `local_` at **0 of 200 changed per resource**, and holds the staging shapes -
   `<org>:billing-source`, `custom_role_changed:<event>:<org>:<holder>`, an `authzcmd` command id
   under `lw.authz.grant.attached`, a path, a dotted name, a
   JSON leaf - byte-identical through every seam, while the credential contexts, a credential

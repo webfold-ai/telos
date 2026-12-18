@@ -55,7 +55,10 @@ issuer mints (the LangWatch fork's id constructors - `resources.ts` and the
 `generate("…")` call sites its source carries, `authzcmd` among them - and
 caretaker's `typed_id!`), is not a secret; the fork's environment segment is a
 shape (`local_`, `e2e_`, any `[a-z][a-z0-9]{0,15}_`), because the fork has no
-environment enum. The
+environment enum. Two of the fork's names are not ids but **capability tokens**
+and are the token class instead: `ait`, the connected agent's session token, and
+`invite`, the invite code in the accept link - `[env_](ait|invite)_<29>` is
+replaced whole on every seam and in a link's query, whatever its entropy. The
 entropy layer reads one segment of a compound at a time - `:` `.` `,` `;` `|`
 `/` and the JSON punctuation cut it - so `<org-id>:billing-source`,
 `custom_role_changed:<event>:<org>:<holder>` and `/orgs/<id>/billing` keep every

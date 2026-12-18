@@ -85,12 +85,13 @@ const FIXTURE_RESOURCES: [&str; 5] = [
     "authzcmd",
 ];
 
-/// The fork's resource prefixes as `entropy.rs` carries them: the 68 names of
-/// `packages/ksuid/src/resources.ts` (`KSUID_RESOURCES`) plus `authzcmd`, minted
-/// by `authz-billing-role.service.ts:86` and not listed there.
+/// The fork's resource prefixes as `entropy.rs` carries them: 66 of the 68
+/// names of `packages/ksuid/src/resources.ts` (`KSUID_RESOURCES`) - the other
+/// two, `ait` and `invite`, are capability tokens (`capability_tokens` in
+/// `credential.rs`) - plus `authzcmd`, minted by `authz-billing-role.service.ts:86`
+/// and not listed there.
 const LANGWATCH_RESOURCES: &[&str] = &[
     "agent",
-    "ait",
     "agenttesttrace",
     "agenttestworkflow",
     "annotationscore",
@@ -132,7 +133,6 @@ const LANGWATCH_RESOURCES: &[&str] = &[
     "insight",
     "insightreader",
     "insightrun",
-    "invite",
     "rolebinding",
     "apikeyrole",
     "bugreport",
@@ -322,7 +322,7 @@ fn the_local_environment_control_is_zero_of_two_hundred_per_resource() {
         );
     }
     println!(
-        "LOCAL_KSUID_CHANGED={changed} of {seen} (200 under each of 69 resources, both seams)"
+        "LOCAL_KSUID_CHANGED={changed} of {seen} (200 under each of 67 resources, both seams)"
     );
     assert_eq!(changed, 0);
 }
@@ -1145,4 +1145,163 @@ fn a_labelled_credential_word_with_a_non_id_value_is_unchanged() {
     let key = r#"{"key":"local_organization_000000DSl7KYOs2ASeEz4Z9ws6YaG"}"#;
     assert_eq!(redact_json(key).text, key);
     println!("NON_ID_LABELLED_ROWS_UNCHANGED=72 word rows + 3 json rows");
+}
+
+/// The six entries a JSON tool result reaches: the flat seams, both auto
+/// dispatches and both walks.
+fn six_entries(text: &str) -> Vec<(&'static str, conduit_redact::Redacted)> {
+    vec![
+        ("output", redact_output(text)),
+        ("transcript", redact(text)),
+        ("output_auto", redact_output_auto(text)),
+        ("auto", redact_auto(text)),
+        ("output_json", redact_output_json(text)),
+        ("json", redact_json(text)),
+    ]
+}
+
+#[test]
+fn the_fork_s_capability_tokens_are_the_token_class() {
+    // Review R2-3: the fork mints KSUID-shaped credentials. `ait` is the
+    // connected agent's session token
+    // (`modules/agent/process/src/services/connected-agent-long-poll.service.ts:126`,
+    // `const token = generate(AGENT_INSTANCE_TOKEN_KSUID_RESOURCE).toString()`
+    // saved as the session's `token`); `invite` is the invite code carried as
+    // the capability in `/invite/accept?inviteCode=<code>`
+    // (`modules/organization/process/src/features/invite/services/invite-creation.service.ts:225`,
+    // `rules/invite-link.rules.ts:7`). Both names sat in `resources.ts`, so the
+    // id allowlist exempted them from #30 on and a bare `local_ait_<29>` - a
+    // live session token - was kept on every entry at main and at 1742193d.
+    // The two names are out of the allowlist and the credential layer names
+    // them, whatever their entropy - which matters, because most payloads
+    // behind them are too quiet for the entropy layer: counted below.
+    let quiet = encode(payload(0).to_vec(), 29);
+    let (_, loud_id) = loudest_behind("local_ait_").expect("a loud ait payload");
+    let loud = loud_id
+        .rsplit_once('_')
+        .expect("prefix_encoded")
+        .1
+        .to_string();
+    assert!(shannon(&loud_id) > ENTROPY_THRESHOLD);
+    let mut quiet_behind = 0;
+    let mut loud_behind = 0;
+    for resource in ["ait", "invite"] {
+        for prefix in ["", "local_", "e2e_"] {
+            let mut loud_count = 0;
+            for i in 0..200 {
+                let id = format!("{prefix}{resource}_{}", encode(payload(i).to_vec(), 29));
+                if shannon(&id) > ENTROPY_THRESHOLD {
+                    loud_count += 1;
+                }
+            }
+            println!(
+                "{prefix}{resource}_<payload>: {loud_count} of 200 clear the entropy threshold (the entropy layer alone)"
+            );
+            loud_behind += loud_count;
+            quiet_behind += 200 - loud_count;
+        }
+    }
+    println!(
+        "CAPABILITY_TOKEN_ENTROPY_ALONE={loud_behind} of 1200 loud, {quiet_behind} quiet; the rule replaces 1200 of 1200"
+    );
+    let mut redacted = 0;
+    for resource in ["ait", "invite"] {
+        for prefix in ["", "local_", "e2e_"] {
+            for (name, suffix) in [("quiet", &quiet), ("loud", &loud)] {
+                let id = format!("{prefix}{resource}_{suffix}");
+                // Bare: the whole value goes, on every entry.
+                for (entry, out) in six_entries(&id) {
+                    assert_eq!(out.text, PLACEHOLDER, "bare {id} on {entry} ({name})");
+                    assert_eq!(out.counts.total(), 1, "bare {id} on {entry}");
+                    redacted += 1;
+                }
+                // Labelled, in a compound, in a link, under a key that names
+                // it and under one that does not.
+                let session = format!("{{\"sessionToken\":\"{id}\"}}");
+                let code = format!("{{\"inviteCode\":\"{id}\"}}");
+                let url = format!(
+                    "{{\"url\":\"https://app.example/invite/accept?inviteCode={id}&next=/x\"}}"
+                );
+                for text in [
+                    format!("token:{id}"),
+                    format!("Bearer {id}"),
+                    format!("Cookie: session={id}; Path=/"),
+                    format!("connected:{id}:ready"),
+                    format!("/invite/accept?inviteCode={id}&next=/x"),
+                    format!("x.{id}.y"),
+                    session,
+                    code,
+                    url,
+                ] {
+                    for (entry, out) in six_entries(&text) {
+                        assert!(
+                            !out.text.contains(&id),
+                            "{entry} ({name}) {text}: {}",
+                            out.text
+                        );
+                        assert!(out.text.contains(PLACEHOLDER), "{entry} ({name}) {text}");
+                        redacted += 1;
+                    }
+                }
+            }
+        }
+    }
+    // The link keeps everything but the capability.
+    let out = redact_output_json(&format!(
+        r#"{{"url":"https://app.example/invite/accept?inviteCode=local_invite_{quiet}&next=/x"}}"#
+    ));
+    assert!(
+        out.text
+            .contains("https://app.example/invite/accept?inviteCode=[REDACTED]&next=/x"),
+        "{}",
+        out.text
+    );
+    println!(
+        "CAPABILITY_TOKEN_REDACTED={redacted} of 720 (2 resources x 3 environments x quiet and loud x bare + 9 contexts x 6 entries)"
+    );
+}
+
+#[test]
+fn a_camel_case_credential_key_is_read_by_every_walk() {
+    // Review R2-1: the labelled-id clause lower-cased the key before a
+    // segmenter that splits the humps itself, so `accessToken` arrived as one
+    // segment and {"accessToken":<id>} was kept on both walks and both autos
+    // while the flat seam replaced it - and telos-hook routes JSON through the
+    // walk. Unmangled, the humps split. R2-2 (a camelCase key over a non-id
+    // value, pre-existing) stays a follow-up.
+    let id = local_id("organization", 0);
+    let mut redacted = 0;
+    for key in [
+        "accessToken",
+        "sessionToken",
+        "refreshToken",
+        "authToken",
+        "AuthToken",
+    ] {
+        let text = format!(r#"{{"{key}":"{id}"}}"#);
+        for (entry, out) in six_entries(&text) {
+            assert!(!out.text.contains(&id), "{entry} {key}: {}", out.text);
+            assert!(out.text.contains(PLACEHOLDER), "{entry} {key}");
+            redacted += 1;
+        }
+        // Still JSON, still the same key.
+        let parsed = redact_output_json(&text);
+        let value: serde_json::Value = serde_json::from_str(&parsed.text).expect("still JSON");
+        assert_eq!(value[key], serde_json::json!(PLACEHOLDER), "{key}");
+    }
+    for key in ["tokenId", "tokenCount", "invitedBy", "ref", "session"] {
+        let text = format!(r#"{{"{key}":"{id}"}}"#);
+        for (entry, out) in six_entries(&text) {
+            let value: serde_json::Value = serde_json::from_str(&out.text).expect("still JSON");
+            assert_eq!(
+                value[key],
+                serde_json::json!(id),
+                "{entry} {key}: {}",
+                out.text
+            );
+        }
+    }
+    println!(
+        "CAMEL_CASE_KEY_REDACTED={redacted} of 30 (5 keys x 6 entries); 5 non-credential keys kept"
+    );
 }

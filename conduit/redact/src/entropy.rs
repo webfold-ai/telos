@@ -268,15 +268,23 @@ fn is_ksuid(word: &str) -> bool {
     false
 }
 
-/// The resource prefixes the LangWatch fork mints.
+/// The resource prefixes the LangWatch fork mints **as ids**.
 ///
 /// The rule is *the resources the fork mints*, read from its source - and
 /// `packages/ksuid/src/resources.ts` (`KSUID_RESOURCES`) is one file that names
 /// them, not the boundary. `Node.generate(resource)` checks only that the name
 /// is non-empty (`packages/ksuid/src/node.ts`), so a resource is wherever the
-/// fork calls `generate("<name>")`. The 68 names of `resources.ts` come first,
-/// verbatim and in file order; then the ones its source mints without listing
-/// them there, each with the call site it is read from.
+/// fork calls `generate("<name>")`. 66 of the 68 names of `resources.ts` come
+/// first, verbatim and in file order; then the ones its source mints without
+/// listing them there, each with the call site it is read from.
+///
+/// Two names of `resources.ts` are deliberately absent, because what the fork
+/// mints under them is not an id but a **capability token** - the token class,
+/// which `credential.rs` `capability_tokens` names instead: `ait`, the
+/// connected agent's session token, and `invite`, the invite code carried as
+/// the capability in the accept link. They sat in this list since #30, and a
+/// bare `local_ait_<29>` - a live session token - was kept on every seam for
+/// it (review R2-3).
 ///
 /// * `authzcmd` - the authorization command id:
 ///   `modules/authz/process/src/services/authz-billing-role.service.ts:86`,
@@ -286,7 +294,6 @@ fn is_ksuid(word: &str) -> bool {
 ///   `tests/compound_ids.rs` reads 200 of them, bare and in the staging shapes.
 const LANGWATCH_RESOURCES: &[&str] = &[
     "agent",
-    "ait",
     "agenttesttrace",
     "agenttestworkflow",
     "annotationscore",
@@ -328,7 +335,6 @@ const LANGWATCH_RESOURCES: &[&str] = &[
     "insight",
     "insightreader",
     "insightrun",
-    "invite",
     "rolebinding",
     "apikeyrole",
     "bugreport",
@@ -706,8 +712,12 @@ mod tests {
 
     #[test]
     fn every_resource_the_fork_mints_is_an_id() {
-        // 68 from `resources.ts`, plus `authzcmd` from its call site.
-        assert_eq!(LANGWATCH_RESOURCES.len(), 69);
+        // 66 of the 68 names of `resources.ts` (the other two are capability
+        // tokens, `credential.rs` `capability_tokens`), plus `authzcmd` from its
+        // call site.
+        assert_eq!(LANGWATCH_RESOURCES.len(), 67);
+        assert!(!LANGWATCH_RESOURCES.contains(&"ait"));
+        assert!(!LANGWATCH_RESOURCES.contains(&"invite"));
         for resource in LANGWATCH_RESOURCES {
             let id = format!("{resource}_{LANGWATCH_SUFFIX}");
             assert!(is_ksuid(&id), "not recognised as an id: {id}");
@@ -772,6 +782,15 @@ mod tests {
             "e2e_secret",
             "invoice",
             "local_invoice",
+            // The two token-by-role resources: `ait` is the connected agent's
+            // session token, `invite` the invite code (review R2-3). Not ids,
+            // whatever sits before them - the credential layer names them.
+            "ait",
+            "local_ait",
+            "e2e_ait",
+            "invite",
+            "local_invite",
+            "prod_invite",
         ] {
             let id = format!("{prefix}_{LANGWATCH_SUFFIX}");
             assert!(!is_ksuid(&id), "exempted a non-resource prefix: {id}");

@@ -249,7 +249,7 @@ fn looks_opaque(value: &str) -> bool {
 }
 
 pub(crate) fn detect(input: &str) -> Vec<Region> {
-    let mut regions = Vec::new();
+    let mut regions = capability_tokens(input);
     for captures in key_separator().captures_iter(input) {
         let (Some(whole), Some(key), Some(separator)) =
             (captures.get(0), captures.get(1), captures.get(2))
@@ -308,6 +308,58 @@ pub(crate) fn detect(input: &str) -> Vec<Region> {
         }
     }
     regions
+}
+
+/// The fork's KSUID-shaped capability tokens: a resource whose id *is* the
+/// credential - `[env_](ait|invite)_` and 29 base62 characters.
+///
+/// `ait` is the connected agent's session token:
+/// `modules/agent/process/src/services/connected-agent-long-poll.service.ts:126`,
+/// `const token = generate(AGENT_INSTANCE_TOKEN_KSUID_RESOURCE).toString()`
+/// (`"ait"`, line 58), saved as the session's `token`. `invite` is the invite
+/// code: `inviteCode: generate(INVITE_CODE_KSUID_RESOURCE).toString()`
+/// (`modules/organization/process/src/features/invite/services/invite-creation.service.ts:225`,
+/// `invite-lifecycle.service.ts:72,227`), carried as the capability in the
+/// accept link `/invite/accept?inviteCode=<code>`
+/// (`modules/organization/process/src/rules/invite-link.rules.ts:7`). Both are
+/// in `resources.ts`, so the id allowlist exempted them from #30 on, and a bare
+/// `local_ait_<29>` - a live session token - was kept on every seam (review
+/// R2-3). The id rules decline them now and this rule names them whatever their
+/// entropy: most payloads behind the two names are too quiet for the entropy
+/// layer to catch (`tests/compound_ids.rs` counts them), and a session token is
+/// a credential even when it is quiet.
+///
+/// The whole value is replaced, as a provider token is - there is no credential
+/// word to keep. The environment is the fork's shape, as in `is_ksuid`.
+fn capability_token() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        // No look-around in this engine, and a consumed boundary would hide the
+        // next token's (regex iteration is non-overlapping), so the boundaries
+        // are checked in code, as `starts_a_token` does for the key above.
+        Regex::new(r"((?:[a-z][a-z0-9]{0,15}_)?(?:ait|invite)_[A-Za-z0-9]{29})")
+            .expect("static pattern")
+    })
+}
+
+/// Every capability token in `input`, as a region over the whole value. Runs in
+/// the flat layers and in the link rules, so a token in a `url` field's query
+/// goes with the rest of the credential.
+pub(crate) fn capability_tokens(input: &str) -> Vec<Region> {
+    capability_token()
+        .captures_iter(input)
+        .filter_map(|captures| captures.get(1))
+        .filter(|found| starts_a_token(input, found.start()))
+        // The 29 characters end the word: a longer run is not the shape.
+        .filter(|found| {
+            input[found.end()..]
+                .chars()
+                .next()
+                .is_none_or(|c| !c.is_ascii_alphanumeric())
+        })
+        .filter(|found| is_real_secret_value(found.as_str()))
+        .map(|found| Region::new(found.start(), found.end(), Category::CredentialValue))
+        .collect()
 }
 
 /// Vet a matched value and turn it into a region, or decline: too short, purely
@@ -596,5 +648,53 @@ mod tests {
         let input = format!("token:local_organization_{suffix}");
         let wanted = format!("local_organization_{suffix}");
         assert_eq!(spans(&input), vec![wanted.as_str()]);
+    }
+
+    #[test]
+    fn the_fork_s_capability_tokens_are_a_token_class_of_their_own() {
+        // `ait` is the connected agent's session token and `invite` the invite
+        // code; both were id-exempt since #30 (review R2-3). The whole value
+        // goes, bare, in a link's query, inside a compound, behind any
+        // environment of the fork's shape - whatever its entropy.
+        let suffix = "000000DSl7KYOs2ASeEz4Z9ws6YaG";
+        for (input, wanted) in [
+            (
+                format!("local_ait_{suffix}"),
+                vec![format!("local_ait_{suffix}")],
+            ),
+            (format!("ait_{suffix}"), vec![format!("ait_{suffix}")]),
+            (
+                format!("e2e_invite_{suffix}"),
+                vec![format!("e2e_invite_{suffix}")],
+            ),
+            (
+                format!("connected:local_ait_{suffix}:ready"),
+                vec![format!("local_ait_{suffix}")],
+            ),
+            (
+                format!("/invite/accept?inviteCode=local_invite_{suffix}&next=/x"),
+                vec![format!("local_invite_{suffix}")],
+            ),
+            (
+                format!("session=ait_{suffix}; Path=/"),
+                vec![format!("ait_{suffix}")],
+            ),
+        ] {
+            assert_eq!(spans(&input), wanted, "{input}");
+        }
+        // Not the shape: a shorter suffix, a letter glued to the front, a
+        // different resource.
+        for input in [
+            format!("ait_{}", &suffix[..28]),
+            format!("xait_{suffix}"),
+            format!("local_ait_{suffix}x"),
+            format!("local_wait_{suffix}"),
+            format!("local_agent_{suffix}"),
+        ] {
+            assert!(
+                capability_tokens(&input).is_empty(),
+                "over-redacted: {input}"
+            );
+        }
     }
 }
