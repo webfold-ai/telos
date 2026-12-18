@@ -83,6 +83,9 @@ pub const KEYS_DIR_NAME: &str = "keys";
 pub const CURRENT_SCHEMA: &str = "caretaker/harness-policy-deployment";
 /// The one pointer version this build reads.
 pub const CURRENT_VERSION: u32 = 1;
+/// The raw ML-DSA-87 public key length (FIPS 204): what an anchor key must be. The PEM body is these bytes,
+/// base64 encoded, with no DER wrapper; a key of any other length or parameter set is refused by name.
+pub const ANCHOR_KEY_BYTES: usize = 2592;
 
 /// The pointer the deployment writes: which applied artefact is in force, and the proof it names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -392,8 +395,19 @@ fn trusted_keys(anchor: &Path, root_uid: u32) -> Result<TrustedKeys, String> {
             .and_then(|s| s.to_str())
             .unwrap_or_default()
             .to_owned();
-        let pk = caretaker_evidence::verify::parse_pem(&raw)
-            .ok_or_else(|| format!("{} is not a PEM public key", path.display()))?;
+        let pk = caretaker_evidence::verify::parse_pem(&raw).ok_or_else(|| {
+            format!(
+                "{} is not a PEM public key (ML-DSA-87's raw key is {ANCHOR_KEY_BYTES} bytes)",
+                path.display()
+            )
+        })?;
+        if pk.len() != ANCHOR_KEY_BYTES {
+            return Err(format!(
+                "{} holds a {}-byte public key; ML-DSA-87's is {ANCHOR_KEY_BYTES} bytes",
+                path.display(),
+                pk.len()
+            ));
+        }
         pubkeys.push(caretaker_evidence::verify::PublicKey { key_id, raw: pk });
     }
     if pubkeys.is_empty() {
@@ -1138,7 +1152,7 @@ mod tests {
         let pem = anchor.join(format!("{}.pem", signer.signing_key_id()));
         std::fs::write(
             &pem,
-            caretaker_evidence::verify::public_key_to_pem(signer.public_key()),
+            caretaker_evidence::verify::public_key_to_pem(&signer.public_key()),
         )
         .unwrap();
         set_mode(&pem, 0o644);
@@ -1198,6 +1212,20 @@ mod tests {
             .err()
             .unwrap()
             .contains("is not a PEM public key"));
+        std::fs::remove_file(anchor.join("bad.pem")).unwrap();
+        // A 32-byte key (the Ed25519 shape this anchor used before ML-DSA) is refused, and the refusal names
+        // the 2,592-byte ML-DSA-87 key the anchor expects: there is no fallback to the old algorithm.
+        std::fs::write(
+            anchor.join("ed25519-shaped.pem"),
+            caretaker_evidence::verify::public_key_to_pem(&[0u8; 32]),
+        )
+        .unwrap();
+        set_mode(&anchor.join("ed25519-shaped.pem"), 0o644);
+        let why = trusted_keys(&anchor, uid()).err().unwrap();
+        assert!(
+            why.contains("2592") && why.contains("is not a PEM public key"),
+            "{why}"
+        );
     }
 
     #[test]
