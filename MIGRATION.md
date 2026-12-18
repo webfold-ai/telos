@@ -626,3 +626,33 @@ repository at `90893f33`:
 
 The full-workspace failure is pre-existing at `90893f33`; it is not caused by the move and is not
 fixed here. The library scopes tested above are green and identical to the standalone repository.
+
+### Lock and consumer record (measured 2026-12-18)
+
+`agentvfs` is an excluded nested workspace, so it enters the root lock only if a root member depends on it.
+The committed locks, read as text at `origin/main` `2bdb074f` and at the published tags:
+
+| tree | `agentvfs` SourceId |
+|---|---|
+| root `Cargo.lock` at `v0.1.1` (tag commit `da069f1e`) | `git+https://github.com/webfold-ai/agentvfs?tag=v0.1.1#90893f33b49ee06abab1c6fc47264c4f57a19488` |
+| root `Cargo.lock` at main `2bdb074f` | absent — `agentvfs` is in `Cargo.toml`'s `exclude` list and no root member depends on it |
+| `agentvfs/Cargo.lock` at main | no `source` field on `agentvfs` or `agentvfs-cli`: they are path packages of the in-tree workspace |
+
+Both published tags, `v0.1.0` and `v0.1.1`, point at the same commit `da069f1e`, which predates this import,
+so neither tag tree contains `agentvfs/`. The tag locks that name the standalone repository are immutable
+history: they are documented here, never rewritten, and neither tag is moved.
+
+Consumers of the `agentvfs` package:
+
+| repository | pin before | pin after |
+|---|---|---|
+| `webfold-ai/peregrine-agent-api`, `daemon/host/Cargo.toml` | `agentvfs = { git = "https://github.com/webfold-ai/agentvfs", rev = "9c52ece202a89a0ec3f2072cd78dae8b58f2dc7c", features = ["native-history"], optional = true }` | **pending**: `{ git = "https://github.com/webfold-ai/telos", package = "agentvfs", tag = "<next telos tag>" }`; no published telos tag contains `agentvfs/` yet |
+| `webfold-ai/telos`, `telos-harness` | `agentvfs` at tag `v0.1.1` with the `agentvfs-history` feature | none — the feature was deleted in PR #11 |
+
+The consumer re-pin needs a telos tag carrying this step, published by the caretaker's bump process at a
+merged head (never by hand and never as a commit pin). Until then the Peregrine daemon keeps its standalone
+rev, which no longer fetches.
+
+Retirement: `gh api repos/webfold-ai/agentvfs` answers 404 on 2026-12-18 and the repository is not in the
+organisation's repository listing, so there is nothing left to archive. It is not recreated and no private
+history is published. Deletion of a repository remains an owner decision.
