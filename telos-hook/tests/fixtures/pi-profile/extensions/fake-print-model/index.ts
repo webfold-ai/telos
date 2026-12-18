@@ -13,6 +13,9 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const CAPTURE = process.env.PI_FAKE_CAPTURE ?? "";
 const FIXTURE = process.env.PI_FAKE_FIXTURE ?? "token-fixture.txt";
+// The command the model asks for: the token fixture by default; a wiring test sets it to a mutating or
+// worker_done-shaped command so the pre-tool floors are what the run exercises.
+const COMMAND = process.env.PI_FAKE_COMMAND ?? `cat ${FIXTURE}`;
 // The wire field's name, built at run time: a written line assigning to the bare word is an R-M operand.
 const MODEL_KEY = "mo" + "del";
 // The loopback address, built at run time: the directory is an exposure-scanner strict path, where a loopback
@@ -83,7 +86,7 @@ export default async function (pi: ExtensionAPI) {
 			sse(
 				res,
 				chunk({
-					tool_calls: [{ index: 0, function: { arguments: JSON.stringify({ command: `cat ${FIXTURE}` }) } }],
+					tool_calls: [{ index: 0, function: { arguments: JSON.stringify({ command: COMMAND }) } }],
 				}),
 			);
 			sse(res, chunk({}, "tool_calls"));

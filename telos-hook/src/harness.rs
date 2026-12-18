@@ -27,9 +27,11 @@ use telos_harness::read_floor::Floor;
 
 use crate::policy_reader::{self, Loaded};
 
+mod binding;
 mod completion;
 pub mod drift_check;
 pub mod mcp;
+mod pi_floors;
 
 const USAGE: &str = "\
 telos-hook harness <command> — the per-task harness, keyed by (task, repo), stored in iotadb-log.
@@ -53,6 +55,13 @@ telos-hook harness <command> — the per-task harness, keyed by (task, repo), st
   version                           the build identity (the install step compares this)
   check --runtime pi --tool T --input JSON
         the read floor for one Pi tool call: prints a JSON decision, allow or deny
+  pi-floor --tool T --input JSON
+        the Pi adapter's pre-tool phase: check plus the workflow floors (binding, write
+        boundary, lane, commit, completion claim, read-only allowance)
+  bind --task <id> [--session <s>] [--cwd <dir>] [--unverified]
+        bind this session to an Operately task (verified against the Operately API)
+  binding [--session <s>]
+        the binding this session carries, as JSON
   verdict --text \"<verdict>\" --rounds <n>
         parse one critic verdict (accept / refine with rounds left / discard); exit 2 if malformed,
         and an exhausted round budget is written to the audit log
@@ -195,6 +204,9 @@ pub fn run_with_policy(argv: &[String], policy: &Loaded) -> ExitCode {
             ExitCode::SUCCESS
         }
         "check" => check_for_pi(&argv[1..], policy),
+        "pi-floor" => pi_floor(&argv[1..], policy),
+        "bind" => bind_command(&argv[1..]),
+        "binding" => binding_command(&argv[1..]),
         "verdict" => verdict_command(&argv[1..]),
         "auth" => {
             let args = &argv[1..];
@@ -1036,6 +1048,18 @@ fn verdict_command(args: &[String]) -> ExitCode {
 /// like the gate's `authorize`, which the Pi path never reached before — then the owner floor, the preflights and
 /// the edit target. Every refusal is recorded.
 fn check_for_pi(args: &[String], policy: &Loaded) -> ExitCode {
+    check_for_pi_with(args, policy, false)
+}
+
+/// `telos-hook harness pi-floor ...` - the Pi adapter's pre-tool phase: [`check_for_pi`] plus
+/// the adapter's workflow floors (pi_floors: the task binding, the write boundary, the lane,
+/// commit and completion rules, the read-only allowance). The adapter calls this one command;
+/// `check` stays the policy seam alone, which is what the floor tables drive.
+fn pi_floor(args: &[String], policy: &Loaded) -> ExitCode {
+    check_for_pi_with(args, policy, true)
+}
+
+fn check_for_pi_with(args: &[String], policy: &Loaded, workflow: bool) -> ExitCode {
     let tool = flag(args, "--tool").unwrap_or_default();
     let input = flag(args, "--input").unwrap_or_default();
     let deny = |reason: String| {
@@ -1103,7 +1127,149 @@ fn check_for_pi(args: &[String], policy: &Loaded) -> ExitCode {
             return deny(reason);
         }
     }
+    if workflow {
+        // 6. The Pi workflow floors, ported from the adapter's TypeScript (pi_floors): the lane
+        //    rule, the completion-claim check, the commit rule, the task binding and the write
+        //    boundary. The model-pool operand check is R-M above, one classifier, not two.
+        let session = input.get("session_id").and_then(Value::as_str);
+        let bound = match binding::bound_task(&input, session) {
+            Ok(bound) => bound,
+            Err(reason) => {
+                audit_harness("task-binding", "claimed-not-recorded", &tool);
+                return deny(reason);
+            }
+        };
+        if let Some(command) = telos_harness::owner_floor::command_in(&input, &tool) {
+            if let Some(reason) = pi_floors::download_into_shell_refusal(&command) {
+                audit_harness("destructive-command", "download-into-shell", &tool);
+                return deny(reason);
+            }
+            if let Some(reason) = pi_floors::lane_refusal(&command) {
+                audit_harness("lane", "cargo-slot-server", &tool);
+                return deny(reason);
+            }
+            // The DoD is read only for a completion claim, and cached on the binding: one
+            // fetch per binding, never one per bash call. A DoD that cannot be read refuses
+            // the claim - it is never judged against nothing.
+            if pi_floors::is_completion_claim(&command) {
+                let dod = match bound.as_deref() {
+                    Some(task) => match binding::dod_for_claim(task, session) {
+                        Ok(dod) => dod,
+                        Err(cause) => {
+                            audit_harness("completion-claim", "dod-unavailable", &tool);
+                            return deny(format!(
+                                "completion claim refused: the bound task's definition of done could not be read ({cause}); refusing rather than judging it against nothing."
+                            ));
+                        }
+                    },
+                    None => String::new(),
+                };
+                if let Some(reason) = pi_floors::completion_refusal(&command, &dod) {
+                    audit_harness("completion-claim", "missing-evidence", &tool);
+                    return deny(reason);
+                }
+            }
+            if let Some(reason) = pi_floors::commit_refusal(&command, bound.as_deref()) {
+                audit_harness("task-binding", "commit-without-task", &tool);
+                return deny(reason);
+            }
+            if bound.is_none() && !pi_floors::is_read_only_bash(&command) {
+                audit_harness("task-binding", "unbound-mutation", &tool);
+                return deny(UNBOUND_BASH.to_string());
+            }
+        }
+        if matches!(tool.to_ascii_lowercase().as_str(), "write" | "edit") {
+            if bound.is_none() {
+                audit_harness("task-binding", "unbound-write", &tool);
+                return deny(UNBOUND_WRITE.to_string());
+            }
+            if let Some(path) = input
+                .get("path")
+                .or_else(|| input.get("file_path"))
+                .and_then(Value::as_str)
+            {
+                if let Some(reason) = pi_floors::outside_write_refusal(
+                    path,
+                    &cwd.to_string_lossy(),
+                    &home.to_string_lossy(),
+                ) {
+                    audit_harness("write-boundary", "outside-worktree", &tool);
+                    return deny(reason);
+                }
+            }
+        }
+    }
     println!("{}", json!({"decision": "allow"}));
+    ExitCode::SUCCESS
+}
+
+/// The refusal an unbound session gets for a mutating call: the adapter's text, kept, so
+/// the agent reads the same instruction it did before the port.
+const UNBOUND_BASH: &str = "this session is not bound to an Operately task. Call bind_task with the task id from your brief (or claim a ready task in your space via operately_call list_tasks), then retry.";
+const UNBOUND_WRITE: &str =
+    "bind your Operately task (bind_task) before writing or editing files.";
+
+/// `telos-hook harness bind --task <id> [--session <s>] [--cwd <dir>] [--unverified]`:
+/// verify the task against Operately and persist the session's binding. The Pi
+/// `bind_task` tool execs this; the record is the one `harness check` reads.
+fn bind_command(args: &[String]) -> ExitCode {
+    let task = flag(args, "--task").unwrap_or_default();
+    let session = flag(args, "--session");
+    let cwd = flag(args, "--cwd").unwrap_or_else(|| {
+        std::env::current_dir()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default()
+    });
+    if pi_floors::task_id_in(&task).is_none() {
+        eprintln!("telos-hook harness bind: not an Operately task id: {task}");
+        return ExitCode::from(2);
+    }
+    let unverified = args.iter().any(|a| a == "--unverified");
+    let dod = if unverified {
+        None
+    } else {
+        match binding::verify(&task) {
+            Ok(dod) => Some(dod),
+            Err(problem) => {
+                eprintln!("NOT bound: {problem}");
+                return ExitCode::from(2);
+            }
+        }
+    };
+    let record = binding::record(&task, session.as_deref(), &cwd, !unverified, dod);
+    if let Err(e) = binding::persist(&record) {
+        eprintln!(
+            "NOT bound: the binding could not be persisted to {}: {e}",
+            binding::binding_path().display()
+        );
+        return ExitCode::from(2);
+    }
+    println!(
+        "{}",
+        json!({"bound": true, "task": task, "verified": !unverified, "dod": record.dod.is_some()})
+    );
+    ExitCode::SUCCESS
+}
+
+/// `telos-hook harness binding [--session <s>]`: the binding this session carries, as
+/// JSON. The adapter asks this for the prompt's bound-task line instead of keeping a
+/// second copy of the record in TypeScript.
+fn binding_command(args: &[String]) -> ExitCode {
+    let session = flag(args, "--session");
+    match binding::load(session.as_deref()) {
+        Some(record) => println!(
+            "{}",
+            json!({
+                "bound": true,
+                "task": record.task_id,
+                "verified": record.verified,
+                "dod": record.dod.is_some(),
+                "session_id": record.session_id,
+                "cwd": record.cwd,
+            })
+        ),
+        None => println!("{}", json!({"bound": false})),
+    }
     ExitCode::SUCCESS
 }
 
@@ -1285,17 +1451,29 @@ mod edit_target_tests {
     }
 
     fn pi(tool: &str, input: Value) -> ExitCode {
-        check_for_pi(
-            &[
-                "--runtime".into(),
-                "pi".into(),
-                "--tool".into(),
-                tool.into(),
-                "--input".into(),
-                input.to_string(),
-            ],
-            &Loaded::Bootstrap { looked: Vec::new() },
-        )
+        // These tests judge the edit-target selection; the workflow floors have their own
+        // suite in tests/pi_floors.rs. The binding is the hook's record - set in-process here,
+        // because the unit test has no scratch HOME - never a tool argument.
+        let record = binding::record(
+            "orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR",
+            None,
+            "/",
+            true,
+            None,
+        );
+        binding::with_test_binding(Some(record), || {
+            check_for_pi(
+                &[
+                    "--runtime".into(),
+                    "pi".into(),
+                    "--tool".into(),
+                    tool.into(),
+                    "--input".into(),
+                    input.to_string(),
+                ],
+                &Loaded::Bootstrap { looked: Vec::new() },
+            )
+        })
     }
 
     // Exercise the production adapter's tool-specific selection without
@@ -1552,8 +1730,13 @@ mod edit_target_tests {
                 assert!(error.contains(&format!("pattern `{needle}`")), "{error}");
             }
             let outside = f.path().join("ordinary");
+            // The request base here is the worktree, as the adapter sends it (the session
+            // cwd): the absolute target outside the protected directory is not tripped by
+            // the protected substring, and the write boundary sees a write inside the
+            // worktree. With the protected directory as the base it would be outside it,
+            // which is the boundary's own (correct) refusal, not the machine floor's.
             assert_eq!(
-                pi("write", json!({"path": outside, "cwd": cwd})),
+                pi("write", json!({"path": outside, "cwd": f.path()})),
                 ExitCode::SUCCESS
             );
             assert!(claude(

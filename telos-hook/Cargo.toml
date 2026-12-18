@@ -21,6 +21,12 @@ telos-window = { path = "../telos-window" }
 telos-harness = { path = "../telos-harness" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# The Pi workflow floors (pi_floors) carry the adapter's TypeScript patterns as the same
+# expressions, compiled once per process. `ureq` is the Operately verification's HTTP client:
+# it is already in the graph through conduit-mcp's client feature, so this is a direct hand
+# on the same crate, not a second client.
+regex = "1"
+ureq = { version = "2.12", features = ["json"] }
 sha2 = "0.10"
 # The policy reader spells an apply's time the way the record does (RFC 3339 with its offset), so a pointer and
 # the reader's report agree; the same chrono caretaker's receipts carry.

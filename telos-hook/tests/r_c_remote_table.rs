@@ -42,6 +42,14 @@ fn bin() -> PathBuf {
 fn fixture() -> PathBuf {
     let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("r-c-remote-table-home");
     std::fs::create_dir_all(home.join("work/.git")).unwrap();
+    // The hook's binding record is the source of a bound session (never a tool argument).
+    let binding = home.join(".pi/state/peregrine-governance");
+    std::fs::create_dir_all(&binding).unwrap();
+    std::fs::write(
+        binding.join("binding.json"),
+        r#"{"taskId":"orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR","sessionId":null,"cwd":"","verified":true,"at":"2026-12-18T00:00:00+00:00"}"#,
+    )
+    .unwrap();
     std::fs::write(home.join("work/.git/config"), "[core]\n bare = false\n[remote \"origin\"]\n url = https://example.invalid/synthetic/r-c-remote-table.git\n").unwrap();
     home
 }
@@ -82,11 +90,12 @@ fn via_gate(home: &Path, cmd: &str, mode: Mode) -> (i32, String) {
 }
 
 fn via_pi(home: &Path, cmd: &str, mode: Mode) -> (i32, String) {
-    let input = json!({"command": cmd, "cwd": home.join("work")}).to_string();
+    let input = json!({"command": cmd, "cwd": home.join("work"), "bound_task": BOUND_TASK}).to_string();
     run(home, &["harness", "check", "--runtime", "pi", "--tool", "bash", "--input", &input], None, mode)
 }
 
 const TAG: &str = "[owner-floor R-C]";
+const BOUND_TASK: &str = "orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR";
 
 fn is_local_build(cmd: &str) -> bool {
     let first = cmd.split_whitespace().next().unwrap_or("");

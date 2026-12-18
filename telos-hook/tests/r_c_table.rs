@@ -55,6 +55,14 @@ fn bin() -> PathBuf {
 fn fixture() -> PathBuf {
     let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("r-c-table-home");
     std::fs::create_dir_all(home.join("work/.git")).unwrap();
+    // The hook's binding record is the source of a bound session (never a tool argument).
+    let binding = home.join(".pi/state/peregrine-governance");
+    std::fs::create_dir_all(&binding).unwrap();
+    std::fs::write(
+        binding.join("binding.json"),
+        r#"{"taskId":"orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR","sessionId":null,"cwd":"","verified":true,"at":"2026-12-18T00:00:00+00:00"}"#,
+    )
+    .unwrap();
     // a repository with a remote, so the harness gate has a key to look for (the stateful-layer test needs one)
     std::fs::write(home.join("work/.git/config"), "[core]\n bare = false\n[remote \"origin\"]\n url = https://example.invalid/synthetic/r-c-table.git\n").unwrap();
     home
@@ -95,7 +103,7 @@ fn via_gate(home: &Path, cmd: &str, workstation: bool) -> Out {
 }
 
 fn via_pi(home: &Path, cmd: &str, workstation: bool) -> Out {
-    let input = json!({"command": cmd, "cwd": home.join("work")}).to_string();
+    let input = json!({"command": cmd, "cwd": home.join("work"), "bound_task": BOUND_TASK}).to_string();
     run(home, &["harness", "check", "--runtime", "pi", "--tool", "bash", "--input", &input], None, workstation)
 }
 
@@ -108,6 +116,7 @@ fn in_process(cmd: &str) -> i32 {
 }
 
 const TAG: &str = "[owner-floor R-C]";
+const BOUND_TASK: &str = "orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR";
 /// The Rust destructive-command floor's tag (T4): always on, on both seams, judged on the command position.
 const DESTRUCTIVE_TAG: &str = "[harness] blocked (destructive-command)";
 

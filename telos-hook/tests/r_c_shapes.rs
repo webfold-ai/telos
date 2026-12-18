@@ -17,6 +17,8 @@ fn bin() -> PathBuf {
     std::env::var_os("TELOS_HOOK_UNDER_TEST").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_telos-hook")))
 }
 
+const BOUND_TASK: &str = "orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR";
+
 fn run(home: &std::path::Path, args: &[&str], stdin: &str, workstation: bool) -> (i32, String) {
     let mut c = Command::new(bin());
     c.args(args).env_clear().env("PATH", "/usr/bin:/bin").env("HOME", home).env("TELOS_HARNESS_GATE", "off").current_dir(home.join("work")).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -34,6 +36,14 @@ fn run(home: &std::path::Path, args: &[&str], stdin: &str, workstation: bool) ->
 fn every_shape_row_through_the_gate_binary_and_the_pi_seam() {
     let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("r-c-shapes-home");
     std::fs::create_dir_all(home.join("work")).unwrap();
+    // The hook's binding record is the source of a bound session (never a tool argument).
+    let binding = home.join(".pi/state/peregrine-governance");
+    std::fs::create_dir_all(&binding).unwrap();
+    std::fs::write(
+        binding.join("binding.json"),
+        r#"{"taskId":"orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR","sessionId":null,"cwd":"","verified":true,"at":"2026-12-18T00:00:00+00:00"}"#,
+    )
+    .unwrap();
     let mut bad = Vec::new();
     for l in TABLE.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')) {
         let c: Vec<&str> = l.split('\t').collect();
@@ -49,6 +59,10 @@ fn every_shape_row_through_the_gate_binary_and_the_pi_seam() {
         }
         let v: Value = serde_json::from_str(payload).unwrap();
         if let (Some(tool), Some(input)) = (v.get("tool_name").and_then(Value::as_str), v.get("tool_input")) {
+            let mut input = input.clone();
+            if let Some(m) = input.as_object_mut() {
+                m.insert("bound_task".into(), Value::String(BOUND_TASK.into()));
+            }
             let input = input.to_string();
             let (pcode, ptext) = run(&home, &["harness", "check", "--runtime", "pi", "--tool", tool, "--input", &input], "", true);
             if pcode != want {
