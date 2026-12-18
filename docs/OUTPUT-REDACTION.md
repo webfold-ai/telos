@@ -99,6 +99,19 @@ proves the seam they call.
   changed** per prefix and **0 of 200** bare (416 of the 3200 replaced before the rule),
   while a credential word before a ULID suffix, an unknown prefix and a timestamp outside
   2020..now + 1 day are still replaced;
+* an id inside a **compound identifier** is still an id: `conduit/redact/tests/compound_ids.rs`
+  reads the LangWatch fork's `local_`-environment ids (`fixtures/langwatch-local-ksuid-ids.txt`,
+  1000 ids from the fork's own constructor and its `generate("authzcmd")` path) and every one of
+  the 67 resources the fork mints as ids (66 of `resources.ts` plus `authzcmd`, read from the call
+  site that mints it; the other two names, `ait` and `invite`, are capability tokens - the token
+  class, replaced whole on every seam, `CAPABILITY_TOKEN_REDACTED=720 of 720`) under `local_` at **0 of 200 changed per resource**, and holds the staging shapes -
+  `<org>:billing-source`, `custom_role_changed:<event>:<org>:<holder>`, an `authzcmd` command id
+  under `lw.authz.grant.attached`, a path, a dotted name, a
+  JSON leaf - byte-identical through every seam, while the credential contexts, a credential
+  word before a minted resource (`token_project_<suffix>`, `token_authzcmd_<suffix>`), a compound
+  of which one segment is a credential (only that segment goes) and a resource the fork does not
+  mint are still replaced (the environment is a shape, `[a-z][a-z0-9]{0,15}_`, not a list: the
+  fork has no environment enum);
 * the mutation controls: with the seam replaced by identity **6** tests go red; with the
   `bearer-token` provider class removed **2** go red; with the terredactal layer removed from the
   output seam **2** go red.
