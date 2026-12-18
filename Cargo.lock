@@ -6021,7 +6021,7 @@ dependencies = [
 
 [[package]]
 name = "telos-client"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "telos-policy",
  "telos-receipt",
@@ -6047,7 +6047,7 @@ dependencies = [
 
 [[package]]
 name = "telos-gate"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
  "telos-gate-core",
@@ -6067,7 +6067,7 @@ dependencies = [
 
 [[package]]
 name = "telos-harness"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apeiron 0.1.0 (git+https://github.com/webfold-ai/apeiron?rev=85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc)",
  "iotadb-log",
@@ -6102,11 +6102,11 @@ dependencies = [
 
 [[package]]
 name = "telos-injection"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "telos-policy"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apeiron 0.1.0 (git+https://github.com/webfold-ai/apeiron?rev=85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc)",
  "cedar-policy",
@@ -6130,7 +6130,7 @@ version = "0.1.0"
 
 [[package]]
 name = "telos-receipt"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hex",
  "jsonschema 0.56.0",
@@ -6161,7 +6161,7 @@ dependencies = [
 
 [[package]]
 name = "telos-signature"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "sangsec 0.1.0 (git+https://github.com/webfold-ai/talon?rev=fad2caebd1d0babc93ed4e301f82a58ac81a06aa)",
 ]
@@ -6172,7 +6172,7 @@ version = "0.1.0"
 
 [[package]]
 name = "telos-workorder"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "serde",
