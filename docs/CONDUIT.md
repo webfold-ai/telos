@@ -15,7 +15,7 @@ This page is measured from the code in `conduit/`. It describes what is there, n
 
 ```toml
 # Cargo.toml:29
-exclude = ["conduit", "telos-shell", "telos-agent/vendor/**", "telos-gate-core", "headroom", "compat/smartstring"]
+exclude = ["conduit", "agentvfs", "telos-shell", "telos-agent/vendor/**", "telos-gate-core", "headroom", "compat/smartstring"]
 ```
 
 So `cargo build` at the root does not build it, while the tree is still part of this repository's
