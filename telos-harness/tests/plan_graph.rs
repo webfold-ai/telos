@@ -8,7 +8,7 @@ use std::sync::Barrier;
 
 fn call(dir: &Path, tenant: &str, agent: &str, op: Value) -> Value {
     let input = json!({
-        "command":"task_graph", "scope":{"tenant":tenant,"repo":"repo"},
+        "command":"task_graph", "scope":{"tenant":tenant,"repo":"acme/api"},
         "actor":{"task":"plan-test","agent":agent}, "state_dir":"plan-state","op":op
     });
     let mut child = Command::new(env!("CARGO_BIN_EXE_telos-workspace"))
@@ -321,5 +321,188 @@ fn sweep_action_expires_due_work_through_the_adapter_clock() {
     assert_eq!(
         run("admin", json!({"action":"sweep","now_ms":9}))["ok"],
         false
+    );
+}
+
+#[test]
+fn review_survives_qualification_and_provider_failure_without_self_assignment() {
+    let state = tempfile::tempdir().unwrap();
+    let run = |actor: &str, op: Value| call(state.path(), "team", actor, op);
+    let source =
+        json!({"id":"qualified-head","title":"Source qualification","requires_review":true});
+    let review = json!({"id":"review-head","title":"Review the qualified revision","kind":"review",
+        "dependencies":[{"id":"qualified-head","kind":"independent_review"}],
+        "recovery":{"max_retries":1,"retry_delay_ms":0,"heartbeat_interval_ms":60000}});
+    let staging = spec("rollout", &["review-head"]);
+    let missing = run("planner", json!({"action":"create","task":source}));
+    assert!(missing["error"]
+        .as_str()
+        .unwrap()
+        .contains("missing independent review"));
+    let register = json!({"action":"batch_create","tasks":[source,review,staging]});
+    assert_eq!(
+        run("planner", register.clone())["result"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    assert_eq!(
+        run("planner", register)["result"].as_array().unwrap().len(),
+        3
+    );
+
+    assert_eq!(
+        run("author", json!({"action":"claim","id":"qualified-head"}))["ok"],
+        true
+    );
+    let go = json!({"action":"go","filter":{"kind":"review"}});
+    let finish = json!({"action":"complete_next","id":"qualified-head","filter":{"kind":"review"},
+        "output":{"result":"verified revision 123abc"}});
+    let qualified = run("author", finish.clone());
+    assert_eq!(qualified["result"].as_array().unwrap().len(), 1);
+    assert_eq!(qualified["result"][0]["state"], "completed");
+    assert_eq!(run("author", finish), qualified);
+    assert_eq!(run("author", go.clone())["result"], json!([]));
+    assert_eq!(
+        run("author", json!({"action":"claim","id":"review-head"}))["ok"],
+        false
+    );
+    assert_eq!(
+        run("one", json!({"action":"get","id":"rollout"}))["result"][0]["state"],
+        "blocked"
+    );
+
+    // Each call opens the persisted journal in a fresh executable process.
+    let barrier = Barrier::new(2);
+    let results = std::thread::scope(|s| {
+        let pick = |worker| {
+            barrier.wait();
+            (worker, run(worker, go.clone()))
+        };
+        let a = s.spawn(move || pick("one"));
+        let b = s.spawn(move || pick("two"));
+        [a.join().unwrap(), b.join().unwrap()]
+    });
+    assert!(results.iter().all(|(_, r)| r["ok"] == true));
+    let winners: Vec<_> = results
+        .iter()
+        .filter(|(_, r)| r["result"][0]["state"] == "running")
+        .collect();
+    assert_eq!(winners.len(), 1);
+    let winner = winners[0].0;
+    assert_eq!(
+        run(
+            winner,
+            json!({"action":"fail","id":"review-head","generation":1,
+                                    "reason":"provider unavailable"})
+        )["ok"],
+        true
+    );
+    let other = if winner == "one" { "two" } else { "one" };
+    assert_eq!(run(other, go)["result"][0]["task"]["work"]["generation"], 2);
+    assert_eq!(
+        run(
+            winner,
+            json!({"action":"complete","id":"review-head","generation":1})
+        )["ok"],
+        false
+    );
+    assert_eq!(
+        run(
+            other,
+            json!({"action":"complete","id":"review-head","generation":2})
+        )["ok"],
+        true
+    );
+    assert_eq!(
+        run("operator", json!({"action":"get","id":"rollout"}))["result"][0]["state"],
+        "ready"
+    );
+}
+
+#[test]
+fn submitting_the_same_qualified_revision_twice_creates_one_ready_review() {
+    let state = tempfile::tempdir().unwrap();
+    let run = |actor: &str, op: Value| call(state.path(), "team", actor, op);
+    let head = "1234567890abcdef1234567890abcdef12345678";
+    let submit = |repository: &str, head: &str| {
+        json!({"action":"submit_review","repository":repository,
+        "pull":60,"head":head,"recovery":{"heartbeat_interval_ms":60000,"max_retries":2}})
+    };
+    let first = run("author", submit("Acme/API", head));
+    assert_eq!(first["result"][0]["state"], "completed", "{first}");
+    assert_eq!(first["result"][1]["state"], "ready");
+    assert_eq!(
+        run("author", submit("acme/api", &head.to_ascii_uppercase())),
+        first
+    );
+    assert_eq!(run("another", submit("acme/api", head))["ok"], false);
+    assert_eq!(run("author", submit("other/repo", head))["ok"], false);
+    assert_eq!(run("author", submit("acme/api", "short"))["ok"], false);
+    let ready = json!({"action":"ready","filter":{"kind":"review"}});
+    assert_eq!(run("author", ready.clone())["result"], json!([]));
+    assert_eq!(
+        run("reviewer", ready.clone())["result"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        run(
+            "reviewer",
+            json!({"action":"go","filter":{"kind":"review"}})
+        )["result"][0]["state"],
+        "running"
+    );
+    assert_eq!(
+        run("author", submit("acme/api", head))["result"][1]["state"],
+        "running"
+    );
+    let next = "1234567890abcdef1234567890abcdef12345679";
+    assert_eq!(
+        run("author", submit("acme/api", next))["result"][1]["state"],
+        "ready"
+    );
+    assert_eq!(
+        run("reviewer", ready)["result"][0]["task"]["spec"]["id"],
+        format!("review:acme/api#60@{next}")
+    );
+}
+
+#[test]
+fn a_silent_reviewer_loses_its_claim_and_cannot_complete_the_replacement() {
+    let state = tempfile::tempdir().unwrap();
+    let run = |actor: &str, op: Value| call(state.path(), "team", actor, op);
+    let qualified = run(
+        "author",
+        json!({"action":"submit_review","repository":"acme/api","pull":2,
+        "head":"ab".repeat(20),"recovery":{"heartbeat_interval_ms":200}}),
+    );
+    let id = qualified["result"][1]["task"]["spec"]["id"]
+        .as_str()
+        .unwrap();
+    let go = json!({"action":"go","filter":{"kind":"review"}});
+    assert_eq!(
+        run("first", go.clone())["result"][0]["task"]["work"]["generation"],
+        1
+    );
+    // No failure report or release. Each command opens the same on-disk journal afresh.
+    std::thread::sleep(std::time::Duration::from_millis(800));
+    assert_eq!(
+        run("replacement", go)["result"][0]["task"]["work"]["generation"],
+        2
+    );
+    assert_eq!(
+        run("first", json!({"action":"complete","id":id,"generation":1}))["ok"],
+        false
+    );
+    assert_eq!(
+        run(
+            "replacement",
+            json!({"action":"complete","id":id,"generation":2})
+        )["ok"],
+        true
     );
 }

@@ -52,7 +52,7 @@ caretaker-harness-policy = { git = "https://github.com/webfold-ai/caretaker", re
 caretaker-domain = { git = "https://github.com/webfold-ai/caretaker", rev = "404c26c2dbb0a4a81139fc3bf2282a2268bf7705" }
 caretaker-evidence = { git = "https://github.com/webfold-ai/caretaker", rev = "404c26c2dbb0a4a81139fc3bf2282a2268bf7705" }
 
-[dev-dependencies]
+serde = { workspace = true }
 tempfile = "3"
 hex = "0.4"
 # The deployed-policy proof (tests/policy_reader.rs) drives the change path itself - sign and apply with the

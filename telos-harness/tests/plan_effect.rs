@@ -23,6 +23,7 @@ fn spec(id: &str, depends_on: &[&str]) -> TaskSpec {
         recovery: Default::default(),
         dependencies: vec![],
         requires_approval: false,
+        requires_review: false,
         pre_condition: None,
         post_condition: None,
         description: None,

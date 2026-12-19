@@ -6,7 +6,7 @@ use apeiron::map::hashtrinity::Table;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TaskSpec {
     pub id: String,
@@ -25,6 +25,9 @@ pub struct TaskSpec {
     pub dependencies: Vec<Dependency>,
     #[serde(default)]
     pub requires_approval: bool,
+    /// Completing this source requires a separately scheduled independent review.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub requires_review: bool,
     #[serde(default)]
     pub pre_condition: Option<String>,
     #[serde(default)]
@@ -58,6 +61,12 @@ impl TaskSpec {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PlanCommand {
+    SubmitReview {
+        repository: String,
+        pull: u64,
+        head: String,
+        recovery: RecoveryPolicy,
+    },
     ImportTemplate {
         prefix: String,
         template: PlanTemplate,
@@ -322,6 +331,7 @@ struct Change {
 mod adaptations;
 pub mod context;
 pub mod events;
+mod review;
 mod templates;
 pub use adaptations::Adaptation;
 pub use templates::PlanTemplate;
@@ -608,6 +618,21 @@ impl Coordinator {
                     templates::import(&mut tasks, &entries, actor, prefix, template, authority)?;
                 context.put = imported;
                 (ids, tasks)
+            }
+            PlanCommand::SubmitReview {
+                repository,
+                pull,
+                head,
+                recovery,
+            } => {
+                if authority != PlanAuthority::Editor
+                    || !repository.eq_ignore_ascii_case(&self.scope.repo)
+                {
+                    return Err(err(
+                        "review qualification requires the bound repository and editor authority",
+                    ));
+                }
+                review::submit(&mut tasks, actor, &repository, pull, &head, recovery, now)?
             }
             PlanCommand::BatchCreate { tasks: specs } => {
                 if specs.is_empty() || specs.len() > 100 {

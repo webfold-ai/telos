@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Signal a preassigned review dispatch on the same trusted Telos installation."""
+import json
+import os
+import re
+import subprocess
+import sys
+
+
+def main(args):
+    if len(args) != 4:
+        raise ValueError("expected review state directory, tenant, repository and review ID")
+    _, tenant, repo, review = args
+    dispatch = os.environ.get("TELOS_ORCA_REVIEW_DISPATCH", "")
+    if not re.fullmatch(r"ctx_[A-Za-z0-9_-]+", dispatch):
+        raise ValueError("set TELOS_ORCA_REVIEW_DISPATCH to the assigned independent reviewer")
+    operation = {"action": "claim", "id": review}
+    body = (
+        f"Telos review {review} is ready. "
+        "Use your configured Telos store and reviewer identity to claim the named task. "
+        "Start and heartbeat the claim during review. If another worker holds it, leave it to them."
+    )
+    payload = {"tenant": tenant, "repo": repo, "op": operation}
+    command = [os.environ.get("TELOS_ORCA_BIN", "orca-ide"), "orchestration", "send",
+               "--to", f"dispatch:{dispatch}", "--type", "status",
+               "--subject", "Independent review ready in Telos", "--body", body,
+               "--payload", json.dumps(payload), "--json"]
+    result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            timeout=10, check=False)
+    return result.returncode
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        print(f"Orca review wake failed: {error}", file=sys.stderr)
+        sys.exit(1)

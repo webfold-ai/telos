@@ -265,7 +265,16 @@ pub(super) fn roll_up(tasks: &mut Tasks, now: u64) -> Result<Vec<Task>> {
         if let Some((all_done, permanent)) = children.remove(&id) {
             if !current.completed
                 && matches!(current.work.phase, Phase::Open | Phase::Running)
-                && ((all_done && super::edits::can_complete(current)) || permanent)
+                && (permanent
+                    || (all_done
+                        && (!current.spec.requires_review || current.owner.is_some())
+                        && super::edits::has_review_successor(tasks, current)
+                        && super::edits::can_complete(current)
+                        && super::lifecycle::independent_reviewer(
+                            tasks,
+                            current,
+                            current.owner.as_ref(),
+                        )?))
             {
                 let mut updated = current.clone();
                 if permanent {
@@ -376,6 +385,7 @@ mod tests {
                     tags: vec![],
                     dependencies: vec![],
                     requires_approval: false,
+                    requires_review: false,
                     pre_condition: None,
                     post_condition: None,
                     description: None,

@@ -337,6 +337,7 @@ fn preview(mut tasks: Tasks, actor: &Actor, query: GraphQuery) -> Result<GraphVi
                 recovery: Default::default(),
                 dependencies: vec![],
                 requires_approval: false,
+                requires_review: false,
                 pre_condition: None,
                 post_condition: None,
                 description: None,

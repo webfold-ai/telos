@@ -65,11 +65,25 @@ pub(super) fn insert(
             }
         }
         for edge in &mut successor.spec.dependencies {
-            if edge.id == after && edge.kind != DependencyKind::Suggests {
+            if edge.id == after
+                && matches!(
+                    edge.kind,
+                    DependencyKind::Blocks | DependencyKind::FeedsInto
+                )
+            {
                 edge.id = new_id.clone();
             }
         }
+        if successor
+            .spec
+            .dependencies
+            .iter()
+            .any(|edge| edge.id == after && edge.kind == DependencyKind::IndependentReview)
+        {
+            successor.spec.depends_on.push(new_id.clone());
+        }
         successor.spec.depends_on.sort();
+        successor.spec.depends_on.dedup();
         successor.spec.dependencies.sort();
         ids.push(successor.spec.id.clone());
         tasks.insert(successor.spec.id.clone(), successor.clone());

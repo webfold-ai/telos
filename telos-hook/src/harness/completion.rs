@@ -27,6 +27,11 @@ pub(super) fn invoke(ctx: &Ctx, verb: &str, binding: Option<&str>) -> Result<Val
     if !matches!(verb, "bind" | "amend" | "reconcile" | "backfill") {
         return Err(fail("expected bind or reconcile"));
     }
+    if matches!(verb, "reconcile" | "backfill") {
+        if let Some(pending) = super::review::outstanding(ctx).map_err(super::review::error)? {
+            return Ok(pending);
+        }
+    }
     let bin =
         std::env::var_os("TELOS_COMPLETION_BIN").unwrap_or_else(|| "conduit-completion".into());
     let mut cmd = Command::new(bin);
