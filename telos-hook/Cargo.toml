@@ -52,8 +52,11 @@ caretaker-harness-policy = { git = "https://github.com/webfold-ai/caretaker", re
 caretaker-domain = { git = "https://github.com/webfold-ai/caretaker", rev = "404c26c2dbb0a4a81139fc3bf2282a2268bf7705" }
 caretaker-evidence = { git = "https://github.com/webfold-ai/caretaker", rev = "404c26c2dbb0a4a81139fc3bf2282a2268bf7705" }
 
-serde = { workspace = true }
+# The independent-review handoff (harness/review.rs) writes its binding through a NamedTempFile, so tempfile is a
+# regular dependency, not a test one.
 tempfile = "3"
+
+[dev-dependencies]
 hex = "0.4"
 # The deployed-policy proof (tests/policy_reader.rs) drives the change path itself - sign and apply with the
 # stand-in review the T3 tests use - so the engine is a test dependency too, with its pattern checks on: `sign`
