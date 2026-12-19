@@ -47,7 +47,7 @@ cargo build --release          # workspace members only
 ```
 
 The root `Cargo.lock` is committed. Several crates depend on git repositories under `webfold-ai` (`iotadb`, `servelet`,
-`apeiron`, `transport`, `wirefold`, `talon`, `agentvfs`, `worktrunk`, `verdict`, and `peregrine-harness` for the optional
+`apeiron`, `transport`, `wirefold`, `talon`, `worktrunk`, `verdict`, and `peregrine-harness` for the optional
 `telos-shell` session). Two of them were not public on 2026-12-08 (`iotadb`, `peregrine-harness`), so an outside build
 fails until they are. Dependency licences: see [`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md).
 

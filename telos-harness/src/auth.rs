@@ -24,7 +24,101 @@
 //! 5. **Everything else is allowed**, because a FRESH harness is exactly the
 //!    authorisation to mutate.
 
+use crate::policy_tables::{self, DestructiveClass};
 use crate::record::Freshness;
+
+/// The destructive-command classes compiled into the binary: the bootstrap tables, what the floor reads when
+/// no policy is deployed (`policy_tables`). The same ten classes `policy/harness-policy.toml` carries under
+/// `[destructive_commands]`; a deployed artefact's copy replaces them for the process.
+pub const BOOTSTRAP_DESTRUCTIVE: &[DestructiveClass] = &[
+    DestructiveClass {
+        id: "fork bomb",
+        markers: &[":(){:|:&};:", ":(){"],
+        ..DestructiveClass::empty("fork bomb")
+    },
+    DestructiveClass {
+        id: "sudo",
+        programs: &["sudo"],
+        ..DestructiveClass::empty("sudo")
+    },
+    DestructiveClass {
+        id: "power (shutdown, reboot, halt, poweroff)",
+        programs: &["shutdown", "reboot", "halt", "poweroff"],
+        ..DestructiveClass::empty("power (shutdown, reboot, halt, poweroff)")
+    },
+    DestructiveClass {
+        id: "disk or account destruction",
+        programs: &["fdisk", "parted", "wipefs", "userdel"],
+        ..DestructiveClass::empty("disk or account destruction")
+    },
+    DestructiveClass {
+        id: "mkfs",
+        program_prefix: Some("mkfs"),
+        ..DestructiveClass::empty("mkfs")
+    },
+    DestructiveClass {
+        id: "dd",
+        programs: &["dd"],
+        // The device targets, and any `if=` at all: the TypeScript half refused a dd reading
+        // from a file image too, and a dd that reads an arbitrary file can overwrite one.
+        any_argument_prefix: &["of=/dev/", "if=/dev/", "if="],
+        ..DestructiveClass::empty("dd")
+    },
+    DestructiveClass {
+        id: "world-writable root",
+        programs: &["chmod"],
+        any_argument: &["-R", "-r"],
+        all_arguments: &["777"],
+        ..DestructiveClass::empty("world-writable root")
+    },
+    DestructiveClass {
+        id: "recursive-force-delete of a root",
+        programs: &["rm"],
+        recursive_short_cluster_letters: &["r", "f"],
+        recursive_long_flags: &["--recursive", "--force"],
+        root_targets: &["", "~", "$HOME", "*"],
+        ..DestructiveClass::empty("recursive-force-delete of a root")
+    },
+    DestructiveClass {
+        // The TypeScript half's first alternative: a recursive delete of ANY target, force or
+        // not (`rm -rf build`, `rm -r notes`, `rm --recursive x`). A class with recursive flags
+        // and no root targets is the any-target rule: `root_targets` empty means every target.
+        id: "recursive-delete",
+        programs: &["rm"],
+        recursive_short_cluster_letters: &["r"],
+        recursive_long_flags: &["--recursive"],
+        root_targets: &[],
+        ..DestructiveClass::empty("recursive-delete")
+    },
+    DestructiveClass {
+        // 777 on anything, chmod or chown, with or without -R (the TypeScript half's
+        // `\b(chmod|chown)\b.*\b777\b`). The root class above stays the more specific id.
+        id: "world-writable",
+        programs: &["chmod", "chown"],
+        all_arguments: &["777"],
+        ..DestructiveClass::empty("world-writable")
+    },
+    DestructiveClass {
+        // The filesystem check tool: it can repair (write) a mounted filesystem.
+        id: "filesystem-check",
+        programs: &["fsck"],
+        ..DestructiveClass::empty("filesystem-check")
+    },
+    DestructiveClass {
+        id: "force-push",
+        programs: &["git"],
+        all_arguments: &["push"],
+        any_argument: &["--force", "-f", "--mirror", "--force-with-lease"],
+        any_argument_prefix: &["+refs/"],
+        ..DestructiveClass::empty("force-push")
+    },
+    DestructiveClass {
+        id: "disk write",
+        redirects: &[">", ">>"],
+        target_prefixes: &["/dev/sd", "/dev/nvme"],
+        ..DestructiveClass::empty("disk write")
+    },
+];
 
 /// The only two directions a refusal can point, and the target it is about.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -274,83 +368,124 @@ fn git_path_trip(path: &str) -> std::io::Result<bool> {
     Ok(false)
 }
 
-/// The destructive-command floor. Matched against the **command position** of
-/// each segment — the program being run — not against the raw text, because a
-/// command that merely *mentions* a destructive program (a document being written
-/// about `sudo`, a grep for `shutdown`) is not a destructive command, and a gate
-/// that refuses those is the pressure that produces a bypass.
+/// The destructive-command floor, judged against the classes in force (`policy_tables::tables().destructive`:
+/// the deployed artefact's, else the compiled-in bootstrap ones). Matched against the **command position** of
+/// each segment — the program being run — not against the raw text, because a command that merely *mentions* a
+/// destructive program (a document being written about `sudo`, a grep for `shutdown`) is not a destructive
+/// command, and a gate that refuses those is the pressure that produces a bypass.
 pub fn destructive(command: &str) -> Option<&'static str> {
-    // A fork bomb has no command position worth speaking of.
-    if command.replace(' ', "").contains(":(){:|:&};:") || command.contains(":(){") {
-        return Some("fork bomb");
+    destructive_by(&policy_tables::tables().destructive, command)
+}
+
+/// [`destructive`] over an explicit class table. Each class is asked in turn; the first that fires names the
+/// command. A class with `markers` is judged on the whole command; every other class on the command position of
+/// each segment, then on its argument conditions.
+pub fn destructive_by(classes: &[DestructiveClass], command: &str) -> Option<&'static str> {
+    // A marker has no command position worth speaking of (a fork bomb).
+    let flattened = command.replace(' ', "");
+    for class in classes {
+        if class.markers.iter().any(|m| flattened.contains(*m)) {
+            return Some(class.id);
+        }
     }
     for seg in segments(command) {
         let trimmed = strip_prefixes(&seg);
         let words: Vec<&str> = trimmed.split_whitespace().collect();
         let Some(first) = words.first() else { continue };
         let program = first.rsplit('/').next().unwrap_or(first);
-        match program {
-            "sudo" => return Some("sudo"),
-            "shutdown" | "reboot" | "halt" | "poweroff" => {
-                return Some("shutdown/reboot/halt/poweroff")
+        for class in classes {
+            if class.markers.is_empty() && class.redirects.is_empty() && !class.names(program) {
+                continue;
             }
-            "fdisk" | "parted" | "wipefs" | "userdel" => {
-                return Some("disk or account destruction")
-            }
-            p if p.starts_with("mkfs") => return Some("mkfs"),
-            "dd" if words
-                .iter()
-                .any(|w| w.starts_with("of=/dev/") || w.starts_with("if=/dev/")) =>
-            {
-                return Some("dd")
-            }
-            "chmod"
-                if (words.contains(&"-R") || words.contains(&"-r")) && words.contains(&"777") =>
-            {
-                return Some("world-writable root")
-            }
-            "rm" if recursive_force_delete_of_a_root(&words) => {
-                return Some("recursive-force-delete of a root")
-            }
-            "git"
-                if words.contains(&"push")
-                    && (words.contains(&"--force")
-                        || words.contains(&"-f")
-                        || words.contains(&"--mirror")
-                        || words.iter().any(|w| w.starts_with("+refs/"))) =>
-            {
-                return Some("force-push")
-            }
-            _ => {}
-        }
-        // A redirection into a raw disk device.
-        for (i, w) in words.iter().enumerate() {
-            if (*w == ">" || *w == ">>")
-                && i + 1 < words.len()
-                && (words[i + 1].starts_with("/dev/sd") || words[i + 1].starts_with("/dev/nvme"))
-            {
-                return Some("disk write");
+            if class.fires(program, &words) {
+                return Some(class.id);
             }
         }
     }
     None
 }
 
-/// A recursive force delete aimed at a filesystem root, `~`, `$HOME` or `/*` —
-/// the delete a human cannot undo.
-fn recursive_force_delete_of_a_root(words: &[&str]) -> bool {
-    let recursive = words
-        .iter()
-        .any(|w| w.starts_with('-') && !w.starts_with("--") && w.contains('r') && w.contains('f'))
-        || words.contains(&"--recursive")
-        || words.contains(&"--force");
+impl DestructiveClass {
+    /// Does this class name this program?
+    fn names(&self, program: &str) -> bool {
+        self.programs.contains(&program)
+            || self.program_prefix.is_some_and(|p| program.starts_with(p))
+    }
+
+    /// Do the segment's words (the program first) satisfy this class's conditions? A class that names no
+    /// program and judges no redirection fires nothing; one that names the program fires when every condition
+    /// it carries holds.
+    fn fires(&self, program: &str, words: &[&str]) -> bool {
+        let named = !self.programs.is_empty() || self.program_prefix.is_some();
+        let args = if words.first() == Some(&program) {
+            &words[1..]
+        } else {
+            words
+        };
+        if named {
+            if !self.names(program) {
+                return false;
+            }
+            // `any_argument` and `any_argument_prefix` are one pool of alternatives (a force-push is `--force`,
+            // `-f`, `--mirror` OR a `+refs/` refspec); `all_arguments` below is the conjunction.
+            let any = !self.any_argument.is_empty() || !self.any_argument_prefix.is_empty();
+            if any
+                && !args.iter().any(|w| {
+                    self.any_argument.contains(w)
+                        || self.any_argument_prefix.iter().any(|p| w.starts_with(p))
+                })
+            {
+                return false;
+            }
+            if !self.all_arguments.is_empty()
+                && !self.all_arguments.iter().all(|a| args.contains(a))
+            {
+                return false;
+            }
+            if (!self.recursive_short_cluster_letters.is_empty()
+                || !self.recursive_long_flags.is_empty())
+                && !recursive_delete_by(self, args)
+            {
+                return false;
+            }
+            return true;
+        }
+        // A redirection into a target the class names (a raw disk device).
+        for (i, w) in args.iter().enumerate() {
+            if self.redirects.contains(w)
+                && args
+                    .get(i + 1)
+                    .is_some_and(|t| self.target_prefixes.iter().any(|p| t.starts_with(p)))
+            {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// A recursive force delete aimed at a filesystem root, `~`, `$HOME` or `/*` — the delete a human cannot undo.
+/// The flags and the literal roots come from the class; an absolute path of depth one or less is a root by
+/// construction, whichever the table lists.
+fn recursive_delete_by(class: &DestructiveClass, args: &[&str]) -> bool {
+    let recursive = args.iter().any(|w| {
+        w.starts_with('-')
+            && !w.starts_with("--")
+            && class
+                .recursive_short_cluster_letters
+                .iter()
+                .all(|l| w.contains(*l))
+    }) || class.recursive_long_flags.iter().any(|f| args.contains(f));
     if !recursive {
         return false;
     }
-    words.iter().filter(|w| !w.starts_with('-')).any(|target| {
+    if class.root_targets.is_empty() {
+        return true; // the any-target rule
+    }
+    args.iter().filter(|w| !w.starts_with('-')).any(|target| {
         let t = target.trim_end_matches('/');
         let depth = t.split('/').filter(|c| !c.is_empty()).count();
-        t.is_empty() || t == "~" || t == "$HOME" || t == "*" || (t.starts_with('/') && depth <= 1)
+        class.root_targets.contains(&t) || (t.starts_with('/') && depth <= 1)
     })
 }
 
@@ -914,6 +1049,43 @@ mod tests {
                 "{cmd}: {}",
                 v.message()
             );
+        }
+    }
+
+    #[test]
+    fn the_typescript_destructive_classes_all_have_a_rust_counterpart() {
+        // Each fixture is the TypeScript half's own pattern example (rules.ts:58-68, kept as data
+        // in the deployed artefact's raw_patterns). Red: with no classes the command passes.
+        // Green: in force it is refused. The near misses stay allowed, so each rule is not a
+        // blanket.
+        let refused: &[&str] = &[
+            "rm -rf build",
+            "rm -r notes",
+            "rm -fr x",
+            "rm --recursive x",
+            "chmod 777 file",
+            "chown 777 file",
+            "fsck /dev/sda1",
+            "dd if=image.iso of=disk.img",
+            "git push --force-with-lease origin main",
+        ];
+        for cmd in refused {
+            assert!(
+                destructive_by(&[], cmd).is_none(),
+                "red (rule absent) but refused: {cmd}"
+            );
+            assert!(
+                destructive(cmd).is_some(),
+                "green (rule in force) but allowed: {cmd}"
+            );
+        }
+        for cmd in [
+            "rm file",
+            "chmod 644 file",
+            "dd of=disk.img",
+            "git push origin main",
+        ] {
+            assert!(destructive(cmd).is_none(), "near miss refused: {cmd}");
         }
     }
 

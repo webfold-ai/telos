@@ -54,6 +54,7 @@ pub mod floor_f7;
 pub mod key;
 pub mod owner_floor;
 pub mod policy_apply;
+pub mod policy_tables;
 pub mod read_floor;
 pub mod record;
 pub mod session_io;

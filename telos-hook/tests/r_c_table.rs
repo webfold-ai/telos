@@ -55,6 +55,14 @@ fn bin() -> PathBuf {
 fn fixture() -> PathBuf {
     let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("r-c-table-home");
     std::fs::create_dir_all(home.join("work/.git")).unwrap();
+    // The hook's binding record is the source of a bound session (never a tool argument).
+    let binding = home.join(".pi/state/peregrine-governance");
+    std::fs::create_dir_all(&binding).unwrap();
+    std::fs::write(
+        binding.join("binding.json"),
+        r#"{"taskId":"orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR","sessionId":null,"cwd":"","verified":true,"at":"2026-12-18T00:00:00+00:00"}"#,
+    )
+    .unwrap();
     // a repository with a remote, so the harness gate has a key to look for (the stateful-layer test needs one)
     std::fs::write(home.join("work/.git/config"), "[core]\n bare = false\n[remote \"origin\"]\n url = https://example.invalid/synthetic/r-c-table.git\n").unwrap();
     home
@@ -95,7 +103,7 @@ fn via_gate(home: &Path, cmd: &str, workstation: bool) -> Out {
 }
 
 fn via_pi(home: &Path, cmd: &str, workstation: bool) -> Out {
-    let input = json!({"command": cmd, "cwd": home.join("work")}).to_string();
+    let input = json!({"command": cmd, "cwd": home.join("work"), "bound_task": BOUND_TASK}).to_string();
     run(home, &["harness", "check", "--runtime", "pi", "--tool", "bash", "--input", &input], None, workstation)
 }
 
@@ -108,6 +116,20 @@ fn in_process(cmd: &str) -> i32 {
 }
 
 const TAG: &str = "[owner-floor R-C]";
+const BOUND_TASK: &str = "orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR";
+/// The Rust destructive-command floor's tag (T4): always on, on both seams, judged on the command position.
+const DESTRUCTIVE_TAG: &str = "[harness] blocked (destructive-command)";
+
+/// The table's wrapper rows that the destructive floor owns on the seams since T4: a command whose first word is
+/// the privilege wrapper. The wrapper itself was never R-C's to judge - the rows exist to show R-C reads THROUGH
+/// it (`sudo bun test` is a JS run) - and on main the gate's `authorize` refused the wrapper only behind the task
+/// key while the Pi seam never reached that half. Since T4 both seams refuse it always (rank 0, like the read
+/// floor), so through the binaries these rows exit 2 with the destructive tag, on or off the workstation, while
+/// R-C's own classification of them - the in-process check - is the row's `want`, unchanged.
+fn destructive_wrapper_row(cmd: &str) -> bool {
+    let first = cmd.split_whitespace().next().unwrap_or("");
+    first == "sudo"
+}
 
 #[test]
 fn every_row_has_the_expected_exit_through_the_gate_binary_with_the_rc_tag() {
@@ -120,23 +142,44 @@ fn every_row_has_the_expected_exit_through_the_gate_binary_with_the_rc_tag() {
         if report {
             println!("gate exit={} want={} rc_tag={} :: {}", o.code, want, tagged, cmd.replace('\n', "\\n"));
         }
-        let ok = o.code == want && (want == 0 || tagged);
+        let ok = if destructive_wrapper_row(cmd) {
+            o.code == 2 && o.text.contains(DESTRUCTIVE_TAG)
+        } else {
+            o.code == want && (want == 0 || tagged)
+        };
         if !ok {
-            bad.push(format!("want {want} got {} (R-C tag {tagged}) :: {cmd}   [{}]", o.code, o.text.lines().next().unwrap_or("").chars().take(110).collect::<String>()));
+            bad.push(format!(
+                "want {want} got {} (R-C tag {tagged}) :: {cmd}   [{}]",
+                o.code,
+                o.text
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .chars()
+                    .take(110)
+                    .collect::<String>()
+            ));
         }
     }
-    assert!(bad.is_empty(), "{} row(s) wrong through the gate binary:\n{}", bad.len(), bad.join("\n"));
+    assert!(
+        bad.is_empty(),
+        "{} row(s) wrong through the gate binary:\n{}",
+        bad.len(),
+        bad.join("\n")
+    );
 }
 
 #[test]
 fn gate_pi_and_in_process_check_agree_on_every_row() {
     let home = fixture();
     let mut bad = Vec::new();
-    for (_, cmd) in rows() {
+    for (want, cmd) in rows() {
         let g = via_gate(&home, cmd, true).code;
         let p = via_pi(&home, cmd, true).code;
         let i = in_process(cmd);
-        if !(g == p && p == i) {
+        // A wrapper row: the two seams agree on the destructive floor's refusal, and R-C's own verdict is the row's.
+        let ok = if destructive_wrapper_row(cmd) { g == p && p == 2 && i == want } else { g == p && p == i };
+        if !ok {
             bad.push(format!("gate={g} pi={p} in-process={i} :: {cmd}"));
         }
     }
@@ -148,15 +191,25 @@ fn off_the_workstation_every_row_exits_0_through_both_entry_points_except_a_poli
     let home = fixture();
     let mut bad = Vec::new();
     for (want, cmd) in rows() {
-        // The remote-build policy write-target check is always on; every other R-C row is inert off the workstation.
-        let expect = if want == 2 && cmd.contains("remote-build-policy.json") { 2 } else { 0 };
+        // Always on, off the workstation: the remote-build policy write-target check (R-C's) and the destructive
+        // floor's refusal of the wrapper rows (not R-C's). Every other R-C row is inert off the workstation.
+        let expect = if (want == 2 && cmd.contains("remote-build-policy.json")) || destructive_wrapper_row(cmd) { 2 } else { 0 };
         let g = via_gate(&home, cmd, false);
         let p = via_pi(&home, cmd, false);
         if g.code != expect || p.code != expect {
-            bad.push(format!("want {expect} gate={} pi={} :: {cmd}   [{}]", g.code, p.code, g.text.lines().next().unwrap_or("")));
+            bad.push(format!(
+                "want {expect} gate={} pi={} :: {cmd}   [{}]",
+                g.code,
+                p.code,
+                g.text.lines().next().unwrap_or("")
+            ));
         }
     }
-    assert!(bad.is_empty(), "R-C must be inert off the workstation (except the policy write):\n{}", bad.join("\n"));
+    assert!(
+        bad.is_empty(),
+        "R-C must be inert off the workstation (except the policy write):\n{}",
+        bad.join("\n")
+    );
 }
 
 #[test]

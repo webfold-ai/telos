@@ -15,12 +15,19 @@ use crate::placeholder::is_real_secret_value;
 use crate::{Category, RedactionCounts};
 
 /// Redact every leaf string of a parsed JSON value in place.
+///
+/// `link` is the rule for `url`/`uri` fields, and `skip_structural` says whether
+/// fields that are structurally never secrets (ids, paths) are left alone. A
+/// transcript answers yes; an output seam answers no, because a token in a
+/// `path` is still a token.
 pub(crate) fn redact_value(
     value: &mut Value,
     counts: &mut RedactionCounts,
     leaf: &dyn Fn(&str) -> (String, RedactionCounts),
+    link: &dyn Fn(&str) -> (String, RedactionCounts),
+    skip_structural: bool,
 ) {
-    walk(value, "", false, counts, leaf);
+    walk(value, "", false, counts, leaf, link, skip_structural);
 }
 
 fn walk(
@@ -29,6 +36,8 @@ fn walk(
     credential_context: bool,
     counts: &mut RedactionCounts,
     leaf: &dyn Fn(&str) -> (String, RedactionCounts),
+    link: &dyn Fn(&str) -> (String, RedactionCounts),
+    skip_structural: bool,
 ) {
     match value {
         Value::Object(map) => {
@@ -40,16 +49,32 @@ fn walk(
             }
             let credential_context = credential_context || is_credential_object(map);
             for (child_key, child) in map.iter_mut() {
-                if is_structural_field(child_key) {
+                if skip_structural && is_structural_field(child_key) {
                     continue;
                 }
                 let child_key = child_key.clone();
-                walk(child, &child_key, credential_context, counts, leaf);
+                walk(
+                    child,
+                    &child_key,
+                    credential_context,
+                    counts,
+                    leaf,
+                    link,
+                    skip_structural,
+                );
             }
         }
         Value::Array(items) => {
             for item in items {
-                walk(item, key, credential_context, counts, leaf);
+                walk(
+                    item,
+                    key,
+                    credential_context,
+                    counts,
+                    leaf,
+                    link,
+                    skip_structural,
+                );
             }
         }
         Value::String(text) => {
@@ -58,10 +83,10 @@ fn walk(
             // link — but a credential *inside* one is still a leak, so the
             // URI/DSN password layers run on it in a link-preserving form.
             if is_link_field(&key.to_ascii_lowercase()) {
-                let out = crate::redact_link(text);
-                if out.changed() {
-                    *text = out.text;
-                    counts.merge(&out.counts);
+                let (link_text, link_counts) = link(text);
+                if link_counts.total() > 0 {
+                    *text = link_text;
+                    counts.merge(&link_counts);
                 }
                 return;
             }
@@ -74,8 +99,17 @@ fn walk(
             // The flat layers see `{"db_password": "hunter2"}` as a bare word —
             // the key that names it lives in the enclosing object, not in the
             // leaf. Redact on key evidence once the leaf itself came back clean.
-            if is_credential_key(&key.to_ascii_lowercase(), credential_context)
-                && is_real_secret_value(text)
+            // A lone credential word as a key - `token`, `secret`, `credential`
+            // - names nothing on its own here (a `token` field may be a count),
+            // but over a value that is an id on its own it is a labelled
+            // credential: the same precedence the flat layer's bare-colon rule
+            // gives `token:<id>`. The label wins over the id rules. The key goes
+            // in unmangled: that function splits the camelCase humps itself, and
+            // a lower-cased `accessToken` arrives as one segment (review R2-1).
+            let labelled_id =
+                crate::credential::is_id_shaped(text) && crate::credential::is_credential_key(key);
+            if is_real_secret_value(text)
+                && (is_credential_key(&key.to_ascii_lowercase(), credential_context) || labelled_id)
             {
                 *text = crate::PLACEHOLDER.to_string();
                 counts.record(Category::CredentialValue);
@@ -195,9 +229,65 @@ mod tests {
     fn a_path_field_survives() {
         let input = r#"{"file_path":"/home/user/Development/atlas/src/lib.rs"}"#;
         let out = redact_json(input);
-        assert!(out
-            .text
-            .contains("/home/user/Development/atlas/src/lib.rs"));
+        assert!(out.text.contains("/home/user/Development/atlas/src/lib.rs"));
+    }
+
+    #[test]
+    fn a_lone_credential_word_as_a_key_honours_an_id_shaped_value() {
+        // The walk reads a lone `token` or `secret` field as nothing on its own
+        // (it may be a count) - but over a value that is an id on its own the
+        // key is a label, the same precedence the flat layer gives `token:<id>`
+        // (review N2). A word under the same key is untouched, and so is an id
+        // under a key that is not a credential word.
+        let id = "local_organization_000000DSl7KYOs2ASeEz4Z9ws6YaG";
+        for key in ["token", "secret", "credential", "apikey"] {
+            let input = format!(r#"{{"{key}":"{id}"}}"#);
+            let out = redact_json(&input);
+            assert!(!out.text.contains(id), "{key}: {}", out.text);
+            assert_eq!(out.counts.get(Category::CredentialValue), 1, "{key}");
+        }
+        for input in [
+            r#"{"token":"hunter2xyz"}"#,
+            r#"{"token_count":"many"}"#,
+            r#"{"use_token":true}"#,
+            r#"{"ref":"local_organization_000000DSl7KYOs2ASeEz4Z9ws6YaG"}"#,
+            r#"{"key":"local_organization_000000DSl7KYOs2ASeEz4Z9ws6YaG"}"#,
+            r#"{"tokenId":"local_organization_000000DSl7KYOs2ASeEz4Z9ws6YaG"}"#,
+        ] {
+            let out = redact_json(input);
+            assert_eq!(
+                out.counts.total(),
+                0,
+                "over-redacted: {input}: {}",
+                out.text
+            );
+            assert_eq!(out.text, input);
+        }
+    }
+
+    #[test]
+    fn a_camel_case_credential_key_is_read_by_the_walk() {
+        // Review R2-1: the labelled-id clause lower-cased the key before a
+        // segmenter that splits the humps itself, so `accessToken` arrived as
+        // one segment. Unmangled, the humps split and the key is a credential
+        // word over an id-shaped value; `tokenId` is not.
+        let id = "local_organization_000000DSl7KYOs2ASeEz4Z9ws6YaG";
+        for key in [
+            "accessToken",
+            "sessionToken",
+            "refreshToken",
+            "authToken",
+            "AuthToken",
+        ] {
+            let input = format!(r#"{{"{key}":"{id}"}}"#);
+            let out = redact_json(&input);
+            assert!(!out.text.contains(id), "{key}: {}", out.text);
+            assert_eq!(out.counts.get(Category::CredentialValue), 1, "{key}");
+        }
+        for key in ["tokenId", "tokenCount", "invitedBy", "ref"] {
+            let input = format!(r#"{{"{key}":"{id}"}}"#);
+            assert_eq!(redact_json(&input).text, input, "{key}");
+        }
     }
 
     #[test]

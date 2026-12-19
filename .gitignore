@@ -3,6 +3,10 @@ Cargo.lock
 # Reproduce the binary workspaces; dependency/vendor lockfiles stay ignored.
 !/Cargo.lock
 !/headroom/Cargo.lock
+# conduit/redact is its own workspace (and its wasm/ reference binding another),
+# so a build there does not land in the root target/.
+/conduit/redact/target/
+/conduit/redact/wasm/target/
 # Agent scratch - never commit.
 # `.harness/` is deliberately NOT ignored any more: the repo-root harness slot is retired
 # (docs/HARNESS-KEYED.md), so a `.harness/` appearing in a working tree is a defect to see in
