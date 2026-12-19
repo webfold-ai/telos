@@ -1,0 +1,30 @@
+[package]
+publish = false
+name = "telos-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The governed MCP bridge from 0sec to local Telos and Orca: Streamable HTTP over HTTPS, a bearer token from a 0400 slot, a Cedar allowlist per MCP tool through telos-policy's existing entry point, and a durable receipt per call."
+
+[[bin]]
+name = "telos-bridge"
+path = "src/main.rs"
+
+[dependencies]
+# The one MCP protocol core (server dispatch) and its blocking stdio client (memory forwarding).
+conduit-mcp = { path = "../conduit/mcp", features = ["client"] }
+# The existing policy engine and Cedar entry point (`PolicyEngine::authorize`).
+telos-policy = { path = "../telos-policy" }
+# The canonical decision receipt and its hash.
+telos-receipt = { path = "../telos-receipt" }
+# The durable receipt log, constant-time compare, RFC 3339 and random ids.
+telos-gate-core = { path = "../telos-gate-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { version = "1", features = ["v4"] }
+# TLS in-process (no reverse proxy on the workstation): rustls with a PEM leaf and key.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-pemfile = "2"
+# The token slot's owner check (geteuid) and the redacted log label (SHA-256).
+libc = "0.2"
+sha2 = "0.10"

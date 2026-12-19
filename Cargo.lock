@@ -6004,6 +6004,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "telos-bridge"
+version = "0.2.0"
+dependencies = [
+ "conduit-mcp",
+ "libc",
+ "rustls",
+ "rustls-pemfile",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "telos-gate-core",
+ "telos-policy",
+ "telos-receipt",
+ "uuid",
+]
+
+[[package]]
 name = "telos-client"
 version = "0.2.0"
 dependencies = [

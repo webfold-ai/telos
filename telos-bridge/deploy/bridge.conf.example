@@ -1,0 +1,16 @@
+# Non-secret settings for telos-bridge.service. Installed as
+# ~/.config/telos-bridge/bridge.conf (0600, owned by the user).
+#
+# The listen address. This is the workstation's own NetBird address: read it
+# with `ip -brief addr show wt0` (measured 100.85.73.31/16 on 2026-12-19).
+# Never 0.0.0.0. A non-loopback address REQUIRES --cert/--key.
+TELOS_BRIDGE_LISTEN=100.85.73.31:8766
+# The Cedar principal / receipt tenant (a UUID). The token is bound to this
+# one bridge instance; a token of another principal is refused before policy.
+TELOS_BRIDGE_TENANT=00000000-0000-0000-0000-000000000001
+# The memory backend telos-mcp talks to, and the 0600 file holding its key.
+# The key FILE path must be ABSOLUTE: systemd does not expand %h or $HOME in
+# an EnvironmentFile (measured), so a specifier here would stay a literal
+# string. Replace OWNER with the account that runs the unit.
+IOTADB_MEMORY_URL=http://127.0.0.1:18081
+IOTADB_MEMORY_KEY_FILE=/home/OWNER/.local/state/telos-memory/memory.key
