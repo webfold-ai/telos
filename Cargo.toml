@@ -18,6 +18,7 @@ members = [
     "telos-agent",
     "telos-runtime",
     "telos-gate",
+    "telos-bridge",
     "telos-hook",
     "telos-harness",
     "telos-window",

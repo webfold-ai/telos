@@ -100,11 +100,11 @@ only tool that writes anywhere, it is named explicitly, and it is Cedar-gated.
 - The token is never in argv (a file path is), never in an environment variable
   the process reads, never logged, never echoed in an error. Startup logs say
   only `token slot <path>: loaded (principal <id>)`.
-- **Principal**: the token is bound to one configured principal id
-  (`--principal`, e.g. `0sec-console`); that id is the Cedar tenant
-  (`agent-{principal}`) and appears in every receipt. A token minted for another
-  principal is simply not this instance's token: it fails the comparison and is
-  `401` before any policy runs.
+- **Principal**: one token per bridge instance. The Cedar principal is
+  `Margin::Agent::"agent-{tenant}"` with the configured tenant UUID (as in
+  `telos-gate`); `--principal` is a human label (e.g. `0sec-console`) recorded in
+  the receipts. A token minted for another principal is simply not this
+  instance's token: it fails the comparison and is `401` before any policy runs.
 
 ## Authorization: the existing Cedar entry point, an allowlist
 
@@ -119,9 +119,9 @@ context    the margin P&L fields (zero-cost proposal) + side-effect tags
 ```
 
 `policies/bridge_mcp.cedar` is an **allowlist**: one permit per tool name that
-may be called, no permit-all, and an explicit `forbid` for the write tool unless
-the caller's capability carries the `write` side-effect tag. Cedar's default is
-deny, so a tool added to the catalogue but not to the policy is refused with
+may be called, a separate explicit permit for the one writing tool, a `forbid`
+for the destructive memory tool, and no permit-all. Cedar's default is deny, so
+a tool added to the catalogue but not to the policy is refused with
 `cedar policy denies`. The bridge never evaluates policy itself and never has a
 "permit if the engine errored" path: a construction or evaluation error is a
 denial carrying the error text.
