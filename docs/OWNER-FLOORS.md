@@ -278,6 +278,18 @@ Everything else PASSES: `cat`, `grep`, `rg`, `git log`/`show`/`blame`, `git log 
 without `-i`, a read of the policy file, and a commit message or a comment that quotes a model. A read whose TEXT
 happens to carry a `model = "…"` assignment is not a model operand and is never refused.
 
+Two kinds of operand are checkpoints, not pool ids, and are not judged:
+
+* **The `--model` / `-m` / `--hf-repo` operand of a known serving binary** - `llama-server`, `llama-cli`,
+  `llama-bench`, `vllm`, `sglang`, `python -m vllm`, `magnitude`, `strata` (`SERVING_BINARIES` in the source; adding
+  one is a reviewed edit). These load weights; they never choose the model an AGENT runs on.
+* **An operand that is an EXISTING file path** - a checkpoint such as `/mnt/rammodel/x.gguf`. The filesystem is
+  tested at check time: the path must exist and be a regular file. A nonexistent path is still refused, so a lane
+  cannot smuggle an arbitrary id as a fake path; a relative operand that reads as a model id (`kimi/k2`) stays
+  judged as one.
+
+The agent invocations (`pi`, the worker launches) keep the check exactly as described above.
+
 * `kimi-coding/*`, `kimi/*`, `moonshotai/*` — **banned absolutely** by the owner; no override exists, not even in the
   policy file.
 * A model whose policy entry is `state = "exhausted"` while its `until` (or `reset = "daily"`) is in the future.
