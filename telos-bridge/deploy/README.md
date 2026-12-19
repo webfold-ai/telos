@@ -47,8 +47,10 @@ loopback.
 ## 4. Memory backend
 
 `telos-mcp` is spawned on the first memory call; it reads
-`IOTADB_MEMORY_URL` / `IOTADB_MEMORY_KEY_FILE` from the unit's environment
-(non-secret paths in `bridge.conf`; the key stays in its own 0600 file).
+`IOTADB_MEMORY_URL` and `IOTADB_MEMORY_KEY_FILE` from `bridge.conf`. Both are
+absolute: systemd does not expand `%h` or `$HOME` in an `EnvironmentFile`, so
+the key-file path is written out (and the key itself stays in its own 0600
+file).
 
 ## 5. Start and verify
 

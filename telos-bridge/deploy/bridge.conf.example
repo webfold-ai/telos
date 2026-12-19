@@ -9,6 +9,8 @@ TELOS_BRIDGE_LISTEN=100.85.73.31:8766
 # one bridge instance; a token of another principal is refused before policy.
 TELOS_BRIDGE_TENANT=00000000-0000-0000-0000-000000000001
 # The memory backend telos-mcp talks to, and the 0600 file holding its key.
-# The key itself is never in this file.
+# The key FILE path must be ABSOLUTE: systemd does not expand %h or $HOME in
+# an EnvironmentFile (measured), so a specifier here would stay a literal
+# string. Replace OWNER with the account that runs the unit.
 IOTADB_MEMORY_URL=http://127.0.0.1:18081
-IOTADB_MEMORY_KEY_FILE=%h/.local/state/telos-memory/memory.key
+IOTADB_MEMORY_KEY_FILE=/home/OWNER/.local/state/telos-memory/memory.key

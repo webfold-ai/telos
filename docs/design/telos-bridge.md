@@ -4,7 +4,7 @@ Status: design (Operately task `orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR`
 
 ## Why
 
-The 0sec console (CT 104, `wf-0security`, `10.7.46.113:48123`) must be able to call
+The 0sec console guest (`wf-0security`) must be able to call
 Telos memory/policy/receipts and coordinate with the local Orca, without ever
 exposing an unauthenticated MCP endpoint. The owner's words: get the 0sec harness
 able to interact with "telos (my local orca shit)".
@@ -32,7 +32,7 @@ able to interact with "telos (my local orca shit)".
 - **Reachability**: from this workstation, TCP to `10.7.46.113:48123` (the 0sec
   console) succeeds; `10.7.46.113:22` does not. From the workstation's own
   NetBird interface (`wt0`) the address measured is **100.85.73.31/16**
-  (`netbird status`: FQDN `ctwn-lpt.netbird.selfhosted`), not the
+  (measured with `netbird status`), not the
   `100.85.87.213` named in the brief: an Orca terminal list shows
   `liam@100.85.87.213`, a different machine. The bridge binds to the address the
   host actually has; the deployment reads it from NetBird, never hard-codes it.
@@ -163,7 +163,7 @@ that same log.
 2. The same value goes to the 0sec side as the varlock secret
    `TELOS_BRIDGE_TOKEN` (never into a committed file, never into a message).
 3. Restart `telos-bridge.service`; the slot is read once.
-4. Rotation: write the new slot, restart, update varlock on CT 104. An old token
+4. Rotation: write the new slot, restart, update varlock on the 0sec console guest. An old token
    stops working at the restart. Revocation is the same: an empty/absent slot
    means the bridge refuses to start.
 
@@ -212,7 +212,7 @@ in `peregrine-sre/infra/0security/telos-bridge/`, and the varlock entry in the
 - The token string is grepped out of every captured stdout/stderr/body/argv.
 - Synthetic tokens only.
 
-A CT 104 client cannot be run from this workstation (no shell on the guest:
+A client on the 0sec console guest cannot be run from this workstation (no shell on the guest:
 `:22` is closed). What is measured here is the workstation-side endpoint plus
-the reverse reachability fact (`CT104:48123` reachable from this host); the
-CT 104 call is the wiring step, recorded on the item when the console runs it.
+the reverse reachability fact (the console's `48123` reachable from this host); the
+call from the console guest is the wiring step, recorded on the item when the console runs it.
