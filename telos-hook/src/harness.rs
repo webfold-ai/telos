@@ -32,6 +32,7 @@ mod completion;
 pub mod drift_check;
 pub mod mcp;
 mod pi_floors;
+mod review;
 
 const USAGE: &str = "\
 telos-hook harness <command> — the per-task harness, keyed by (task, repo), stored in iotadb-log.

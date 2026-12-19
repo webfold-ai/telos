@@ -21,6 +21,7 @@ telos-window = { path = "../telos-window" }
 telos-harness = { path = "../telos-harness" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+tempfile = "3"
 # The Pi workflow floors (pi_floors) carry the adapter's TypeScript patterns as the same
 # expressions, compiled once per process. `ureq` is the Operately verification's HTTP client:
 # it is already in the graph through conduit-mcp's client feature, so this is a direct hand
@@ -52,8 +53,8 @@ caretaker-harness-policy = { git = "https://github.com/webfold-ai/caretaker", re
 caretaker-domain = { git = "https://github.com/webfold-ai/caretaker", rev = "404c26c2dbb0a4a81139fc3bf2282a2268bf7705" }
 caretaker-evidence = { git = "https://github.com/webfold-ai/caretaker", rev = "404c26c2dbb0a4a81139fc3bf2282a2268bf7705" }
 
+[dev-dependencies]
 serde = { workspace = true }
-tempfile = "3"
 hex = "0.4"
 # The deployed-policy proof (tests/policy_reader.rs) drives the change path itself - sign and apply with the
 # stand-in review the T3 tests use - so the engine is a test dependency too, with its pattern checks on: `sign`
