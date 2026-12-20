@@ -166,13 +166,13 @@ pub fn compaction_due(used_tokens: u64, window_tokens: u64) -> (bool, u64) {
 }
 
 /// The token count at which a compaction is due in a window of `window_tokens`: the host policy here (70% of the
-/// window, at least [`MIN_HEADROOM_TOKENS`] left, never more headroom than half the window) fed to the one formula in
-/// `telos-window`.
+/// window, at least [`MIN_HEADROOM_TOKENS`] left, never more headroom than half the window) as one
+/// [`telos_window::Policy`] through the one formula.
 pub fn compaction_threshold_for(window_tokens: u64) -> u64 {
     let window = window_tokens.max(1);
     // Never demand more headroom than the window can give.
     let headroom = MIN_HEADROOM_TOKENS.min(window / 2);
-    telos_window::compaction_threshold(window, COMPACT_AT_PERMILLE, 0, headroom)
+    telos_window::Policy::new(COMPACT_AT_PERMILLE, 0, headroom).threshold(window)
 }
 
 /// The operating rules, as one block.
@@ -530,6 +530,20 @@ mod tests {
     #[test]
     fn the_per_mille_constant_is_the_fraction_constant() {
         assert_eq!(f64::from(COMPACT_AT_PERMILLE), COMPACT_AT_FRACTION * 1000.0);
+    }
+
+    #[test]
+    fn the_host_policy_figures_are_unchanged() {
+        // The figures this policy carried before the consolidation, written out:
+        // 700 per-mille, no output reservation, 32k headroom capped at half the window.
+        for window in [32_000u64, 256_000, 1_000_000] {
+            let headroom = MIN_HEADROOM_TOKENS.min(window / 2);
+            let today = (window * u64::from(COMPACT_AT_PERMILLE) / 1_000).min(window - headroom);
+            assert_eq!(compaction_threshold_for(window), today, "window {window}");
+        }
+        assert_eq!(compaction_threshold_for(32_000), 16_000);
+        assert_eq!(compaction_threshold_for(256_000), 179_200);
+        assert_eq!(compaction_threshold_for(1_000_000), 700_000);
     }
 
     #[test]

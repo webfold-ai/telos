@@ -193,14 +193,13 @@ impl Budget {
         window: ContextWindow,
         reserved_output_tokens: u64,
     ) -> Result<Self, WindowRefusal> {
-        // The formula is `telos_window::compaction_threshold`, shared with `telos-hook`; this crate supplies the
-        // declared figures.
-        let threshold_tokens = telos_window::compaction_threshold(
-            window.context_tokens,
+        // The formula is `telos_window::Policy`, shared with `telos-hook`; this crate supplies the declared figures.
+        let threshold_tokens = telos_window::Policy::new(
             window.ratio_permille,
             reserved_output_tokens,
             window.headroom_tokens,
-        );
+        )
+        .threshold(window.context_tokens);
         let target_tokens = threshold_tokens / 2;
         if target_tokens == 0 {
             // A threshold of zero or one cannot compact anything into half of
@@ -364,6 +363,22 @@ mod tests {
         assert!(thresholds[2] > thresholds[1], "{thresholds:?}");
         assert!(thresholds[4] < thresholds[1], "{thresholds:?}");
         assert!(!thresholds.contains(&6_000), "{thresholds:?}");
+    }
+
+    /// The declared figures this policy carried before the consolidation, written
+    /// out: 500 per-mille, 8,192 reserved output, 16,384 headroom. The policy is one
+    /// type now; the numbers are unchanged.
+    #[test]
+    fn the_declared_policy_figures_are_unchanged() {
+        for (context_tokens, today) in [(32_000u64, 7_424u64), (256_000, 128_000), (1_000_000, 500_000)] {
+            let window = ContextWindow {
+                context_tokens,
+                headroom_tokens: 16_384,
+                ratio_permille: 500,
+            };
+            let derived = Budget::derive(window, RESERVED_OUTPUT).expect("a usable window");
+            assert_eq!(derived.threshold_tokens, today, "window {context_tokens}");
+        }
     }
 
     /// The output reservation is INSIDE the budget, not only in the window: a
