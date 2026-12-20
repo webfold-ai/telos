@@ -65,6 +65,25 @@ A `POST /mcp` without a token is `401`; with the token,
 (`memory_recall`, `memory_record`, `policy_check`, `receipt_list`,
 `orca_status`).
 
+## 5b. Discovery (dialkey on wf-meshd)
+
+The 0sec console must not hardcode the workstation's NetBird address. The
+bridge publishes `_telos-bridge._mcp` under a shared dialkey on wf-meshd
+(`10.7.46.25:6881`); the console's launcher resolves the same name with
+`meshctl` (`webfold-ai/transport src/bin/meshctl.rs`). The dialkey is a 0400
+slot at `~/.local/state/telos-bridge/dialkey`, delivered from OpenBao's
+`telos-bridge` AppRole - never copied by hand.
+
+```sh
+install -m 0755 telos-bridge/deploy/mesh-publish.sh ~/.local/bin/telos-mesh-publish
+# after the bridge is up (the unit's optional ExecStartPost does this):
+~/.local/bin/telos-mesh-publish ~/.local/state/telos-bridge/dialkey "$TELOS_BRIDGE_LISTEN" "$MESH_RELAY"
+```
+
+The publisher's z-base-32 public key must be on the mesh relay's publisher
+allowlist. A failed publish is logged and does not stop the bridge; the record
+then simply does not resolve and the console omits the server (fail closed).
+
 ## 6. Rotation and revocation
 
 Write the new slot, `systemctl --user restart telos-bridge`, then update the

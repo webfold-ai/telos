@@ -22,6 +22,11 @@ ExecStart=%h/.local/bin/telos-bridge \
 Restart=on-failure
 RestartSec=5s
 
+# Publish the MCP endpoint under the bridge dialkey on wf-meshd, so consumers
+# resolve _telos-bridge._mcp by name instead of a hardcoded NetBird address.
+# Optional: a missing meshctl/dialkey/relay must not take the bridge down.
+ExecStartPost=-%h/.local/bin/telos-mesh-publish %h/.local/state/telos-bridge/dialkey ${TELOS_BRIDGE_LISTEN} ${MESH_RELAY}
+
 # Hardening. The token and the TLS key are readable slots under the state dir;
 # nothing else is writable.
 UMask=0077
