@@ -5994,7 +5994,6 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "telos-core",
  "telos-pure-core",
  "telos-window",
@@ -6074,7 +6073,7 @@ dependencies = [
  "iotadb-log",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "telos-pure-core",
  "tempfile",
  "tree-sitter",
  "tree-sitter-rust",
@@ -6129,6 +6128,13 @@ dependencies = [
 
 [[package]]
 name = "telos-pure-core"
+version = "0.1.0"
+dependencies = [
+ "telos-pure-core-macros",
+]
+
+[[package]]
+name = "telos-pure-core-macros"
 version = "0.1.0"
 
 [[package]]

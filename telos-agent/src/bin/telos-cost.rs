@@ -21,19 +21,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
 
-use sha2::{Digest, Sha256};
 use telos_agent::cost::{self, dims, DispatchRef, FoldReport, IdPrice};
 use telos_core::stats::rates::RateRegistry;
+use telos_core::store::sha256_hex;
 
 fn arg(args: &[String], name: &str) -> Option<String> {
     let i = args.iter().position(|a| a == name)?;
     args.get(i + 1).cloned()
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut h = Sha256::new();
-    h.update(bytes);
-    format!("{:x}", h.finalize())
 }
 
 fn percent(n: usize, d: usize) -> f64 {

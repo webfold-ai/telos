@@ -19,8 +19,8 @@
 //!
 //! Nothing here writes inside the repository. That is the point.
 
-use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+use telos_pure_core::hash::sha256;
 
 /// Who a harness belongs to: one task (or one session, when the runtime has no
 /// task id) in one repository.
@@ -53,7 +53,7 @@ impl HarnessKey {
     /// repositories whose slugs collide (`a/b` and `a-b`) distinct directories,
     /// and the slug keeps the directory readable when a human has to look.
     pub fn repo_dir(&self) -> String {
-        let digest = Sha256::digest(self.repo.as_bytes());
+        let digest = sha256(self.repo.as_bytes());
         format!("{}-{}", slug(&self.repo), hex8(&digest))
     }
 
@@ -64,7 +64,7 @@ impl HarnessKey {
         if clean == self.task && !clean.is_empty() {
             clean
         } else {
-            let digest = Sha256::digest(self.task.as_bytes());
+            let digest = sha256(self.task.as_bytes());
             format!("{}-{}", clean, hex8(&digest))
         }
     }

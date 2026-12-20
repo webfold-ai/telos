@@ -8,7 +8,7 @@
 
 use super::{err, Result};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use telos_pure_core::hash::sha256_hex;
 use tree_sitter::{Node, Parser};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,7 +25,7 @@ pub struct FileIndex {
     pub symbols: Vec<Symbol>,
 }
 pub fn digest(source: &str) -> String {
-    format!("{:x}", Sha256::digest(source.as_bytes()))
+    sha256_hex(source.as_bytes())
 }
 
 pub fn rust(path: &str, source: &str) -> Result<FileIndex> {

@@ -4,7 +4,7 @@ name = "telos-pure-core"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.88"
-description = "Inert #[pure_core] marker: an attribute whose absence is a register violation (docs/PROOF.md §2)."
+description = "The pure half of the one core: the #[pure_core] register marker (re-exported from its proc-macro crate) and the one SHA-256 instrument every half shares."
 
-[lib]
-proc-macro = true
+[dependencies]
+telos-pure-core-macros = { path = "macros" }

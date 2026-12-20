@@ -5,7 +5,7 @@
 //! the original covered `crates/`; the instrument bundle covers this binary's
 //! `evaluation` code. `Cargo.lock` is optional because telos does not commit one.
 use std::path::Path;
-#[path = "../telos-core/src/store/hash.rs"]
+#[path = "../telos-pure-core/src/hash.rs"]
 #[allow(dead_code)]
 mod hash;
 

@@ -9,7 +9,6 @@
 
 use iotadb_log::{FileWriter, FsyncPolicy, Log};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::path::{Component, Path, PathBuf};
@@ -159,7 +158,7 @@ impl Coordinator {
     }
     fn scope_directory(&self) -> Result<PathBuf> {
         let identity = serde_json::to_vec(&self.scope).map_err(err)?;
-        Ok(self.dir.join(format!("{:x}", Sha256::digest(identity))))
+        Ok(self.dir.join(telos_pure_core::hash::sha256_hex(&identity)))
     }
 
     fn open_scoped_log(&self, name: &str) -> Result<(File, Log<FileWriter>)> {

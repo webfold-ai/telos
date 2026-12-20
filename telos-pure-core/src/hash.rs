@@ -47,7 +47,8 @@ impl Sha256 {
         }
     }
 
-    pub fn update(&mut self, mut data: &[u8]) {
+    pub fn update(&mut self, data: impl AsRef<[u8]>) {
+        let mut data = data.as_ref();
         self.length_bits = self.length_bits.wrapping_add((data.len() as u64) * 8);
         if self.buffered > 0 {
             let take = (64 - self.buffered).min(data.len());
