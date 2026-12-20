@@ -6024,11 +6024,11 @@ mod floors_tests {
     fn a_known_serving_binary_loads_a_checkpoint_not_a_pool() {
         let now = rfc3339_to_unix("2026-12-12T00:00:00Z").unwrap();
         for ok in [
-            "llama-server --model /mnt/rammodel/MiniMax-M4-Q4_K_M.gguf",
-            "llama-server --model=/mnt/rammodel/x.gguf --ctx-size 8192",
-            "nice llama-server --model /mnt/rammodel/x.gguf",
-            "llama-cli --model /mnt/rammodel/x.gguf",
-            "llama-bench --model /mnt/rammodel/x.gguf",
+            "llama-server --model /models/MiniMax-M4-Q4_K_M.gguf",
+            "llama-server --model=/models/x.gguf --ctx-size 8192",
+            "nice llama-server --model /models/x.gguf",
+            "llama-cli --model /models/x.gguf",
+            "llama-bench --model /models/x.gguf",
             "vllm serve MiniMax/MiniMax-M4 --tensor-parallel-size 2",
             "vllm --model some/unlisted-id",
             "python -m vllm.entrypoints.openai.api_server --model some/unlisted-id",
