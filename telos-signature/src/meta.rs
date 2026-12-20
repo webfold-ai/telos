@@ -1,5 +1,5 @@
-//! `sangsec::lift_yara` extracts a rule's NAME and its `strings:`/`condition:` patterns, but not
-//! its `meta:` fields — `SecRule` has no category/severity fields at all (see sangsec's own
+//! `talon::lift_yara` extracts a rule's NAME and its `strings:`/`condition:` patterns, but not
+//! its `meta:` fields — `SecRule` has no category/severity fields at all (see talon's own
 //! `SCANNING.md`: "`severity` — always `null`. `SecRule` ... has no severity field"). This table
 //! is that missing half, read by hand off each `.yar` file's real `meta:` block (`category = "…"`,
 //! `severity = "…"`) in `../rules/*.yar` — not re-derived, not guessed. 104 entries, one per rule

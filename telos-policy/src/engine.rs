@@ -1376,7 +1376,7 @@ mod tests {
         }
     }
 
-    /// Exercises one of the 36 rules unblocked by `telos-signature` (sangsec-backed YARA
+    /// Exercises one of the 36 rules unblocked by `telos-signature` (talon-backed YARA
     /// scanning) — proves the `context.signature.categories`/`.severity` nested-record shape
     /// these rules check is real, evaluable Cedar, independent of the same `eval_cedar` wiring
     /// gap `ported_coding_agent_rule_denies_a_real_rm_rf_and_allows_a_benign_command` already

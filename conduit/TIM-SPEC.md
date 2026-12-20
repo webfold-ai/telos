@@ -2,7 +2,7 @@
 
 **Status:** Draft v0.1. This document is the spec for "tim": our self-hosted, typed, fast-decision layer — the thing that competes with TypeSafe AI / Jev without sending a single request to their cloud.
 
-**Scope:** `modelfold`, `ai-gateway`, `syndesi`, `sangsec`, `agent-loop`. Not `telos` (policy gate — a consumer of tim, not tim itself). Not `amie` (dead, out of scope).
+**Scope:** `modelfold`, `ai-gateway`, `syndesi`, `talon`, `agent-loop`. Not `telos` (policy gate — a consumer of tim, not tim itself). Not `amie` (dead, out of scope).
 
 ---
 
@@ -81,7 +81,7 @@ Every project in the list you gave — commit review, log triage, malicious-cont
 
 **Opportunities**
 - `ai-gateway` already depends on `conduit` for real — adding a `/decide` route (Part 3) rides existing, working infrastructure, not a new service.
-- `sangsec`/`agent-loop` are real, currently-plain-heuristic gates — a natural first home for a typed `tim` client once it exists (small blast radius, clear before/after).
+- `talon`/`agent-loop` are real, currently-plain-heuristic gates — a natural first home for a typed `tim` client once it exists (small blast radius, clear before/after).
 - The gap being "ergonomics, not capability" means the fix is a library (weeks), not a research project (quarters).
 
 **Threats**
@@ -114,7 +114,7 @@ Ordered by dependency, not by domain. Each step names the real file it touches.
    - **The remaining, honest gap, discovered mid-task and explicitly not fixed here:** the real `ai-gateway` repo currently cannot run `cargo build`/`cargo test` end-to-end at all, for reasons unrelated to Switchyard. Two independent pre-existing problems, both from earlier (uncommitted) session work: (a) the pinned toolchain (`rust-toolchain.toml`, rustc 1.88) can't build `headroom-core`'s pinned `tree-sitter = "=0.27.0"` (needs rustc ≥1.90) at all — dependency resolution fails before rustc even runs; (b) under a newer toolchain that gets past that, the `telos-client` git dependency (for `PluginConfig::TelosGate`) pulls axum 0.7 while `hub` itself uses axum 0.8, and that produces real `E0277` type errors in the `TelosGate`, `ToolFederation`, and `SpendLedger` plugin branches of `src/pipelines/pipeline.rs` (their `.layer()`/`.merge()` calls). Both are T2-era (TelosGate/HeadroomCompress/ToolFederation) dependency-pinning problems, not Switchyard's, and were left alone — fixing them means either bumping the toolchain pin (affects the Docker image and everything else that assumes 1.88) or re-pinning `telos-client`'s/`headroom-core`'s own transitive deps, both real decisions outside T3's mandate. The Switchyard-specific verification above was run in an isolated scratch copy of the repo with *only* those three already-broken, unrelated plugin branches stubbed to no-ops (not touching any Switchyard code) so the rest of the crate could compile — the real repo's working tree was left with just the two safe, in-scope fixes (stale `switchyard/` dir removed, dead `pipelines::auto` disabled).
    - **Net honest state:** `SwitchyardRouter` now has a real, reachable, single-tier config wired to it, and the routing mechanism itself is proven live over real HTTP, not theoretical. It is still not multi-tier — no genuinely different, reachable, capability-verified Medium/Frontier endpoint exists yet — and a fully authenticated live call to that one real tier was not personally demonstrated this session for lack of any credential to attempt it with. Do not upgrade this row to "multi-tier" or "fully live-verified" until both of those are separately closed.
 
-5. **First real consumers, in order, one at a time:** `sangsec`, then `agent-loop`. **Correction (this session): `sangsec` is a deterministic security-rule engine (YARA/Sigma/Wazuh/Semgrep matching) — its actual match/allow/deny/severity verdicts MUST NOT be replaced by a `tim` decision.** A probabilistic model has no business making or overriding a security-enforcement call; "94% confident" is not a substitute for "the rule matched." The correct integration shape is `tim` *augmenting* the deterministic workflow — triage/prioritization ahead of the deterministic engine (ordering/batching work, never gating it), or an advisory annotation layered on top of an already-deterministic verdict (visible alongside it, never fed back into enforcement) — or picking a genuinely non-enforcement heuristic (display formatting, categorization with zero security consequence) if one exists. If no such fit exists in `sangsec`, that is itself the correct finding to report, not a reason to force a bad integration. Do not start a second consumer until the first one's numbers (Part 4) are in. **UPDATE 2026-09-21 (T7): `agent-loop` investigated and closed as a genuine no-fit — not technically linkable (hand-emitted x86-64 machine code, no Rust/heap/libc of any kind, stricter than `#![no_std]`), and its one decision (a raw byte-compare gating termination vs. `execve`-ing the LLM's response as a shell command) is exactly the deterministic/security-critical shape 4.5.3 forbids touching, with no secondary non-gating decision surface anywhere in the repo to attach an advisory signal to instead. Full account in Part 4.6 T7 and the Part 5 addendum. This ordering item is now fully executed (both named consumers actioned); a third consumer, if pursued, needs a fresh candidate.** **UPDATE 2026-09-21 (T8): fresh third consumer picked and shipped — `syndesi` itself (the real Rust production agent loop this ecosystem runs, not `agent-loop`), specifically its per-step tool-dispatch path (`main.rs`'s `execute_action_ext`/`run_tool_batch`/`PendingToolLoop`). Same augment-never-gate boundary applied and held: `gate_and_guardrail_check` (AIM/iotadb ACL/guardrail/Telos), `needs_permission_prompt`, and `ToolRunner::run_with_permissions` are byte-for-byte unchanged; the new code computes an advisory label strictly after `result: ActionResult` is already fully decided and appends it to the log string, never reading it back into anything that gates. Full account in Part 4.6 T8 and Part 5.** **UPDATE 2026-09-21 (T9): not a `tim`-consumer task — a separate, user-directed architecture extraction.** `agent-loop`'s dead ELF content was lifted into a real, reusable Rust agent-loop core (`action`/`turn`/`gate`/`tool_loop`/`dispatch` modules), and `syndesi` now depends on it for `CodeAction`/`ToolRunner`, `plan_turn`, and the `execute_action_ext`/`run_tool_batch` dispatch orchestration, behind two new traits (`PolicyGate`, `ToolLoopHost`) a `telos`/`conduit`-native host (T10) can implement without depending on syndesi. Full account in Part 4.6 T9 and the Part 5 addendum.
+5. **First real consumers, in order, one at a time:** `talon`, then `agent-loop`. **Correction (this session): `talon` is a deterministic security-rule engine (YARA/Sigma/Wazuh/Semgrep matching) — its actual match/allow/deny/severity verdicts MUST NOT be replaced by a `tim` decision.** A probabilistic model has no business making or overriding a security-enforcement call; "94% confident" is not a substitute for "the rule matched." The correct integration shape is `tim` *augmenting* the deterministic workflow — triage/prioritization ahead of the deterministic engine (ordering/batching work, never gating it), or an advisory annotation layered on top of an already-deterministic verdict (visible alongside it, never fed back into enforcement) — or picking a genuinely non-enforcement heuristic (display formatting, categorization with zero security consequence) if one exists. If no such fit exists in `talon`, that is itself the correct finding to report, not a reason to force a bad integration. Do not start a second consumer until the first one's numbers (Part 4) are in. **UPDATE 2026-09-21 (T7): `agent-loop` investigated and closed as a genuine no-fit — not technically linkable (hand-emitted x86-64 machine code, no Rust/heap/libc of any kind, stricter than `#![no_std]`), and its one decision (a raw byte-compare gating termination vs. `execve`-ing the LLM's response as a shell command) is exactly the deterministic/security-critical shape 4.5.3 forbids touching, with no secondary non-gating decision surface anywhere in the repo to attach an advisory signal to instead. Full account in Part 4.6 T7 and the Part 5 addendum. This ordering item is now fully executed (both named consumers actioned); a third consumer, if pursued, needs a fresh candidate.** **UPDATE 2026-09-21 (T8): fresh third consumer picked and shipped — `syndesi` itself (the real Rust production agent loop this ecosystem runs, not `agent-loop`), specifically its per-step tool-dispatch path (`main.rs`'s `execute_action_ext`/`run_tool_batch`/`PendingToolLoop`). Same augment-never-gate boundary applied and held: `gate_and_guardrail_check` (AIM/iotadb ACL/guardrail/Telos), `needs_permission_prompt`, and `ToolRunner::run_with_permissions` are byte-for-byte unchanged; the new code computes an advisory label strictly after `result: ActionResult` is already fully decided and appends it to the log string, never reading it back into anything that gates. Full account in Part 4.6 T8 and Part 5.** **UPDATE 2026-09-21 (T9): not a `tim`-consumer task — a separate, user-directed architecture extraction.** `agent-loop`'s dead ELF content was lifted into a real, reusable Rust agent-loop core (`action`/`turn`/`gate`/`tool_loop`/`dispatch` modules), and `syndesi` now depends on it for `CodeAction`/`ToolRunner`, `plan_turn`, and the `execute_action_ext`/`run_tool_batch` dispatch orchestration, behind two new traits (`PolicyGate`, `ToolLoopHost`) a `telos`/`conduit`-native host (T10) can implement without depending on syndesi. Full account in Part 4.6 T9 and the Part 5 addendum.
 
 ---
 
@@ -140,7 +140,7 @@ This spec sets the target outcome for tim. Tim is a typed decision layer. Tim MU
 
 A rollout counts as a success only when all of the following are true.
 
-1. At least two independent consumers (for example `sangsec` and `agent-loop`) use tim in real, non-test code paths.
+1. At least two independent consumers (for example `talon` and `agent-loop`) use tim in real, non-test code paths.
 2. **Correction (this session): the `Flagged`-verdict rate is an optional heuristic signal, not a hard gate.** If it is being measured, it SHOULD decrease over time for a tool that keeps producing witnesses, and a flat or rising rate is worth investigating — but its absence, or its not yet trending, MUST NOT be treated as blocking a consumer from shipping or a second consumer from starting. The mechanism being proven correct (real verdict, real persistence, deterministic path unchanged) is the actual bar; the trend is a nice-to-have quality signal on top of that, not a prerequisite.
 3. A person new to the codebase MUST be able to add one new typed decision in under 30 minutes, using only the derive macros and this spec. This is the direct test of "as easy to use as the incumbent."
 4. Tim's local decision path MUST NOT add a detectable latency cost to the call site it replaces. "Detectable" means a person doing the integration notices a slowdown without profiling.
@@ -157,7 +157,7 @@ The risk named in the request was: low success rate, not fast, does not generali
 
 1. Tim SHALL NOT attempt to match the incumbent ecosystem's full ~25-repo surface (browser automation, mobile, trading, moderation) in one pass. Part 3's ordering is the only sanctioned sequence.
 2. Tim SHALL NOT depend on Ollama or any general-purpose local model server. The backend is `modelfold`, by direct instruction.
-3. Tim SHALL NOT replace a deterministic security, compliance, or correctness-critical decision with a probabilistic one, in `sangsec` or anywhere else. This is not domain-specific to `sangsec` — it is a standing rule for every future consumer. A deterministic gate exists because the cost of being wrong is asymmetric or the decision must be auditable; a `tim` verdict cannot carry either property. Tim's place next to a deterministic gate is upstream (triage/prioritization) or beside it (advisory annotation), never in place of it.
+3. Tim SHALL NOT replace a deterministic security, compliance, or correctness-critical decision with a probabilistic one, in `talon` or anywhere else. This is not domain-specific to `talon` — it is a standing rule for every future consumer. A deterministic gate exists because the cost of being wrong is asymmetric or the decision must be auditable; a `tim` verdict cannot carry either property. Tim's place next to a deterministic gate is upstream (triage/prioritization) or beside it (advisory annotation), never in place of it.
 3. Tim SHALL NOT reimplement `boostfold`/`guardfold`'s internals. It wraps them.
 
 ### 4.6 Tasks (ties back to Part 3, in shipping order)
@@ -171,7 +171,7 @@ The risk named in the request was: low success rate, not fast, does not generali
       what was verified, and the two unrelated pre-existing compile blockers found and
       deliberately left alone as out of T3's scope). Do not read this checkbox as "multi-tier"
       or "live-authenticated" — it is neither yet.
-- [x] T4 — **REVISED SCOPE, done 2026-09-21.** Investigated `sangsec` for a heuristic gate to
+- [x] T4 — **REVISED SCOPE, done 2026-09-21.** Investigated `talon` for a heuristic gate to
       *replace*, per the original plan. Every classification/routing decision actually found there
       (`toolpolicy::ToolPolicy::check` allow/deny, `talon`'s mail `Verdict::{Benign,Malicious}` via
       hash/rule corpora, `agentsec`'s CountLM skill `Verdict`, the EDR `isolated: r >= 2`
@@ -193,7 +193,7 @@ The risk named in the request was: low success rate, not fast, does not generali
       `edr_advisory_decision_completes_under_10ms` (src/lib.rs) proves the decision itself is
       sub-10ms with `std::time::Instant`, warming the cached `Engine` up first so the one-time
       `distill` cost isn't counted against the 4.2.7/4.3.4 bar. `tim = { git =
-      "https://github.com/webfold-ai/tim" }` added to `sangsec/Cargo.toml` (sangsec's own `modelfold`
+      "https://github.com/webfold-ai/tim" }` added to `talon/Cargo.toml` (talon's own `modelfold`
       dependency stays pinned to a private fork — a real, documented duplicate
       git-source build cost, not a type-safety risk, since tim's public API never leaks a
       `modelfold` type). talon's CLI (`src/bin/talon.rs`, `"edr"` dispatch arm) prints the advisory
@@ -260,7 +260,7 @@ The risk named in the request was: low success rate, not fast, does not generali
       would be the point to re-open this — as upstream triage (which pending skill/task to run
       next) or beside (an advisory step-kind label on an already-persisted turn), never inside the
       `{`-byte gate. Nothing was committed to `agent-loop` (no code exists to add tim to); this
-      finding is recorded here and in Part 5 instead. Second (`sangsec`) and this investigation
+      finding is recorded here and in Part 5 instead. Second (`talon`) and this investigation
       together satisfy 4.3.1's "at least two independent consumers" bar as previously stood —
       `agent-loop` was investigated per Part 3 item 5's ordering and found not to be a third
       consumer, which is a different, equally valid outcome from "shipped."
@@ -273,7 +273,7 @@ The risk named in the request was: low success rate, not fast, does not generali
       `run_llm_request` (the model-call trigger path), the `CodeAction` enum and its execution
       (`agent.rs::coder`, `execute_action`/`execute_action_ext` in `main.rs`),
       `gate_and_guardrail_check` (the real AIM-revocation + iotadb ACL + guardrail `pre_tool` +
-      Telos enforcement stack — confirmed off limits, matches sangsec's `isolated` field
+      Telos enforcement stack — confirmed off limits, matches talon's `isolated` field
       exactly), and `PendingToolLoop`/`run_tool_batch` (the real one-at-a-time dispatch of the
       model's resolved tool calls).
       - **What was ruled out, and why.** `PendingToolLoop.items` looked at first like a
@@ -294,12 +294,12 @@ The risk named in the request was: low success rate, not fast, does not generali
         classifying — the enum tag already IS the category. Only `Bash { command: String }`
         carries an arbitrary shell command whose *kind* (read-only inspection vs. filesystem
         mutation vs. network/process control) is not already known from the type — the exact
-        same shape as `sangsec`'s T4 seam (an `EdrFinding`'s already-computed `exe`/`reasons`/
+        same shape as `talon`'s T4 seam (an `EdrFinding`'s already-computed `exe`/`reasons`/
         ancestry text, with no existing sub-category). Shipped: `gateway::bash_advisory`
         (`src/bash_advisory.rs`, new file) — a `tim::Engine<BashRiskCategory>`
         (`Choice` = `Inspection`/`FileSystemMutation`/`NetworkOrProcessControl`), 12 hand-authored
         training examples (4/class — honestly labeled as hand-authored in the module doc,
-        since unlike `sangsec`'s T4 no pre-existing syndesi heuristic sub-categorizes bash
+        since unlike `talon`'s T4 no pre-existing syndesi heuristic sub-categorizes bash
         commands to source labels from; `guardrail.rs` only has one coarse `"ShellCommand"`
         bucket, checked before writing this). `bash_advisory_label(command: &str) ->
         Option<String>` is called from a new `bash_advisory_suffix` helper in `main.rs`'s
@@ -314,7 +314,7 @@ The risk named in the request was: low success rate, not fast, does not generali
         `#[cfg(not(feature = "boostfold"))]` no-op returning `None` so the call site in `main.rs`
         needs no feature-gating of its own. `tim = { git = "https://github.com/webfold-ai/tim" }`
         added to `syndesi/Cargo.toml`, accepting the same documented duplicate-modelfold-build
-        cost `sangsec`'s T4 integration already accepted (tim's own Cargo.toml intentionally
+        cost `talon`'s T4 integration already accepted (tim's own Cargo.toml intentionally
         points at the standalone `github.com/webfold-ai/modelfold`, not syndesi's pinned
         fold-monorepo revision — checked in tim's own Cargo.toml comment, not assumed).
       - **Verified, not assumed.** `CARGO_INCREMENTAL=0 cargo check --features boostfold -j2`:
@@ -323,7 +323,7 @@ The risk named in the request was: low success rate, not fast, does not generali
         `label_never_recommends_a_gating_action`,
         `advisory_decision_completes_under_10ms`) — all pass, the timing test's real measured
         `Instant` elapsed time printed and asserted under 10ms (4.2.7/4.3.4), same convention as
-        `sangsec`'s `edr_advisory_decision_completes_under_10ms`. **Regression check, actually
+        `talon`'s `edr_advisory_decision_completes_under_10ms`. **Regression check, actually
         done, not assumed:** `cargo test --features boostfold --lib --bins` on the full crate hit
         4 test failures (`dcg::tests::test_command_substitution`,
         `dcg::tests::test_normalize_path`, `agent::eval::tests::gold_patch_greens_the_base`,
@@ -352,7 +352,7 @@ The risk named in the request was: low success rate, not fast, does not generali
         `bash_advisory_label`'s output across runs yet (it is a suffix on a transcript/event log
         line, not a queryable table) — if a Review/Escalate-rate trend is ever wanted for this
         consumer, the same `kv_set`-alongside-`isolated`-style recording hook T5 added for
-        `sangsec` would need to be added here too; not done in this task, which only had to prove
+        `talon` would need to be added here too; not done in this task, which only had to prove
         the mechanism (a real, gated, sub-10ms decision reaching a real log line) works, not
         stand up a trend-measurement pipeline for a third consumer on day one.
       - **What T8 did NOT touch, to be explicit:** `syndesi/src/loop_/control.rs`'s
@@ -536,21 +536,21 @@ The risk named in the request was: low success rate, not fast, does not generali
 - `conduit`'s codemode.rs: sandboxed TypeScript execution over the federated MCP catalog, real tests passing.
 - `tim` (github.com/webfold-ai/tim): typed `Choice` derive, `Verdict::{Act,Review,Escalate}` over `modelfold`'s real `ConsensusVerdict`. Three real, independently-verified consumers:
   - `ai-gateway`: `SwitchyardRouter` live over 3 real reachable providers (honest single-tier, no fabricated Medium/Frontier), proven with a real `wiremock` HTTP round-trip test, not just a type-check.
-  - `sangsec`: advisory-only EDR category classifier. Proven end-to-end on two real (non-fabricated-for-this-purpose) inputs — a clean live snapshot of an actual machine (0 findings, 0 tim decisions, correctly) and the test suite's own real reverse-shell fixture (1 finding, tim correctly said `Act`/`command-and-control`, verdict actually persisted and confirmed via direct query of the real db). Deterministic enforcement (`isolated`/`kill_cmd`) is provably unchanged.
+  - `talon`: advisory-only EDR category classifier. Proven end-to-end on two real (non-fabricated-for-this-purpose) inputs — a clean live snapshot of an actual machine (0 findings, 0 tim decisions, correctly) and the test suite's own real reverse-shell fixture (1 finding, tim correctly said `Act`/`command-and-control`, verdict actually persisted and confirmed via direct query of the real db). Deterministic enforcement (`isolated`/`kill_cmd`) is provably unchanged.
   - `syndesi` (**new, T8**): advisory-only bash-command risk label (`gateway::bash_advisory`) appended to the real tool-result log line in `main.rs`'s `execute_action_ext`, computed strictly after the real `gate::check_local`/`gate_and_guardrail_check`/`ToolRunner::run_with_permissions` stack has already fully decided whether and how the command runs. `cargo check --features boostfold` real `Finished`, 3 new tests passing including a real measured sub-10ms timing assertion, and the 4 pre-existing unrelated test failures in the crate (`dcg.rs`, `agent::eval`, `mcp::server`'s evidence-id format) confirmed via `git stash` to exist identically with T8's changes removed — not introduced by this consumer.
 - `github.com/webfold-ai/headroom`: a real, necessary fork (not a detour) — upstream's unconditional `rusqlite` was structurally blocking `ai-gateway` from building at all.
 
 ### SWOT vs. the original goal
 
 **Strengths**
-- Every claim above is backed by a real build log, a real test result, or a real persisted db row — none of it is "should work." That was the explicit standard set for this effort and it held under an adversarial correction (the sangsec determinism mistake) without the whole approach collapsing — the correction was surgical, not a rewrite.
-- Three consumers in three very different domains (LLM routing, security triage, and now agent-loop tool dispatch) prove the `Choice`/`Verdict` primitive generalizes — this was the single biggest open risk in Part 2's original SWOT and it's now answered with evidence, not assertion. The `syndesi` consumer (T8) is also the first one to reuse the exact "which of six typed variants carries genuinely unclassified free text, and does something already classify it deterministically" diagnostic `sangsec` (T4) and `agent-loop` (T7) both established — the pattern is now repeatable, not bespoke per repo.
+- Every claim above is backed by a real build log, a real test result, or a real persisted db row — none of it is "should work." That was the explicit standard set for this effort and it held under an adversarial correction (the talon determinism mistake) without the whole approach collapsing — the correction was surgical, not a rewrite.
+- Three consumers in three very different domains (LLM routing, security triage, and now agent-loop tool dispatch) prove the `Choice`/`Verdict` primitive generalizes — this was the single biggest open risk in Part 2's original SWOT and it's now answered with evidence, not assertion. The `syndesi` consumer (T8) is also the first one to reuse the exact "which of six typed variants carries genuinely unclassified free text, and does something already classify it deterministically" diagnostic `talon` (T4) and `agent-loop` (T7) both established — the pattern is now repeatable, not bespoke per repo.
 - The "augment, never replace a deterministic decision" boundary (Part 4.5.3) is now battle-tested, not theoretical — it survived a real near-miss.
 
 **Weaknesses**
 - No genuine *trend* data yet — two snapshots proved the mechanism works, not how it improves over time. **This is not a gap against any hard requirement** (4.3.2's trend is an optional heuristic, corrected this session) — it's just data that doesn't exist yet and isn't needed for anything downstream to proceed.
 - `ai-gateway`'s own build health is fragile for reasons entirely outside `tim`'s control — concurrent, unrelated work on the same repo (the `829d73d` repoint, `telos-client`'s axum version, the rustc/tree-sitter floor) keeps reopening landmines faster than any one session can close them.
-- ~~Still only 2 shipped consumers.~~ **CLOSED 2026-09-21 (T8): a real third consumer shipped** (`syndesi`'s bash-command advisory label) after `agent-loop` (the originally-planned third, per Part 3) was investigated this session (T7) and found to be a genuine structural no-fit — see the Part 5 addendum below for T7's negative result and the T8 addendum for what actually shipped instead. No trend data exists yet for the `syndesi` consumer either (same shape as the `sangsec` weakness above) — nothing persists `bash_advisory_label`'s output across runs yet, only a log-line suffix.
+- ~~Still only 2 shipped consumers.~~ **CLOSED 2026-09-21 (T8): a real third consumer shipped** (`syndesi`'s bash-command advisory label) after `agent-loop` (the originally-planned third, per Part 3) was investigated this session (T7) and found to be a genuine structural no-fit — see the Part 5 addendum below for T7's negative result and the T8 addendum for what actually shipped instead. No trend data exists yet for the `syndesi` consumer either (same shape as the `talon` weakness above) — nothing persists `bash_advisory_label`'s output across runs yet, only a log-line suffix.
 
 **Opportunities**
 - The fork-and-fix pattern (headroom, transport, hashtrinity pin, this session) is now a proven, repeatable move for this whole dependency ecosystem, not a one-off.
@@ -558,12 +558,12 @@ The risk named in the request was: low success rate, not fast, does not generali
 - ~~`agent-loop` is the natural next consumer and was already scoped in Part 3 — no new design work needed to start it.~~ **CLOSED 2026-09-21 (T7): investigated, not a fit.** See the Part 5 addendum below for the full finding. The next real third-consumer candidate needs to be picked fresh, not assumed from Part 3's original ordering.
 
 **Threats**
-- The biggest real threat isn't technical, it's process: this session repeatedly found other concurrent sessions editing the exact same shared repos (Cargo.toml patches, TIM-SPEC.md itself, modelfold's own API surface) without coordination. That's what caused both the stale-lock churn and the near-miss on sangsec's determinism boundary — not a flaw in `tim`'s design.
+- The biggest real threat isn't technical, it's process: this session repeatedly found other concurrent sessions editing the exact same shared repos (Cargo.toml patches, TIM-SPEC.md itself, modelfold's own API surface) without coordination. That's what caused both the stale-lock churn and the near-miss on talon's determinism boundary — not a flaw in `tim`'s design.
 - If a future consumer is added without re-reading Part 4.5.3 first, the same "replace instead of augment" mistake is one careless integration away from recurring in a repo where the review doesn't happen to catch it before it ships.
 
 ### Where to from here, concretely
 
-1. Let `sangsec`'s real `tim_verdicts` accumulate through actual use — nothing to build, just time and real traffic.
+1. Let `talon`'s real `tim_verdicts` accumulate through actual use — nothing to build, just time and real traffic.
 2. ~~Start `agent-loop` now — nothing is gating it.~~ **Done, this session, T7: `agent-loop` was started, investigated, and closed as a no-fit.** See the addendum immediately below for the full finding and what would need to change for it to be worth re-opening.
 3. **Correction: `ai-gateway`'s axum/rustc landmines are not a `tim`-blocking problem at all.** `biota` has its own native web framework and does not depend on axum or a specific rustc floor the way `ai-gateway`'s stack does — if `ai-gateway`'s dependency churn keeps being a drag, the real fix is routing new gateway-shaped work through `biota` rather than sinking more effort into `ai-gateway`'s own axum-ecosystem fragility. `ai-gateway`'s existing `SwitchyardRouter` wiring (T3) still stands on its own — this is about where *future* gateway-shaped work lands, not about undoing what's already working.
 
@@ -616,8 +616,8 @@ that point the fit would be upstream (skill/task ordering) or beside (a step-kin
 on an already-persisted turn), never inside the `{`-byte gate.
 
 **Effect on 4.3.1 ("at least two independent consumers").** That bar was already met by
-`ai-gateway` + `sangsec` (Part 5 above) before this session; T7 does not change that. Part 3 item
-5's "sangsec, then agent-loop" ordering has now been executed in full — the next real third
+`ai-gateway` + `talon` (Part 5 above) before this session; T7 does not change that. Part 3 item
+5's "talon, then agent-loop" ordering has now been executed in full — the next real third
 consumer, if one is pursued, needs a fresh candidate search rather than assuming `agent-loop` was
 it.
 
@@ -652,7 +652,7 @@ the control flow already has for free, not add anything.
 **The real, non-redundant seam.** Of `CodeAction`'s six variants, five (`Read`/`Write`/`Edit`/
 `Glob`/`Grep`/`Think`) carry no free text worth classifying — the enum variant already is the
 category, structurally, with zero ambiguity. Only `Bash { command: String }` carries an arbitrary
-shell command whose *kind* isn't already known from the type — the same shape `sangsec`'s T4 seam
+shell command whose *kind* isn't already known from the type — the same shape `talon`'s T4 seam
 had (an `EdrFinding`'s already-computed exe/reasons/ancestry text, with no pre-existing
 sub-category). Checked `gate.rs`/`guardrail.rs` first for an existing bash sub-categorization to
 source training labels from, the way T4 sourced `AttackCategory` labels from
@@ -677,7 +677,7 @@ always-available no-op fallback so the no-`boostfold` build needs no cfg at the 
 **Verified, not assumed.** `CARGO_INCREMENTAL=0 cargo check --features boostfold -j2`: real
 `Finished` marker, zero `error[`. Three new tests in `bash_advisory.rs` all pass, including a real
 `std::time::Instant`-measured sub-10ms timing assertion (4.2.7/4.3.4), same convention as
-`sangsec`'s own timing test. Regression check: `cargo test --features boostfold --lib --bins` on
+`talon`'s own timing test. Regression check: `cargo test --features boostfold --lib --bins` on
 the full crate surfaced 4 failures (`dcg::tests::test_command_substitution`,
 `dcg::tests::test_normalize_path`, `agent::eval::tests::gold_patch_greens_the_base`,
 `mcp::server::tests::case_lifecycle_init_report_evidence`); confirmed pre-existing and unrelated
@@ -698,7 +698,7 @@ judgment call T3 made for `ai-gateway`'s unrelated toolchain/axum landmines.
 if/else on command substrings at the call site is generalizing to bash commands not lexically
 close to the 12 training examples — not measured against real agent traffic in this task, a
 design rationale rather than a measured result. Nothing persists `bash_advisory_label`'s output
-across runs (it is a log-line suffix, not a queryable table) — a `sangsec`-T5-shaped recording
+across runs (it is a log-line suffix, not a queryable table) — a `talon`-T5-shaped recording
 hook would be needed before any Review/Escalate-rate trend could be measured for this consumer,
 and was not built here; this task's bar was proving the mechanism (a real, gated, sub-10ms
 decision reaching a real log line without touching enforcement), which is met.
@@ -709,7 +709,7 @@ wired into `main.rs`'s `UiEvent::Tick` handler by other, earlier work this sessi
 were both left exactly as found — T8 is a new, third, independent seam in the same crate, not a
 rename or extension of either.
 
-**Effect on 4.3.1.** Already met twice over before this task (`ai-gateway` + `sangsec`); `syndesi`
+**Effect on 4.3.1.** Already met twice over before this task (`ai-gateway` + `talon`); `syndesi`
 is now a genuine third, in a third distinct domain (agent tool-dispatch logging/telemetry,
 alongside LLM routing and security triage).
 

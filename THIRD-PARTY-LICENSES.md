@@ -7,7 +7,7 @@ whenever the graph changes; resolve from the committed root `Cargo.lock`.
 ## Result
 
 - 677 entries in the resolved graph (a git dependency resolved at several revisions appears once per revision), including this workspace's own members and the sibling `webfold-ai` crates it
-  fetches by git (`apeiron`, `conduit-mcp`, `iotadb*`, `kleis`, `modelfold`, `servelet-*`, `sangsec`, `transport`,
+  fetches by git (`apeiron`, `conduit-mcp`, `iotadb*`, `kleis`, `modelfold`, `servelet-*`, `talon`, `transport`,
   `wirefold*`, `guardfold`, `aim-core`, `pii-core`); all of those are Apache-2.0.
 - Every package offers a permissive licence. Three packages list a copyleft option **as an alternative inside an `OR`
   expression**; the permissive branch is the one used:
@@ -469,9 +469,7 @@ adaptation attribution is separately retained in `ATTRIBUTION.md` and `NOTICE`.
 - ryu@1.0.23: Apache-2.0, BSL-1.0
 - salsa20@0.10.2: Apache-2.0, MIT
 - same-file@1.0.6: MIT, Unlicense
-- sangsec@0.1.0: Apache-2.0
-- sangsec@0.1.0: Apache-2.0
-- sangsec@0.1.0: Apache-2.0
+- talon@0.1.3: Apache-2.0
 - schannel@0.1.30: MIT
 - scoped-tls@1.0.1: Apache-2.0, MIT
 - scopeguard@1.2.0: Apache-2.0, MIT

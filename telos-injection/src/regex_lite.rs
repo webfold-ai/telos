@@ -1,6 +1,6 @@
-//! A small, hand-rolled regex SEARCH engine — ported verbatim from `sangsec::regex_lite`
-//! (github.com/webfold-ai/sangsec, `src/regex_lite.rs`) via `Webfold/sentryfold`, not pulled in as a
-//! dependency: sangsec's own `Cargo.toml` drags in `modelfold` (900+ files), `verdict` (which
+//! A small, hand-rolled regex SEARCH engine — ported verbatim from `talon::regex_lite`
+//! (github.com/webfold-ai/talon, `src/regex_lite.rs`) via `Webfold/sentryfold`, not pulled in as a
+//! dependency: talon's own `Cargo.toml` drags in `modelfold` (900+ files), `verdict` (which
 //! transitively pulls a *second*, separate `modelfold` instance), `regex`, and
 //! `serde`/`serde_json` — adding all of that just to reuse this self-contained ~260-line,
 //! zero-dependency module would be exactly the kind of dependency bloat this workspace's
