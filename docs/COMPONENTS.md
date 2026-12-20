@@ -12,7 +12,7 @@ changing their spelling does not remove an implementation duplicate.
 | Decimal money | `telos-policy::Dec` | The operations ledger already re-exports the same type. There is no replacement decimal implementation to transplant. |
 | Policy decision receipt and canonical keccak256 | `telos-receipt` | The control-plane receipt module now re-exports the canonical types and functions. Persistence receives that type directly, eliminating both the duplicate implementation and its JSON conversion bridge. |
 | Receipt storage | `telos-receipt::ReceiptStore` | `RoomReceiptStore` is an adapter for the existing room backend. Its BLAKE3 drawer identifiers are not replaced with the store helper's SHA3 addresses. |
-| Compaction threshold | `telos-window::compaction_threshold` | The loop and hook supply their own policies to the shared integer formula. This is not the content transformation algorithm. |
+| Compaction threshold | `telos-window::Policy` | The loop and hook each construct one policy (ratio per-mille, reserved output, headroom) and read it through the shared `compaction_threshold` formula. This is not the content transformation algorithm. |
 | Context lexical relevance | `iotadb::memory` | The context BM25 adapter already delegates scoring to `MemoryStore` and `FusionModel`. Matched terms, long-token bonus, normalization and input ordering remain caller contracts. |
 | Context original-content retrieval | `iotadb::memory::MemoryStore` | The context CCR adapter keys records by source hash and makes repeated puts idempotent. Its `open` currently creates a process-local store; this is not a durable-store guarantee. |
 

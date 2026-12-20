@@ -25,9 +25,52 @@ pub fn compaction_threshold(
     by_ratio.min(ceiling)
 }
 
+/// One compaction policy: the figures a caller brings to [`compaction_threshold`].
+///
+/// The two callers supply different figures and the same shape: the coding-agent hook a host policy, and the loop a
+/// ratio and headroom declared per model plus the output ceiling the request itself declares. Keeping the shape here
+/// means neither caller can reach the formula with a figure the other cannot express, and a policy is an input to
+/// the one derivation, never a second derivation of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Policy {
+    /// The fraction of the window compaction runs at, in per-mille (500 = half).
+    pub ratio_permille: u32,
+    /// The output ceiling held back inside the window.
+    pub reserved_output_tokens: u64,
+    /// Slack left uncompacted on top of the output reservation.
+    pub headroom_tokens: u64,
+}
+
+impl Policy {
+    /// The policy carrying these figures.
+    #[must_use]
+    pub const fn new(ratio_permille: u32, reserved_output_tokens: u64, headroom_tokens: u64) -> Self {
+        Self { ratio_permille, reserved_output_tokens, headroom_tokens }
+    }
+
+    /// The prompt tokens at which compaction runs in a window of `context_tokens`.
+    #[must_use]
+    pub fn threshold(self, context_tokens: u64) -> u64 {
+        compaction_threshold(
+            context_tokens,
+            self.ratio_permille,
+            self.reserved_output_tokens,
+            self.headroom_tokens,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::compaction_threshold as t;
+    use super::{compaction_threshold as t, Policy};
+
+    #[test]
+    fn a_policy_is_the_figures_the_formula_takes() {
+        let policy = Policy::new(500, 8_192, 16_384);
+        for window in [32_000u64, 256_000, 1_000_000] {
+            assert_eq!(policy.threshold(window), t(window, 500, 8_192, 16_384), "window {window}");
+        }
+    }
 
     #[test]
     fn the_ratio_binds_on_a_wide_window_and_the_ceiling_on_a_narrow_one() {
