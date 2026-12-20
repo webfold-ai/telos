@@ -14,3 +14,8 @@ TELOS_BRIDGE_TENANT=00000000-0000-0000-0000-000000000001
 # string. Replace OWNER with the account that runs the unit.
 IOTADB_MEMORY_URL=http://127.0.0.1:18081
 IOTADB_MEMORY_KEY_FILE=/home/OWNER/.local/state/telos-memory/memory.key
+
+# The meshd relay where this bridge's dialkey record is published (Slice B,
+# Orca item 694). The dialkey itself is a 0400 slot at
+# ~/.local/state/telos-bridge/dialkey, read from OpenBao's telos-bridge AppRole.
+MESH_RELAY=http://10.7.46.25:6881
