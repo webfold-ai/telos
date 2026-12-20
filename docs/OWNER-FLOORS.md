@@ -283,10 +283,11 @@ Two kinds of operand are checkpoints, not pool ids, and are not judged:
 * **The `--model` / `-m` / `--hf-repo` operand of a known serving binary** - `llama-server`, `llama-cli`,
   `llama-bench`, `vllm`, `sglang`, `python -m vllm`, `magnitude`, `strata` (`SERVING_BINARIES` in the source; adding
   one is a reviewed edit). These load weights; they never choose the model an AGENT runs on.
-* **An operand that is an EXISTING file path** - a checkpoint such as `/models/x.gguf`. The filesystem is
-  tested at check time: the path must exist and be a regular file. A nonexistent path is still refused, so a lane
-  cannot smuggle an arbitrary id as a fake path; a relative operand that reads as a model id (`kimi/k2`) stays
-  judged as one.
+* **An operand that is an EXISTING ABSOLUTE file path, with no `--provider` on the segment** - a checkpoint such as
+  `/models/x.gguf`. The filesystem is tested at check time: the path must exist and be a regular file. A nonexistent
+  path, a directory, a relative spelling and a provider-pinned operand are all still judged as the pool id they
+  compose to (`--provider kimi --model k2` is `kimi/k2`; `./zai/glm-5.4` is unlisted), so a file named like the operand
+  cannot hide a pool.
 
 The agent invocations (`pi`, the worker launches) keep the check exactly as described above.
 
