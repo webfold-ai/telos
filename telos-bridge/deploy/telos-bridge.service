@@ -1,0 +1,40 @@
+[Unit]
+Description=telos-bridge: the governed MCP bridge from 0sec to local Telos and Orca
+Documentation=file:%h/.local/share/telos-bridge/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Non-secret settings only: the listen address, the tenant UUID, and the iotaDB
+# endpoint and key FILE path (never a key).
+EnvironmentFile=%h/.config/telos-bridge/bridge.conf
+ExecStart=%h/.local/bin/telos-bridge \
+  --token-file %h/.local/state/telos-bridge/token \
+  --receipts %h/.local/state/telos-bridge/receipts.jsonl \
+  --listen ${TELOS_BRIDGE_LISTEN} \
+  --tenant ${TELOS_BRIDGE_TENANT} \
+  --principal 0sec-console \
+  --cert %h/.local/state/telos-bridge/tls/server.crt \
+  --key %h/.local/state/telos-bridge/tls/server.key \
+  --memory-bin %h/.local/bin/telos-mcp \
+  --orca-bin %h/.config/orca/linux-orca-cli-shim/orca
+Restart=on-failure
+RestartSec=5s
+
+# Hardening. The token and the TLS key are readable slots under the state dir;
+# nothing else is writable.
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.local/state/telos-bridge
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=default.target
