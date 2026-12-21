@@ -200,7 +200,7 @@ fn real_main() -> anyhow::Result<()> {
                  telos-runtime prompt inspect --events FILE [--work DIR] [--turn N | --all] [--check] [--json]\n  \
                  telos-runtime model list [--work DIR] [--json]\n  \
                  telos-runtime model switch <role> [--to provider/model] [--events FILE] [--reason R]\n  \
-                 telos-runtime trace coverage|show|watch [--events FILE] [--json]\n  \
+                 telos-runtime trace coverage|show|watch|export [--events FILE] [--json] [--format atif|atif-events] [--out FILE]\n  \
                  telos-runtime daemon run|status|jobs [--work DIR] [--events FILE] [--mock FIXTURE]\n  \
                  telos-runtime fleet check --state <absolute/fleet.toml> [--json]\n  \
                  telos-runtime check [--root DIR]\n  \

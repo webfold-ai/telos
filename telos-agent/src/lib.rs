@@ -5,6 +5,7 @@
 
 mod agent_error;
 pub mod approvals;
+pub mod atif_v2;
 pub mod conversation;
 pub mod cost;
 pub mod emission;

@@ -4,6 +4,9 @@
 //! telos-runtime trace coverage [--events FILE] [--json]
 //! telos-runtime trace show     [--events FILE]
 //! telos-runtime trace watch    [--events FILE] [--follow]
+//! telos-runtime trace export   [--events FILE] --format <atif|atif-events> [--out FILE]
+//!                              [--trace-id ID] [--span-id ID] [--parent-span-id ID]
+//!                              [--agent-name NAME] [--agent-version VER]
 //! ```
 //!
 //! `coverage` pairs every generic `outcome` `Started` with its `Finished` and
@@ -17,14 +20,15 @@
 //! monitor can be started before the run. Both are readers: neither writes to
 //! the log (`docs/ARCHITECTURE.md`: the surface is display-only).
 
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use telos_agent::orchestrate::visibility::{coverage, CoverageGapReason, CoverageReport};
-use telos_agent::types::exit;
 use serde_json::{json, Value};
+use telos_agent::atif_v2::{events_to_atif_consolidated, events_to_atif_events, AtifExportOptions};
+use telos_agent::orchestrate::visibility::{coverage, CoverageGapReason, CoverageReport};
+use telos_agent::types::{exit, AgentError};
 
 /// Parse and dispatch `telos-runtime trace`. Returns a process exit code.
 pub fn run(args: &[String]) -> i32 {
@@ -43,6 +47,23 @@ struct Options {
     events: Option<PathBuf>,
     json: bool,
     follow: bool,
+    format: Option<String>,
+    out: Option<PathBuf>,
+    trace_id: Option<String>,
+    span_id: Option<String>,
+    parent_span_id: Option<String>,
+    agent_name: Option<String>,
+    agent_version: Option<String>,
+}
+
+fn next_flag_value<'a>(args: &'a [String], i: usize, flag: &str) -> Result<&'a str, String> {
+    let Some(value) = args.get(i + 1) else {
+        return Err(format!("missing value for {flag}"));
+    };
+    if value.starts_with("--") {
+        return Err(format!("missing value for {flag}"));
+    }
+    Ok(value.as_str())
 }
 
 fn parse(args: &[String]) -> Result<Options, String> {
@@ -68,22 +89,94 @@ fn parse(args: &[String]) -> Result<Options, String> {
                 i += 1;
             }
             "--events" => {
-                let Some(value) = args.get(i + 1) else {
-                    return Err("missing value for --events".into());
-                };
-                if value.starts_with("--") {
-                    return Err("missing value for --events".into());
-                }
-                opts.events = Some(PathBuf::from(value));
+                opts.events = Some(PathBuf::from(next_flag_value(args, i, "--events")?));
+                i += 2;
+            }
+            "--format" => {
+                opts.format = Some(next_flag_value(args, i, "--format")?.to_string());
+                i += 2;
+            }
+            "--out" => {
+                opts.out = Some(PathBuf::from(next_flag_value(args, i, "--out")?));
+                i += 2;
+            }
+            "--trace-id" => {
+                opts.trace_id = Some(next_flag_value(args, i, "--trace-id")?.to_string());
+                i += 2;
+            }
+            "--span-id" => {
+                opts.span_id = Some(next_flag_value(args, i, "--span-id")?.to_string());
+                i += 2;
+            }
+            "--parent-span-id" => {
+                opts.parent_span_id =
+                    Some(next_flag_value(args, i, "--parent-span-id")?.to_string());
+                i += 2;
+            }
+            "--agent-name" => {
+                opts.agent_name = Some(next_flag_value(args, i, "--agent-name")?.to_string());
+                i += 2;
+            }
+            "--agent-version" => {
+                opts.agent_version = Some(next_flag_value(args, i, "--agent-version")?.to_string());
                 i += 2;
             }
             other => return Err(format!("unknown argument {other}")),
         }
     }
+    let has_export_flags = opts.format.is_some()
+        || opts.out.is_some()
+        || opts.trace_id.is_some()
+        || opts.span_id.is_some()
+        || opts.parent_span_id.is_some()
+        || opts.agent_name.is_some()
+        || opts.agent_version.is_some();
     match opts.command.as_str() {
-        "coverage" | "show" | "watch" => Ok(opts),
+        "coverage" | "show" | "watch" => {
+            if has_export_flags {
+                return Err(format!(
+                    "export flags are only valid with `trace export`, not `trace {}`",
+                    opts.command
+                ));
+            }
+            Ok(opts)
+        }
+        "export" => {
+            if opts.json || opts.follow {
+                return Err("--json and --follow are not valid with `trace export`".into());
+            }
+            match opts.format.as_deref() {
+                Some("atif" | "atif-events") => {}
+                Some(other) => {
+                    return Err(format!(
+                        "unknown --format {other:?} (expected atif or atif-events)"
+                    ))
+                }
+                None => return Err("missing required --format (atif or atif-events)".into()),
+            }
+            if let Some(id) = &opts.trace_id {
+                telos_agent::atif_v2::validate_trace_id(id).map_err(|e| e.to_string())?;
+            }
+            if let Some(id) = &opts.span_id {
+                telos_agent::atif_v2::validate_span_id(id).map_err(|e| e.to_string())?;
+            }
+            if let Some(id) = &opts.parent_span_id {
+                telos_agent::atif_v2::validate_span_id(id).map_err(|e| e.to_string())?;
+            }
+            if let Some(name) = &opts.agent_name {
+                if name.trim().is_empty() {
+                    return Err("--agent-name must not be empty".into());
+                }
+            }
+            if let Some(version) = &opts.agent_version {
+                if version.trim().is_empty() {
+                    return Err("--agent-version must not be empty".into());
+                }
+            }
+            Ok(opts)
+        }
         other => Err(format!(
-            "unknown trace subcommand {other:?} (coverage, show, watch)"
+            "unknown trace subcommand {other:?} (coverage, show, watch, export)"
         )),
     }
 }
@@ -111,6 +204,9 @@ fn trace_run(args: &[String]) -> Result<i32> {
     }
     if opts.command == "show" {
         return show(&events_path);
+    }
+    if opts.command == "export" {
+        return export_trace(&events_path, &opts);
     }
     let replayed = telos_agent::eventlog::replay(&events_path)
         .with_context(|| format!("replay {}", events_path.display()))?;
@@ -485,6 +581,90 @@ fn watch(events_path: &Path, follow: bool) -> Result<i32> {
     Ok(exit::OK)
 }
 
+fn write_atomic_0600(path: &Path, bytes: &[u8]) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("create {}", parent.display()))?;
+        }
+    }
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "trace".to_string());
+    let tmp = path.with_file_name(format!(".{file_name}.{}.tmp", std::process::id()));
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = match opts.open(&tmp) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            let _ = std::fs::remove_file(&tmp);
+            opts.open(&tmp)
+                .with_context(|| format!("create temp {}", tmp.display()))?
+        }
+        Err(e) => return Err(e).with_context(|| format!("create temp {}", tmp.display())),
+    };
+    let write_res = (|| -> Result<()> {
+        file.write_all(bytes)
+            .with_context(|| format!("write {}", tmp.display()))?;
+        file.sync_all()
+            .with_context(|| format!("sync {}", tmp.display()))?;
+        drop(file);
+        std::fs::rename(&tmp, path)
+            .with_context(|| format!("rename {} -> {}", tmp.display(), path.display()))
+    })();
+    if write_res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    write_res
+}
+
+fn export_trace(events_path: &Path, opts: &Options) -> Result<i32> {
+    let replayed = telos_agent::eventlog::replay(events_path)
+        .with_context(|| format!("replay {}", events_path.display()))?;
+    let export_opts = AtifExportOptions {
+        agent_name: opts.agent_name.clone(),
+        agent_version: opts.agent_version.clone(),
+        trace_id: opts.trace_id.clone(),
+        span_id: opts.span_id.clone(),
+        parent_span_id: opts.parent_span_id.clone(),
+        redactor: None,
+        chain_head: telos_agent::eventlog::read_chain(events_path),
+        create_time: None,
+    };
+    let result = match opts.format.as_deref() {
+        Some("atif") => events_to_atif_consolidated(&replayed.events, &export_opts),
+        Some("atif-events") => events_to_atif_events(&replayed.events, &export_opts),
+        _ => {
+            eprintln!("telos-runtime: missing or unknown --format");
+            return Ok(exit::USAGE);
+        }
+    };
+    let rendered = match result {
+        Ok(s) => s,
+        Err(AgentError::Usage(msg)) => {
+            eprintln!("telos-runtime: {msg}");
+            return Ok(exit::USAGE);
+        }
+        Err(e) => return Err(anyhow::anyhow!("{e}")),
+    };
+    if let Some(out_path) = &opts.out {
+        write_atomic_0600(out_path, rendered.as_bytes())?;
+    } else {
+        let mut stdout = std::io::stdout().lock();
+        stdout
+            .write_all(rendered.as_bytes())
+            .context("write ATIF output to stdout")?;
+        stdout.flush().context("flush stdout")?;
+    }
+    Ok(exit::OK)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -588,5 +768,55 @@ mod tests {
         }))
         .expect("a failure is progress");
         assert!(l.contains("FAILED"), "{l}");
+    }
+
+    fn svec(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn parse_export_validates_format_and_otel_ids() {
+        let ok = parse(&svec(&[
+            "export",
+            "--events",
+            "events.jsonl",
+            "--format",
+            "atif",
+            "--trace-id",
+            "0123456789abcdef0123456789abcdef",
+            "--span-id",
+            "0123456789abcdef",
+            "--agent-name",
+            "telos",
+        ]))
+        .expect("valid export args");
+        assert_eq!(ok.command, "export");
+        assert_eq!(ok.format.as_deref(), Some("atif"));
+
+        assert!(parse(&svec(&["export"])).is_err());
+        assert!(parse(&svec(&["export", "--format", "bogus"])).is_err());
+        assert!(parse(&svec(&[
+            "export",
+            "--format",
+            "atif-events",
+            "--trace-id",
+            "not-hex"
+        ]))
+        .is_err());
+        assert!(parse(&svec(&[
+            "export",
+            "--format",
+            "atif",
+            "--span-id",
+            "0000000000000000"
+        ]))
+        .is_err());
+        assert!(parse(&svec(&["export", "--format", "atif", "--json"])).is_err());
+        assert!(parse(&svec(&["coverage", "--format", "atif"])).is_err());
+        assert_eq!(
+            parse(&svec(&["coverage", "--json"])).unwrap().command,
+            "coverage"
+        );
+        assert_eq!(parse(&svec(&["show"])).unwrap().command, "show");
     }
 }
