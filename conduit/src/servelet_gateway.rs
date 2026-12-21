@@ -23,7 +23,7 @@
 use crate::gateway::{plan, settle, ChatRequest, GatewayError, ModelRow, RequestTerms};
 use crate::meter::{KeySource, Ledger, MeterError, RateCard, Recorded, UsageEvent};
 use crate::scope::{authorize, Decision, RequestAttrs, Rule, Scope};
-use servelet_core::{HeaderName, Method, Request, Response, StatusCode};
+use servelet_core::{HeaderName, HeaderValue, Method, Request, Response, StatusCode};
 use servelet_router::Router;
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -70,17 +70,34 @@ impl Accounts for crate::accounts::StaticAccounts {
         &'a self,
         req: &'a Request,
     ) -> Pin<Box<dyn Future<Output = Option<(Scope, RequestAttrs)>> + Send + 'a>> {
-        let header = req
-            .headers
-            .get("authorization")
-            .and_then(|v| v.to_str().ok());
-        let resolved = match crate::accounts::Authorization::parse(header) {
-            Some(crate::accounts::Authorization::Bearer(token)) => self
-                .resolve_token(&token)
-                .map(|account| (account.scope(), account.attrs())),
-            _ => None,
-        };
-        Box::pin(async move { resolved })
+        Box::pin(async move {
+            // Both chat and usage must see one credential before selecting an account.
+            let [value] = req.headers.get_all("authorization") else {
+                return None;
+            };
+            let credential = value.to_str().ok()?;
+            if credential.contains(',') || req.headers.contains_key("x-ptyktos-tenant") {
+                return None;
+            }
+            let crate::accounts::Authorization::Bearer(token) =
+                crate::accounts::Authorization::parse(Some(credential))?
+            else {
+                return None;
+            };
+            let account = self.resolve_token(&token)?;
+            // Only the account grants scope. An optional proxy assertion must agree.
+            match req.headers.get_all("x-webfold-tenant") {
+                [] => {}
+                [claim]
+                    if claim.as_bytes() == account.tenant.as_bytes()
+                        && account.tenant.len() <= 128
+                        && account.tenant.bytes().all(|b| {
+                            b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':')
+                        }) => {}
+                _ => return None,
+            }
+            Some((account.scope(), account.attrs()))
+        })
     }
 }
 
@@ -305,7 +322,11 @@ impl Gateway {
         let mut resp = json_response(StatusCode::OK, &body);
         resp.headers_mut().insert(
             HeaderName::from_static("x-conduit-usage-id"),
-            servelet_core::HeaderValue::from(settled.event.id.clone()),
+            settled
+                .event
+                .id
+                .parse::<HeaderValue>()
+                .expect("usage IDs are ASCII hex with a fixed prefix"),
         );
         resp
     }
@@ -505,7 +526,7 @@ mod tests {
         req.body = body.as_bytes().to_vec();
         for (k, v) in headers {
             req.headers
-                .insert(HeaderName::from(*k), CoreHeaderValue::from_static(v));
+                .append(HeaderName::from_static(k), CoreHeaderValue::from_static(v));
         }
         req
     }
@@ -727,6 +748,91 @@ mod tests {
             assert_eq!(resp.status, StatusCode::UNAUTHORIZED, "{headers:?}");
             assert_eq!(body_json(&resp)["error"]["code"], "unauthenticated");
         }
+    }
+
+    #[tokio::test]
+    async fn static_accounts_check_each_credential_before_chat_or_usage() {
+        let accounts = crate::accounts::StaticAccounts::from_json(
+            r#"{"accounts":[
+                {"token":"one","tenant":"acme","user":"user-a","agent":"a","roles":["chat:invoke","usage:read"]},
+                {"token":"two","tenant":"other","user":"user-b","agent":"b","roles":["chat:invoke","usage:read"]},
+                {"token":"limited","tenant":"acme","user":"user-c","agent":"c","roles":[]}
+            ]}"#,
+        ).unwrap();
+        let up = FakeUpstream::new(100, 10);
+        let mut gateway = gw(up.clone(), false);
+        let config = Arc::get_mut(&mut gateway).unwrap();
+        config.accounts = Arc::new(accounts);
+        config.policy[0] = Rule::allow()
+            .for_capability("chat")
+            .for_role("chat:invoke")
+            .requiring_agent();
+        let router = gateway.clone().router();
+        let auth = ("authorization", "Bearer one");
+        let other = ("Authorization", "Bearer two");
+        let tenant = ("x-webfold-tenant", "acme");
+        let retired = ("x-ptyktos-tenant", "acme");
+        let cases = [
+            ("absent", vec![], 401),
+            ("empty", vec![("authorization", "")], 401),
+            ("unknown", vec![("authorization", "Bearer unknown")], 401),
+            ("empty tenant", vec![auth, ("x-webfold-tenant", "")], 401),
+            ("wrong scheme", vec![("authorization", "Basic one")], 401),
+            (
+                "joined",
+                vec![("authorization", "Bearer one, Bearer two")],
+                401,
+            ),
+            ("same twice", vec![auth, auth], 401),
+            ("different", vec![auth, other], 401),
+            ("reversed", vec![other, auth], 401),
+            ("empty first", vec![("Authorization", ""), auth], 401),
+            ("empty last", vec![auth, ("Authorization", "")], 401),
+            ("retired", vec![auth, retired], 401),
+            ("both names", vec![auth, retired, tenant], 401),
+            ("repeated tenant", vec![auth, tenant, tenant], 401),
+            ("other tenant", vec![other, tenant], 401),
+            (
+                "role denied",
+                vec![("authorization", "Bearer limited")],
+                403,
+            ),
+            ("account alone", vec![auth], 200),
+            ("matching claim", vec![auth, tenant], 200),
+        ];
+        for (case, fields, expected) in cases {
+            let mut usage = Request::new(Method::GET, "/v1/usage".parse().unwrap());
+            for &(name, value) in &fields {
+                usage
+                    .headers
+                    .append(name, CoreHeaderValue::from_static(value));
+            }
+            for req in [chat_req(&fields), usage] {
+                let path = req.uri.path().to_string();
+                let before = up.calls();
+                let rows = gateway.store.lock().unwrap().recorded_rows();
+                let resp = router.handle(req).await;
+                assert_eq!(resp.status.as_u16(), expected, "{case} {path}");
+                if expected == 401 {
+                    assert_eq!(body_json(&resp)["error"]["code"], "unauthenticated");
+                }
+                if expected != 200 || path == "/v1/usage" {
+                    assert_eq!(up.calls(), before, "{case} {path}");
+                    assert_eq!(gateway.store.lock().unwrap().recorded_rows(), rows);
+                }
+                if expected == 200 && path == "/v1/usage" {
+                    assert_eq!(body_json(&resp)["tenant"], "acme");
+                }
+            }
+        }
+        let store = gateway.store.lock().unwrap();
+        assert_eq!(up.calls(), 2);
+        assert_eq!(
+            store.for_tenant("acme").calls,
+            1,
+            "same request id is billed once"
+        );
+        assert_eq!(store.for_tenant("other").calls, 0);
     }
 
     #[tokio::test]
