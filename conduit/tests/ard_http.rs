@@ -80,7 +80,7 @@ async fn discover_visible_tools_over_http() {
     let scoped = || {
         search()
             .bearer_auth("synthetic-read")
-            .header("x-ptyktos-tenant", "a")
+            .header("x-webfold-tenant", "a")
             .header("x-ptyktos-member", "reader")
     };
     let mut query = json!({"query":{"text":"report","filter":{"tags":["reports"]}},"pageSize":1});
@@ -95,6 +95,22 @@ async fn discover_visible_tools_over_http() {
             .status(),
         403
     );
+    for invalid in [
+        search()
+            .bearer_auth("synthetic-read")
+            .header("x-ptyktos-tenant", "a")
+            .header("x-ptyktos-member", "reader"),
+        scoped().header("X-Ptyktos-Tenant", "a"),
+        scoped().header("x-ptyktos-tenant", "b"),
+        scoped().header("x-webfold-tenant", "b"),
+        scoped().header("x-webfold-tenant", "a"),
+        scoped().header("x-ptyktos-member", "other"),
+        search()
+            .bearer_auth("synthetic-read")
+            .header("x-webfold-tenant", "a,b"),
+    ] {
+        assert_eq!(invalid.json(&query).send().await.unwrap().status(), 401);
+    }
     let first = scoped().json(&query).send().await.unwrap();
     assert_eq!(first.headers()["cache-control"], "private, no-store");
     let first: Value = first.error_for_status().unwrap().json().await.unwrap();

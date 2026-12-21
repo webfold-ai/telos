@@ -42,7 +42,7 @@ pub const CAP_CLAIM: &str = "mcp.queue.claim";
 pub const QUEUE_PURPOSE: &str = "conduit.mcp.queue";
 
 /// A caller identity the transport has already verified — e.g.
-/// `catalog_server`'s `x-ptyktos-tenant` / `x-ptyktos-member`, which it
+/// `catalog_server`'s `x-webfold-tenant` / `x-ptyktos-member`, which it
 /// accepts only behind its admin token. The gate trusts it; constructing
 /// one is the caller's statement that it was verified.
 #[derive(Clone, Debug, PartialEq, Eq)]

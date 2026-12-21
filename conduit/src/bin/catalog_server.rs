@@ -433,7 +433,7 @@ async fn member_policy(
         .map(|v| v == "1" || v == "true")
         .unwrap_or(false);
     let tenant = headers
-        .get("x-ptyktos-tenant")
+        .get(TENANT_HEADER)
         .and_then(|v| v.to_str().ok());
     let member = headers
         .get("x-ptyktos-member")
@@ -496,7 +496,31 @@ struct CredentialInput {
     value: String,
 }
 
+const TENANT_HEADER: &str = "x-webfold-tenant";
+
+/// Check every value before any handler can use the first one. Service-only
+/// callers can still see public resources when membership is optional.
+fn valid_identity(headers: &HeaderMap) -> bool {
+    if headers.contains_key("x-ptyktos-tenant") || headers.get_all("x-ptyktos-member").len() > 1 {
+        return false;
+    }
+    match headers.get_all(TENANT_HEADER) {
+        [] => !headers.contains_key("x-ptyktos-member"),
+        [value] => value.to_str().is_ok_and(|tenant| {
+            !tenant.is_empty()
+                && tenant.len() <= 128
+                && tenant
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
+        }),
+        _ => false,
+    }
+}
+
 fn authorized(headers: &HeaderMap, expected: &str) -> bool {
+    if !valid_identity(headers) || headers.get_all("authorization").len() != 1 {
+        return false;
+    }
     let Some(provided) = headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
@@ -556,7 +580,7 @@ async fn catalog(req: Request) -> Result<Json<Value>, (StatusCode, Json<Value>)>
     }
     let policy = member_policy(&headers, &state, false, None).await?;
     let tenant = headers
-        .get("x-ptyktos-tenant")
+        .get(TENANT_HEADER)
         .and_then(|v| v.to_str().ok());
     let registry = state.registry.read().await;
     let tools = match (q.q.as_deref(), q.category.as_deref()) {
@@ -584,7 +608,7 @@ async fn providers(req: Request) -> Result<Json<Value>, (StatusCode, Json<Value>
     }
     let policy = member_policy(&headers, &state, false, None).await?;
     let tenant = headers
-        .get("x-ptyktos-tenant")
+        .get(TENANT_HEADER)
         .and_then(|v| v.to_str().ok());
     let registry = state.registry.read().await;
     let mut grouped: BTreeMap<String, (usize, BTreeMap<String, usize>)> = BTreeMap::new();
@@ -618,7 +642,7 @@ async fn tool_get(req: Request) -> Result<Json<Value>, (StatusCode, Json<Value>)
     }
     member_policy(&headers, &state, false, Some(&id)).await?;
     let tenant = headers
-        .get("x-ptyktos-tenant")
+        .get(TENANT_HEADER)
         .and_then(|v| v.to_str().ok());
     let registry = state.registry.read().await;
     match registry.get_for(&id, tenant) {
@@ -637,7 +661,7 @@ async fn tool_call(req: Request) -> Result<Json<Value>, (StatusCode, Json<Value>
     }
     member_policy(&headers, &state, true, Some(&id)).await?;
     let tenant_owned = headers
-        .get("x-ptyktos-tenant")
+        .get(TENANT_HEADER)
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned);
     let tenant = tenant_owned.as_deref();
@@ -734,7 +758,7 @@ async fn mcp(req: Request) -> Result<Response, (StatusCode, Json<Value>)> {
                 session_id.clone(),
                 McpSession {
                     tenant_id: headers
-                        .get("x-ptyktos-tenant")
+                        .get(TENANT_HEADER)
                         .and_then(|v| v.to_str().ok())
                         .map(str::to_owned),
                     member_id: headers
@@ -758,7 +782,7 @@ async fn mcp(req: Request) -> Result<Response, (StatusCode, Json<Value>)> {
         "ping" => Ok(Json(json!({"jsonrpc":"2.0","id":id,"result":{}})).into_response()),
         "tools/list" => {
             let tenant = headers
-                .get("x-ptyktos-tenant")
+                .get(TENANT_HEADER)
                 .and_then(|v| v.to_str().ok());
             let policy = member_policy(&headers, &state, false, None).await?;
             let registry = state.registry.read().await;
@@ -867,7 +891,7 @@ async fn mcp(req: Request) -> Result<Response, (StatusCode, Json<Value>)> {
             }
             member_policy(&headers, &state, true, Some(name)).await?;
             let tenant = headers
-                .get("x-ptyktos-tenant")
+                .get(TENANT_HEADER)
                 .and_then(|v| v.to_str().ok());
             let arguments = params
                 .get("arguments")
@@ -946,7 +970,7 @@ async fn validate_mcp_session(
         .cloned()
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "unknown or closed MCP session"))?;
     let tenant = headers
-        .get("x-ptyktos-tenant")
+        .get(TENANT_HEADER)
         .and_then(|v| v.to_str().ok());
     let member = headers
         .get("x-ptyktos-member")
@@ -1647,7 +1671,7 @@ async fn cli_list(req: Request) -> Result<Json<Value>, (StatusCode, Json<Value>)
     }
     let policy = member_policy(&headers, &state, false, None).await?;
     let tenant = headers
-        .get("x-ptyktos-tenant")
+        .get(TENANT_HEADER)
         .and_then(|v| v.to_str().ok());
     let tools = state.cli_tools.read().await;
     let visible: Vec<_> = tools.values().filter(|tool| tool.tenant_id.as_deref().is_none_or(|owner| Some(owner) == tenant))
@@ -1699,7 +1723,7 @@ async fn cli_run(req: Request) -> Result<Json<Value>, (StatusCode, Json<Value>)>
         ));
     }
     let tenant = headers
-        .get("x-ptyktos-tenant")
+        .get(TENANT_HEADER)
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned);
     let member = headers
@@ -1898,7 +1922,7 @@ async fn list_skills(req: Request) -> Result<Json<Value>, (StatusCode, Json<Valu
     }
     member_policy(&headers, &state, false, None).await?;
     let tenant = headers
-        .get("x-ptyktos-tenant")
+        .get(TENANT_HEADER)
         .and_then(|v| v.to_str().ok());
     let query = q.q.unwrap_or_default().to_lowercase();
     let skills = state.skills.read().await;
@@ -1929,7 +1953,7 @@ async fn skill_get(req: Request) -> Result<Json<Value>, (StatusCode, Json<Value>
     }
     member_policy(&headers, &state, false, None).await?;
     let tenant = headers
-        .get("x-ptyktos-tenant")
+        .get(TENANT_HEADER)
         .and_then(|v| v.to_str().ok());
     let skills = state.skills.read().await;
     match skills.get(&name).filter(|s| {
@@ -2030,7 +2054,7 @@ async fn oauth_start(req: Request) -> Result<Json<Value>, (StatusCode, Json<Valu
         ));
     }
     let tenant_id = headers
-        .get("x-ptyktos-tenant")
+        .get(TENANT_HEADER)
         .and_then(|v| v.to_str().ok())
         .filter(|v| !v.is_empty())
         .map(str::to_owned)
