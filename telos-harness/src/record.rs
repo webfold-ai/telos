@@ -7,7 +7,7 @@
 //! working tree.
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use telos_pure_core::hash::{sha256, Sha256};
 
 /// Bumped when the record shape changes, so an old record reads as STALE instead
 /// of being silently misread.
@@ -97,12 +97,12 @@ impl Harness {
         h.update(SCHEMA.to_le_bytes());
         h.update(POLICY.to_le_bytes());
         h.update(task.trim().as_bytes());
-        h.update([0]);
+        h.update(&[0]);
         for s in sources {
             h.update(s.path.as_bytes());
-            h.update([0]);
+            h.update(&[0]);
             h.update(s.hash.as_bytes());
-            h.update([0]);
+            h.update(&[0]);
         }
         hex16(&h.finalize())
     }
@@ -122,7 +122,7 @@ pub(crate) fn hex16(digest: &[u8]) -> String {
 /// old `harness.json` `sources[].hash` used, so the two can be compared.
 pub fn digest_file(path: &std::path::Path) -> Option<String> {
     let bytes = std::fs::read(path).ok()?;
-    Some(hex16(&Sha256::digest(&bytes)))
+    Some(hex16(&sha256(&bytes)))
 }
 
 /// FRESH, STALE (with the reason) or ABSENT.
@@ -246,7 +246,7 @@ mod tests {
         old_hash.update(SCHEMA.to_le_bytes());
         old_hash.update(1u32.to_le_bytes());
         old_hash.update(current.task.as_bytes());
-        old_hash.update([0]);
+        old_hash.update(&[0]);
         assert_eq!(SCHEMA, 1);
         assert_ne!(current.task_hash, hex16(&old_hash.finalize()));
         assert_eq!(

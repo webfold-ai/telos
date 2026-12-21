@@ -14,19 +14,14 @@
 //! fixed-size digest for comparison (`docs/PROOF.md` §1); correctness is the
 //! standard construction plus the pinned vector, not Aeneas.
 
-use sha2::{Digest, Sha256};
+use telos_pure_core::hash::sha256_hex;
 
 /// The content hash of `bytes`: lowercase hex SHA-256 (64 chars).
 ///
 /// This is the vocabulary W02 anchors and W31 Notes share. A different hash
 /// function in either place is a design failure (`documents-design.md` D10).
 pub fn content_hash(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut out = String::with_capacity(64);
-    for byte in digest {
-        out.push_str(&format!("{byte:02x}"));
-    }
-    out
+    sha256_hex(bytes)
 }
 
 /// True when `s` is well-formed output of [`content_hash`]. Used to reject a

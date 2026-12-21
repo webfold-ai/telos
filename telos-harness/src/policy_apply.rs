@@ -30,7 +30,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use sha2::{Digest, Sha256};
+use telos_pure_core::hash::{sha256 as digest_sha256, to_hex};
 
 use crate::owner_floor::{self, Placement, PolicySource, RemoteBuild, RemoteBuildSource};
 
@@ -268,14 +268,7 @@ fn quote(s: &str) -> String {
 
 /// SHA-256 of bytes, lowercase hex.
 pub fn sha256(bytes: &[u8]) -> String {
-    let mut h = Sha256::new();
-    h.update(bytes);
-    let d = h.finalize();
-    let mut out = String::with_capacity(64);
-    for b in d {
-        out.push_str(&format!("{b:02x}"));
-    }
-    out
+    to_hex(&digest_sha256(bytes))
 }
 
 /// Validate one table completely, with the parser the hook itself uses.

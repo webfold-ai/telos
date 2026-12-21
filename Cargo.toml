@@ -15,6 +15,7 @@ members = [
     "telos-workorder",
     "telos-core",
     "telos-pure-core",
+    "telos-pure-core/macros",
     "telos-agent",
     "telos-runtime",
     "telos-gate",

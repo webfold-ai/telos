@@ -16,7 +16,6 @@
 use super::lifecycle::Phase;
 use super::{err, find, Change, Coordinator, Result, Task, Tasks};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fs, io::ErrorKind, path::Path};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -350,10 +349,7 @@ impl Coordinator {
             return Ok(());
         };
         let first: Change = wirefold::serde_bridge::from_msgpack(&frame.payload).map_err(err)?;
-        let hash = format!(
-            "{:x}",
-            Sha256::digest(serde_json::to_vec(&first.scope).map_err(err)?)
-        );
+        let hash = telos_pure_core::hash::sha256_hex(&serde_json::to_vec(&first.scope).map_err(err)?);
         if entry.file_name().to_str() != Some(&hash) {
             return Err(err("plan scope or schema mismatch"));
         }

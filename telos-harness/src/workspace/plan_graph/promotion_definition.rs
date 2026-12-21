@@ -2,7 +2,7 @@
 use super::{err, PlanTemplate, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
+use telos_pure_core::hash::sha256_hex;
 
 /// A named reference resolved by the target environment.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -116,7 +116,7 @@ pub(super) fn prepare(
     let mut payload = json!({"bindings": bindings, "template": canonical_template(&template)?});
     payload.sort_all_objects();
     let bytes = serde_json::to_vec(&payload).map_err(err)?;
-    Ok((template, format!("{:x}", Sha256::digest(bytes)), bindings))
+    Ok((template, sha256_hex(&bytes), bindings))
 }
 
 #[cfg(test)]

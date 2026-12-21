@@ -17,7 +17,7 @@ pub mod canonical;
 pub mod claim;
 pub mod fold;
 pub mod fork;
-pub mod hash;
+pub use telos_pure_core::hash;
 pub mod recover;
 pub mod snapshot;
 

@@ -20,7 +20,6 @@ toml = "0.9"
 # The one MCP client (stdio and Streamable HTTP transports), moved here from this crate. conduit-mcp serves the same
 # protocol core `telos-runtime-mcp` uses.
 conduit-mcp = { path = "../conduit/mcp", features = ["client"] }
-sha2 = "0.10"
 regex = "1"
 ureq = { version = "2.12", features = ["json"] }
 # W20b T1: the pinned tokenizer. `tiktoken-rs` 0.12.0 embeds every encoding
