@@ -72,7 +72,7 @@ ignore = true
 [bans]
 # Banned crates — keep this list SHORT. The Webfold substrate (memoryfold,
 # hashtrinity, apeiron, kleis, iotadb, modelfold, verdict, guardfold,
-# telos, sangsec) is a path-dep stack, not a crates.io dep. Anything else
+# telos, talon) is a path-dep stack, not a crates.io dep. Anything else
 # pulled from crates.io must have a justified reason.
 multiple-versions = "warn"
 wildcards = "deny"

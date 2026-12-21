@@ -330,7 +330,7 @@ These are text, not build inputs, except where marked. None is changed here:
 ### Build and test status
 
 - `cargo check --workspace` and `cargo test --workspace` in telos fail at
-  dependency resolution, before any compile, with `failed to get sangsec as a
+  dependency resolution, before any compile, with `failed to get talon as a
   dependency of package telos-signature` and `got 401` from
   `https://github.com/webfold-ai/talon` (rev `fad2cae`). The same failure happens
   at telos `70b5fba`, this step's baseline, so the failure predates this step.
@@ -340,7 +340,7 @@ These are text, not build inputs, except where marked. None is changed here:
   tests, 0 doc tests.
 - Not built here: `telos-signature`, `telos-core`, `telos-agent`,
   `telos-runtime`, `telos-policy`, `telos-client`, `telos-gate`. Each depends on
-  `sangsec` (through `telos-signature`) or another private git repository.
+  `talon` (through `telos-signature`) or another private git repository.
 - `cargo fmt --check` already failed at `HEAD` (96 hunks in 37 files, most in
   `telos-agent` and `telos-policy`). This step did not reformat anything.
 
@@ -397,7 +397,7 @@ time.
 ### Known gaps in the port
 
 - Not compiled. `telos-runtime` depends on `telos-core`, which depends on
-  `telos-signature`, which needs `sangsec` from a private git repository. That
+  `telos-signature`, which needs `talon` from a private git repository. That
   fails here with the same 401 as above, so no part of the port has been built.
   The `intent` bin will have compile errors wherever telos's API differs from
   intent's. The files marked DIFFERS in the consolidation table are the likely
@@ -435,7 +435,7 @@ time.
 - Proof shim in a scratch copy with the moved `decision.rs` and
   `frame_admission.rs`: `cargo test` passes (3 tests in `frame_admission`).
 - Not done: any `cargo check` or `cargo build` of `telos-runtime` or its bin
-  (blocked by `sangsec`), and the `run.sh` gate (needs charon, aeneas and lake).
+  (blocked by `talon`), and the `run.sh` gate (needs charon, aeneas and lake).
 
 ## Step (b) — margin merged into telos (2026-11-26)
 

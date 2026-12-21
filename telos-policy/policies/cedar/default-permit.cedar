@@ -44,7 +44,7 @@ permit (
 //   context.signature.categories  (Set<String>) / context.signature.severity (Long, 0-4)
 //                                 / context.signature.matches (Long)
 // — the output of `telos-signature::scan(text)` (Ptyktos/telos's own crate,
-// wrapping sangsec's SecRule engine + 104 rules ported from the same
+// wrapping talon's SecRule engine + 104 rules ported from the same
 // Sondera corpus — see that crate's own doc). This mirrors Sondera's own
 // action/context shape, minus the entity types (folded into `resource.name`
 // + `context.*` because `eval_cedar` hard-codes `Margin::Capability` — see
@@ -1331,7 +1331,7 @@ forbid (
 };
 
 // ─────────────────────────────────────────────────────────────────────────
-// The 36 signature-dependent rules unblocked by telos-signature (sangsec's
+// The 36 signature-dependent rules unblocked by telos-signature (talon's
 // SecRule engine + 104 rules ported from the same Sondera corpus). Same
 // resource.name convention as above; these additionally require the caller
 // to populate context.signature.categories/severity from

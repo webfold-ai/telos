@@ -13,7 +13,7 @@ The key words MUST, MUST NOT, SHOULD and MAY follow RFC 2119 and RFC 8174 (upper
 | WF-RD-001 | TeloS today | Gap |
 |---|---|---|
 | Gate decision: PASS, REVISE, HOLD, STOP | verdict: `allow` or `deny` (`AuthorizerVerdict`) | REVISE, HOLD and STOP collapse into `deny`; the reason and next permitted work are not structured |
-| Decision record `D-*`: evidence reviewed, approved scope, next work, stop condition, owner, reviewer, recheck triggers | the audit-log entry for the verdict and the decision receipt | the receipt format (from `sangsec`) carries the verdict, not the scope and the triggers |
+| Decision record `D-*`: evidence reviewed, approved scope, next work, stop condition, owner, reviewer, recheck triggers | the audit-log entry for the verdict and the decision receipt | the receipt format (from `talon`) carries the verdict, not the scope and the triggers |
 | Claim `C-*` with status PROPOSED or VERIFIED | the claim in `telos gate <tool> <payload>` | the payload carries no claim status, confidence or evidence kind |
 | Experiment record `X-*`: protocol, pre-registered threshold, observed result, executor | none | a "done" claim has nothing to compare against a pre-registered threshold |
 | Independent execution of the final exam (G3-002) | the agent gates itself | the agent that claims "done" is not required to be a different party from the one that ran the exam |

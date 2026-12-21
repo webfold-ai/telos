@@ -1,6 +1,6 @@
 //! The rule table — bounded, hand-written, real patterns. Not OWASP-LLM-Top-10 exhaustive, not a
 //! trained classifier: this is deterministic, auditable pattern matching, the same tradeoff
-//! `sangsec`'s Sigma/Wazuh rule engines make for host-security detection. Every rule names which
+//! `talon`'s Sigma/Wazuh rule engines make for host-security detection. Every rule names which
 //! category it covers so a [`crate::Verdict`] always says WHY it fired, not just THAT it fired.
 //!
 //! Ported from `Webfold/sentryfold`'s prompt-injection half. That crate's other, genuinely

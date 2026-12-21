@@ -1,5 +1,5 @@
 //! `telos-signature` — YARA-class signature scanning over agent-bound command/file/URL text, via
-//! sangsec's `SecRule` engine and 104 rules ported from `Webfold/sondera-coding-agent-hooks` (a
+//! talon's `SecRule` engine and 104 rules ported from `Webfold/sondera-coding-agent-hooks` (a
 //! fork of Sondera, Inc.'s MIT-licensed reference monitor — see `ATTRIBUTION.md`). This is the
 //! `context.signature.categories`/`context.signature.severity`/`.matches` producer that
 //! `telos-policy`'s `default-permit.cedar` header names — see that file's header for the 36 rules
@@ -9,11 +9,11 @@
 //! the disclosed gap between the two) — this crate does not, and cannot, replicate semantic
 //! content classification, only a severity-derived approximation of it.
 //!
-//! **Why sangsec, not a hand-rolled scanner**: sangsec (github.com/webfold-ai/sangsec) already is
+//! **Why talon, not a hand-rolled scanner**: talon (github.com/webfold-ai/talon) already is
 //! this workspace's "one `SecRule` form for YARA/Sigma/Wazuh/Semgrep detection" — `lift_yara` +
 //! `fires` do exactly the substring/regex rule-matching this needs; not reinvented here.
 //!
-//! **What sangsec's `lift_yara` does not preserve**: YARA `meta:` fields (category, severity) —
+//! **What talon's `lift_yara` does not preserve**: YARA `meta:` fields (category, severity) —
 //! `SecRule` has no such fields. `meta::RULE_META` is this crate's own name -> (category,
 //! severity) table, read by hand off each `.yar` file's real `meta:` block (`rules/*.yar`) — not
 //! re-derived or guessed.
@@ -27,12 +27,12 @@
 //! keys`' 3 patterns and both rules in `agent_destructive.yar` use exactly this shape. Fixed in
 //! apeiron's `tregex` directly (real recursive group parsing + Cartesian-product lowering, not worked
 //! around here). No code in this crate changed; the fix arrives with the pinned apeiron revision
-//! that talon (package `sangsec`) resolves.
+//! that talon (package `talon`) resolves.
 
 mod meta;
 
 use meta::RULE_META;
-use sangsec::{fires, lift_yara, SecRule};
+use talon::{fires, lift_yara, SecRule};
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
@@ -96,7 +96,7 @@ pub fn scan(text: &str) -> SignatureFindings {
             .iter()
             .find_map(|(name, cat, sev)| (*name == rule.name).then_some((*cat, *sev)))
         else {
-            continue; // a rule sangsec lifted with no meta entry: never fabricate a category
+            continue; // a rule talon lifted with no meta entry: never fabricate a category
         };
         findings.categories.insert(category.to_string());
         findings.severity = findings.severity.max(severity_rank(severity));
@@ -228,7 +228,7 @@ mod tests {
     }
 
     #[test]
-    fn every_meta_entry_names_a_rule_sangsec_actually_lifted() {
+    fn every_meta_entry_names_a_rule_talon_actually_lifted() {
         // Catches drift between meta.rs (hand-authored off the .yar files) and the real ruleset
         // (lifted from the same files) -- a renamed/removed rule in rules/*.yar would silently
         // orphan its meta entry (never matched by find_map) without this check.
