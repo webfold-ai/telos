@@ -12,7 +12,7 @@ rule. A mechanical rule is rank 0 and cannot be waived by a harness, a task key 
 advisory rule is rank 1 and is delivered as text only.
 
 The full rule set is the `RULES` table in the source (R-A reporting, R-B no idle, R-C workstation, R-D decide, R-E
-CT/VM limits, R-F no memory stores, **R-P placement**, **R-M model pool**, **R-X bounded experiment loops**, **R-W lane waiting**); each rule's own text is what an agent
+CT/VM limits, R-F no memory stores, **R-P placement**, **R-M model pool**, **R-X bounded experiment loops**, **R-G source basis**, **R-W lane waiting**); each rule's own text is what an agent
 reads. R-C's spellings are listed in `telos-harness/tests/r_c_table.tsv`; this file documents the floors added
 with the owner floors work.
 
@@ -601,10 +601,12 @@ command, and the owner runs it.
 | `telos-harness/tests/r_m_table.tsv` | 231 | 146 | 85 |
 | `telos-harness/tests/r_m_exhausted.tsv` (pinned clock) | 68 | 46 | 22 |
 | `telos-harness/tests/r_x_table.tsv` | 68 | 37 | 31 |
+| `telos-harness/tests/r_g_table.tsv` | 25 | 13 | 12 |
 
-Each table is run twice: in process (`telos-harness/tests/r_{p,m,x}_table.rs`) and through the REAL `telos-hook`
-binary (`telos-hook/tests/r_{p,m,x}_table.rs`) — `gate` on stdin, the pi seam, and the in-process check, with a
-divergence test that fails if the three ever disagree, and a tag test that fails if a refusal does not name its rule.
+Each table is run in process (`telos-harness/tests/r_{p,m,x,g}_table.rs`). The R-P, R-M and R-X tables are also run
+through the REAL `telos-hook` binary (`telos-hook/tests/r_{p,m,x}_table.rs`) — `gate` on stdin, the pi seam, and the
+in-process check, with a divergence test that fails if the three ever disagree, and a tag test that fails if a
+refusal does not name its rule.
 
 `TELOS_HOOK_UNDER_TEST=/path/to/telos-hook` runs a table against another build (used to prove the table is red on
 main); `RP_REPORT=1` / `RM_REPORT=1` print one line per row.
@@ -615,6 +617,54 @@ exit code. `exposure_scan.py` reads the tracked tree and must report 0 hits for 
 ids, host names, segment words paired with addresses and user paths; its pattern list carries no value. `twin_map.py`
 is the record of how the vectors were derived from a tree that still carried real values: run it only against such a
 ref, and `replace-text` only in a private clone, because that output names them.
+
+## R-G — the source-basis floor
+
+**Tag** `[owner-floor R-G]` · **rank** 0 · **always on** (not a workstation rule: the source basis of a dependency is
+the owner's decision wherever the manifest is written).
+
+A repository that releases is consumed by a released TAG, never by a mutable ref: `tag = "vX.Y.Z"`. This is the
+ladder rule (Orca item 426; caretaker `docs/git-pins.md`). Relayfold's manifests pinned `wirefold`, `transport`,
+`iotadb-log` and `servelet` by `rev` in 20 lines across 7 files, none by tag, because nothing at the write seam
+refused the form. R-G is that seam for Cargo manifests.
+
+**What it refuses.** A write whose target is a `Cargo.toml` (any directory) and whose NEW text adds:
+
+* a git dependency from a first-party org - `github.com/webfold-ai/*` or `github.com/Tasmanian-Cloud/*` - pinned by
+  `rev =` or `branch =` instead of `tag =`. The inline form (`foo = { git = "…", rev = "…" }`, on one line or
+  several) and the table form (`[dependencies.foo]` with `git` and `rev` on following lines) are both read, under
+  `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, `[workspace.dependencies]`, `[target.*.dependencies]`,
+  `[patch.*]` and `[replace]`.
+* a git URL on a RETIRED org - `github.com/Ptyktos/*` - whatever the ref: `rev`, `branch`, `tag` or none. The org is
+  retired; there is no pin of it to keep.
+
+**What it allows.** A `tag` pin of a first-party dependency. A `rev` or `branch` of a NON-first-party dependency
+(`github.com/serde-rs/*`). A path dependency. And a write that is not a Cargo.toml at all - another floor may judge
+that text, but R-G does not.
+
+**The org lists live in one place:** `FIRST_PARTY_GIT_ORGS` and `RETIRED_GIT_ORGS` in
+`telos-harness/src/owner_floor.rs`. This page names the constants instead of keeping a second copy, so a new
+first-party org is one edit.
+
+**The refusal text.**
+
+```
+[owner-floor R-G] the first-party git dependency `https://github.com/webfold-ai/wirefold` is pinned by rev, not by tag: a repository that releases is consumed by `tag = "vX.Y.Z"`, never by a rev or a branch (the ladder rule, Orca item 426; caretaker docs/git-pins.md). Pin it by tag.
+```
+
+```
+[owner-floor R-G] the git dependency `https://github.com/Ptyktos/intent` is on the retired organisation `Ptyktos`: it is refused whatever the ref (rev, branch or tag). Point it at its current first-party repository.
+```
+
+**Known gap, stated plainly.** Pi's `edit` tool is outside the write seam: an edit sends the replacement fragment,
+so an edit that changes `tag = "v1"` to `rev = "abc"` inside an existing stanza carries neither the git URL nor the
+manifest line it belongs to, and R-G cannot attribute it. An edit whose new text carries both the URL and the ref
+IS judged; a full-file write and a shell write are judged. R-G is a write-seam floor, not full coverage of every way
+a pin can change.
+
+Its table is `telos-harness/tests/r_g_table.tsv`, run in process by `telos-harness/tests/r_g_table.rs`: every
+refused spelling (rev, branch, retired org, both tag and rev) and every allowed one (tag, third-party rev, non-Cargo
+target) has a row.
 
 ## PROPOSED floors: R-N, R-S, R-L, R-O, R-H, R-V (the F7 rules)
 
