@@ -86,7 +86,10 @@ pub struct VentCtx<'a> {
     /// The harness store directory (`$TELOS_HARNESS_DIR` by default).
     pub dir: &'a Path,
     pub session_id: &'a str,
-    pub task_id: Option<u64>,
+    /// The fleet task id the lane was dispatched under (`TELOS_TASK_ID` /
+    /// `OPERATELY_TASK_ID`), if the launch exported one. This is the string the
+    /// coordinator's status pass looks a vent up by, so it is the key.
+    pub task_id: Option<&'a str>,
     pub turn: u64,
     pub agent: &'a str,
     /// The session's event log, recorded so a coordinator can reach the

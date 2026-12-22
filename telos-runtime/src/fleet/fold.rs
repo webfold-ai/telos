@@ -19,7 +19,7 @@
 //! duplicate-id scan inside [`FleetState::validate`] is O(tasks²) and is the
 //! larger term; it is the state module's, not this fold's.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use super::{FleetState, FleetTask, StateError, TaskState};
@@ -443,25 +443,76 @@ impl Vents {
     }
 }
 
+/// Read every lane's vents for a status pass: the one read, from the keyed
+/// harness store, by the fleet task id string the vent tool files under (see
+/// [`telos_harness::lane_key`]). A read error is advisory - it warns and leaves
+/// the verdict alone - because a vent must never turn a green fleet red, or a
+/// red one green.
+pub fn read_vents(verdict: &Verdict, store: &telos_harness::KeyedLogStore) -> Vents {
+    let mut vents = Vents::new();
+    let mut seen = BTreeSet::new();
+    let mut add = |task: &str| {
+        if !seen.insert(task.to_string()) {
+            return;
+        }
+        match store.vents_for_task(task) {
+            Ok(found) => vents.attach(task, found),
+            Err(error) => eprintln!("fleet: vents for task `{task}` unreadable: {error}"),
+        }
+    };
+    for lease in &verdict.leases {
+        add(&lease.task);
+    }
+    for task in &verdict.eligible {
+        add(task);
+    }
+    for finding in verdict
+        .not_launchable
+        .iter()
+        .chain(&verdict.refusals)
+        .chain(&verdict.blockers)
+    {
+        if let Some(task) = &finding.task {
+            add(task);
+        }
+    }
+    vents
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use telos_agent::host::SessionHost;
+    use telos_agent::types::{ApprovalMode, Host as _, ToolCall, Toolset};
+    use telos_harness::HarnessStore as _;
 
-    fn verdict() -> Verdict {
-        Verdict {
-            state: PathBuf::from("/work/fleet.toml"),
-            active: 1,
-            target_active: 2,
-            capacity: 1,
-            eligible: vec!["task-a".into()],
-            leases: vec![LeaseHold {
-                task: "task-a".into(),
-                generation: 1,
-                paths: vec![PathBuf::from("src/lib.rs")],
-            }],
-            refusals: Vec::new(),
-            blockers: Vec::new(),
-            not_launchable: Vec::new(),
+    static N: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_dir(label: &str) -> (PathBuf, impl Drop) {
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "telos-fold-{label}-{}-{n}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&path).unwrap();
+        struct Guard(PathBuf);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        (path.clone(), Guard(path))
+    }
+
+    fn fleet_state(ids: &[&str]) -> FleetState {
+        FleetState {
+            path: PathBuf::from("/work/fleet.toml"),
+            config: crate::fleet::FleetConfig::default(),
+            tasks: ids
+                .iter()
+                .map(|id| FleetTask::new(*id, Vec::new(), "base-rev"))
+                .collect(),
         }
     }
 
@@ -482,46 +533,88 @@ mod tests {
         }
     }
 
-    /// The vent is printed beside the report and changes neither the verdict
-    /// nor its JSON: no `Finding`, no cause, no effect on `ok()`.
+    /// The gating seam, end to end: the vent is written by the REAL tool (under
+    /// the fleet task id) and the status pass finds and prints it. Before the
+    /// canonical key this test fails - the tool filed under the agent's u64
+    /// task id and the pass looked up the fleet string.
     #[test]
-    fn vents_are_printed_after_the_verdict_and_change_nothing() {
-        let verdict = verdict();
-        let before_ok = verdict.ok();
-        let before_json = verdict.to_json();
+    fn the_status_pass_prints_a_vent_written_through_the_tool() {
+        let lane = "orchestrate-active-pi-21-FJNEflstpE6xKp7tB2o4OR";
+        let (work, _w) = temp_dir("work");
+        let (store_dir, _s) = temp_dir("store");
+        let mut host = SessionHost::open(
+            &work.join("events.jsonl"),
+            &work,
+            "mock/recorded",
+            telos_agent::approvals::NamedMode::new(Some(ApprovalMode::Sovereign)),
+            Toolset::Coding,
+            "ses_lane",
+            None,
+        )
+        .unwrap();
+        host.set_vent_dir(store_dir.clone());
+        host.set_vent_task(Some(lane.to_string()));
+        let result = host.execute(&ToolCall {
+            call_id: "c".into(),
+            name: "vent".into(),
+            args: serde_json::json!({"frustrated_by": "a flaky test"}),
+        });
+        assert!(result.ok, "{:?}", result.error);
 
-        let mut vents = Vents::new();
-        vents.attach("task-a", vec![vent("task-a", 1), vent("task-a", 2)]);
-
-        assert_eq!(verdict.ok(), before_ok, "the verdict is unchanged");
+        let state = fleet_state(&[lane]);
+        let verdict = fold(&state);
+        let vents = read_vents(&verdict, &telos_harness::KeyedLogStore::new(&store_dir));
         assert_eq!(
-            verdict.to_json(),
-            before_json,
-            "the verdict JSON is unchanged"
+            vents.get(lane).len(),
+            1,
+            "the pass MUST find the vent the tool wrote: {vents:?}"
         );
-        assert_eq!(vents.len(), 2);
-        let lines = vents.lines();
-        assert_eq!(lines.len(), 2);
         assert!(
-            lines[0].starts_with("fleet: vent: task `task-a`: frustrated_by: a flaky test"),
-            "{}",
-            lines[0]
+            vents.lines()[0].starts_with(&format!("fleet: vent: task `{lane}`")),
+            "{:?}",
+            vents.lines()
         );
-        assert!(vents.to_json()["task-a"].is_array());
-        assert!(
-            verdict.to_json().get("vents").is_none(),
-            "vents live beside the verdict, never inside it"
-        );
+        // The read is not an input to the fold.
+        assert_eq!(fold(&state).to_json(), verdict.to_json());
     }
 
-    /// A lane with no vents is indistinguishable from one that never had the
-    /// tool: attaching nothing renders nothing and no lane is penalised.
+    /// Guarantee 3 with a control that can fail: one lane vents, its twin does
+    /// not, and the verdict treats them identically - only the venting lane
+    /// prints a vent, and no vent reaches the verdict's JSON.
     #[test]
-    fn a_lane_without_vents_renders_nothing() {
-        let mut vents = Vents::new();
-        vents.attach("task-a", Vec::new());
-        assert!(vents.is_empty());
-        assert!(vents.lines().is_empty());
-        assert!(vents.get("task-a").is_empty());
+    fn a_venting_lane_folds_to_the_same_verdict_as_a_non_venting_lane() {
+        let (store_dir, _s) = temp_dir("store");
+        let venting = "task-a";
+        let quiet = "task-b";
+        let store = telos_harness::KeyedLogStore::new(&store_dir);
+        store
+            .append_vent(
+                &telos_harness::lane_key("owner/repo", Some(venting), "ses"),
+                vent(venting, 1),
+            )
+            .unwrap();
+
+        let state = fleet_state(&[venting, quiet]);
+        let verdict = fold(&state);
+        let vents = read_vents(&verdict, &store);
+
+        assert_eq!(vents.get(venting).len(), 1);
+        assert!(
+            vents.get(quiet).is_empty(),
+            "a lane with no vents is not penalised"
+        );
+        assert_eq!(
+            vents.len(),
+            1,
+            "the quiet lane contributes no vent line"
+        );
+        assert!(
+            verdict.to_json().get("vents").is_none(),
+            "the vents are never inside the verdict"
+        );
+        // Both lanes are ordinary pending work in the same verdict: the vent
+        // changed no eligibility, refusal or blocker.
+        assert!(verdict.eligible.contains(&venting.to_string()));
+        assert!(verdict.eligible.contains(&quiet.to_string()));
     }
 }

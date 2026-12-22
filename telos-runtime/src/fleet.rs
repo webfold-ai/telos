@@ -56,7 +56,7 @@ pub use budget_lease::{
     budgeted_launch, release_after_refusal, require, reserve_for_launch, settle_on_integration,
     settle_reserved, BudgetedLaunch, LeaseRefusal, ReservationGrant, Route,
 };
-pub use fold::{check, fold, Cause, Finding, LeaseHold, Vents, Verdict};
+pub use fold::{check, fold, read_vents, Cause, Finding, LeaseHold, Vents, Verdict};
 pub use scratch::{
     reserve_scratch, settle_scratch, ScratchQuota, ScratchRefusal, ScratchSettlement,
     WORKSTREAM_QUOTA,

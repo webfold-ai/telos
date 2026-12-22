@@ -237,6 +237,10 @@ pub struct SessionHost {
     /// Where the vent sink lives. The keyed harness store by default; never
     /// inside a repository, and never the work product.
     vent_dir: PathBuf,
+    /// The fleet task id this lane was dispatched under, from the launch
+    /// environment. It is the key the coordinator's status pass reads, so the
+    /// vent tool files under it; `None` falls back to the session id.
+    task_id: Option<String>,
 }
 
 /// W03b T2 — the cloneable handle on one session's steer queue.
@@ -415,6 +419,7 @@ impl SessionHost {
             session_id: session_id.to_string(),
             log_path: log_path.to_path_buf(),
             vent_dir: telos_harness::KeyedLogStore::default_dir(),
+            task_id: telos_harness::key::task_from_env(),
         })
     }
 
@@ -464,7 +469,14 @@ impl SessionHost {
             session_id,
             log_path: log_path.to_path_buf(),
             vent_dir: telos_harness::KeyedLogStore::default_dir(),
+            task_id: telos_harness::key::task_from_env(),
         })
+    }
+
+    /// Name the fleet task this lane vents under (the launch environment does
+    /// this in production; a test or an embedding runtime sets it directly).
+    pub fn set_vent_task(&mut self, task: Option<String>) {
+        self.task_id = task;
     }
 
     /// Point the vent sink at a store directory (a test or an embedding
@@ -733,7 +745,7 @@ impl SessionHost {
             vent: crate::tools::VentCtx {
                 dir: &self.vent_dir,
                 session_id: &self.session_id,
-                task_id: self.log.current_task(),
+                task_id: self.task_id.as_deref(),
                 turn: self.current_turn(),
                 agent: "telos-agent",
                 transcript_path: &self.log_path,
@@ -1215,6 +1227,64 @@ mod session_tests {
         );
     }
 
+    /// The gating seam's write half: a lane dispatched under a fleet task id
+    /// files its vent under that exact string, so the coordinator's pass (which
+    /// looks up the fleet id) finds it. The agent's own u64 task-boundary id is
+    /// never the key.
+    #[test]
+    fn the_vent_is_filed_under_the_fleet_task_id_the_status_pass_reads() {
+        let (dir, _g) = workdir();
+        let (store, _s) = vent_store();
+        let lane = "orchestrate-active-pi-21-FJNEflstpE6xKp7tB2o4OR";
+        let mut host = host_in(&dir);
+        host.set_vent_dir(store.clone());
+        host.set_vent_task(Some(lane.to_string()));
+
+        let result = host.execute(&call(
+            "vent",
+            serde_json::json!({"blocked_on": "a missing permission"}),
+        ));
+        assert!(result.ok, "{:?}", result.error);
+        let keyed = telos_harness::KeyedLogStore::new(&store);
+        assert_eq!(
+            keyed.vents_for_task(lane).unwrap().len(),
+            1,
+            "the pass looks up the fleet id, so the tool MUST file under it"
+        );
+        assert!(
+            keyed.vents_for_task("test").unwrap().is_empty(),
+            "the session id is the fallback only when no task id is exported"
+        );
+    }
+
+    /// Guarantee 5's false-refusal control: a bare `?` in quoted material (a
+    /// regex, a URL) is not a question, and refusing it would send the lane to
+    /// `ask` about friction that has no question in it.
+    #[test]
+    fn a_vent_quoting_an_error_regex_or_url_is_not_refused_as_a_question() {
+        let (dir, _g) = workdir();
+        let (store, _s) = vent_store();
+        let mut host = host_in(&dir);
+        host.set_vent_dir(store.clone());
+        for payload in [
+            serde_json::json!({"suspected_defect": "the regex `a?` never matches"}),
+            serde_json::json!({"frustrated_by": "GET /search?q=x returns 500"}),
+        ] {
+            // Parse is the tool's own validation; executing both would hit the
+            // one-per-turn bound, which is a different guarantee.
+            assert!(
+                crate::tools::vent::VentRequest::parse(&payload).is_ok(),
+                "{payload} MUST be a vent"
+            );
+        }
+        // One really runs, so the path is exercised and not only the parser.
+        let result = host.execute(&call(
+            "vent",
+            serde_json::json!({"suspected_defect": "the regex `a?` never matches"}),
+        ));
+        assert!(result.ok, "{:?}", result.error);
+    }
+
     /// Guarantee 5: a vent that looks like a question is refused with the
     /// pointer to `ask`, and nothing is recorded.
     #[test]
@@ -1224,14 +1294,17 @@ mod session_tests {
         let mut host = host_in(&dir);
         host.set_vent_dir(store.clone());
 
-        let result = host.execute(&call(
-            "vent",
+        for payload in [
             serde_json::json!({"blocked_on": "why does the build fail?"}),
-        ));
-        assert!(!result.ok);
-        let error = result.error.unwrap_or_default();
-        assert!(error.contains("not a question"), "{error}");
-        assert!(error.contains("ask"), "the refusal points at ask: {error}");
+            // No question mark, still interrogative: the shape is caught.
+            serde_json::json!({"blocked_on": "how do I get the build to pass"}),
+        ] {
+            let result = host.execute(&call("vent", payload));
+            assert!(!result.ok);
+            let error = result.error.unwrap_or_default();
+            assert!(error.contains("not a question"), "{error}");
+            assert!(error.contains("ask"), "the refusal points at ask: {error}");
+        }
         assert!(telos_harness::KeyedLogStore::new(&store)
             .vents(&vent_key(&dir))
             .unwrap()

@@ -66,7 +66,7 @@ pub mod worktrees;
 pub mod workspace;
 
 pub use auth::{Action, Rule, Verdict};
-pub use key::{repo_identity, HarnessKey};
+pub use key::{lane_key, repo_identity, HarnessKey};
 pub use record::{Constraint, Freshness, Harness, SourceDigest, Step};
 pub use store::{
     fold, Body, HarnessState, HarnessStore, KeyedLogStore, MemStore, Receipt, StoreError, Vent,

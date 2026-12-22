@@ -93,6 +93,19 @@ pub fn task_file(task: &str) -> String {
     }
 }
 
+/// The canonical lane key, used by the vent tool's write and by every test of
+/// the coordinator's read: the fleet task id when the lane carries one, else
+/// the session id.
+///
+/// There is exactly one spelling. The fleet status pass looks a lane up by the
+/// task id string in `fleet.toml`; the vent tool files under the same string
+/// (from the launch environment) so the two cannot disagree about which lane a
+/// vent belongs to. The session id is the fallback only when no task id was
+/// exported, and a record always carries the session beside it.
+pub fn lane_key(repo: impl Into<String>, task: Option<&str>, session: &str) -> HarnessKey {
+    HarnessKey::new(repo, task.unwrap_or(session))
+}
+
 fn hex8(digest: &[u8]) -> String {
     digest[..4].iter().map(|b| format!("{b:02x}")).collect()
 }

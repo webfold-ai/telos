@@ -21,7 +21,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use agent_loop::action::ActionResult;
-use telos_harness::{repo_identity, HarnessKey, HarnessStore, KeyedLogStore, Vent, VentPayload};
+use telos_harness::{lane_key, repo_identity, HarnessStore, KeyedLogStore, Vent, VentPayload};
 
 use super::ToolCtx;
 use crate::types::EventKind;
@@ -35,11 +35,14 @@ pub struct VentRequest {
 impl VentRequest {
     /// Parse the tool arguments. The payload rules are the store's
     /// ([`VentPayload::parse`]); the one rule added here is guarantee 5: a vent
-    /// that looks like a question is refused with the pointer to `ask`, because
-    /// a vent returns no answer.
+    /// that is shaped like a question is refused with the pointer to `ask`,
+    /// because a vent returns no answer.
     pub fn parse(args: &serde_json::Value) -> Result<Self, String> {
         let payload = VentPayload::parse(args)?;
-        if payload.entries().any(|(_, text)| text.contains('?')) {
+        if payload
+            .entries()
+            .any(|(_, text)| looks_like_a_question(text))
+        {
             return Err(
                 "vent is not a question: it returns no answer and wakes nobody. If you need an \
                  answer to proceed, use `worker ask` / `orca orchestration ask`; vent only \
@@ -49,6 +52,44 @@ impl VentRequest {
         }
         Ok(Self { payload })
     }
+}
+
+/// Whether one vent field reads as a question rather than a friction note.
+///
+/// Deliberately narrow: a bare `?` inside quoted material is NOT a question
+/// (a regex `a?`, a URL `GET /search?q=x`), and refusing those would tell a lane
+/// to `ask` about friction that has no question in it. A field is ask-shaped
+/// only when it ENDS with `?`, OPENS with an interrogative, or carries an
+/// explicit request stem (`should i`, `can you`, ...).
+pub fn looks_like_a_question(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.ends_with('?') {
+        return true;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let first = lower.split_whitespace().next().unwrap_or("");
+    const INTERROGATIVE: &[&str] = &[
+        "how", "what", "why", "when", "where", "which", "who", "whom", "whose", "can", "could",
+        "should", "would", "will", "is", "are", "do", "does", "did", "may", "might", "shall",
+    ];
+    if INTERROGATIVE.contains(&first) {
+        return true;
+    }
+    const STEMS: &[&str] = &[
+        "should i ",
+        "can you ",
+        "could you ",
+        "would you ",
+        "how do i ",
+        "how can i ",
+        "what should ",
+        "why does ",
+        "why is ",
+        "is there ",
+        "are there ",
+        "do i need ",
+    ];
+    STEMS.iter().any(|stem| lower.contains(stem))
 }
 
 fn failed(error: String) -> (ActionResult, Option<EventKind>) {
@@ -64,12 +105,13 @@ fn failed(error: String) -> (ActionResult, Option<EventKind>) {
 
 /// Run one validated vent: the turn bound, then one append.
 pub fn run(req: &VentRequest, ctx: &ToolCtx) -> (ActionResult, Option<EventKind>) {
-    let task = ctx
-        .vent
-        .task_id
-        .map(|id| id.to_string())
-        .unwrap_or_else(|| ctx.vent.session_id.to_string());
-    let key = HarnessKey::new(repo_identity(ctx.work_dir), task);
+    // One canonical key: the fleet task id the status pass looks up, else the
+    // session id. Both the write and the read spell it through `lane_key`.
+    let key = lane_key(
+        repo_identity(ctx.work_dir),
+        ctx.vent.task_id,
+        ctx.vent.session_id,
+    );
     let store = KeyedLogStore::new(ctx.vent.dir);
 
     // Guarantee 4. The check is durable (it reads the log, not a field of this
@@ -98,7 +140,7 @@ pub fn run(req: &VentRequest, ctx: &ToolCtx) -> (ActionResult, Option<EventKind>
     let vent = Vent {
         id: format!("vent-{}-{}-{nanos}", ctx.vent.session_id, ctx.vent.turn),
         ts,
-        task_id: ctx.vent.task_id.map(|id| id.to_string()),
+        task_id: ctx.vent.task_id.map(str::to_string),
         dispatch_id: std::env::var("ORCA_DISPATCH_ID")
             .ok()
             .filter(|id| !id.trim().is_empty()),
