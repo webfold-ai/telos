@@ -50,6 +50,138 @@ pub enum Body {
     Phase { phase: String },
     /// A verification step ran.
     Receipt(Box<Receipt>),
+    /// A friction report from a worker lane. Advisory only: it lives in the
+    /// key's sibling vent log and is never folded into the harness state.
+    Vent(Box<Vent>),
+}
+
+/// The bound on one vent field: four named fields, 500 characters each, no
+/// attachments (item 810's vent spec, guarantee 6).
+pub const VENT_FIELD_MAX_CHARS: usize = 500;
+
+/// The four named fields of a vent. Every field is optional and short; at
+/// least one must be present. The names are the shape of the report, not a
+/// taxonomy the model must fill in: a vent with only `frustrated_by` is valid.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VentPayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked_on: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uncertain_about: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frustrated_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suspected_defect: Option<String>,
+}
+
+impl VentPayload {
+    /// The closed field set, in the order the tool schema advertises it.
+    pub const FIELDS: [&'static str; 4] = [
+        "blocked_on",
+        "uncertain_about",
+        "frustrated_by",
+        "suspected_defect",
+    ];
+
+    /// Parse a tool-arguments object: exactly the four fields, each a non-empty
+    /// string, at least one present, none over [`VENT_FIELD_MAX_CHARS`]. An
+    /// unknown key is refused rather than dropped, so no free-form extra key
+    /// ever reaches the record.
+    pub fn parse(args: &serde_json::Value) -> Result<Self, String> {
+        let object = args
+            .as_object()
+            .ok_or_else(|| "invalid arguments for vent: expected an object".to_string())?;
+        for key in object.keys() {
+            if !Self::FIELDS.contains(&key.as_str()) {
+                return Err(format!(
+                    "invalid arguments for vent: unknown field {key:?}; the fields are {}",
+                    Self::FIELDS.join(", ")
+                ));
+            }
+        }
+        let field = |name: &str| -> Result<Option<String>, String> {
+            match object.get(name) {
+                None => Ok(None),
+                Some(value) => match value.as_str() {
+                    Some(text) if !text.is_empty() => Ok(Some(text.to_string())),
+                    _ => Err(format!(
+                        "invalid arguments for vent: {name:?} must be a non-empty string"
+                    )),
+                },
+            }
+        };
+        let payload = Self {
+            blocked_on: field("blocked_on")?,
+            uncertain_about: field("uncertain_about")?,
+            frustrated_by: field("frustrated_by")?,
+            suspected_defect: field("suspected_defect")?,
+        };
+        payload.validate()?;
+        Ok(payload)
+    }
+
+    /// At least one field present, and each one at most
+    /// [`VENT_FIELD_MAX_CHARS`] characters.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.is_empty() {
+            return Err(format!(
+                "invalid arguments for vent: at least one of {} is required",
+                Self::FIELDS.join(", ")
+            ));
+        }
+        for (name, text) in self.entries() {
+            if text.chars().count() > VENT_FIELD_MAX_CHARS {
+                return Err(format!(
+                    "invalid arguments for vent: {name:?} is {} characters; the cap is {VENT_FIELD_MAX_CHARS}",
+                    text.chars().count()
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries().next().is_none()
+    }
+
+    /// The present fields, in the closed order.
+    pub fn entries(&self) -> impl Iterator<Item = (&'static str, &str)> {
+        [
+            ("blocked_on", self.blocked_on.as_deref()),
+            ("uncertain_about", self.uncertain_about.as_deref()),
+            ("frustrated_by", self.frustrated_by.as_deref()),
+            ("suspected_defect", self.suspected_defect.as_deref()),
+        ]
+        .into_iter()
+        .filter_map(|(name, text)| text.map(|text| (name, text)))
+    }
+
+    /// One line for the coordinator's status pass: `field: text; field: text`.
+    pub fn summary(&self) -> String {
+        self.entries()
+            .map(|(name, text)| format!("{name}: {text}"))
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+}
+
+/// One vent record, the sink's shape: who vented, in which turn, and the
+/// bounded payload. There is no retract field and no answer: a vent is
+/// recorded, never sent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Vent {
+    pub id: String,
+    pub ts: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dispatch_id: Option<String>,
+    pub session_id: String,
+    pub agent: String,
+    pub turn: u64,
+    pub payload: VentPayload,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcript_path: Option<String>,
 }
 
 /// A record as it came back from the log, with the offset that orders it.
@@ -104,6 +236,12 @@ pub trait HarnessStore {
     /// Every key the store holds.
     fn keys(&self) -> Result<Vec<HarnessKey>, StoreError>;
 
+    /// Append one vent to the key's sibling vent log. Never the harness log:
+    /// a vent must not change the harness state a gate reads.
+    fn append_vent(&self, key: &HarnessKey, vent: Vent) -> Result<u64, StoreError>;
+    /// Every vent under a key, in append order.
+    fn vents(&self, key: &HarnessKey) -> Result<Vec<Vent>, StoreError>;
+
     // Convenience: the common writes.
     fn put_harness(&self, key: &HarnessKey, harness: &Harness) -> Result<u64, StoreError> {
         self.append(key, Body::Harness(Box::new(harness.clone())), now_unix())
@@ -147,6 +285,9 @@ pub fn fold(key: &HarnessKey, records: Vec<Stored>) -> Option<HarnessState> {
             }
             Body::Phase { phase: p } => phase = Some(p.clone()),
             Body::Receipt(x) => receipts.push((**x).clone()),
+            // A vent is advisory output for the status pass; it is not harness
+            // state and never moves the phase or a receipt.
+            Body::Vent(_) => {}
         }
     }
     let mut harness = harness?;
@@ -204,39 +345,11 @@ impl KeyedLogStore {
     pub fn dir(&self) -> &Path {
         &self.dir
     }
-
-    fn open(&self, key: &HarnessKey) -> Result<Log<FileWriter>, StoreError> {
-        let path = key.log_path(&self.dir);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| StoreError::Io(format!("{}: {e}", parent.display())))?;
-        }
-        let writer = FileWriter::open_append(&path)
-            .map_err(|e| StoreError::Io(format!("{}: {e}", path.display())))?;
-        let (log, report) = Log::open(writer, path.clone(), FsyncPolicy::EveryRecord)
-            .map_err(|e| StoreError::Io(format!("{}: {e}", path.display())))?;
-        if report.bytes_dropped > 0 {
-            // Reported, not swallowed: a torn tail means a write was interrupted.
-            eprintln!(
-                "telos-harness: recovered {} (dropped {} bytes of torn tail)",
-                path.display(),
-                report.bytes_dropped
-            );
-        }
-        Ok(log)
-    }
 }
 
 impl HarnessStore for KeyedLogStore {
     fn append(&self, key: &HarnessKey, body: Body, at_unix: i64) -> Result<u64, StoreError> {
-        let mut log = self.open(key)?;
-        let payload =
-            serde_json::to_vec(&(at_unix, &body)).map_err(|e| StoreError::Record(e.to_string()))?;
-        let offset = log
-            .append(&payload)
-            .map_err(|e| StoreError::Io(e.to_string()))?;
-        log.sync().map_err(|e| StoreError::Io(e.to_string()))?;
-        Ok(offset)
+        self.append_at(&key.log_path(&self.dir), body, at_unix)
     }
 
     fn records(&self, key: &HarnessKey) -> Result<Vec<Stored>, StoreError> {
@@ -264,6 +377,15 @@ impl HarnessStore for KeyedLogStore {
                 if path.extension().and_then(|e| e.to_str()) != Some("log") {
                     continue;
                 }
+                // The vent log is a sibling of the harness log, not a key of
+                // its own: its file name is `<task>.vents.log`.
+                if path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.ends_with(".vents.log"))
+                {
+                    continue;
+                }
                 // The canonical key is *in* the record, so it is read back rather
                 // than reconstructed from a sanitised file name.
                 let provisional = HarnessKey::new(
@@ -284,9 +406,83 @@ impl HarnessStore for KeyedLogStore {
         out.dedup();
         Ok(out)
     }
+
+    fn append_vent(&self, key: &HarnessKey, vent: Vent) -> Result<u64, StoreError> {
+        self.append_at(
+            &key.vents_log_path(&self.dir),
+            Body::Vent(Box::new(vent)),
+            now_unix(),
+        )
+    }
+
+    fn vents(&self, key: &HarnessKey) -> Result<Vec<Vent>, StoreError> {
+        self.vents_at(&key.vents_log_path(&self.dir))
+    }
 }
 
 impl KeyedLogStore {
+    fn append_at(&self, path: &Path, body: Body, at_unix: i64) -> Result<u64, StoreError> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| StoreError::Io(format!("{}: {e}", parent.display())))?;
+        }
+        let writer = FileWriter::open_append(path)
+            .map_err(|e| StoreError::Io(format!("{}: {e}", path.display())))?;
+        let (mut log, report) = Log::open(writer, path.to_path_buf(), FsyncPolicy::EveryRecord)
+            .map_err(|e| StoreError::Io(format!("{}: {e}", path.display())))?;
+        if report.bytes_dropped > 0 {
+            // Reported, not swallowed: a torn tail means a write was interrupted.
+            eprintln!(
+                "telos-harness: recovered {} (dropped {} bytes of torn tail)",
+                path.display(),
+                report.bytes_dropped
+            );
+        }
+        let payload =
+            serde_json::to_vec(&(at_unix, &body)).map_err(|e| StoreError::Record(e.to_string()))?;
+        let offset = log
+            .append(&payload)
+            .map_err(|e| StoreError::Io(e.to_string()))?;
+        log.sync().map_err(|e| StoreError::Io(e.to_string()))?;
+        Ok(offset)
+    }
+
+    /// Every vent record in one vent log, in append order.
+    fn vents_at(&self, path: &Path) -> Result<Vec<Vent>, StoreError> {
+        Ok(self
+            .records_at(path)?
+            .into_iter()
+            .filter_map(|stored| match stored.body {
+                Body::Vent(vent) => Some(*vent),
+                _ => None,
+            })
+            .collect())
+    }
+
+    /// Every vent for one task id, across the store's repository directories.
+    ///
+    /// The status pass has a task id and no repository identity, and the task
+    /// half of the path does not depend on the repository half, so the vent
+    /// logs are found by file name. Ordered by `(ts, id)` so the print is
+    /// stable across directories.
+    pub fn vents_for_task(&self, task: &str) -> Result<Vec<Vent>, StoreError> {
+        let wanted = format!("{}.vents.log", crate::key::task_file(task));
+        let mut out = Vec::new();
+        let Ok(repos) = std::fs::read_dir(&self.dir) else {
+            return Ok(out);
+        };
+        for repo in repos.flatten() {
+            if !repo.path().is_dir() {
+                continue;
+            }
+            let path = repo.path().join(&wanted);
+            if path.is_file() {
+                out.extend(self.vents_at(&path)?);
+            }
+        }
+        out.sort_by(|a, b| (a.ts, &a.id).cmp(&(b.ts, &b.id)));
+        Ok(out)
+    }
     /// Every record in one log file. The path is taken as given, because `keys()`
     /// has a file path and not a key.
     fn records_at(&self, path: &Path) -> Result<Vec<Stored>, StoreError> {
@@ -367,8 +563,9 @@ impl HarnessStore for MemStore {
     fn keys(&self) -> Result<Vec<HarnessKey>, StoreError> {
         let map = self.inner.borrow();
         let mut out: Vec<HarnessKey> = map
-            .values()
-            .filter_map(|records| match records.first().map(|r| &r.body) {
+            .iter()
+            .filter(|(uri, _)| !uri.ends_with(".vents"))
+            .filter_map(|(_, records)| match records.first().map(|r| &r.body) {
                 Some(Body::Harness(h)) => Some(HarnessKey::new(h.repo.clone(), h.task_id.clone())),
                 _ => None,
             })
@@ -376,6 +573,35 @@ impl HarnessStore for MemStore {
         out.sort();
         out.dedup();
         Ok(out)
+    }
+
+    fn append_vent(&self, key: &HarnessKey, vent: Vent) -> Result<u64, StoreError> {
+        let mut map = self.inner.borrow_mut();
+        let log = map.entry(format!("{}.vents", key.uri())).or_default();
+        let offset = log.last().map(|r| r.offset + 1).unwrap_or(0);
+        log.push(Stored {
+            offset,
+            at_unix: vent.ts,
+            body: Body::Vent(Box::new(vent)),
+        });
+        Ok(offset)
+    }
+
+    fn vents(&self, key: &HarnessKey) -> Result<Vec<Vent>, StoreError> {
+        Ok(self
+            .inner
+            .borrow()
+            .get(&format!("{}.vents", key.uri()))
+            .map(|records| {
+                records
+                    .iter()
+                    .filter_map(|r| match &r.body {
+                        Body::Vent(vent) => Some((**vent).clone()),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default())
     }
 }
 
@@ -386,6 +612,114 @@ mod tests {
 
     fn harness(key: &HarnessKey, dir: &Path, task: &str) -> Harness {
         compile::generate(key, dir, task, None, 1_700_000_000)
+    }
+
+    fn vent(turn: u64, text: &str) -> Vent {
+        Vent {
+            id: format!("vent-{turn}"),
+            ts: 1_700_000_002 + turn as i64,
+            task_id: Some("task-a".into()),
+            dispatch_id: None,
+            session_id: "ses_test".into(),
+            agent: "telos-agent".into(),
+            turn,
+            payload: VentPayload {
+                frustrated_by: Some(text.into()),
+                ..VentPayload::default()
+            },
+            transcript_path: Some("/state/events.jsonl".into()),
+        }
+    }
+
+    /// The vent sink is its own log: one round trip, and the harness state a
+    /// gate reads is byte-identical before and after.
+    #[test]
+    fn a_vent_round_trips_in_its_own_log_and_leaves_the_harness_state_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = HarnessKey::new("webfold-ai/telos", "task-a");
+        let store = KeyedLogStore::new(dir.path());
+        store
+            .put_harness(&key, &harness(&key, dir.path(), "a task"))
+            .unwrap();
+        let before = store.state(&key).unwrap().expect("a state");
+
+        let first = vent(1, "the tool swallowed my patch");
+        store.append_vent(&key, first.clone()).unwrap();
+
+        let after = store.state(&key).unwrap().expect("a state");
+        assert_eq!(before, after, "a vent MUST NOT move harness state");
+        assert_eq!(store.vents(&key).unwrap(), vec![first]);
+        assert_ne!(
+            key.vents_log_path(dir.path()),
+            key.log_path(dir.path()),
+            "the vent log is a sibling, never the harness log"
+        );
+        assert_eq!(
+            store.keys().unwrap(),
+            vec![key.clone()],
+            "the vent log is not a key of its own"
+        );
+
+        // The same task in another repository is another directory; the
+        // status pass finds both from the task id alone.
+        let other = HarnessKey::new("webfold-ai/other", "task-a");
+        store.append_vent(&other, vent(2, "a second lane")).unwrap();
+        let found = store.vents_for_task("task-a").unwrap();
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(found.windows(2).all(|w| w[0].ts <= w[1].ts), "ordered");
+    }
+
+    #[test]
+    fn the_memory_control_keeps_vents_off_the_harness_stream() {
+        let key = HarnessKey::new("webfold-ai/telos", "task-a");
+        let store = MemStore::new();
+        store.append_vent(&key, vent(1, "x")).unwrap();
+        assert_eq!(store.vents(&key).unwrap().len(), 1);
+        assert!(
+            store.records(&key).unwrap().is_empty(),
+            "the harness stream is untouched"
+        );
+        assert!(store.keys().unwrap().is_empty(), "a vent log is not a key");
+    }
+
+    /// Guarantee 6: four fields, 500 characters each, at least one, no
+    /// free-form extra key.
+    #[test]
+    fn the_payload_is_bounded_and_closed() {
+        let parse = |v: serde_json::Value| VentPayload::parse(&v);
+        assert!(parse(serde_json::json!({})).is_err(), "at least one field");
+        assert!(
+            parse(serde_json::json!({"mood": "sad"})).is_err(),
+            "closed set"
+        );
+        assert!(
+            parse(serde_json::json!({"blocked_on": ""})).is_err(),
+            "a present field is non-empty"
+        );
+        assert!(
+            parse(serde_json::json!({"blocked_on": 7})).is_err(),
+            "a field is a string"
+        );
+        let long = "x".repeat(VENT_FIELD_MAX_CHARS + 1);
+        assert!(
+            parse(serde_json::json!({"blocked_on": long})).is_err(),
+            "the cap is enforced"
+        );
+        let at_cap = "x".repeat(VENT_FIELD_MAX_CHARS);
+        let ok = parse(serde_json::json!({"blocked_on": at_cap})).unwrap();
+        assert_eq!(
+            ok.blocked_on.as_deref().unwrap().len(),
+            VENT_FIELD_MAX_CHARS
+        );
+        let two = parse(serde_json::json!({
+            "frustrated_by": "flaky test",
+            "suspected_defect": "grep drops the last line"
+        }))
+        .unwrap();
+        assert_eq!(
+            two.summary(),
+            "frustrated_by: flaky test; suspected_defect: grep drops the last line"
+        );
     }
 
     fn round_trip(store: &dyn HarnessStore) {

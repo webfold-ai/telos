@@ -375,3 +375,153 @@ pub fn fold(state: &FleetState) -> Verdict {
 pub fn check(path: &Path) -> Result<Verdict, StateError> {
     Ok(fold(&FleetState::load(path)?))
 }
+
+/// One lane's vents, read by the status pass and printed **after** its verdict.
+///
+/// This is advisory output and nothing more: it is not a [`Finding`], it never
+/// enters [`Verdict::ok`], and the pass's exit status is computed from the
+/// verdict exactly as it was before any vent existed. A vent is recorded, not
+/// sent: nothing here wakes a lane or a coordinator.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Vents {
+    by_task: BTreeMap<String, Vec<telos_harness::Vent>>,
+}
+
+impl Vents {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Attach the vents already read for one lane. This does no I/O: the
+    /// caller's one read is `KeyedLogStore::vents_for_task`.
+    pub fn attach(&mut self, task: &str, vents: Vec<telos_harness::Vent>) {
+        if !vents.is_empty() {
+            self.by_task.insert(task.to_string(), vents);
+        }
+    }
+
+    pub fn get(&self, task: &str) -> &[telos_harness::Vent] {
+        self.by_task.get(task).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.by_task.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.by_task.values().map(Vec::len).sum()
+    }
+
+    /// The printed lines: one per vent, always prefixed `fleet: vent: task`, so
+    /// a reader sees them beside the report and never as a refusal.
+    pub fn lines(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for (task, vents) in &self.by_task {
+            for vent in vents {
+                out.push(format!(
+                    "fleet: vent: task `{task}`: {} (id {}, turn {})",
+                    vent.payload.summary(),
+                    vent.id,
+                    vent.turn
+                ));
+            }
+        }
+        out
+    }
+
+    /// The same facts for `--json`, as one object keyed by task. Kept beside
+    /// the verdict's own JSON, never inside it.
+    pub fn to_json(&self) -> serde_json::Value {
+        let mut map = serde_json::Map::new();
+        for (task, vents) in &self.by_task {
+            map.insert(
+                task.clone(),
+                serde_json::to_value(vents).unwrap_or(serde_json::Value::Null),
+            );
+        }
+        serde_json::Value::Object(map)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn verdict() -> Verdict {
+        Verdict {
+            state: PathBuf::from("/work/fleet.toml"),
+            active: 1,
+            target_active: 2,
+            capacity: 1,
+            eligible: vec!["task-a".into()],
+            leases: vec![LeaseHold {
+                task: "task-a".into(),
+                generation: 1,
+                paths: vec![PathBuf::from("src/lib.rs")],
+            }],
+            refusals: Vec::new(),
+            blockers: Vec::new(),
+            not_launchable: Vec::new(),
+        }
+    }
+
+    fn vent(task: &str, turn: u64) -> telos_harness::Vent {
+        telos_harness::Vent {
+            id: format!("vent-{task}-{turn}"),
+            ts: 1_700_000_000 + turn as i64,
+            task_id: Some(task.into()),
+            dispatch_id: None,
+            session_id: "ses".into(),
+            agent: "telos-agent".into(),
+            turn,
+            payload: telos_harness::VentPayload {
+                frustrated_by: Some("a flaky test".into()),
+                ..Default::default()
+            },
+            transcript_path: None,
+        }
+    }
+
+    /// The vent is printed beside the report and changes neither the verdict
+    /// nor its JSON: no `Finding`, no cause, no effect on `ok()`.
+    #[test]
+    fn vents_are_printed_after_the_verdict_and_change_nothing() {
+        let verdict = verdict();
+        let before_ok = verdict.ok();
+        let before_json = verdict.to_json();
+
+        let mut vents = Vents::new();
+        vents.attach("task-a", vec![vent("task-a", 1), vent("task-a", 2)]);
+
+        assert_eq!(verdict.ok(), before_ok, "the verdict is unchanged");
+        assert_eq!(
+            verdict.to_json(),
+            before_json,
+            "the verdict JSON is unchanged"
+        );
+        assert_eq!(vents.len(), 2);
+        let lines = vents.lines();
+        assert_eq!(lines.len(), 2);
+        assert!(
+            lines[0].starts_with("fleet: vent: task `task-a`: frustrated_by: a flaky test"),
+            "{}",
+            lines[0]
+        );
+        assert!(vents.to_json()["task-a"].is_array());
+        assert!(
+            verdict.to_json().get("vents").is_none(),
+            "vents live beside the verdict, never inside it"
+        );
+    }
+
+    /// A lane with no vents is indistinguishable from one that never had the
+    /// tool: attaching nothing renders nothing and no lane is penalised.
+    #[test]
+    fn a_lane_without_vents_renders_nothing() {
+        let mut vents = Vents::new();
+        vents.attach("task-a", Vec::new());
+        assert!(vents.is_empty());
+        assert!(vents.lines().is_empty());
+        assert!(vents.get("task-a").is_empty());
+    }
+}

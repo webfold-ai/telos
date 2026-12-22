@@ -16,6 +16,8 @@ agent-loop = { path = "vendor/agent_loop" }
 telos-core = { path = "../telos-core" }
 telos-pure-core = { path = "../telos-pure-core" }
 telos-window = { path = "../telos-window" }
+# The keyed harness store: the vent sink is a sibling log of the harness log.
+telos-harness = { path = "../telos-harness" }
 toml = "0.9"
 # The one MCP client (stdio and Streamable HTTP transports), moved here from this crate. conduit-mcp serves the same
 # protocol core `telos-runtime-mcp` uses.

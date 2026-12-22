@@ -32,6 +32,7 @@ const ORDER: &[&str] = &[
     "notes",
     "memory",
     "webfetch",
+    "vent",
 ];
 
 /// The companion toolset adds the scheduler surface (`docs/ARCHITECTURE.md` §3)
@@ -101,6 +102,7 @@ pub(crate) fn native_specs(toolset: Toolset) -> Vec<ToolSpec> {
             "schedule" => super::schedule::spec(toolset),
             "memory" => super::memory::spec(toolset),
             "webfetch" => super::webfetch::spec(toolset),
+            "vent" => vent_spec(toolset),
             other => schema_spec(other, toolset),
         };
         out.push(spec);
@@ -267,6 +269,40 @@ fn patch_spec(toolset: Toolset) -> ToolSpec {
     }
 }
 
+/// The vent tool's wire schema: the bounded payload of item 810's spec, with
+/// the four field bounds stated so a model reads the real cap.
+fn vent_spec(toolset: Toolset) -> ToolSpec {
+    let field = || {
+        serde_json::json!({
+            "type": "string",
+            "minLength": 1,
+            "maxLength": telos_harness::VENT_FIELD_MAX_CHARS,
+        })
+    };
+    ToolSpec {
+        name: "vent".into(),
+        description: "Record a friction report for your coordinator. Use it when you are stuck on \
+                      something that is not solvable with the tools you have, or when a tool or \
+                      platform behaviour is blocking you and no answer is needed to continue. \
+                      This is NOT a question: nothing answers it and it never wakes anyone. If \
+                      you need an answer to proceed, use worker ask / orchestration ask instead. \
+                      At most one vent per turn; it never affects your verdict or review."
+            .into(),
+        params: serde_json::json!({
+            "type": "object",
+            "properties": {
+                "blocked_on": field(),
+                "uncertain_about": field(),
+                "frustrated_by": field(),
+                "suspected_defect": field(),
+            },
+            "additionalProperties": false,
+            "minProperties": 1,
+        }),
+        toolset,
+    }
+}
+
 fn params_schema(schema: &ToolSchema) -> serde_json::Value {
     let mut properties = serde_json::Map::new();
     let mut required = Vec::new();
@@ -336,6 +372,7 @@ pub(crate) fn plan(call: &ToolCall, mcp: &super::mcp::McpCatalog) -> Result<Plan
         "memory" => Ok(Plan::Memory(crate::tools::memory::MemoryRequest::parse(
             args,
         )?)),
+        "vent" => Ok(Plan::Vent(crate::tools::vent::VentRequest::parse(args)?)),
         "webfetch" => Ok(Plan::WebFetch(crate::tools::webfetch::FetchRequest::parse(
             args,
         )?)),
@@ -378,7 +415,8 @@ mod tests {
                 "spawn",
                 "notes",
                 "memory",
-                "webfetch"
+                "webfetch",
+                "vent"
             ]
         );
     }
@@ -397,6 +435,51 @@ mod tests {
                 "{name} advertised without a spec"
             );
         }
+    }
+
+    /// The vent schema is the bounded payload, closed and with no required
+    /// field: a model reads the real cap and that one field is enough.
+    #[test]
+    fn vent_spec_is_bounded_closed_and_never_an_answer() {
+        let vent = native_specs(Toolset::Coding)
+            .into_iter()
+            .find(|s| s.name == "vent")
+            .expect("the worker vocabulary advertises vent");
+        assert!(
+            vent.description.contains("NOT a question"),
+            "{}",
+            vent.description
+        );
+        assert!(vent.description.contains("ask"), "{}", vent.description);
+        assert!(
+            vent.description.contains("one vent per turn"),
+            "{}",
+            vent.description
+        );
+        assert_eq!(vent.params["additionalProperties"], false);
+        assert_eq!(vent.params["minProperties"], 1);
+        assert!(vent.params.get("required").is_none(), "{}", vent.params);
+        for field in [
+            "blocked_on",
+            "uncertain_about",
+            "frustrated_by",
+            "suspected_defect",
+        ] {
+            assert_eq!(
+                vent.params["properties"][field]["maxLength"],
+                telos_harness::VENT_FIELD_MAX_CHARS,
+                "{field}: {}",
+                vent.params
+            );
+        }
+        assert_eq!(
+            vent.params["properties"]
+                .as_object()
+                .map(|fields| fields.len()),
+            Some(4),
+            "the payload is four fields and no more: {}",
+            vent.params
+        );
     }
 
     #[test]

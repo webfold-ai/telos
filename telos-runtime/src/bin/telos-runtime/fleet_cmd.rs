@@ -117,7 +117,7 @@ const USAGE: &str = "telos-runtime fleet check --state <absolute/fleet.toml> [--
 /// record.
 const DEFAULT_EVENTS: &str = "events.jsonl";
 
-use telos_runtime::fleet::{check, Verdict};
+use telos_runtime::fleet::{check, Vents, Verdict};
 
 #[derive(Default)]
 struct Options {
@@ -246,20 +246,64 @@ fn check_cmd(args: &[String]) -> i32 {
             };
         }
     };
+    // The advisory vent read: each lane's vents, printed AFTER the verdict.
+    // It is not a Finding and it never reaches the exit status below.
+    let vents = read_vents(&verdict);
     if opts.json {
+        let mut value = verdict.to_json();
+        value["vents"] = vents.to_json();
         println!(
             "{}",
-            serde_json::to_string(&verdict.to_json())
+            serde_json::to_string(&value)
                 .unwrap_or_else(|error| format!("{{\"error\":\"{error}\"}}"))
         );
     } else {
         report(&verdict);
+        for line in vents.lines() {
+            println!("{line}");
+        }
     }
     if verdict.ok() {
         exit::OK
     } else {
         exit::FAILURE
     }
+}
+
+/// Read the vents for every lane the verdict names, from the keyed harness
+/// store. A read failure is advisory: it prints a warning and changes no
+/// verdict, because a vent must never be able to turn a green fleet red (or a
+/// red one green).
+fn read_vents(verdict: &Verdict) -> Vents {
+    let store = telos_harness::KeyedLogStore::default_store();
+    let mut vents = Vents::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut add = |task: &str| {
+        if !seen.insert(task.to_string()) {
+            return;
+        }
+        match store.vents_for_task(task) {
+            Ok(found) => vents.attach(task, found),
+            Err(error) => eprintln!("fleet: vents for task `{task}` unreadable: {error}"),
+        }
+    };
+    for lease in &verdict.leases {
+        add(&lease.task);
+    }
+    for task in &verdict.eligible {
+        add(task);
+    }
+    for finding in verdict
+        .not_launchable
+        .iter()
+        .chain(&verdict.refusals)
+        .chain(&verdict.blockers)
+    {
+        if let Some(task) = &finding.task {
+            add(task);
+        }
+    }
+    vents
 }
 
 /// Open the fleet's ledger at `path` for appending. An existing record is

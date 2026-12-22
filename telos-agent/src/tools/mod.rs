@@ -30,6 +30,7 @@ pub mod sandbox;
 pub mod schedule;
 pub mod spill;
 pub mod subagent;
+pub mod vent;
 pub mod webfetch;
 
 use std::cell::RefCell;
@@ -73,6 +74,24 @@ pub struct ToolCtx<'a> {
     /// the parent has none, never one the parent did not have.
     pub deployment: Option<&'a crate::host::CurrentDeployment>,
     pub authority: Option<&'a crate::host::DeploymentAuthority>,
+    /// The lane identity a vent records and the store it appends to. Only the
+    /// `vent` tool reads it; every other tool ignores it.
+    pub vent: VentCtx<'a>,
+}
+
+/// The lane facts a vent record carries, borrowed from the session so the
+/// record names the same identity the event log does.
+#[derive(Clone, Copy)]
+pub struct VentCtx<'a> {
+    /// The harness store directory (`$TELOS_HARNESS_DIR` by default).
+    pub dir: &'a Path,
+    pub session_id: &'a str,
+    pub task_id: Option<u64>,
+    pub turn: u64,
+    pub agent: &'a str,
+    /// The session's event log, recorded so a coordinator can reach the
+    /// transcript a vent came from.
+    pub transcript_path: &'a Path,
 }
 
 /// A validated tool call: an `agent_loop` action executed by [`ToolRunner`], or
@@ -92,6 +111,7 @@ pub enum Plan {
     Note(notes::NotesRequest),
     Schedule(schedule::ScheduleRequest),
     Memory(memory::MemoryRequest),
+    Vent(vent::VentRequest),
     WebFetch(webfetch::FetchRequest),
 }
 
@@ -114,6 +134,7 @@ impl Plan {
             | Plan::Spawn(_)
             | Plan::Schedule(_)
             | Plan::Memory(_)
+            | Plan::Vent(_)
             | Plan::WebFetch(_) => Vec::new(),
         }
     }
@@ -175,6 +196,7 @@ pub(crate) fn execute_native(
         Plan::Note(req) => return notes::run(&req, ctx.work_dir),
         Plan::Schedule(req) => return schedule::run(&req),
         Plan::Memory(req) => return memory::run(&req, ctx.work_dir),
+        Plan::Vent(req) => return vent::run(&req, ctx),
         Plan::WebFetch(req) => webfetch::run(&req),
         Plan::Action(_) => ActionResult {
             ok: false,
