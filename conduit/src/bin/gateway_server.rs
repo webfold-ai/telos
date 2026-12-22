@@ -28,6 +28,7 @@ use conduit::gateway::{GatewayError, ModelRow};
 use conduit::meter::{KeySource, RateCard};
 use conduit::scope::Rule;
 use conduit::servelet_gateway::{Accounts, Completion, Gateway, Upstream};
+use servelet_core::HeaderValue;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -47,6 +48,17 @@ impl HttpUpstream {
             client: servelet_client::Client::new(),
         }
     }
+}
+
+fn platform_authorization(key: &str) -> Result<HeaderValue, GatewayError> {
+    let invalid = || GatewayError::Forbidden {
+        code: "upstream_credential_invalid",
+    };
+    // The older supported client accepts raw bytes, so check the bearer before encoding.
+    if key.is_empty() || !key.bytes().all(|b| b.is_ascii_graphic() && b != b',') {
+        return Err(invalid());
+    }
+    format!("Bearer {key}").parse().map_err(|_| invalid())
 }
 
 impl Upstream for HttpUpstream {
@@ -78,9 +90,9 @@ impl Upstream for HttpUpstream {
             let mut builder = self
                 .client
                 .post(url)
-                .header("content-type", "application/json");
+                .header("content-type", HeaderValue::from_static("application/json"));
             if let Some(key) = bearer {
-                builder = builder.header("authorization", format!("Bearer {key}"));
+                builder = builder.header("authorization", platform_authorization(&key)?);
             }
             let resp = builder
                 .body(body)
@@ -229,4 +241,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     eprintln!("conduit gateway listening on {addr}");
     servelet_h1::serve(addr, router).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::platform_authorization;
+
+    #[test]
+    fn upstream_bearer_must_be_one_well_formed_field() {
+        let value = platform_authorization("fixture-1").unwrap();
+        assert_eq!(value.as_bytes(), b"Bearer fixture-1");
+        for invalid in [
+            "",
+            "two words",
+            "one,two",
+            "one\r\ntwo",
+            "tab\there",
+            "del\x7f",
+        ] {
+            assert!(platform_authorization(invalid).is_err());
+        }
+    }
 }

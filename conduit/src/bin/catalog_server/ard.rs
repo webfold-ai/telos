@@ -244,7 +244,7 @@ pub(super) async fn search(req: Request) -> Response {
         Err(e) => return failure(e.0, "INVALID_ARGUMENT", "Expected an ARD search request"),
     };
     let tenant = headers
-        .get("x-ptyktos-tenant")
+        .get(super::TENANT_HEADER)
         .and_then(|v| v.to_str().ok());
     let registry = state.registry.read().await;
     let visible = registry
@@ -416,7 +416,7 @@ pub(super) async fn resolve(req: Request) -> Response {
         return failure(status, "PERMISSION_DENIED", "Catalog access denied");
     }
     let tenant = headers
-        .get("x-ptyktos-tenant")
+        .get(super::TENANT_HEADER)
         .and_then(|v| v.to_str().ok());
     let Some(source) = state
         .ard_sources
