@@ -29,10 +29,12 @@
 //! * R-M model pool         mechanical: starting or configuring an agent worker on a forbidden model pool (kimi-coding, kimi, moonshotai absolutely; the pools policy for the rest)
 //! * R-X bounded loops      mechanical: a brief that describes an iterate-until-good loop with no numeric max_rounds,
 //!                          and the three-way critic verdict (accept / refine with rounds left / discard)
+//! * R-G source basis       mechanical: a first-party git dependency written into a Cargo.toml pinned by rev or
+//!                          branch instead of tag, and any git URL on a retired org
 //!
-//! R-P, R-M and R-X are ALWAYS on: unlike R-C they do not depend on recognising a workstation, because the segment a
-//! guest lands on, the pool an agent runs on and the round budget an experiment loop spends are the owner's
-//! decisions wherever the command is typed. All three are rank 0.
+//! R-P, R-M, R-X and R-G are ALWAYS on: unlike R-C they do not depend on recognising a workstation, because the segment a
+//! guest lands on, the pool an agent runs on, the round budget an experiment loop spends and the source basis of a
+//! dependency are the owner's decisions wherever the command is typed. All four are rank 0.
 
 use std::path::Path;
 
@@ -48,6 +50,15 @@ pub enum Enforcement {
     Mechanical,
     Advisory,
 }
+
+/// The first-party git organisations. A dependency from one of these is consumed by `tag = "vX.Y.Z"`, never by a
+/// `rev` or a `branch`: the ladder rule (Orca item 426, caretaker `docs/git-pins.md`). ONE list - R-G judges by it
+/// and `docs/OWNER-FLOORS.md` names it instead of repeating the orgs.
+pub const FIRST_PARTY_GIT_ORGS: &[&str] = &["webfold-ai", "Tasmanian-Cloud"];
+
+/// Retired git organisations: no dependency comes from one of these, whatever the ref. R-G refuses a git URL on
+/// one, a `tag` included.
+pub const RETIRED_GIT_ORGS: &[&str] = &["Ptyktos"];
 
 /// (id, enforcement, text). The text is what the agent reads. The compiled-in bootstrap table: what the floors
 /// deliver when no policy is deployed (`policy_tables`); a deployed artefact's `[[rules]]` replaces it.
@@ -66,6 +77,7 @@ pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-L", Enforcement::Mechanical, "Named ladders and traffic: a byte or capacity claim about KV or weights names its ladder on the line (weight format, KV carrier, file rows: q4_k_xl, f16, gguf, per expert/position/layer) AND the artifact the bytes-per-unit comes from (receipt, claim row, evidence path). A statement that something cannot fit, is impossible or exceeds carries the traffic figure (bytes moved per token and from which tier). The weight ladder, the KV format and the file's own rows are three different things (F7-29). Machine-admission prose (MemoryMax, MemorySwapMax, systemd-run, watcher) is exempt."),
     ("R-O", Enforcement::Advisory, "Drift and ownership, mechanically checked by `telos-hook drift-check` (this floor delivers the text only; the check needs git): before a lane pull request or a done claim, run it. It refuses a branch whose merge base is behind the base ref beyond the bound (default 0), a purged dependency re-introduced (--deny-dep, apeiron: iotadb), a new module duplicating a file name the base already owns, evidence paths no claim row references, and receipt paths that do not resolve on the pushed ref. The claim-row clause is skipped, visibly, when no --claims register is supplied. (classes: F7-17; partially F7-06, F7-30, M-01.)"),
     ("R-H", Enforcement::Mechanical, "Machine admission: box-run names its host on every invocation (an unnamed box-run picks the desktop; the build host is `box-run --host box`). No builds, tests or compiles on TWN-DESKTOP-LIAM. A model run on the desktop carries --lease <id> (the token is checked here; its ACTIVITY is the telos-harness machine-lease API's, a stated limit) and passes the desktop guardrails: at most 4 jobs, nice 10, no --workspace/--all-features, and when wrapped in systemd-run a MemoryMax never below 14G with MemorySwapMax=0 and the memory watcher named on the command (stops at 2.5 GiB available). Reads (journalctl, status) are exempt. (classes: F7-10, F7-11, F7-15, F7-28.)"),
+    ("R-G", Enforcement::Mechanical, "Source basis: a write into a Cargo.toml (the write/edit payload, or a shell redirect, tee, cp, mv, install, dd, sed -i, git apply or patch naming one) is refused when its new text adds a first-party git dependency - github.com/webfold-ai/* or github.com/Tasmanian-Cloud/* (FIRST_PARTY_GIT_ORGS) - pinned by `rev` or `branch` instead of `tag`: a repository that releases is consumed by `tag = \"vX.Y.Z\"`, never by a rev or a branch (the ladder rule, Orca item 426; caretaker docs/git-pins.md). A git URL on a retired org (github.com/Ptyktos/*, RETIRED_GIT_ORGS) is refused whatever the ref. A `tag` pin is allowed, a non-first-party `rev` is allowed, and a write outside Cargo.toml is untouched. KNOWN GAP: Pi's `edit` tool is outside the write seam - an edit that carries only a ref fragment, without the git URL in the same new text, is not attributed to a dependency."),
     ("R-V", Enforcement::Mechanical, "Review verdicts: a review claimed clean or zero-findings names the fresh read-only reviewer session ([reviewer <id>], reviewer:, or its session id). A reviewer that did not run is not_run, never zero findings: mark the review not_run instead. (anchor: the ledger's near-miss register, not a numbered incident - the stalled independent review is recorded as not_run; no ledger row carries a clean-review claim for R-V to fire on.)"),
 ];
 
@@ -3790,6 +3802,208 @@ pub fn model_pool_refusal(text: &str, now: i64) -> Option<String> {
     refuse_model_operands(model_operands(text), now)
 }
 
+// ---------------------------------------------------------------------------
+// R-G: the source basis of a git dependency
+// ---------------------------------------------------------------------------
+
+/// Is `path` a Cargo manifest? Any directory: the floor judges the file name, not where it is.
+pub fn is_cargo_manifest(path: &str) -> bool {
+    path.rsplit(|c| c == '/' || c == '\\').next() == Some("Cargo.toml")
+}
+
+/// The line with its TOML comment removed (`#` outside a string).
+fn toml_without_comment(line: &str) -> &str {
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (i, c) in line.char_indices() {
+        match quote {
+            Some(q) => {
+                if escaped {
+                    escaped = false;
+                } else if c == '\\' && q == '"' {
+                    escaped = true;
+                } else if c == q {
+                    quote = None;
+                }
+            }
+            None => match c {
+                '"' | '\'' => quote = Some(c),
+                '#' => return &line[..i],
+                _ => {}
+            },
+        }
+    }
+    line
+}
+
+/// The net `{` minus `}` in a line, outside strings: whether an inline table is still open.
+fn brace_delta(line: &str) -> i32 {
+    let mut delta = 0;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for c in line.chars() {
+        match quote {
+            Some(q) => {
+                if escaped {
+                    escaped = false;
+                } else if c == '\\' && q == '"' {
+                    escaped = true;
+                } else if c == q {
+                    quote = None;
+                }
+            }
+            None => match c {
+                '"' | '\'' => quote = Some(c),
+                '{' => delta += 1,
+                '}' => delta -= 1,
+                _ => {}
+            },
+        }
+    }
+    delta
+}
+
+/// A TOML section that carries dependency sources: the dependency tables, `[patch.*]` and `[replace]`.
+fn is_dependency_section(section: &str) -> bool {
+    let s = section.trim();
+    s.contains("dependencies") || s.starts_with("patch") || s == "replace" || s.starts_with("replace.")
+}
+
+/// A section that names ONE dependency (`[dependencies.foo]`, `[patch.crates-io]`): its keys belong together.
+/// A list table (`[dependencies]`, `[workspace.dependencies]`) has one stanza per assignment line instead.
+fn is_named_dependency_table(section: &str) -> bool {
+    let s = section.trim();
+    if s.starts_with("patch") || s == "replace" || s.starts_with("replace.") {
+        return true;
+    }
+    !matches!(s.split('.').next_back(), Some("dependencies" | "dev-dependencies" | "build-dependencies"))
+}
+
+/// The GitHub organisation a URL token names, if any (`https://github.com/org/repo`, `git@github.com:org/repo`).
+fn git_org_of(token: &str) -> Option<&str> {
+    let lower = token.to_ascii_lowercase();
+    let at = lower.find("github.com")?;
+    let rest = &token[at + "github.com".len()..];
+    let rest = rest.trim_start_matches(|c| c == '/' || c == ':');
+    let end = rest.find(|c: char| c == '/' || c == ':' || c == '.' || c.is_whitespace()).unwrap_or(rest.len());
+    (end > 0).then(|| &rest[..end])
+}
+
+/// Is `key` a TOML key (or a URL query key, `?rev=`) in `text`? `revised` and `my-rev` are not `rev`.
+fn toml_key_present(text: &str, key: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut from = 0;
+    while let Some(i) = text[from..].find(key) {
+        let at = from + i;
+        let before_ok = at == 0 || !(bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_' || bytes[at - 1] == b'-');
+        let mut j = at + key.len();
+        while j < bytes.len() && (bytes[j] as char).is_whitespace() {
+            j += 1;
+        }
+        if before_ok && j < bytes.len() && bytes[j] == b'=' {
+            return true;
+        }
+        from = at + key.len();
+    }
+    false
+}
+
+/// R-G over one dependency stanza: a first-party git dependency pinned by rev or branch, or any git URL on a
+/// retired org.
+fn source_stanza_refusal(stanza: &str) -> Option<String> {
+    let mut seen: Vec<&str> = Vec::new();
+    for token in stanza.split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | '{' | '}' | '[' | ']' | '(' | ')')) {
+        let Some(org) = git_org_of(token) else { continue };
+        if seen.iter().any(|o| o.eq_ignore_ascii_case(org)) {
+            continue;
+        }
+        seen.push(org);
+        let url = token.trim_end_matches(|c: char| c == '.' || c == ',');
+        if RETIRED_GIT_ORGS.iter().any(|o| o.eq_ignore_ascii_case(org)) {
+            return Some(format!(
+                "the git dependency `{url}` is on the retired organisation `{org}`: it is refused whatever the ref (rev, branch or tag). Point it at its current first-party repository."
+            ));
+        }
+        if !FIRST_PARTY_GIT_ORGS.iter().any(|o| o.eq_ignore_ascii_case(org)) {
+            continue;
+        }
+        let rev = toml_key_present(stanza, "rev");
+        let branch = toml_key_present(stanza, "branch");
+        if rev || branch {
+            let pinned = match (rev, branch) {
+                (true, true) => "rev and branch",
+                (true, false) => "rev",
+                _ => "branch",
+            };
+            return Some(format!(
+                "the first-party git dependency `{url}` is pinned by {pinned}, not by tag: a repository that releases is consumed by `tag = \"vX.Y.Z\"`, never by a rev or a branch (the ladder rule, Orca item 426; caretaker docs/git-pins.md). Pin it by tag."
+            ));
+        }
+    }
+    None
+}
+
+/// R-G over the new text of a write into a Cargo.toml: every dependency stanza (a `[dependencies.foo]` table, an
+/// inline table on one line or several, or a `name = { ... }` line under `[dependencies]`) is judged.
+pub fn source_basis_refusal(new_text: &str) -> Option<String> {
+    let mut section = String::new();
+    let mut named = String::new();
+    let mut inline: Option<(String, i32)> = None;
+    for raw in new_text.lines() {
+        let line = toml_without_comment(raw);
+        let t = line.trim();
+        if let Some((text, depth)) = inline.as_mut() {
+            text.push('\n');
+            text.push_str(t);
+            *depth += brace_delta(t);
+            if *depth <= 0 {
+                let (text, _) = inline.take().unwrap();
+                if is_dependency_section(&section) || toml_key_present(&text, "git") {
+                    if let Some(m) = source_stanza_refusal(&text) {
+                        return Some(m);
+                    }
+                }
+            }
+            continue;
+        }
+        if t.is_empty() {
+            if let Some(m) = source_stanza_refusal(&named) {
+                return Some(m);
+            }
+            named.clear();
+            continue;
+        }
+        if t.starts_with('[') {
+            if let Some(m) = source_stanza_refusal(&named) {
+                return Some(m);
+            }
+            named.clear();
+            section = t.trim_start_matches('[').trim_end_matches(']').trim().to_string();
+            continue;
+        }
+        let dependency_section = is_dependency_section(&section);
+        let depth = brace_delta(t);
+        if depth > 0 {
+            inline = Some((t.to_string(), depth));
+        } else if dependency_section && is_named_dependency_table(&section) {
+            named.push('\n');
+            named.push_str(t);
+        } else if dependency_section || toml_key_present(t, "git") {
+            // A fragment written into a manifest may not carry its section header: a `git =` key is a dependency
+            // source wherever it appears, so `foo = { git = "…", rev = "…" }` appended to a Cargo.toml is judged.
+            if let Some(m) = source_stanza_refusal(t) {
+                return Some(m);
+            }
+        }
+    }
+    if let Some((text, _)) = inline {
+        if let Some(m) = source_stanza_refusal(&text) {
+            return Some(m);
+        }
+    }
+    source_stanza_refusal(&named)
+}
+
 /// The text an edit/write payload carries as its new content.
 fn edit_text(input: &Value) -> String {
     // Pi's `edit` tool spells the written text `newText`; the Claude/Codex forms use the snake-case keys.
@@ -3924,6 +4138,12 @@ fn floors_refusal(_tool: &str, input: &Value, command: &str, is_edit: bool, now:
         if let Some(m) = model_write_refusal(&uncommented, now) {
             return Some(Refusal::new("R-M", m));
         }
+        // R-G: a git dependency written into a Cargo.toml is consumed by tag, never by rev or branch.
+        if is_cargo_manifest(&path) {
+            if let Some(m) = source_basis_refusal(&text) {
+                return Some(Refusal::new("R-G", m));
+            }
+        }
         if let Some(m) = write_refusal(&[path.clone()], &text, false) {
             return Some(Refusal::new("R-P", m));
         }
@@ -3973,6 +4193,12 @@ fn floors_refusal(_tool: &str, input: &Value, command: &str, is_edit: bool, now:
         // a shell WRITE of a `model = "X"` line: `echo 'model = "kimi/k2"' > config.toml`, `sed -i`, `cp` onto
         if let Some(m) = model_write_refusal(&text, now) {
             return Some(Refusal::new("R-M", m));
+        }
+        // R-G: a shell write into a Cargo.toml is judged on the text it writes.
+        if cand.paths.iter().any(|p| is_cargo_manifest(p)) {
+            if let Some(m) = source_basis_refusal(&text) {
+                return Some(Refusal::new("R-G", m));
+            }
         }
         if let Some(m) = write_refusal(&cand.paths, &text, cand.opaque) {
             return Some(Refusal::new("R-P", m));
