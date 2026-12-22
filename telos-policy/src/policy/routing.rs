@@ -39,7 +39,9 @@ pub async fn execute_psp(
         return Err(ExecuteError::Denied(Box::new(authorization)));
     }
     let auth_header: HeaderName = HeaderName::from("authorization");
-    let auth_value: HeaderValue = HeaderValue::from(format!("Bearer {psp_api_key}"));
+    let auth_value: HeaderValue = format!("Bearer {psp_api_key}")
+        .parse()
+        .map_err(ExecuteError::Transport)?;
     let response = client
         .post(psp_url)
         .header(auth_header, auth_value)
