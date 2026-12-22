@@ -17,9 +17,11 @@ regex = "1"
 serde_json = "1"
 # The fleet's PII/secret detector (webfold-ai/terredactal). Only its
 # deterministic passes are used - `default-features = false` keeps the GLiNER
-# NER model (ONNX, gline-rs) out of this crate's graph. The same rev and
-# feature set iotadb already resolves, so one pii-core serves the graph.
-pii-core = { git = "https://github.com/webfold-ai/terredactal", rev = "b9ec6403f0b2a8a18a170f82af8bee12bfb35b55", package = "pii-core", default-features = false }
+# NER model (ONNX, gline-rs) out of this crate's graph. Pinned by the released
+# tag v0.1.2 (R-G: a repository that releases is consumed by its tag, never a
+# mutable ref), the same source caretaker v0.7.0 resolves, so one pii-core
+# serves the graph.
+pii-core = { git = "https://github.com/webfold-ai/terredactal", tag = "v0.1.2", package = "pii-core", default-features = false }
 
 [dev-dependencies]
 # The KSUID control builds its ids the way the LangWatch fork does: a timestamp,

@@ -8,6 +8,7 @@ use serde_json::json;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const TABLE: &str = include_str!("../../telos-harness/tests/r_c_remote_table.tsv");
 
@@ -39,8 +40,47 @@ fn bin() -> PathBuf {
     std::env::var_os("TELOS_HOOK_UNDER_TEST").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_telos-hook")))
 }
 
-fn fixture() -> PathBuf {
-    let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("r-c-remote-table-home");
+/// A per-run scratch home under the test target tmp, removed when the test ends.
+///
+/// The name carries the process id, a per-process counter and the clock, so a second run of the
+/// binary never reuses a first run's files: the hook writes state into HOME, and a fixed shared
+/// directory made the second run read the first one's (Orca item 794; the PR 53 review's
+/// pass-then-fail on a re-run).
+struct ScratchHome(PathBuf);
+
+impl ScratchHome {
+    fn new(label: &str) -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("the clock is after the epoch")
+            .as_nanos();
+        let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+            "r-c-remote-table-home-{label}-{}-{n}-{nanos}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&home).unwrap();
+        Self(home)
+    }
+}
+
+impl std::ops::Deref for ScratchHome {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for ScratchHome {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn fixture(label: &str) -> ScratchHome {
+    let home = ScratchHome::new(label);
     std::fs::create_dir_all(home.join("work/.git")).unwrap();
     // The hook's binding record is the source of a bound session (never a tool argument).
     let binding = home.join(".pi/state/peregrine-governance");
@@ -110,7 +150,7 @@ fn is_local_build(cmd: &str) -> bool {
 
 #[test]
 fn every_row_has_the_expected_exit_through_the_real_binary() {
-    let home = fixture();
+    let home = fixture("rows");
     let mut bad = Vec::new();
     for (mode, want, cmd) in rows() {
         let (code, text) = via_gate(&home, cmd, mode);
@@ -127,7 +167,7 @@ fn every_row_has_the_expected_exit_through_the_real_binary() {
 
 #[test]
 fn gate_and_pi_agree_on_every_row() {
-    let home = fixture();
+    let home = fixture("agree");
     let mut bad = Vec::new();
     for (mode, _, cmd) in rows() {
         let g = via_gate(&home, cmd, mode).0;
@@ -171,7 +211,7 @@ fn run_extra(home: &Path, cmd: &str, xdg: Option<&Path>, policy_env: Option<&str
 #[test]
 fn a_user_owned_policy_or_the_environment_can_never_select_advisory() {
     use std::os::unix::fs::PermissionsExt;
-    let home = fixture();
+    let home = fixture("advisory");
     let xdg = home.join(".config");
     let dir = xdg.join("telos");
     std::fs::create_dir_all(&dir).unwrap();
