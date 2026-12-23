@@ -1,6 +1,6 @@
 # The immutable scaffold at run time (Orca item 824, slice S4)
 
-Operately task: `orchestrate-active-pi-21-FJNEflstpE6xKp7tB2o4OR`.
+Operately task: `orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR`.
 Control design of record: `.item-824/control-design.md` on `Clay/control-design-824`, control **A2**.
 
 A2 says the harness source, the floors' policy files and the Pi adapter are read-only to a lane,
