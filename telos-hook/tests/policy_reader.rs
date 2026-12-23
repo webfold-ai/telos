@@ -115,6 +115,8 @@ struct Fixture {
     deploy: PathBuf,
     home: PathBuf,
     audit: PathBuf,
+    /// The harness's own state root the record is written under (item 824 S2): no caller selects its path.
+    harness: PathBuf,
 }
 
 impl Fixture {
@@ -151,11 +153,13 @@ impl Fixture {
         r#"{"taskId":"orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR","sessionId":null,"cwd":"","verified":true,"at":"2026-12-18T00:00:00+00:00"}"#,
     )
     .unwrap();
-        let audit = home.join("audit.jsonl");
+        let harness = home.join("harness");
+        let audit = harness.join("audit.jsonl");
         std::fs::write(home.join("work/.git/config"), "[core]\n bare = false\n").unwrap();
         let fx = Self {
             deploy: dir.path().join("deploy"),
             audit,
+            harness,
             dir,
             repo,
             signer,
@@ -376,7 +380,7 @@ impl Fixture {
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", &self.home)
             .env("TELOS_HARNESS_GATE", "off")
-            .env("TELOS_AUDIT_PATH", &self.audit)
+            .env("TELOS_HARNESS_DIR", &self.harness)
             .current_dir(self.home.join("work"));
         for (k, v) in extra {
             c.env(k, v);
@@ -460,7 +464,7 @@ impl Fixture {
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", &self.home)
             .env("TELOS_HARNESS_GATE", "off")
-            .env("TELOS_AUDIT_PATH", &self.audit)
+            .env("TELOS_HARNESS_DIR", &self.harness)
             .current_dir(self.home.join("work"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -569,13 +573,13 @@ fn mcp(child: &mut std::process::Child, id: u64, method: &str, params: Value) ->
 
 /// Start the real `harness-mcp` server with the deployment the test names (the identity comes from the tool
 /// arguments, so no --task-id is needed).
-fn mcp_server(bin: &Path, deploy: Option<&Path>, home: &Path, audit: &Path) -> std::process::Child {
+fn mcp_server(bin: &Path, deploy: Option<&Path>, home: &Path, harness: &Path) -> std::process::Child {
     let mut c = Command::new(bin);
     c.arg("harness-mcp")
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("HOME", home)
-        .env("TELOS_AUDIT_PATH", audit)
+        .env("TELOS_HARNESS_DIR", harness)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -1365,7 +1369,7 @@ fn the_deployed_rule_texts_are_delivered_by_harness_generate_and_render() {
     );
     // The MCP server is long-lived: it reads the policy at EVERY call, so a deployment that changes under a
     // running server is delivered at its next call - the same process, before and after.
-    let mut server = mcp_server(&bin(), Some(&fx.deploy), &fx.home, &fx.audit);
+    let mut server = mcp_server(&bin(), Some(&fx.deploy), &fx.home, &fx.harness);
     let init = mcp(
         &mut server,
         1,
@@ -2031,7 +2035,7 @@ fn the_pi_path_runs_the_read_floor_first_and_the_rust_destructive_half() {
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("HOME", &fx.home)
-        .env("TELOS_AUDIT_PATH", &fx.audit)
+        .env("TELOS_HARNESS_DIR", &fx.harness)
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(2));

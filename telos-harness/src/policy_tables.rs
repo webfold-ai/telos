@@ -18,8 +18,9 @@
 //! environment: the reader in `telos-hook` does, and installs what it verified.
 //!
 //! The record: every refusal - the owner floors', the read floors', the destructive half's - is one JSONL line
-//! ([`RefusalRecord`]) carrying the rule, the policy in force (digest, receipt id) and the lane/item, so the
-//! refusals per 100 tool calls can be counted per rule (the M0 inventory found only R-X recording).
+//! ([`RefusalRecord`]) carrying the rule, the policy in force (digest, receipt id) and the provenance
+//! ([`Provenance`]: dispatch, task, lane, host), so the refusals per 100 tool calls can be counted per rule (the M0
+//! inventory found only R-X recording) and each one is actionable without trusting the lane's own account.
 
 use std::sync::{Arc, LazyLock, RwLock};
 
@@ -282,6 +283,38 @@ pub fn with_tables<R>(tables: PolicyTables, f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// Who was refused and where: the dispatch id, the task id, the lane id and the host the refusal happened on.
+///
+/// Every record carries all four (item 824 S2). Each is a fact the harness established, never a value the caller
+/// passes: the host is read from `/etc/hostname`, the task from the hook's own session binding, and a field no
+/// harness-side fact establishes today is the literal [`UNKNOWN`] rather than a caller-claimed id (the dispatch
+/// and the lane identity are known only to the launcher that exports them; item 824 S3 issues the principal that
+/// will establish them). A record that says `lane: unknown` is honest; one that names a forged lane is not.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Provenance {
+    /// The orchestration dispatch (`ctx_...`) the refusal happened under, or [`UNKNOWN`].
+    pub dispatch: String,
+    /// The Operately task id, from the hook's own binding record, or [`UNKNOWN`].
+    pub task: String,
+    /// The lane identity, when a harness-side fact establishes one, or [`UNKNOWN`].
+    pub lane: String,
+    /// This machine's hostname, read from `/etc/hostname` - never an environment variable a lane can set.
+    pub host: String,
+}
+
+/// The marker for a provenance field the harness cannot establish from its own facts. Never a caller's value.
+pub const UNKNOWN: &str = "unknown";
+
+impl Provenance {
+    /// A principal is a lane when it carries a lane identity: a lane id or a dispatch id. This classifies what a
+    /// caller CLAIMS about itself and grants nothing - item 824 S2 hands the record's path to no caller, so there is
+    /// no owner exemption to wear, and a process that clears both variables is not thereby the owner. Item 824 S3
+    /// replaces the claim with a principal the harness verifies.
+    pub fn is_lane(&self) -> bool {
+        !self.lane.is_empty() || !self.dispatch.is_empty()
+    }
+}
+
 /// One refusal record: the JSONL line the hook appends for every refusal, whatever the floor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RefusalRecord {
@@ -296,14 +329,19 @@ pub struct RefusalRecord {
     pub rounds: Option<u32>,
     /// The runtime's tool name.
     pub tool: String,
-    pub lane: String,
-    pub item: String,
+    /// The dispatch, task, lane and host the refusal belongs to.
+    pub provenance: Provenance,
+    /// For a refused audit-path redirect: the path the caller tried to point the record at.
+    pub attempted: Option<String>,
     pub policy: Value,
 }
 
 impl RefusalRecord {
-    /// The one JSONL line. It carries no message and no path: a refusal's text is for the agent, and the sweep
-    /// that counts refusals needs the rule, the class and the policy, never the content.
+    /// The one JSONL line. It carries no message and no path of the refused call: a refusal's text is for the
+    /// agent, and the sweep that counts refusals needs the rule, the class and the policy, never the content. The
+    /// provenance is not content - it is who and where, each field harness-established or [`UNKNOWN`] - and
+    /// `attempted` is the caller's own chosen path, the one path a record may name because the evidence that a
+    /// redirect was attempted is useless without it.
     pub fn jsonl(&self, now: i64) -> String {
         let mut v = json!({
             "ts": now,
@@ -311,10 +349,17 @@ impl RefusalRecord {
             "tag": self.tag,
             "class": self.class,
             "tool": self.tool,
-            "lane": self.lane,
-            "item": self.item,
+            "dispatch": self.provenance.dispatch,
+            "task": self.provenance.task,
+            // `item` is the historical name for the task id; kept so existing readers keep working.
+            "item": self.provenance.task,
+            "lane": self.provenance.lane,
+            "host": self.provenance.host,
             "policy": self.policy,
         });
+        if let Some(attempted) = &self.attempted {
+            v["attempted"] = json!(attempted);
+        }
         if let Some(event) = &self.event {
             v["event"] = json!(event);
             v["loop"] = json!(self.loop_phrase);
@@ -486,6 +531,22 @@ mod tests {
     }
 
     #[test]
+    fn a_lane_is_a_claimed_identity_that_grants_nothing() {
+        let p = |dispatch: &str, lane: &str| Provenance {
+            dispatch: dispatch.into(),
+            task: "item-9".into(),
+            lane: lane.into(),
+            host: "h".into(),
+        };
+        assert!(p("ctx_1", "").is_lane(), "a dispatch alone marks a lane");
+        assert!(p("", "lane-1").is_lane(), "a lane id alone marks a lane");
+        assert!(
+            !p("", "").is_lane(),
+            "no lane identity is not an owner identity"
+        );
+    }
+
+    #[test]
     fn a_record_carries_the_rule_the_tag_and_the_policy_never_a_message() {
         let r = RefusalRecord {
             rule: "R-M".into(),
@@ -495,8 +556,13 @@ mod tests {
             loop_phrase: None,
             rounds: None,
             tool: "bash".into(),
-            lane: "lane-1".into(),
-            item: "item-9".into(),
+            provenance: Provenance {
+                dispatch: "ctx_synthetic_9".into(),
+                task: "item-9".into(),
+                lane: "lane-1".into(),
+                host: "build-host.example".into(),
+            },
+            attempted: None,
             policy: PolicyOrigin::Bootstrap {
                 looked: vec!["/x".into()],
             }
@@ -508,8 +574,14 @@ mod tests {
         assert_eq!(v["rule"], "R-M");
         assert_eq!(v["tag"], "[owner-floor R-M]");
         assert_eq!(v["tool"], "bash");
+        assert_eq!(v["dispatch"], "ctx_synthetic_9");
+        assert_eq!(v["task"], "item-9");
+        assert_eq!(v["item"], "item-9");
+        assert_eq!(v["lane"], "lane-1");
+        assert_eq!(v["host"], "build-host.example");
         assert_eq!(v["policy"]["source"], "bootstrap");
         assert!(v.get("event").is_none(), "{line}");
+        assert!(v.get("attempted").is_none(), "{line}");
         assert!(!line.contains("message"));
         let r = RefusalRecord {
             event: Some("unbounded_loop_refused".into()),

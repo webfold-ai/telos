@@ -32,11 +32,12 @@ const MARKER = "[REDACTED]";
 /** The refusal record's path, resolved as the hook resolves it; best effort, never thrown. */
 function recordRedactionRefusal(class_: string, detail: string, tool: string): void {
 	try {
-		const path =
-			process.env.TELOS_AUDIT_PATH ??
-			(process.env.XDG_STATE_HOME
-				? `${process.env.XDG_STATE_HOME}/telos/audit.jsonl`
-				: `${process.env.HOME ?? ""}/.local/state/telos/audit.jsonl`);
+		// The record's path is the harness's own state root (item 824 S2): no caller selects it. The real hook
+		// resolves it from TELOS_HARNESS_DIR, else the passwd home of the uid it runs as; this stand-in follows
+		// the first and the fixture HOME for the second.
+		const path = process.env.TELOS_HARNESS_DIR
+			? `${process.env.TELOS_HARNESS_DIR}/audit.jsonl`
+			: `${process.env.HOME ?? ""}/.local/state/telos/harness/audit.jsonl`;
 		const line = JSON.stringify({
 			ts: Math.floor(Date.now() / 1000),
 			rule: "output-redaction",

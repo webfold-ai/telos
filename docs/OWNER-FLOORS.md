@@ -440,19 +440,41 @@ critic-gated by construction
 ### The audit receipt
 
 Every refusal, every floor, produces one JSONL line (T4 widened the R-X record to every refusal), appended by the hook
-to `$TELOS_AUDIT_PATH`, else `$XDG_STATE_HOME/telos/audit.jsonl`, else `~/.local/state/telos/audit.jsonl`. An R-X
-refusal (and an exhausted budget) carries its structured fields as before:
+to the harness's own state root: `$TELOS_HARNESS_DIR/audit.jsonl` when the harness is configured with one, else
+`<home of the uid the kernel reports>/.local/state/telos/harness/audit.jsonl` (the home from the root-owned
+`/etc/passwd`). `$HOME`, `$XDG_STATE_HOME` and `$TELOS_AUDIT_PATH` never select it. An R-X refusal (and an exhausted
+budget) carries its structured fields as before:
 
 ```json
-{"ts":1766000000,"rule":"R-X","tag":"[owner-floor R-X]","class":null,"event":"unbounded_loop_refused","loop":"until green","lane":"telos-floor","item":"item-308","rounds":null,"tool":"write","policy":{"source":"deployed","digest":"sha256:…","receipt_id":"polrec_…"}}
+{"ts":1766000000,"rule":"R-X","tag":"[owner-floor R-X]","class":null,"event":"unbounded_loop_refused","loop":"until green","dispatch":"unknown","task":"item-308","item":"item-308","lane":"unknown","host":"<host>","rounds":null,"tool":"write","policy":{"source":"deployed","digest":"sha256:…","receipt_id":"polrec_…"}}
 ```
 
-It carries the loop phrase, the lane (`TELOS_LANE`), the item (`TELOS_TASK_ID`) and the rounds, never the brief's
-text, so the sweep can measure how often a loop was about to be unbounded. Every other refusal carries the rule, the
-tag, the class (a read floor's `secret-path`, the destructive half's class), the tool and the policy in force - the
-deployed artefact's digest and the receipt of its apply, or `bootstrap` with the paths looked in - so the refusals
-per 100 tool calls can be counted per rule ([`harness-policy/deployed-policy.md`](harness-policy/deployed-policy.md)).
-A failed write is reported on stderr and does not weaken the refusal.
+It carries the loop phrase, the provenance and the rounds, never the brief's text, so the sweep can measure how
+often a loop was about to be unbounded. Every other refusal carries the rule, the tag, the class (a read floor's
+`secret-path`, the destructive half's class), the tool and the policy in force - the deployed artefact's digest and
+the receipt of its apply, or `bootstrap` with the paths looked in - so the refusals per 100 tool calls can be counted
+per rule ([`harness-policy/deployed-policy.md`](harness-policy/deployed-policy.md)). A failed write is reported on
+stderr and does not weaken the refusal.
+
+**Provenance (item 824 S2).** Every line carries four fields, each a harness-side fact or `unknown`, never a value
+the caller sets: `host` (`/etc/hostname`, the machine the refusal happened on), `task` (the hook's own session
+binding, also the historical `item` field), and `dispatch` / `lane`, which are `unknown` today because no
+harness-side fact establishes them (the dispatch is known only to the launcher that exports it and the harness
+establishes no lane identity of its own; S3 issues the principal that will). `TELOS_DISPATCH_ID`, `TELOS_TASK_ID`
+and `TELOS_LANE` are a caller's claim and are not recorded.
+
+**No caller selects the record's path.** A process that clears or forges the lane variables - or sets `HOME`,
+`XDG_STATE_HOME` or `TELOS_AUDIT_PATH` - finds the record where the harness put it. There is no owner exemption to
+wear: the exemption was the absence of an environment variable, which any process can unset, so it is gone rather
+than replaced by a shape. A `TELOS_AUDIT_PATH` set by any caller is refused and the attempt is itself recorded:
+
+```json
+{"ts":1766000000,"rule":"audit-path","tag":"[evidence]","class":"redirect","attempted":"/somewhere/else.jsonl","dispatch":"unknown","task":"unknown","item":"unknown","lane":"unknown","host":"<host>","tool":"write","policy":{"source":"bootstrap","looked":[…]}}
+```
+
+Stated limits: `$TELOS_HARNESS_DIR` is the harness's own state configuration (setting it moves all harness state,
+not just this record), and a lane still runs as the owner's OS user, so it can truncate the record file directly -
+moving the store out of its write reach is C3, a later slice. The tests are `telos-hook/tests/item_824_evidence.rs`.
 
 ### The mutation matrix (each control, the mutation that removes it, the row that goes red)
 

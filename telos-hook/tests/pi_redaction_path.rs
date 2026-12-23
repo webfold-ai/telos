@@ -63,7 +63,8 @@ impl Profile {
             std::fs::create_dir_all(dir.path().join(sub)).unwrap();
         }
         let capture = dir.path().join("capture.jsonl");
-        let audit = dir.path().join("audit.jsonl");
+        // The record's path is the harness's own state root (item 824 S2): no caller selects it.
+        let audit = dir.path().join("harness/audit.jsonl");
         std::fs::write(
             dir.path().join("work").join(TOKEN_FIXTURE),
             format!("TOKEN={TOKEN_A}{TOKEN_B}\n"),
@@ -111,7 +112,7 @@ impl Profile {
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", self.dir.path().join("home"))
             .env("TELOS_HOOK_BIN", hook.unwrap_or(&hook_bin()))
-            .env("TELOS_AUDIT_PATH", &self.audit)
+            .env("TELOS_HARNESS_DIR", self.dir.path().join("harness"))
             .env("PI_FAKE_CAPTURE", &self.capture)
             .env("PI_FAKE_FIXTURE", TOKEN_FIXTURE)
             .stdin(Stdio::null())
@@ -176,7 +177,7 @@ impl Profile {
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", self.dir.path().join("home"))
             .env("TELOS_HOOK_BIN", hook_bin())
-            .env("TELOS_AUDIT_PATH", &self.audit)
+            .env("TELOS_HARNESS_DIR", self.dir.path().join("harness"))
             .env("PI_FAKE_CAPTURE", &self.capture)
             .env("PI_FAKE_FIXTURE", TOKEN_FIXTURE)
             .stdin(Stdio::null())

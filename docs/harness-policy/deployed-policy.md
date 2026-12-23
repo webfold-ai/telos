@@ -106,11 +106,12 @@ map judges, under bootstrap the compiled-in one does.
 ## The refusal record
 
 Every refusal - the owner floors', the read floors', the destructive half's, the machine floor's, the preflights',
-a closed policy's - is one JSONL line appended to `$TELOS_AUDIT_PATH`, else `$XDG_STATE_HOME/telos/audit.jsonl`,
-else `~/.local/state/telos/audit.jsonl` (the R-X audit path, widened):
+a closed policy's - is one JSONL line appended to the harness's own state root (`$TELOS_HARNESS_DIR`, else the
+`.local/state/telos/harness` under the passwd home of the uid the process runs as; no caller-supplied path variable
+selects it, item 824 S2):
 
 ```json
-{"ts":1766000000,"rule":"R-M","tag":"[owner-floor R-M]","class":null,"tool":"bash","lane":"telos-floor","item":"item-637","policy":{"source":"deployed","digest":"sha256:…","receipt_id":"polrec_…","record_digest":"sha256:…","signed_by":"ed25519:…","applied_at":"…","path":"/etc/telos/deployed-policy","vocabulary":"documentation"}}
+{"ts":1766000000,"rule":"R-M","tag":"[owner-floor R-M]","class":null,"tool":"bash","dispatch":"unknown","task":"item-637","item":"item-637","lane":"unknown","host":"<host>","policy":{"source":"deployed","digest":"sha256:…","receipt_id":"polrec_…","record_digest":"sha256:…","signed_by":"ed25519:…","applied_at":"…","path":"/etc/telos/deployed-policy","vocabulary":"documentation"}}
 ```
 
 R-X lines carry `event`, `loop` and `rounds` as they always have. A read-floor line names the floor as the rule
