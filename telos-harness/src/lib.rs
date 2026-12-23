@@ -52,6 +52,7 @@ pub mod compile;
 pub mod drift;
 pub mod floor_f7;
 pub mod key;
+pub mod launch;
 pub mod owner_floor;
 pub mod policy_apply;
 pub mod policy_tables;
@@ -66,10 +67,11 @@ pub mod worktrees;
 pub mod workspace;
 
 pub use auth::{Action, Rule, Verdict};
-pub use key::{repo_identity, HarnessKey};
+pub use key::{lane_key, repo_identity, HarnessKey};
 pub use record::{Constraint, Freshness, Harness, SourceDigest, Step};
 pub use store::{
-    fold, Body, HarnessState, HarnessStore, KeyedLogStore, MemStore, Receipt, StoreError,
+    fold, Body, HarnessState, HarnessStore, KeyedLogStore, MemStore, Receipt, StoreError, Vent,
+    VentPayload, VENT_FIELD_MAX_CHARS,
 };
 
 /// The engine's own name, used in `created_by` and in every message a hook prints.

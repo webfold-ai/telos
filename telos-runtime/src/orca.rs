@@ -27,7 +27,7 @@
 //! fabricated dispatch id and never a hang past [`DEFAULT_TIMEOUT`].
 
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -47,6 +47,9 @@ pub struct OrcaRoute {
     agent: String,
     run: Option<String>,
     timeout: Duration,
+    /// Where the launch record is written: the keyed harness store by default.
+    /// A test or an embedding runtime points it at its own state root.
+    harness_dir: PathBuf,
 }
 
 impl OrcaRoute {
@@ -62,7 +65,15 @@ impl OrcaRoute {
             agent: agent.into(),
             run,
             timeout,
+            harness_dir: telos_harness::KeyedLogStore::default_dir(),
         }
+    }
+
+    /// Point the launch record at a store directory. The record is what a tool
+    /// inside the launched lane reads to know its fleet task id without an
+    /// environment variable.
+    pub fn set_harness_dir(&mut self, dir: PathBuf) {
+        self.harness_dir = dir;
     }
 
     /// The route from the environment. Refused when the binary cannot be run,
@@ -161,6 +172,22 @@ impl OrcaRoute {
                 preview(&started.to_string())
             ))
         })?;
+        // The launch record: the lane's own identity, keyed by the work
+        // directory it runs in, so the vent tool does not depend on an
+        // environment variable no spawn exports. A record that cannot be
+        // written does not un-launch the worker, but it is said, not hidden.
+        if let Err(error) = telos_harness::launch::record(
+            &self.harness_dir,
+            &dir,
+            &request.task,
+            Some(&dispatch),
+            None,
+        ) {
+            eprintln!(
+                "orca launch: no launch record for task `{}`: {error}",
+                request.task
+            );
+        }
         Ok(Some(dispatch))
     }
 
@@ -359,6 +386,82 @@ mod tests {
         assert!(argv.contains("orchestration worker-start --task task_abc --agent pi"));
         assert!(argv.contains(&format!("--worktree path:{}", dir.join("wt").display())));
         assert!(argv.contains("Operately task: zdr-provisioning-webfold-B6lhbWoHxvApKo04MKZOlX"));
+    }
+
+    /// The gating seam through the REAL worker spawn: `OrcaRoute::launch` writes
+    /// the launch record, the vent tool in the launched lane reads it (no
+    /// environment variable, nothing injected), and the coordinator's status
+    /// pass prints the vent by the fleet task id.
+    #[test]
+    fn a_vent_from_a_launched_lane_reaches_the_status_pass_without_an_env_var() {
+        use telos_agent::host::SessionHost;
+        use telos_agent::types::{ApprovalMode, Host as _, ToolCall, Toolset};
+
+        let dir = scratch("vent-e2e");
+        let wt = dir.join("wt");
+        fs::create_dir_all(&wt).unwrap();
+        let harness = dir.join("harness");
+        let bin = fake_orca(
+            &dir,
+            r#"{"ok":true,"result":{"task":{"id":"task_abc"}}}"#,
+            r#"{"ok":true,"result":{"dispatchId":"ctx_123"}}"#,
+        );
+        let mut route = OrcaRoute::new(
+            bin.display().to_string(),
+            "pi",
+            None,
+            Duration::from_secs(10),
+        );
+        route.set_harness_dir(harness.clone());
+        let request = request(vec![wt.clone()]);
+        let task = request.task.clone();
+        assert_eq!(route.launch(&request).unwrap().as_deref(), Some("ctx_123"));
+
+        // The record the spawn wrote is the lane's identity.
+        let record = telos_harness::launch::read(&harness, &wt).expect("the launch record");
+        assert_eq!(record.task_id, task);
+        assert_eq!(record.dispatch_id.as_deref(), Some("ctx_123"));
+
+        // A session in that lane, with nothing injected: `set_vent_task(None)`
+        // clears even an environment value, so the record is the only source.
+        let mut host = SessionHost::open(
+            &wt.join("events.jsonl"),
+            &wt,
+            "mock/recorded",
+            telos_agent::approvals::NamedMode::new(Some(ApprovalMode::Sovereign)),
+            Toolset::Coding,
+            "ses_lane",
+            None,
+        )
+        .unwrap();
+        host.set_vent_dir(harness.clone());
+        host.set_vent_task(None);
+        let result = host.execute(&ToolCall {
+            call_id: "c".into(),
+            name: "vent".into(),
+            args: serde_json::json!({"frustrated_by": "a flaky test"}),
+        });
+        assert!(result.ok, "{:?}", result.error);
+
+        // The status pass looks up the fleet task id.
+        let state = crate::fleet::FleetState {
+            path: PathBuf::from("/work/fleet.toml"),
+            config: crate::fleet::FleetConfig::default(),
+            tasks: vec![crate::fleet::FleetTask::new(
+                task.clone(),
+                vec![wt.clone()],
+                "base-rev",
+            )],
+        };
+        let verdict = crate::fleet::fold(&state);
+        let vents =
+            crate::fleet::read_vents(&verdict, &telos_harness::KeyedLogStore::new(&harness));
+        assert_eq!(
+            vents.get(&task).len(),
+            1,
+            "the pass MUST print the lane's vent: {vents:?}"
+        );
+        assert!(vents.lines()[0].starts_with(&format!("fleet: vent: task `{task}`")));
     }
 
     #[test]

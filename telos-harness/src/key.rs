@@ -60,13 +60,7 @@ impl HarnessKey {
     /// The file half of the on-disk path: `<task>`, or `<sanitized>-<hash8>` when
     /// sanitising changed the id (so two ids that sanitise alike stay apart).
     pub fn task_file(&self) -> String {
-        let clean = slug(&self.task);
-        if clean == self.task && !clean.is_empty() {
-            clean
-        } else {
-            let digest = sha256(self.task.as_bytes());
-            format!("{}-{}", clean, hex8(&digest))
-        }
+        task_file(&self.task)
     }
 
     /// The durable log this key owns, under a store directory.
@@ -75,6 +69,41 @@ impl HarnessKey {
             .join(self.repo_dir())
             .join(format!("{}.log", self.task_file()))
     }
+
+    /// The vent log beside the harness log (`<task>.vents.log`), under the same
+    /// store directory. A sibling file, not a record in the harness log: a vent
+    /// must leave the harness state (phase, receipts, record count) byte-identical.
+    pub fn vents_log_path(&self, store: &Path) -> PathBuf {
+        store
+            .join(self.repo_dir())
+            .join(format!("{}.vents.log", self.task_file()))
+    }
+}
+
+/// The file half of a key's path, from the task id alone. Exposed so a reader
+/// that has a task id (the fleet status pass) can find the key's files without
+/// knowing the repository half, which is only a directory name.
+pub fn task_file(task: &str) -> String {
+    let clean = slug(task);
+    if clean == task && !clean.is_empty() {
+        clean
+    } else {
+        let digest = sha256(task.as_bytes());
+        format!("{}-{}", clean, hex8(&digest))
+    }
+}
+
+/// The canonical lane key, used by the vent tool's write and by every test of
+/// the coordinator's read: the fleet task id when the lane carries one, else
+/// the session id.
+///
+/// There is exactly one spelling. The fleet status pass looks a lane up by the
+/// task id string in `fleet.toml`; the vent tool files under the same string
+/// (from the launch environment) so the two cannot disagree about which lane a
+/// vent belongs to. The session id is the fallback only when no task id was
+/// exported, and a record always carries the session beside it.
+pub fn lane_key(repo: impl Into<String>, task: Option<&str>, session: &str) -> HarnessKey {
+    HarnessKey::new(repo, task.unwrap_or(session))
 }
 
 fn hex8(digest: &[u8]) -> String {

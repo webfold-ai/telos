@@ -11,6 +11,7 @@
 
 ### Bug Fixes
 
+- **runtime:** BREAKING for `fleet check --json` readers - the document is now `{ "verdict": {...}, "vents": {...} }` instead of the bare verdict object, so a reader of the fleet pass's JSON must read `.verdict.ok` (and friends) rather than `.ok`; the vent block is a sibling and never inside the verdict (Orca item 810)
 - **deps:** telos-policy apeiron, transport and wirefold by tag (item 567) (`c7924fd`)
 - **conduit:** reject ambiguous tenant identity before catalog access (#51) (`f0d49b4`)
 - **hook:** the model-pool floor exempts serving binaries and existing checkpoint paths from the pool check - the agent pool selection keeps its gate (Orca item 679) (`4809bda`)

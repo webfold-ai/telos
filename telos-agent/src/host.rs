@@ -229,6 +229,18 @@ pub struct SessionHost {
     /// constructor, so a session nobody asked to observe publishes nothing and
     /// the loop takes its no-progress path.
     progress: Option<ProgressRoute>,
+    /// The id this session was opened with (or resumed from). A vent record
+    /// carries it so the coordinator can tell one lane turn from another.
+    session_id: String,
+    /// The event log this session writes: a vent records it as the transcript.
+    log_path: PathBuf,
+    /// Where the vent sink lives. The keyed harness store by default; never
+    /// inside a repository, and never the work product.
+    vent_dir: PathBuf,
+    /// The fleet task id this lane was dispatched under, from the launch
+    /// environment. It is the key the coordinator's status pass reads, so the
+    /// vent tool files under it; `None` falls back to the session id.
+    task_id: Option<String>,
 }
 
 /// W03b T2 — the cloneable handle on one session's steer queue.
@@ -404,6 +416,10 @@ impl SessionHost {
             deployment: None,
             authority: None,
             progress: None,
+            session_id: session_id.to_string(),
+            log_path: log_path.to_path_buf(),
+            vent_dir: telos_harness::KeyedLogStore::default_dir(),
+            task_id: telos_harness::key::task_from_env(),
         })
     }
 
@@ -423,6 +439,17 @@ impl SessionHost {
         let mut log =
             crate::eventlog::EventLog::open(log_path).map_err(|e| anyhow::anyhow!("{e}"))?;
         log.set_clock(clock);
+        // The session id is in the record; a reopen continues the same lane.
+        let session_id = log
+            .events()
+            .iter()
+            .find_map(|event| match &event.kind {
+                crate::types::EventKind::SessionStarted(started) => {
+                    Some(started.session_id.clone())
+                }
+                _ => None,
+            })
+            .unwrap_or_default();
         Ok(Self {
             log,
             mode,
@@ -439,7 +466,38 @@ impl SessionHost {
             deployment: None,
             authority: None,
             progress: None,
+            session_id,
+            log_path: log_path.to_path_buf(),
+            vent_dir: telos_harness::KeyedLogStore::default_dir(),
+            task_id: telos_harness::key::task_from_env(),
         })
+    }
+
+    /// Name the fleet task this lane vents under (the launch environment does
+    /// this in production; a test or an embedding runtime sets it directly).
+    pub fn set_vent_task(&mut self, task: Option<String>) {
+        self.task_id = task;
+    }
+
+    /// Point the vent sink at a store directory (a test or an embedding
+    /// runtime with its own state root). The default is the keyed harness
+    /// store, never a repository.
+    pub fn set_vent_dir(&mut self, dir: PathBuf) {
+        self.vent_dir = dir;
+    }
+
+    /// The turn the session is in: the last `turn_started` in the record, or 0
+    /// before the first turn. The one-vent-per-turn bound reads this.
+    fn current_turn(&self) -> u64 {
+        self.log
+            .events()
+            .iter()
+            .rev()
+            .find_map(|event| match &event.kind {
+                crate::types::EventKind::TurnStarted(started) => Some(started.turn),
+                _ => None,
+            })
+            .unwrap_or(0)
     }
 
     /// Set the sandbox policy applied to shell spawn (before execution).
@@ -684,6 +742,14 @@ impl SessionHost {
             // what this one runs under.
             deployment: self.deployment.as_ref(),
             authority: self.authority.as_ref(),
+            vent: crate::tools::VentCtx {
+                dir: &self.vent_dir,
+                session_id: &self.session_id,
+                task_id: self.task_id.as_deref(),
+                turn: self.current_turn(),
+                agent: "telos-agent",
+                transcript_path: &self.log_path,
+            },
         };
         let (result, event) = run_tool_once(call, &ctx);
         // Record work-dir-relative text so transcripts (and goldens)
@@ -1006,6 +1072,8 @@ mod session_tests {
     use super::*;
     use crate::types::{Host, Toolset};
     use std::sync::atomic::{AtomicU64, Ordering};
+    // The store's read/write methods are the trait's.
+    use telos_harness::HarnessStore as _;
 
     static N: AtomicU64 = AtomicU64::new(0);
 
@@ -1020,6 +1088,27 @@ mod session_tests {
             }
         }
         (p.clone(), Guard(p))
+    }
+
+    /// A store directory outside the session's work dir: the vent sink is
+    /// harness state, never a file in the work product.
+    fn vent_store() -> (PathBuf, impl Drop) {
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        let p = std::env::temp_dir().join(format!("intent-vents-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&p).unwrap();
+        struct Guard(PathBuf);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        (p.clone(), Guard(p))
+    }
+
+    /// The key a vent in `dir` is filed under: repo identity plus the session
+    /// id, since this test session carries no task id.
+    fn vent_key(dir: &Path) -> telos_harness::HarnessKey {
+        telos_harness::HarnessKey::new(telos_harness::repo_identity(dir), "test")
     }
 
     fn host_in(dir: &Path) -> SessionHost {
@@ -1041,6 +1130,293 @@ mod session_tests {
             name: name.into(),
             args,
         }
+    }
+
+    /// Guarantees 1 and 6's sink half: one call appends exactly one record to
+    /// the sibling vent log, and the acknowledgement is fixed - it names the id
+    /// and the sink, and carries no praise and no score.
+    #[test]
+    fn a_vent_appends_one_record_and_is_acknowledged_without_reward() {
+        let (dir, _g) = workdir();
+        let (store, _s) = vent_store();
+        let mut host = host_in(&dir);
+        host.set_vent_dir(store.clone());
+
+        let result = host.execute(&call(
+            "vent",
+            serde_json::json!({"frustrated_by": "the grep tool drops the last line"}),
+        ));
+        assert!(result.ok, "{:?}", result.error);
+        assert!(
+            result.output.contains("vent recorded:"),
+            "{}",
+            result.output
+        );
+        assert!(
+            result.output.contains(&store.display().to_string()),
+            "the ack names the sink: {}",
+            result.output
+        );
+        let lowered = result.output.to_lowercase();
+        for praise in ["great", "well done", "thank", "good job", "score", "reward"] {
+            assert!(
+                !lowered.contains(praise),
+                "a vent is never praised or scored ({praise}): {}",
+                result.output
+            );
+        }
+
+        let key = vent_key(&dir);
+        let vents = telos_harness::KeyedLogStore::new(&store)
+            .vents(&key)
+            .unwrap();
+        assert_eq!(vents.len(), 1, "exactly one record");
+        assert_eq!(vents[0].turn, 0);
+        assert_eq!(vents[0].session_id, "test");
+        assert_eq!(
+            vents[0].payload.frustrated_by.as_deref(),
+            Some("the grep tool drops the last line")
+        );
+        assert_eq!(
+            vents[0].transcript_path.as_deref(),
+            Some(dir.join("events.jsonl").display().to_string().as_str())
+        );
+        // Nothing in the work product.
+        let leaked: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".vents"))
+            .collect();
+        assert!(
+            leaked.is_empty(),
+            "the vent log is not in the work product: {:?}",
+            leaked
+                .iter()
+                .map(|entry| entry.file_name())
+                .collect::<Vec<_>>()
+        );
+    }
+
+    /// Guarantee 4: the second vent in one turn is refused and appends nothing.
+    #[test]
+    fn a_second_vent_in_the_same_turn_is_rate_limited_and_writes_nothing() {
+        let (dir, _g) = workdir();
+        let (store, _s) = vent_store();
+        let mut host = host_in(&dir);
+        host.set_vent_dir(store.clone());
+
+        let first = host.execute(&call(
+            "vent",
+            serde_json::json!({"blocked_on": "a missing permission"}),
+        ));
+        assert!(first.ok, "{:?}", first.error);
+        let second = host.execute(&call(
+            "vent",
+            serde_json::json!({"blocked_on": "still stuck"}),
+        ));
+        assert!(!second.ok, "the second vent MUST be refused");
+        let error = second.error.unwrap_or_default();
+        assert!(error.contains("rate_limited"), "{error}");
+        assert_eq!(
+            telos_harness::KeyedLogStore::new(&store)
+                .vents(&vent_key(&dir))
+                .unwrap()
+                .len(),
+            1,
+            "the refused vent appends nothing"
+        );
+    }
+
+    /// The gating seam's write half: a lane dispatched under a fleet task id
+    /// files its vent under that exact string, so the coordinator's pass (which
+    /// looks up the fleet id) finds it. The agent's own u64 task-boundary id is
+    /// never the key.
+    #[test]
+    fn the_vent_is_filed_under_the_fleet_task_id_the_status_pass_reads() {
+        let (dir, _g) = workdir();
+        let (store, _s) = vent_store();
+        let lane = "orchestrate-active-pi-21-FJNEflstpE6xKp7tB2o4OR";
+        let mut host = host_in(&dir);
+        host.set_vent_dir(store.clone());
+        host.set_vent_task(Some(lane.to_string()));
+
+        let result = host.execute(&call(
+            "vent",
+            serde_json::json!({"blocked_on": "a missing permission"}),
+        ));
+        assert!(result.ok, "{:?}", result.error);
+        let keyed = telos_harness::KeyedLogStore::new(&store);
+        assert_eq!(
+            keyed.vents_for_task(lane).unwrap().len(),
+            1,
+            "the pass looks up the fleet id, so the tool MUST file under it"
+        );
+        assert!(
+            keyed.vents_for_task("test").unwrap().is_empty(),
+            "the session id is the fallback only when no task id is exported"
+        );
+    }
+
+    /// Guarantee 5's false-refusal control: a bare `?` in quoted material (a
+    /// regex, a URL) is not a question, and refusing it would send the lane to
+    /// `ask` about friction that has no question in it.
+    #[test]
+    fn a_vent_quoting_an_error_regex_or_url_is_not_refused_as_a_question() {
+        let (dir, _g) = workdir();
+        let (store, _s) = vent_store();
+        let mut host = host_in(&dir);
+        host.set_vent_dir(store.clone());
+        for payload in [
+            serde_json::json!({"suspected_defect": "the regex `a?` never matches"}),
+            serde_json::json!({"frustrated_by": "GET /search?q=x returns 500"}),
+        ] {
+            // Parse is the tool's own validation; executing both would hit the
+            // one-per-turn bound, which is a different guarantee.
+            assert!(
+                crate::tools::vent::VentRequest::parse(&payload).is_ok(),
+                "{payload} MUST be a vent"
+            );
+        }
+        // One really runs, so the path is exercised and not only the parser.
+        let result = host.execute(&call(
+            "vent",
+            serde_json::json!({"suspected_defect": "the regex `a?` never matches"}),
+        ));
+        assert!(result.ok, "{:?}", result.error);
+    }
+
+    /// Guarantee 5: a vent that looks like a question is refused with the
+    /// pointer to `ask`, and nothing is recorded.
+    #[test]
+    fn a_question_shaped_vent_is_refused_with_a_pointer_to_ask() {
+        let (dir, _g) = workdir();
+        let (store, _s) = vent_store();
+        let mut host = host_in(&dir);
+        host.set_vent_dir(store.clone());
+
+        for payload in [
+            serde_json::json!({"blocked_on": "why does the build fail?"}),
+            // No question mark, but an explicit request stem: caught.
+            serde_json::json!({"blocked_on": "should I retry the build after the patch"}),
+        ] {
+            let result = host.execute(&call("vent", payload));
+            assert!(!result.ok);
+            let error = result.error.unwrap_or_default();
+            assert!(error.contains("not a question"), "{error}");
+            assert!(error.contains("ask"), "the refusal points at ask: {error}");
+        }
+        assert!(telos_harness::KeyedLogStore::new(&store)
+            .vents(&vent_key(&dir))
+            .unwrap()
+            .is_empty());
+    }
+
+    /// The false-refusal table for the ask-shape: a vent that OPENS with a
+    /// negation or a quoted OS error is a report, not a question. Each of these
+    /// was refused by the round-2 heuristic (a leading interrogative word), and
+    /// each must be accepted now.
+    #[test]
+    fn a_negated_or_error_opening_vent_is_not_refused_as_a_question() {
+        for text in [
+            "will not compile after the patch",
+            "can not open the socket after the retry",
+            "is not a directory",
+            "does not build on the box",
+            "do not see the file the grep says exists",
+            "Is a directory (os error 21)",
+        ] {
+            let payload = serde_json::json!({"blocked_on": text});
+            assert!(
+                crate::tools::vent::VentRequest::parse(&payload).is_ok(),
+                "{text:?} is a friction report, not a question"
+            );
+        }
+        // The true interrogatives are still refused.
+        for text in [
+            "why does the build fail?",
+            "should I retry the build",
+            "can you open the socket",
+            "may I skip the flaky test",
+        ] {
+            let payload = serde_json::json!({"blocked_on": text});
+            assert!(
+                crate::tools::vent::VentRequest::parse(&payload).is_err(),
+                "{text:?} is a question and MUST be refused"
+            );
+        }
+    }
+
+    /// Guarantee 6: the payload is bounded and closed.
+    #[test]
+    fn the_vent_payload_is_bounded_and_closed_at_the_tool() {
+        let (dir, _g) = workdir();
+        let (store, _s) = vent_store();
+        let mut host = host_in(&dir);
+        host.set_vent_dir(store.clone());
+        let long = "x".repeat(telos_harness::VENT_FIELD_MAX_CHARS + 1);
+        for (args, expected) in [
+            (serde_json::json!({}), "at least one"),
+            (serde_json::json!({"blocked_on": long}), "cap"),
+            (serde_json::json!({"mood": "sad"}), "unknown field"),
+            (serde_json::json!({"blocked_on": ""}), "non-empty"),
+        ] {
+            let result = host.execute(&call("vent", args.clone()));
+            assert!(!result.ok, "{args} MUST be refused");
+            let error = result.error.unwrap_or_default();
+            assert!(error.contains(expected), "{args}: {error}");
+        }
+        assert!(telos_harness::KeyedLogStore::new(&store)
+            .vents(&vent_key(&dir))
+            .unwrap()
+            .is_empty());
+    }
+
+    /// Guarantees 2 and 3 at the harness layer: a lane with vents and a lane
+    /// without are the same harness - same folded state, same freshness, same
+    /// authorization for the same action.
+    #[test]
+    fn vents_change_no_harness_state_or_authorization() {
+        let (dir, _g) = workdir();
+        let (store, _s) = vent_store();
+        let key = telos_harness::HarnessKey::new(telos_harness::repo_identity(&dir), "task-a");
+        let keyed = telos_harness::KeyedLogStore::new(&store);
+        let harness = telos_harness::compile::generate(&key, &dir, "a task", None, 1_700_000_000);
+        keyed.put_harness(&key, &harness).unwrap();
+        let action = telos_harness::Action::Edit {
+            path: dir.join("src/lib.rs").display().to_string(),
+        };
+        let state_before = keyed.state(&key).unwrap();
+        let auth_before = telos_harness::authorize(&keyed, &key, &action).unwrap();
+        keyed
+            .append_vent(
+                &key,
+                telos_harness::Vent {
+                    id: "vent-1".into(),
+                    ts: 1_700_000_002,
+                    task_id: Some("task-a".into()),
+                    dispatch_id: None,
+                    session_id: "test".into(),
+                    agent: "telos-agent".into(),
+                    turn: 1,
+                    payload: telos_harness::VentPayload {
+                        blocked_on: Some("a flaky test".into()),
+                        ..Default::default()
+                    },
+                    transcript_path: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            state_before,
+            keyed.state(&key).unwrap(),
+            "same folded state"
+        );
+        assert_eq!(
+            auth_before,
+            telos_harness::authorize(&keyed, &key, &action).unwrap(),
+            "same authorization"
+        );
+        assert_eq!(keyed.vents(&key).unwrap().len(), 1);
     }
 
     #[test]
@@ -1164,7 +1540,8 @@ mod session_tests {
                 "spawn",
                 "notes",
                 "memory",
-                "webfetch"
+                "webfetch",
+                "vent"
             ]
         );
         for spec in &specs {

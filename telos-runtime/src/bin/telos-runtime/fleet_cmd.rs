@@ -117,7 +117,7 @@ const USAGE: &str = "telos-runtime fleet check --state <absolute/fleet.toml> [--
 /// record.
 const DEFAULT_EVENTS: &str = "events.jsonl";
 
-use telos_runtime::fleet::{check, Verdict};
+use telos_runtime::fleet::{check, read_vents, Verdict};
 
 #[derive(Default)]
 struct Options {
@@ -246,14 +246,26 @@ fn check_cmd(args: &[String]) -> i32 {
             };
         }
     };
+    // The advisory vent read: each lane's vents, printed AFTER the verdict.
+    // It is not a Finding and it never reaches the exit status below.
+    let vents = read_vents(&verdict, &telos_harness::KeyedLogStore::default_store());
     if opts.json {
+        // Two top-level keys: the verdict object is exactly what it was before
+        // vents existed, and a verdict reader never sees a vent key inside it.
+        let document = serde_json::json!({
+            "verdict": verdict.to_json(),
+            "vents": vents.to_json(),
+        });
         println!(
             "{}",
-            serde_json::to_string(&verdict.to_json())
+            serde_json::to_string(&document)
                 .unwrap_or_else(|error| format!("{{\"error\":\"{error}\"}}"))
         );
     } else {
         report(&verdict);
+        for line in vents.lines() {
+            println!("{line}");
+        }
     }
     if verdict.ok() {
         exit::OK
