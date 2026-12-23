@@ -58,6 +58,8 @@ pub mod policy_apply;
 pub mod policy_tables;
 pub mod read_floor;
 pub mod record;
+/// Item 824 S3: lane identity, the owner's fixed principal list, and per-lane route grants.
+pub mod route_grant;
 pub mod session_io;
 pub mod store;
 pub mod worktree_policy;
