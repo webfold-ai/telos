@@ -39,7 +39,9 @@ use telos_core::settings::{
     project_path, Actor, ConfigChange,
 };
 
-use crate::approvals::{ApprovalRequest, Approver, Verdict};
+use crate::approvals::{
+    AnswerSurface, AnsweredBy, ApprovalAnswer, ApprovalRequest, Approver, HumanRequirement, Verdict,
+};
 use crate::seam::{GrantWindow, Operator};
 
 use super::operator_decision::{DecidedBy, GrantAvailability, PendingRequest, SettledDecision};
@@ -122,6 +124,17 @@ pub(super) struct OperatorState {
     /// answering and can record it durably. `None` for a surface that keeps its
     /// answers in this process ([`SessionHost::submit_verdict`]).
     answer_source: Option<AnswerSource>,
+    /// Who the installed answer source can prove it is. Absence is an agent:
+    /// a source that cannot prove a human wrote its answer answers as one.
+    answer_source_from: AnsweredBy,
+    /// Who answered the suspended call. Read by [`OperatorState::settle`] so
+    /// every settled record carries its approver without each call site
+    /// restating it. Absence is an agent, never a human.
+    pub(super) answering: AnsweredBy,
+    /// Whether this session's policy demands a human-provenanced answer for an
+    /// asked call. Off by default, so the channel keeps its old behaviour until
+    /// a policy says otherwise ([`SessionHost::set_require_human`]).
+    require_human: bool,
 }
 
 /// Where a suspended channel asks for an answer: given the exact question, the
@@ -161,6 +174,9 @@ pub enum OperatorVerdict {
 struct QueuedVerdict {
     verdict: OperatorVerdict,
     call_id: Option<String>,
+    /// Who gave this answer. Carried with it so the settled decision can say
+    /// which principal on which surface allowed or refused the call.
+    answered_by: AnsweredBy,
 }
 
 /// The [`Operator`] a [`SessionHost`] hands the seam: it answers from the
@@ -192,7 +208,7 @@ pub struct OperatorApprover {
 }
 
 impl Approver for OperatorApprover {
-    fn verdict(&mut self, request: &ApprovalRequest) -> Verdict {
+    fn verdict(&mut self, request: &ApprovalRequest) -> ApprovalAnswer {
         let target = crate::seam::target_of(&request.name, &request.args);
         // The field, not `&self`, so the guard does not borrow `last_granted`
         // and the grant recorded below can be written on the same path. A
@@ -229,15 +245,19 @@ impl Approver for OperatorApprover {
                     request.rule
                 ),
             };
+            let answered_by = AnsweredBy::agent(AnswerSurface::Absent);
+            state.answering = answered_by.clone();
             state.settle(SettledDecision::denied(
                 request.call_id.clone(),
                 request.turn,
                 reason.clone(),
                 DecidedBy::NoAnswer,
             ));
-            return Verdict::Deny(reason);
+            return ApprovalAnswer::new(Verdict::Deny(reason), answered_by);
         };
+        let answered_by = answer.answered_by.clone();
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.answering = answered_by.clone();
         // A bound answer authorises the call it was bound to and no other. A
         // `Deny` is not bound: a refusal is safe in either direction, exactly
         // as an unbound answer is.
@@ -247,16 +267,17 @@ impl Approver for OperatorApprover {
                     "operator answered call {answered}, not the blocked call {}",
                     request.call_id
                 );
+                state.answering = answered_by.clone();
                 state.settle(SettledDecision::denied(
                     request.call_id.clone(),
                     request.turn,
                     reason.clone(),
                     DecidedBy::Operator,
                 ));
-                return Verdict::Deny(reason);
+                return ApprovalAnswer::new(Verdict::Deny(reason), answered_by);
             }
         }
-        match answer.verdict {
+        let verdict = match answer.verdict {
             OperatorVerdict::Deny(reason) => {
                 state.settle(SettledDecision::denied(
                     request.call_id.clone(),
@@ -290,13 +311,14 @@ impl Approver for OperatorApprover {
                         "operator granted {}, not the blocked {target}",
                         window.target()
                     );
+                    state.answering = answered_by.clone();
                     state.settle(SettledDecision::denied(
                         request.call_id.clone(),
                         request.turn,
                         reason.clone(),
                         DecidedBy::Operator,
                     ));
-                    return Verdict::Deny(reason);
+                    return ApprovalAnswer::new(Verdict::Deny(reason), answered_by);
                 }
                 // A grant is a promise that the same call will not be asked
                 // again. The promise is kept only if it can be KEPT. When the
@@ -343,6 +365,17 @@ impl Approver for OperatorApprover {
                 }
                 Verdict::Allow
             }
+        };
+        ApprovalAnswer::new(verdict, answered_by)
+    }
+
+    /// What this session's policy demands: a human when the host set it, and a
+    /// human too when the channel cannot be read (a poisoned lock proves
+    /// nothing, so it must not relax the requirement).
+    fn requirement(&self, _request: &ApprovalRequest) -> HumanRequirement {
+        match self.state.lock() {
+            Ok(state) if !state.require_human => HumanRequirement::Any,
+            Ok(_) | Err(_) => HumanRequirement::Human,
         }
     }
 }
@@ -418,8 +451,26 @@ impl SessionHost {
     ///
     /// One source per session: a later call replaces the earlier one.
     pub fn set_answer_source(&self, source: Option<AnswerSource>) {
+        self.set_answer_source_as(source, AnsweredBy::agent(AnswerSurface::AnswerSource));
+    }
+
+    /// [`Self::set_answer_source`] with the source's provenance declared. A
+    /// source that reads a durable record a human wrote may declare a human;
+    /// one the agent itself can drive MUST declare an agent, and a policy that
+    /// demands a human will refuse its answers.
+    pub fn set_answer_source_as(&self, source: Option<AnswerSource>, answered_by: AnsweredBy) {
         let mut state = self.operator.lock().unwrap_or_else(|e| e.into_inner());
         state.answer_source = source;
+        state.answer_source_from = answered_by;
+    }
+
+    /// Make this session's policy demand a human-provenanced answer for every
+    /// asked call. Off by default: the channel records provenance either way,
+    /// and the requirement is the policy's explicit choice. When it is on, an
+    /// agent answer stays refused with the rule and the principal named.
+    pub fn set_require_human(&self, require: bool) {
+        let mut state = self.operator.lock().unwrap_or_else(|e| e.into_inner());
+        state.require_human = require;
     }
 
     /// The approver handle for [`crate::seam::dispatch_gated`]: it answers from
@@ -549,9 +600,17 @@ impl SessionHost {
     /// surface that knows which call it is answering uses
     /// [`SessionHost::submit_verdict_for_call`].
     pub fn submit_verdict(&self, verdict: OperatorVerdict) {
+        self.submit_verdict_as(verdict, AnsweredBy::human(AnswerSurface::OperatorChannel));
+    }
+
+    /// Queue one verdict together with the principal and surface that gave it.
+    /// This is the honest form for a surface that cannot prove a human answered:
+    /// it submits as an agent, and a policy that demands a human refuses it.
+    pub fn submit_verdict_as(&self, verdict: OperatorVerdict, answered_by: AnsweredBy) {
         self.submit(QueuedVerdict {
             verdict,
             call_id: None,
+            answered_by,
         });
     }
 
@@ -568,9 +627,25 @@ impl SessionHost {
     /// [`SessionHost::pending_request`], which is the same id the log's
     /// `tool_call_requested` row carries.
     pub fn submit_verdict_for_call(&self, verdict: OperatorVerdict, call_id: impl Into<String>) {
+        self.submit_verdict_for_call_as(
+            verdict,
+            call_id,
+            AnsweredBy::human(AnswerSurface::OperatorChannel),
+        );
+    }
+
+    /// [`Self::submit_verdict_for_call`] with the answer's provenance stated:
+    /// the call binding and who answered, together.
+    pub fn submit_verdict_for_call_as(
+        &self,
+        verdict: OperatorVerdict,
+        call_id: impl Into<String>,
+        answered_by: AnsweredBy,
+    ) {
         self.submit(QueuedVerdict {
             verdict,
             call_id: Some(call_id.into()),
+            answered_by,
         });
     }
 
@@ -659,13 +734,8 @@ impl OperatorApprover {
         let deadline = Instant::now() + Duration::from_millis(wait_ms.unwrap_or(0));
         loop {
             if let Some(question) = suspended {
-                if let Some(verdict) = self.ask_source(question) {
-                    // Bound to the exact recorded call, so the call-binding check
-                    // below still runs over an answer that arrived out of process.
-                    return Some(QueuedVerdict {
-                        verdict,
-                        call_id: Some(question.call_id().to_string()),
-                    });
+                if let Some(answer) = self.ask_source(question) {
+                    return Some(answer);
                 }
             }
             if wait_ms.is_none() || Instant::now() >= deadline {
@@ -688,19 +758,31 @@ impl OperatorApprover {
     /// One question to the installed answer source, with the channel unlocked.
     /// `None` when no source is installed, or the source has no answer yet — both
     /// the same thing to the caller: keep waiting, or refuse when the wait is out.
-    fn ask_source(&self, question: &PendingRequest) -> Option<OperatorVerdict> {
-        let mut source = {
+    fn ask_source(&self, question: &PendingRequest) -> Option<QueuedVerdict> {
+        let (mut source, answered_by) = {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            state.answer_source.take()?
+            (
+                state.answer_source.take()?,
+                state.answer_source_from.clone(),
+            )
         };
         let answered = source(question);
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         // Put back only while the answer is still outstanding: an answered
         // question is settled, so its source is spent.
-        if answered.is_none() {
-            state.answer_source = Some(source);
+        match answered {
+            Some(verdict) => Some(QueuedVerdict {
+                verdict,
+                // Bound to the exact recorded call, so the call-binding check
+                // still runs over an answer that arrived out of process.
+                call_id: Some(question.call_id().to_string()),
+                answered_by,
+            }),
+            None => {
+                state.answer_source = Some(source);
+                None
+            }
         }
-        answered
     }
 
     /// The instant `ttl` minutes from this dispatch's clock reading, or `None`

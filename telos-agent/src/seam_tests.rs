@@ -182,9 +182,12 @@ impl ScriptedOperator {
 }
 
 impl Approver for ScriptedOperator {
-    fn verdict(&mut self, _request: &ApprovalRequest) -> Verdict {
+    fn verdict(&mut self, _request: &ApprovalRequest) -> ApprovalAnswer {
         self.asked += 1;
-        self.answer.clone()
+        ApprovalAnswer::new(
+            self.answer.clone(),
+            crate::approvals::AnsweredBy::agent(crate::approvals::AnswerSurface::Scripted),
+        )
     }
 }
 
@@ -260,8 +263,10 @@ fn entries(host: &mut FakeHost, call: &ToolCall, turn: u64) -> Vec<(&'static str
 struct Approve;
 
 impl Approver for Approve {
-    fn verdict(&mut self, _request: &ApprovalRequest) -> Verdict {
-        Verdict::Allow
+    fn verdict(&mut self, _request: &ApprovalRequest) -> ApprovalAnswer {
+        ApprovalAnswer::allow(crate::approvals::AnsweredBy::agent(
+            crate::approvals::AnswerSurface::Scripted,
+        ))
     }
 }
 
@@ -311,9 +316,11 @@ fn denial_appends_three_events_and_still_one_result() {
 fn an_ask_appends_the_cut_in_then_answers_the_verdict() {
     struct Approve(Option<ApprovalRequest>);
     impl Approver for Approve {
-        fn verdict(&mut self, request: &ApprovalRequest) -> Verdict {
+        fn verdict(&mut self, request: &ApprovalRequest) -> ApprovalAnswer {
             self.0 = Some(request.clone());
-            Verdict::Allow
+            ApprovalAnswer::allow(crate::approvals::AnsweredBy::agent(
+                crate::approvals::AnswerSurface::Scripted,
+            ))
         }
     }
 
@@ -356,8 +363,11 @@ fn an_ask_appends_the_cut_in_then_answers_the_verdict() {
 fn a_denied_verdict_records_the_reason_and_blocks_the_call() {
     struct Refuse;
     impl Approver for Refuse {
-        fn verdict(&mut self, _request: &ApprovalRequest) -> Verdict {
-            Verdict::Deny("operator refused this write".into())
+        fn verdict(&mut self, _request: &ApprovalRequest) -> ApprovalAnswer {
+            ApprovalAnswer::deny(
+                "operator refused this write",
+                crate::approvals::AnsweredBy::agent(crate::approvals::AnswerSurface::Scripted),
+            )
         }
     }
 

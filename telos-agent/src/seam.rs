@@ -23,7 +23,8 @@
 //! single `model_switch` event are the same code on every route.
 
 use crate::approvals::{
-    self, ApprovalRequest, Approver, Decision, FixedVerdict, NoApprover, Verdict,
+    self, admit, ApprovalAnswer, ApprovalRequest, Approver, Decision, FixedVerdict,
+    HumanRequirement, NoApprover, Verdict,
 };
 use crate::host::{AuthorityRefusal, AuthoritySource};
 use crate::model_switch::{
@@ -205,7 +206,9 @@ fn dispatch_core<H: Host, O: Operator>(
                         // constant. The window a grant chose is appended below.
                         grant_window: None,
                     }))?;
-                    match operator.verdict(&request) {
+                    let answer = operator.verdict(&request);
+                    let requirement = operator.requirement(&request);
+                    match admit(&request, answer, requirement) {
                         Verdict::Allow => {
                             // A grant answers the question with a window. The
                             // question above carries none because none was
@@ -249,8 +252,14 @@ struct AskingOnly<'a, A> {
 }
 
 impl<A: Approver> Approver for AskingOnly<'_, A> {
-    fn verdict(&mut self, request: &ApprovalRequest) -> Verdict {
+    fn verdict(&mut self, request: &ApprovalRequest) -> ApprovalAnswer {
         self.approver.verdict(request)
+    }
+
+    // The requirement is the wrapped approver's: wrapping for the ask arm
+    // must not silently drop a policy the caller stated.
+    fn requirement(&self, request: &ApprovalRequest) -> HumanRequirement {
+        self.approver.requirement(request)
     }
 }
 

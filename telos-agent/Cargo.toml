@@ -15,6 +15,12 @@ agent-loop = { path = "vendor/agent_loop" }
 # pure core, so the event log and the canonical fold share one hash.
 telos-core = { path = "../telos-core" }
 telos-pure-core = { path = "../telos-pure-core" }
+# The approval answer's principal vocabulary is the policy crate's: who answers
+# is a StaffPrincipalKind, the same human/agent distinction the staff RBAC
+# decision already makes.
+telos-policy = { path = "../telos-policy" }
+# The decision receipt an approval settles into.
+telos-receipt = { path = "../telos-receipt" }
 telos-window = { path = "../telos-window" }
 # The keyed harness store: the vent sink is a sibling log of the harness log.
 telos-harness = { path = "../telos-harness" }
