@@ -274,7 +274,6 @@ fn check_cmd(args: &[String]) -> i32 {
     }
 }
 
-
 /// Open the fleet's ledger at `path` for appending. An existing record is
 /// [`EventLog::open`], which re-verifies the digest chain and refuses a lost or
 /// diverged tail rather than appending onto a broken record; an absent one is

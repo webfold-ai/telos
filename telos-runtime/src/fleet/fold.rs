@@ -491,10 +491,8 @@ mod tests {
 
     fn temp_dir(label: &str) -> (PathBuf, impl Drop) {
         let n = N.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "telos-fold-{label}-{}-{n}",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("telos-fold-{label}-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&path).unwrap();
         struct Guard(PathBuf);
         impl Drop for Guard {
@@ -603,11 +601,7 @@ mod tests {
             vents.get(quiet).is_empty(),
             "a lane with no vents is not penalised"
         );
-        assert_eq!(
-            vents.len(),
-            1,
-            "the quiet lane contributes no vent line"
-        );
+        assert_eq!(vents.len(), 1, "the quiet lane contributes no vent line");
         assert!(
             verdict.to_json().get("vents").is_none(),
             "the vents are never inside the verdict"

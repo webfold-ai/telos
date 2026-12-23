@@ -86,9 +86,11 @@ pub struct VentCtx<'a> {
     /// The harness store directory (`$TELOS_HARNESS_DIR` by default).
     pub dir: &'a Path,
     pub session_id: &'a str,
-    /// The fleet task id the lane was dispatched under (`TELOS_TASK_ID` /
-    /// `OPERATELY_TASK_ID`), if the launch exported one. This is the string the
-    /// coordinator's status pass looks a vent up by, so it is the key.
+    /// The fleet task id the lane was dispatched under, from the launch
+    /// environment (`TELOS_TASK_ID` / `OPERATELY_TASK_ID`) when it exported
+    /// one. The launch record the worker spawn writes is read first; this is
+    /// the fallback. It is the string the coordinator's status pass looks a
+    /// vent up by, so it is the key.
     pub task_id: Option<&'a str>,
     pub turn: u64,
     pub agent: &'a str,

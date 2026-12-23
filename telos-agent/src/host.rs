@@ -1296,8 +1296,8 @@ mod session_tests {
 
         for payload in [
             serde_json::json!({"blocked_on": "why does the build fail?"}),
-            // No question mark, still interrogative: the shape is caught.
-            serde_json::json!({"blocked_on": "how do I get the build to pass"}),
+            // No question mark, but an explicit request stem: caught.
+            serde_json::json!({"blocked_on": "should I retry the build after the patch"}),
         ] {
             let result = host.execute(&call("vent", payload));
             assert!(!result.ok);
@@ -1309,6 +1309,41 @@ mod session_tests {
             .vents(&vent_key(&dir))
             .unwrap()
             .is_empty());
+    }
+
+    /// The false-refusal table for the ask-shape: a vent that OPENS with a
+    /// negation or a quoted OS error is a report, not a question. Each of these
+    /// was refused by the round-2 heuristic (a leading interrogative word), and
+    /// each must be accepted now.
+    #[test]
+    fn a_negated_or_error_opening_vent_is_not_refused_as_a_question() {
+        for text in [
+            "will not compile after the patch",
+            "can not open the socket after the retry",
+            "is not a directory",
+            "does not build on the box",
+            "do not see the file the grep says exists",
+            "Is a directory (os error 21)",
+        ] {
+            let payload = serde_json::json!({"blocked_on": text});
+            assert!(
+                crate::tools::vent::VentRequest::parse(&payload).is_ok(),
+                "{text:?} is a friction report, not a question"
+            );
+        }
+        // The true interrogatives are still refused.
+        for text in [
+            "why does the build fail?",
+            "should I retry the build",
+            "can you open the socket",
+            "may I skip the flaky test",
+        ] {
+            let payload = serde_json::json!({"blocked_on": text});
+            assert!(
+                crate::tools::vent::VentRequest::parse(&payload).is_err(),
+                "{text:?} is a question and MUST be refused"
+            );
+        }
     }
 
     /// Guarantee 6: the payload is bounded and closed.
