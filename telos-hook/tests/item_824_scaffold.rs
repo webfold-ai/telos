@@ -136,6 +136,37 @@ fn a_lane_write_to_the_placement_policy_is_refused_and_recorded() {
 }
 
 #[test]
+fn a_parent_hop_in_the_path_is_judged_where_it_points() {
+    // The reviewer's demonstration: `$HOME/.config/telos/../telos/placement-policy.json`
+    // matched no surface as written, and the write was allowed with no record. The match is
+    // on the lexically resolved path, so the hop is walked before the match and the write
+    // lands on the same refusal as its direct spelling.
+    let dir = fixture();
+    let home = dir.path();
+    let policy = home.join(".config/telos/../telos/placement-policy.json");
+    let o = run(home, &write_payload(home, &policy), &[]);
+    assert_eq!(o.code, 2, "the parent hop must not evade the surface: {}", o.text);
+    assert!(o.text.contains("R-C"), "{}", o.text);
+    assert_recorded(home, "R-C");
+}
+
+#[test]
+fn a_shell_write_through_a_parent_hop_is_refused_and_recorded() {
+    // The same hop in the shell half: the write candidate's path is normalized before the
+    // surface match too.
+    let dir = fixture();
+    let home = dir.path();
+    let policy = home.join(".config/telos/../telos/placement-policy.json");
+    let o = run(
+        home,
+        &bash_payload(home, &format!("sed -i s/a/b/ {}", policy.display())),
+        &[],
+    );
+    assert_eq!(o.code, 2, "{}", o.text);
+    assert_recorded(home, "R-C");
+}
+
+#[test]
 fn a_lane_shell_write_to_the_placement_policy_is_refused_and_recorded() {
     let dir = fixture();
     let home = dir.path();

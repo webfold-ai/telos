@@ -21,7 +21,7 @@
 //! deliver a key. Those are the install/deploy steps the design names (T3/T4), and the
 //! measurement of each surface today is recorded with this slice, not assumed here.
 
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 /// The Pi adapter's installed directory (the extension the owner's agents load).
 pub const PI_ADAPTER_DIR: &str = ".pi/agent/extensions/peregrine-governance";
@@ -129,18 +129,20 @@ impl Surface {
 }
 
 /// Does `path` name this surface? The comparison is on whole path components (and on the fixed
-/// prefixes), so a sibling named `placement-policy.json.bak` is the same surface - a backup of a
-/// policy is still the policy - while an unrelated file with a matching substring is not.
+/// prefixes), on the path as lexically resolved: `..` hops are walked before the match (the way
+/// `telos-hook`'s `pi_floors::resolve_lexical` walks them), so a path spelled with a parent hop
+/// is judged where it points, not by its spelling. The comparison is still all on the string:
+/// no filesystem access here - the link-resolving half is [`surface_reached`]. A sibling named
+/// `placement-policy.json.bak` is the same surface - a backup of a policy is still the policy -
+/// while an unrelated file with a matching substring is not.
 #[must_use]
 pub fn surface_for_path(surface: Surface, path: &str) -> bool {
-    let path = path.trim();
-    if path.is_empty() {
+    if path.trim().is_empty() {
         return false;
     }
-    // `~` is the owner's home in a command a human types; the home itself is not needed for a
-    // component comparison, so the prefix is simply removed.
-    let path = path.strip_prefix("~/").map_or(path, |rest| rest);
-    let p = Path::new(path);
+    let normalized = lexical_path(path);
+    let text = normalized.to_string_lossy();
+    let p = normalized.as_path();
     let file_name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
     // The hand-placed policy lives in `<config>/telos/` or `/etc/telos/`: the parent is `telos`
     // and the one above it is the config directory (`.config`) or `etc`. A repository that
@@ -164,21 +166,23 @@ pub fn surface_for_path(surface: Surface, path: &str) -> bool {
         Surface::RemoteBuildPolicy => {
             file_name.starts_with(REMOTE_BUILD_POLICY_FILE_NAME) && in_telos_dir
         }
-        Surface::DeployedPolicy => path.starts_with(DEPLOYED_POLICY_DIR),
-        Surface::TrustAnchor => path.starts_with(TRUST_ANCHOR_DIR),
+        Surface::DeployedPolicy => text.starts_with(DEPLOYED_POLICY_DIR),
+        Surface::TrustAnchor => text.starts_with(TRUST_ANCHOR_DIR),
         Surface::PiAdapter => {
-            path.starts_with(PI_ADAPTER_DIR)
-                || path.contains(&format!("/{PI_ADAPTER_DIR}"))
-                || path.starts_with(PI_POST_TOOL_DIR)
-                || path.contains(&format!("/{PI_POST_TOOL_DIR}"))
+            text.starts_with(PI_ADAPTER_DIR)
+                || text.contains(&format!("/{PI_ADAPTER_DIR}"))
+                || text.starts_with(PI_POST_TOOL_DIR)
+                || text.contains(&format!("/{PI_POST_TOOL_DIR}"))
         }
-        Surface::HarnessSource => path == HARNESS_BIN || path.ends_with(&format!("/{HARNESS_BIN}")),
+        Surface::HarnessSource => {
+            text == HARNESS_BIN || text.ends_with(&format!("/{HARNESS_BIN}"))
+        }
         Surface::BindingRecord => {
             // The whole binding store, not only the record: the signing key beside it is the
             // record's integrity, so a lane writing either is writing the binding.
-            path == BINDING_DIR
-                || path.starts_with(&format!("{BINDING_DIR}/"))
-                || path.contains(&format!("/{BINDING_DIR}/"))
+            text == BINDING_DIR
+                || text.starts_with(&format!("{BINDING_DIR}/"))
+                || text.contains(&format!("/{BINDING_DIR}/"))
         }
     }
 }
@@ -189,6 +193,84 @@ pub fn surface_of_path(path: &str) -> Option<Surface> {
     Surface::ALL
         .into_iter()
         .find(|s| surface_for_path(*s, path))
+}
+
+/// The text the component match runs on: trimmed, the `~` shorthand for the owner's home
+/// removed, then the lexical walk ([`normalize_lexically`]).
+fn lexical_path(path: &str) -> PathBuf {
+    let path = path.trim();
+    // `~` is the owner's home in a command a human types; the home itself is not needed for a
+    // component comparison, so the prefix is simply removed.
+    let path = path.strip_prefix("~/").map_or(path, |rest| rest);
+    normalize_lexically(path)
+}
+
+/// The lexical walk: `.` is dropped and `..` pops the component before it, at a root it stays
+/// at the root - the same walk `telos-hook`'s `pi_floors::resolve_lexical` does, and still no
+/// filesystem access. A path with a parent hop (`<config>/telos/../telos/placement-policy.json`)
+/// names the same file as its direct spelling, so the match judges where the path points.
+fn normalize_lexically(path: &str) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in Path::new(path).components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// The surface a write to `path` actually reaches, for the floors that may touch the
+/// filesystem: the lexically normalized text first ([`surface_of_path`]), then the same text
+/// with its existing ancestor resolved. A symlink is the target it resolves to - a link into a
+/// protected surface is that surface, whatever the link's own name - so the match is on where
+/// the write lands, not on the link's spelling. Returns the surface and the text that named it:
+/// the resolved form when the link is what matched, so the refusal shows the real path. Only an
+/// absolute path is resolved against the filesystem; a relative path has no caller-independent
+/// base to resolve against, and the lexical match is all it gets.
+#[must_use]
+pub fn surface_reached(path: &str) -> Option<(Surface, String)> {
+    let normalized = lexical_path(path);
+    let text = normalized.to_string_lossy().into_owned();
+    if let Some(surface) = surface_of_path(&text) {
+        return Some((surface, text));
+    }
+    if !normalized.is_absolute() {
+        return None;
+    }
+    let real = resolve_existing(&normalized);
+    let real_text = real.to_string_lossy().into_owned();
+    surface_of_path(&real_text).map(|surface| (surface, real_text))
+}
+
+/// `path` with its existing ancestors resolved: walk up to the deepest ancestor that exists,
+/// canonicalize it (symlinks followed), and join the not-yet-existing rest back. A path with no
+/// existing ancestor is unchanged. This is the link half of "where does this write land".
+#[must_use]
+pub fn resolve_existing(path: &Path) -> PathBuf {
+    let mut ancestor = path.to_path_buf();
+    let mut rest: Vec<std::ffi::OsString> = Vec::new();
+    loop {
+        if let Ok(real) = std::fs::canonicalize(&ancestor) {
+            let mut resolved = real;
+            for part in rest.iter().rev() {
+                resolved.push(part);
+            }
+            return resolved;
+        }
+        match ancestor.file_name() {
+            Some(name) => {
+                rest.push(name.to_os_string());
+                if !ancestor.pop() {
+                    return path.to_path_buf();
+                }
+            }
+            None => return path.to_path_buf(),
+        }
+    }
 }
 
 /// The first surface a command's text names, in [`Surface::ALL`] order. This is the shell-write
@@ -274,6 +356,67 @@ mod tests {
             None
         );
         assert_eq!(surface_of_path(""), None);
+    }
+
+    #[test]
+    fn a_parent_hop_is_judged_where_it_points() {
+        // The match is on the lexically resolved path: a hop that walks into the surface is
+        // the surface, the same file as its direct spelling.
+        assert_eq!(
+            surface_of_path("/home/ctown/.config/telos/../telos/placement-policy.json"),
+            Some(Surface::PlacementPolicy),
+            "a parent hop into the surface is the surface"
+        );
+        assert_eq!(
+            surface_of_path("/etc/telos/../telos/placement-policy.json"),
+            Some(Surface::PlacementPolicy)
+        );
+        assert_eq!(
+            surface_of_path("/home/ctown/.pi/state/link/../peregrine-governance/binding.json"),
+            Some(Surface::BindingRecord)
+        );
+        // And a spelling that walks back out of the surface is judged where it points, not
+        // by the surface's name it started with.
+        assert_eq!(
+            surface_of_path("/home/ctown/.config/telos/placement-policy.json/../elsewhere"),
+            None
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_into_a_surface_is_the_surface_it_reaches() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join(".pi/state/peregrine-governance");
+        std::fs::create_dir_all(&store).unwrap();
+        let plain = dir.path().join("plain-notes");
+        std::fs::create_dir_all(&plain).unwrap();
+        use std::os::unix::fs::symlink;
+        symlink(&store, dir.path().join(".pi/state/notes")).unwrap();
+        symlink(&plain, dir.path().join(".pi/state/more-notes")).unwrap();
+        let (surface, named) = surface_reached(
+            &dir.path()
+                .join(".pi/state/notes/binding.json")
+                .to_string_lossy(),
+        )
+        .expect("a link into the store is the store");
+        assert_eq!(surface, Surface::BindingRecord);
+        assert!(
+            named.contains("peregrine-governance"),
+            "the refusal names where the write lands: {named}"
+        );
+        // The control: a link to an ordinary directory is no surface, whatever its name.
+        assert_eq!(
+            surface_reached(
+                &dir.path()
+                    .join(".pi/state/more-notes/todo.txt")
+                    .to_string_lossy()
+            ),
+            None
+        );
+        // A relative path has no caller-independent base to resolve against: the lexical
+        // match is all it gets, so no false surface from the caller's own cwd.
+        assert_eq!(surface_reached("notes/binding.json"), None);
     }
 
     #[test]

@@ -677,6 +677,28 @@ fn passwd_home(uid: u32) -> Option<PathBuf> {
     None
 }
 
+/// The session this process runs as, as the binding record keys it: the launcher's Orca
+/// session when it exports one, else the session id the adapter passes (the same list the
+/// usage names). This is the key [`binding::load`] matches the record with, so a signed
+/// record another session left in a shared home is not read as this lane's own.
+fn current_session() -> Option<String> {
+    for name in [
+        "ORCA_SESSION_ID",
+        "TELOS_SESSION_ID",
+        "PI_SESSION_ID",
+        "CLAUDE_SESSION_ID",
+        "CODEX_SESSION_ID",
+    ] {
+        if let Ok(value) = std::env::var(name) {
+            let trimmed = value.trim().to_string();
+            if !trimmed.is_empty() {
+                return Some(trimmed);
+            }
+        }
+    }
+    None
+}
+
 /// Who is refused and where, from the harness's own facts only:
 ///
 /// * `host` - `/etc/hostname`, a root-owned fact.
@@ -687,18 +709,20 @@ fn passwd_home(uid: u32) -> Option<PathBuf> {
 ///   principal that will, and until then the values `TELOS_DISPATCH_ID` / `TELOS_LANE` carry are the caller's claim
 ///   and are not recorded.
 fn provenance() -> Provenance {
-    let binding = binding::load(None);
+    let key = binding::read_key_from(&binding::home());
+    let binding = binding::load(current_session().as_deref());
     Provenance {
         dispatch: UNKNOWN.to_owned(),
         task: binding
             .as_ref()
             .map(|r| r.task_id.clone())
             .unwrap_or_else(|| UNKNOWN.to_owned()),
-        // Only a signed record establishes a lane identity; an unsigned (migration) record
+        // Only a signed record whose mac verifies under the store's key establishes a lane
+        // identity; an unsigned (migration) record, or one that verifies under no key,
         // establishes nothing, as before.
         lane: binding
             .as_ref()
-            .and_then(binding::lane_identity)
+            .and_then(|r| binding::lane_identity(r, key.as_ref()))
             .unwrap_or_else(|| UNKNOWN.to_owned()),
         host: telos_harness::owner_floor::own_hostname(),
     }

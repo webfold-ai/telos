@@ -39,11 +39,18 @@ rule that a shell write walked around.
   `surface_named` is the shell half.
 * `owner_floor::floors_refusal` refuses a write/edit payload whose path is a surface, a shell
   command that names one with anything but a read-only tool, and a shell write candidate that
-  targets one. The refusal is an owner-floor refusal, so S2's record carries it (rule, tag,
-  provenance, policy in force).
+  targets one. The match is on the path as lexically resolved (`..` hops are walked before the
+  match), so a parent hop into a surface is the surface; a spelling that walks back out of one
+  is judged where it points. The refusal is an owner-floor refusal, so S2's record carries it
+  (rule, tag, provenance, policy in force).
 * `harness::pi_floors::outside_write_refusal` refuses the same surfaces first, so the binding
   record - inside an otherwise allowed root - is refused by name and not by the generic worktree
-  boundary.
+  boundary. The Pi seam also resolves the existing ancestor before the match (`resolve_lexical`
+  for the hops, then the deepest existing ancestor canonicalized), so a symlink into a surface
+  is that surface whatever the link's own name, and the refusal names where the write lands.
+  A shell command that reaches a surface through a link's name is the classifier's stated limit
+  below: the shell half matches command text, and a resolved-path judgement of every write
+  candidate is the next slice's work.
 * `harness::binding` signs the record: HMAC-SHA256 over the canonical JSON (mac removed, keys
   sorted), the key at `~/.pi/state/peregrine-governance/binding.key` (0600), and the Orca session
   (`ORCA_SESSION_ID`) as the key ahead of the Pi session. `load_from` accepts an unsigned record
@@ -53,9 +60,11 @@ rule that a shell write walked around.
 
 The owner's half is the reviewed path's own function: `policy_apply::apply` requires an
 interactive terminal, no agent-session variable and a typed confirmation phrase for a LIVE apply.
-The test `s4_the_owner_applies_and_the_lane_is_refused` proves the owner's apply succeeds and the
-change takes effect, and that the same apply with an agent session set is refused and writes
-nothing.
+The test `s4_the_owner_applies_and_the_lane_is_refused` proves the pairing at `apply_with`; the
+test `s4_the_public_apply_is_the_reviewed_path_the_doc_names` drives the public `apply` itself -
+`Authority::from_process`'s scan and `read_tty_confirmation`'s ask, with the tty stood in and the
+trim and compare real: the owner's apply succeeds and takes effect, a wrong line, a piped call
+and an agent-session variable are all refusals that write nothing.
 
 ## Stated limits
 

@@ -181,6 +181,43 @@ fn the_lane_rule_and_the_commit_rule() {
 }
 
 #[test]
+fn a_symlink_into_a_surface_is_the_surface_at_the_pi_boundary() {
+    // The link's own name names no surface, and it is written as the filesystem resolves it:
+    // the existing ancestor is resolved before the surface match, so a link into the binding
+    // store is the store, whatever the link is called - while a link to an ordinary directory
+    // in the same allowed root stays allowed. The owner floor matches the path as written, so
+    // this refusal is the Pi boundary's own scaffold branch: delete those lines and the store
+    // write is allowed again (the generic boundary permits the whole ~/.pi/state/ root).
+    let scratch = Scratch::new();
+    scratch.bind(TASK, "s1", None);
+    let store = scratch.home().join(".pi/state/peregrine-governance");
+    std::fs::create_dir_all(&store).unwrap();
+    let plain = scratch.home().join(".pi/state/plain-notes");
+    std::fs::create_dir_all(&plain).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        symlink(&store, scratch.home().join(".pi/state/notes")).unwrap();
+        symlink(&plain, scratch.home().join(".pi/state/more-notes")).unwrap();
+        let (code, out) = scratch.check(
+            "write",
+            json!({"path": scratch.home().join(".pi/state/notes/binding.json"), "session_id": "s1", "cwd": scratch.worktree()}),
+        );
+        assert_eq!(code, 2, "a link into the binding store is the store: {out}");
+        assert!(
+            out.contains("binding-record"),
+            "the refusal names where the write lands: {out}"
+        );
+        assert_eq!(scratch.last_rule().as_deref(), Some("write-boundary"));
+        let (code, out) = scratch.check(
+            "write",
+            json!({"path": scratch.home().join(".pi/state/more-notes/todo.txt"), "session_id": "s1", "cwd": scratch.worktree()}),
+        );
+        assert_eq!(code, 0, "a link to an ordinary directory is no surface: {out}");
+    }
+}
+
+#[test]
 fn a_download_piped_into_a_shell_is_refused() {
     let scratch = Scratch::new();
     scratch.bind(TASK, "s1", None);

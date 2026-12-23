@@ -174,9 +174,19 @@ pub fn load_from(home: &std::path::Path, session: Option<&str>) -> Option<Bindin
     if record.task_id.trim().is_empty() {
         return None;
     }
-    if let Some(key) = read_key_from(home) {
-        if record.schema.as_deref() != Some(BINDING_SCHEMA) || !verify_mac(&record, &key) {
-            return None;
+    match read_key_from(home) {
+        Some(key) => {
+            if record.schema.as_deref() != Some(BINDING_SCHEMA) || !verify_mac(&record, &key) {
+                return None;
+            }
+        }
+        // A key that exists but is not a readable 0600 key is not the migration state: the
+        // store says a signed record is kept here, so reading nothing must not pass the
+        // record as unsigned. Fail closed.
+        None => {
+            if std::fs::symlink_metadata(key_path_in(home)).is_ok() {
+                return None;
+            }
         }
     }
     if let Some(session) = session {
@@ -267,13 +277,28 @@ pub fn mac_for(record: &BindingRecord, key: &[u8; 32]) -> String {
     format!("hmac-sha256:{hex}")
 }
 
+/// Hex equality without an early exit on the first differing digit: the bytes are XOR-folded
+/// so a wrong mac costs the same comparison whatever the first mismatch is. The length is
+/// checked first; it is the format's (`hmac-sha256:` plus 64 hex), not the secret's.
+fn mac_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 /// Is the record's mac the one its content gives under `key`?
 #[must_use]
 pub fn verify_mac(record: &BindingRecord, key: &[u8; 32]) -> bool {
     record
         .mac
         .as_deref()
-        .map(|mac| mac == mac_for(record, key))
+        .map(|mac| mac_eq(mac, &mac_for(record, key)))
         .unwrap_or(false)
 }
 
@@ -398,11 +423,16 @@ pub fn record(
     }
 }
 
-/// The session a harness-side record identifies, for the refusal record's `lane` field: only a
-/// SIGNED record is an established identity, an unsigned one establishes nothing.
+/// The session a harness-side record identifies, for the refusal record's `lane` field: only
+/// a SIGNED record - a mac that verifies under the store's own key - is an established
+/// identity. An unsigned record, a mac string that verifies under no key the caller holds, or
+/// a record re-pointed after signing establishes nothing.
 #[must_use]
-pub fn lane_identity(record: &BindingRecord) -> Option<String> {
-    record.mac.as_ref()?;
+pub fn lane_identity(record: &BindingRecord, key: Option<&[u8; 32]>) -> Option<String> {
+    let key = key?;
+    if !verify_mac(record, key) {
+        return None;
+    }
     let session = record
         .orca_session
         .as_deref()
@@ -691,7 +721,7 @@ mod tests {
             .as_deref()
             .unwrap_or("")
             .starts_with("hmac-sha256:"));
-        assert_eq!(lane_identity(&record).as_deref(), Some("session:orca-1"));
+        assert_eq!(lane_identity(&record, read_key_from(dir.path()).as_ref()).as_deref(), Some("session:orca-1"));
         // Keyed to the Orca session first, and the Pi session is still a key.
         assert!(load_from(dir.path(), Some("orca-1")).is_some());
         assert!(load_from(dir.path(), Some("pi-1")).is_some());
@@ -740,6 +770,91 @@ mod tests {
         )
         .unwrap();
         assert!(load_from(dir.path(), Some("pi-1")).is_none());
+    }
+
+    #[test]
+    fn a_key_that_exists_but_is_not_readable_fails_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = state_dir_in(dir.path());
+        std::fs::create_dir_all(&state).unwrap();
+        // No key: the migration state. An unsigned record is still read - even one carrying
+        // a mac string, which nothing can check yet.
+        std::fs::write(
+            binding_path_in(dir.path()),
+            json!({"taskId":"task-A-ABCDEFGHIJKLMNOPQRST","sessionId":"pi-1","mac":"hmac-sha256:deadbeef"})
+                .to_string(),
+        )
+        .unwrap();
+        assert!(load_from(dir.path(), Some("pi-1")).is_some());
+
+        // A key at 0644 is not "no key": the store says a signed record is kept here, so the
+        // unsigned record must stop loading. Fail closed.
+        std::fs::write(key_path_in(dir.path()), "ab".repeat(32)).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(
+                key_path_in(dir.path()),
+                std::fs::Permissions::from_mode(0o644),
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            read_key_from(dir.path()),
+            None,
+            "a key another user can read is not a key"
+        );
+        assert!(
+            load_from(dir.path(), Some("pi-1")).is_none(),
+            "an existing but unreadable key is not the migration state"
+        );
+
+        // A malformed key is the same refusal: it exists, so nothing loads as unsigned.
+        std::fs::write(key_path_in(dir.path()), "not-a-key").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(
+                key_path_in(dir.path()),
+                std::fs::Permissions::from_mode(0o600),
+            )
+            .unwrap();
+        }
+        assert!(load_from(dir.path(), Some("pi-1")).is_none());
+    }
+
+    #[test]
+    fn an_identity_only_from_a_mac_that_verifies() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = state_dir_in(dir.path());
+        std::fs::create_dir_all(&state).unwrap();
+        // The migration state: no key yet. A record carrying a mac string verifies under no
+        // key, so it establishes nothing - not `session:attacker-chosen`.
+        let mut forged = record(
+            "task-A-ABCDEFGHIJKLMNOPQRST",
+            Some("attacker-chosen"),
+            "/w",
+            true,
+            None,
+        );
+        forged.mac = Some("hmac-sha256:deadbeef".to_string());
+        assert_eq!(lane_identity(&forged, None), None);
+        // Signed for real: the identity is the record's own session.
+        let real = signed(
+            dir.path(),
+            "task-B-ABCDEFGHIJKLMNOPQRST",
+            Some("pi-2"),
+            Some("orca-9"),
+        );
+        let key = read_key_from(dir.path());
+        assert_eq!(
+            lane_identity(&real, key.as_ref()).as_deref(),
+            Some("session:orca-9")
+        );
+        // Re-pointed after signing: the mac no longer verifies, no identity.
+        let mut tampered = real;
+        tampered.task_id = "task-C-ABCDEFGHIJKLMNOPQRST".to_string();
+        assert_eq!(lane_identity(&tampered, key.as_ref()), None);
     }
 
     #[test]
