@@ -45,6 +45,12 @@ pub struct ApprovalRequest {
     pub name: String,
     pub args: serde_json::Value,
     pub rule: String,
+    /// What the policy demands of the answer to this question. The seam fills
+    /// it from [`Approver::requirement`] before the approver is called, so an
+    /// approver that performs a side effect for its answer applies the
+    /// requirement first. [`HumanRequirement::Any`] is the permissive default;
+    /// the seam's [`admit`] is the enforcement either way.
+    pub requirement: HumanRequirement,
 }
 
 /// An approver's answer to an [`ApprovalRequest`].
@@ -212,14 +218,30 @@ pub fn admit(
     answer: ApprovalAnswer,
     requirement: HumanRequirement,
 ) -> Verdict {
-    if requirement.requires_human() && !answer.is_human() {
-        return Verdict::Deny(format!(
-            "{rule} and the answer came from {who}; this call requires a human approval",
-            rule = request.rule,
-            who = answer.answered_by.describe()
-        ));
+    if let Some(reason) = human_refusal(request, &answer.answered_by, requirement) {
+        return Verdict::Deny(reason);
     }
     answer.verdict
+}
+
+/// The refusal an answer earns when a policy demands a human and the answer is
+/// not human-provenanced, or `None` when the answer is admissible. The one
+/// wording, shared by [`admit`] and by an approver that must apply the
+/// requirement before its own side effects.
+pub fn human_refusal(
+    request: &ApprovalRequest,
+    answered_by: &AnsweredBy,
+    requirement: HumanRequirement,
+) -> Option<String> {
+    if requirement.requires_human() && !answered_by.is_human() {
+        Some(format!(
+            "{rule} and the answer came from {who}; this call requires a human approval",
+            rule = request.rule,
+            who = answered_by.describe()
+        ))
+    } else {
+        None
+    }
 }
 
 /// Who answers a [`Decision::Ask`]. The seam calls [`Approver::verdict`] once
@@ -516,6 +538,7 @@ mod tests {
                 name: "write".into(),
                 args: serde_json::json!({"path": "secret.txt"}),
                 rule,
+                requirement: HumanRequirement::Any,
             },
             other => panic!("guarded write must ask, got {other:?}"),
         };

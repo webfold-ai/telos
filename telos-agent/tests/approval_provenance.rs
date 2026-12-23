@@ -22,7 +22,7 @@ use telos_agent::approvals::{
     HumanRequirement, NoApprover, RequireHuman, Verdict,
 };
 use telos_agent::host::OperatorVerdict;
-use telos_agent::seam::{dispatch_asking, dispatch_gated};
+use telos_agent::seam::{dispatch_asking, dispatch_gated, GrantWindow};
 use telos_agent::types::{ApprovalMode, EventKind, ToolCall, Toolset};
 
 static N: AtomicU64 = AtomicU64::new(0);
@@ -75,6 +75,7 @@ fn request() -> ApprovalRequest {
         name: "write".into(),
         args: serde_json::json!({"path": "secret.txt"}),
         rule: "guarded: write mutates state and needs an approval verdict".into(),
+        requirement: HumanRequirement::Any,
     }
 }
 
@@ -217,6 +218,11 @@ fn the_settled_receipt_carries_the_approver_the_surface_and_the_rule() {
     assert_eq!(settled.call_id(), "call_w");
     assert_eq!(settled.turn(), 9);
     assert_eq!(
+        settled.outcome().label(),
+        "DENIED",
+        "the settled decision records the verdict the seam returned, not the answer it received"
+    );
+    assert_eq!(
         settled.answered_by(),
         &AnsweredBy::agent(AnswerSurface::AgentTool),
         "the record names who answered"
@@ -233,6 +239,11 @@ fn the_settled_receipt_carries_the_approver_the_surface_and_the_rule() {
         telos_receipt::ApprovalSurface::AgentTool
     );
     assert!(!receipt.approver.is_human());
+    assert_eq!(
+        receipt.decision,
+        telos_receipt::ApprovalDecision::Deny,
+        "the receipt agrees with the refusal, not with the agent's allow"
+    );
     assert!(!receipt.canonical_hash.is_empty());
 
     // A human answer on the operator channel is the path that runs.
@@ -251,7 +262,9 @@ fn the_settled_receipt_carries_the_approver_the_surface_and_the_rule() {
         settled.answered_by(),
         &AnsweredBy::human(AnswerSurface::OperatorChannel)
     );
+    assert_eq!(settled.outcome().label(), "ALLOWED");
     let receipt = settled.receipt();
+    assert_eq!(receipt.decision, telos_receipt::ApprovalDecision::Allow);
     assert_eq!(receipt.approver.kind, telos_receipt::ApproverKind::Human);
     assert_eq!(
         receipt.approver.surface,
@@ -294,5 +307,110 @@ fn ctrl_843_human_requirement() {
         admit(&request, human_allow(), HumanRequirement::Human),
         Verdict::Allow,
         "a human answer passes the same requirement"
+    );
+}
+
+/// A refused agent GRANT leaves no standing window in force: not in memory, and
+/// not in the project's persisted window. Under a human-required policy the
+/// immediate call is refused AND the next call to the same target is refused
+/// too, across a fresh session that would honour a persisted window.
+#[test]
+fn a_refused_agent_grant_is_not_put_in_force() {
+    let dir = workdir("refused-grant");
+    std::fs::create_dir_all(dir.0.join(".intent")).unwrap();
+    // The project offers a window, so the persisted path is exercised: a grant
+    // that is wrongly put in force lands in this file and covers the next session.
+    std::fs::write(
+        dir.0.join(".intent/config.toml"),
+        "[permissions.grants]\nttl = 30\n",
+    )
+    .unwrap();
+    let config = || std::fs::read_to_string(dir.0.join(".intent/config.toml")).unwrap_or_default();
+
+    let mut host = open_host(&dir, ApprovalMode::Guarded);
+    host.set_require_human(true);
+    host.submit_verdict_for_call_as(
+        OperatorVerdict::Grant {
+            window: GrantWindow::new("write secret.txt", 5).expect("a non-zero window"),
+        },
+        "call_w",
+        AnsweredBy::agent(AnswerSurface::AgentTool),
+    );
+    {
+        let mut operator = host.operator();
+        let refused = dispatch_gated(&mut host, &write_call(), 1, &mut operator).unwrap();
+        assert!(
+            !refused.ok,
+            "an agent grant is refused where a human is required"
+        );
+        let reason = refused.error.unwrap_or_default();
+        assert!(reason.contains("requires a human approval"), "{reason}");
+    }
+    assert!(
+        host.grants().is_empty(),
+        "a refused grant is not a standing window: {:?}",
+        host.grants()
+    );
+    assert!(
+        !config().contains("windows"),
+        "a refused grant writes no window: {}",
+        config()
+    );
+
+    // The same target, next call: no window covers it, so it asks again and
+    // nothing is queued - refused.
+    {
+        let mut operator = host.operator();
+        let later = dispatch_gated(&mut host, &write_call(), 2, &mut operator).unwrap();
+        assert!(
+            !later.ok,
+            "a refused agent grant must not authorize a later call: {:?}",
+            later.error
+        );
+    }
+
+    // A human grant IS put in force and persisted; a fresh session honours the
+    // window from the file without asking. This is the positive half: the check
+    // above refuses the agent, not every grant.
+    host.submit_verdict_for_call_as(
+        OperatorVerdict::Grant {
+            window: GrantWindow::new("write secret.txt", 5).expect("a non-zero window"),
+        },
+        "call_w",
+        AnsweredBy::human(AnswerSurface::OperatorChannel),
+    );
+    {
+        let mut operator = host.operator();
+        let granted = dispatch_gated(&mut host, &write_call(), 3, &mut operator).unwrap();
+        assert!(granted.ok, "{:?}", granted.error);
+    }
+    assert!(
+        config().contains("windows") && config().contains("expires_at"),
+        "the human grant is persisted: {}",
+        config()
+    );
+    drop(host);
+
+    // A fresh session reads the persisted window from the project config.
+    let mut reopened = telos_agent::SessionHost::reopen(
+        &dir.0.join("events.jsonl"),
+        &dir.0,
+        telos_agent::approvals::NamedMode::new(Some(ApprovalMode::Guarded)),
+        Toolset::Coding,
+        Box::new(telos_core::clock::OsClock::new()),
+    )
+    .unwrap();
+    let (deployment, authority) = telos_agent::host::stub_deployment(7, "approval-provenance");
+    reopened.set_deployment(deployment, authority);
+    let mut operator = reopened.operator();
+    let from_file = dispatch_gated(&mut reopened, &write_call(), 4, &mut operator).unwrap();
+    assert!(
+        from_file.ok,
+        "a persisted human window covers a later session: {:?}",
+        from_file.error
+    );
+    assert!(
+        reopened.pending_request().is_none(),
+        "the persisted window answered without a question"
     );
 }

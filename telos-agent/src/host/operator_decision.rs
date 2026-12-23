@@ -465,6 +465,7 @@ mod operator_decision_tests {
             name: "shell".into(),
             args: serde_json::json!({ "command": command }),
             rule: "shell writes outside the jail".into(),
+            requirement: crate::approvals::HumanRequirement::Any,
         }
     }
 

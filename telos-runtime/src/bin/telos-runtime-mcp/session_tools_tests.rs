@@ -484,6 +484,7 @@ fn a_resolved_answer_is_bound_to_its_own_call_in_the_sessions_answers() {
         name: "write".into(),
         args: json!({ "path": "secret.txt" }),
         rule: "guarded write".into(),
+        requirement: telos_agent::approvals::HumanRequirement::Any,
     };
     match host.operator().verdict(&request("call-other")).verdict {
         telos_agent::approvals::Verdict::Deny(reason) => assert!(

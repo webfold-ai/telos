@@ -184,13 +184,21 @@ fn dispatch_core<H: Host, O: Operator>(
                 ToolResult::denied(&call.call_id, &rule)
             }
             Decision::Ask { rule } => {
-                let request = ApprovalRequest {
+                let mut request = ApprovalRequest {
                     turn,
                     call_id: call.call_id.clone(),
                     name: call.name.clone(),
                     args: call.args.clone(),
                     rule,
+                    // Filled from the policy below, before the approver is
+                    // asked: the requirement is part of the question.
+                    requirement: HumanRequirement::Any,
                 };
+                // The policy's demand belongs to the question, so it is read
+                // before the answer is: an approver that puts a grant in force
+                // can apply it before the side effect, not after.
+                let requirement = operator.requirement(&request);
+                request.requirement = requirement;
                 let target = target_of(&call.name, &call.args);
                 // A window the operator already granted covers this exact
                 // target: run it. Read before the cut-in, because a call that
@@ -207,7 +215,6 @@ fn dispatch_core<H: Host, O: Operator>(
                         grant_window: None,
                     }))?;
                     let answer = operator.verdict(&request);
-                    let requirement = operator.requirement(&request);
                     match admit(&request, answer, requirement) {
                         Verdict::Allow => {
                             // A grant answers the question with a window. The

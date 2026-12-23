@@ -40,7 +40,8 @@ use telos_core::settings::{
 };
 
 use crate::approvals::{
-    AnswerSurface, AnsweredBy, ApprovalAnswer, ApprovalRequest, Approver, HumanRequirement, Verdict,
+    human_refusal, AnswerSurface, AnsweredBy, ApprovalAnswer, ApprovalRequest, Approver,
+    HumanRequirement, Verdict,
 };
 use crate::seam::{GrantWindow, Operator};
 
@@ -258,6 +259,23 @@ impl Approver for OperatorApprover {
         let answered_by = answer.answered_by.clone();
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.answering = answered_by.clone();
+        // The policy's provenance requirement is applied BEFORE any side
+        // effect: a refused answer must leave no standing window in force
+        // (nothing pushed, nothing persisted) and must not settle as ALLOWED.
+        // This is the same `admit` the seam makes; doing it here is what keeps
+        // the grants and the settled record consistent with the verdict the
+        // seam can return.
+        if !matches!(answer.verdict, OperatorVerdict::Deny(_)) {
+            if let Some(reason) = human_refusal(request, &answered_by, request.requirement) {
+                state.settle(SettledDecision::denied(
+                    request.call_id.clone(),
+                    request.turn,
+                    reason.clone(),
+                    DecidedBy::NoAnswer,
+                ));
+                return ApprovalAnswer::new(Verdict::Deny(reason), answered_by);
+            }
+        }
         // A bound answer authorises the call it was bound to and no other. A
         // `Deny` is not bound: a refusal is safe in either direction, exactly
         // as an unbound answer is.
@@ -599,8 +617,12 @@ impl SessionHost {
     /// The answer is unbound: it is matched on the cut-in target alone. A
     /// surface that knows which call it is answering uses
     /// [`SessionHost::submit_verdict_for_call`].
+    ///
+    /// The provenance is the safe default, an agent on the operator channel:
+    /// this path cannot prove a human answered. A surface that HAS proved one
+    /// declares it with [`SessionHost::submit_verdict_as`].
     pub fn submit_verdict(&self, verdict: OperatorVerdict) {
-        self.submit_verdict_as(verdict, AnsweredBy::human(AnswerSurface::OperatorChannel));
+        self.submit_verdict_as(verdict, AnsweredBy::agent(AnswerSurface::OperatorChannel));
     }
 
     /// Queue one verdict together with the principal and surface that gave it.
@@ -626,11 +648,15 @@ impl SessionHost {
     /// `call_id` is the value on the [`PendingRequest`] the surface read from
     /// [`SessionHost::pending_request`], which is the same id the log's
     /// `tool_call_requested` row carries.
+    ///
+    /// Like [`SessionHost::submit_verdict`], the provenance is the safe
+    /// default (an agent on the operator channel); a surface that has proved a
+    /// human uses [`SessionHost::submit_verdict_for_call_as`].
     pub fn submit_verdict_for_call(&self, verdict: OperatorVerdict, call_id: impl Into<String>) {
         self.submit_verdict_for_call_as(
             verdict,
             call_id,
-            AnsweredBy::human(AnswerSurface::OperatorChannel),
+            AnsweredBy::agent(AnswerSurface::OperatorChannel),
         );
     }
 
