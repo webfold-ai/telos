@@ -484,15 +484,16 @@ fn a_resolved_answer_is_bound_to_its_own_call_in_the_sessions_answers() {
         name: "write".into(),
         args: json!({ "path": "secret.txt" }),
         rule: "guarded write".into(),
+        requirement: telos_agent::approvals::HumanRequirement::Any,
     };
-    match host.operator().verdict(&request("call-other")) {
+    match host.operator().verdict(&request("call-other")).verdict {
         telos_agent::approvals::Verdict::Deny(reason) => assert!(
             reason.contains("call-asked") && reason.contains("call-other"),
             "the seam names both calls: {reason}"
         ),
         other => panic!("a bound answer must not authorise another call: {other:?}"),
     }
-    match host.operator().verdict(&request("call-asked")) {
+    match host.operator().verdict(&request("call-asked")).verdict {
         telos_agent::approvals::Verdict::Deny(reason) => assert!(
             reason.contains("no operator verdict is queued"),
             "the refused ask took the queue with it, so the allow is not left to spend: {reason}"
@@ -502,7 +503,7 @@ fn a_resolved_answer_is_bound_to_its_own_call_in_the_sessions_answers() {
     // Submitted again for its own call, the same row allows it.
     assert!(submit_answer(&mut host, &session, &asked).expect("submit again"));
     assert_eq!(
-        host.operator().verdict(&request("call-asked")),
+        host.operator().verdict(&request("call-asked")).verdict,
         telos_agent::approvals::Verdict::Allow,
         "the bound answer authorises the call it was bound to"
     );

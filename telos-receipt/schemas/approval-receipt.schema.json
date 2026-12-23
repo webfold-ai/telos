@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://webfold.ai/schemas/approval-receipt.schema.json",
+  "title": "Telos approval receipt (guarded tool-call decision)",
+  "description": "The audit record of one answered guarded call: the exact call, the policy rule that fired, the decision, and who answered it (principal kind and surface). A third receipt beside margin's decision receipt and the staff-RBAC authorization receipt, not a widening of either.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["call_id", "turn", "rule", "decision", "approver", "canonical_hash"],
+  "properties": {
+    "call_id": { "type": "string" },
+    "turn": { "type": "integer", "minimum": 0 },
+    "rule": { "type": "string" },
+    "decision": {
+      "enum": ["allow", "grant", "allow_without_standing_window", "deny"]
+    },
+    "approver": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "surface"],
+      "properties": {
+        "kind": { "enum": ["human", "agent"] },
+        "surface": {
+          "enum": ["operator_channel", "answer_source", "scripted", "agent_tool", "absent"]
+        }
+      }
+    },
+    "canonical_hash": { "type": "string", "pattern": "^0x[0-9a-f]{64}$" }
+  }
+}

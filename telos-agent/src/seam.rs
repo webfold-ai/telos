@@ -23,7 +23,8 @@
 //! single `model_switch` event are the same code on every route.
 
 use crate::approvals::{
-    self, ApprovalRequest, Approver, Decision, FixedVerdict, NoApprover, Verdict,
+    self, admit, ApprovalAnswer, ApprovalRequest, Approver, Decision, FixedVerdict,
+    HumanRequirement, NoApprover, Verdict,
 };
 use crate::host::{AuthorityRefusal, AuthoritySource};
 use crate::model_switch::{
@@ -183,13 +184,21 @@ fn dispatch_core<H: Host, O: Operator>(
                 ToolResult::denied(&call.call_id, &rule)
             }
             Decision::Ask { rule } => {
-                let request = ApprovalRequest {
+                let mut request = ApprovalRequest {
                     turn,
                     call_id: call.call_id.clone(),
                     name: call.name.clone(),
                     args: call.args.clone(),
                     rule,
+                    // Filled from the policy below, before the approver is
+                    // asked: the requirement is part of the question.
+                    requirement: HumanRequirement::Any,
                 };
+                // The policy's demand belongs to the question, so it is read
+                // before the answer is: an approver that puts a grant in force
+                // can apply it before the side effect, not after.
+                let requirement = operator.requirement(&request);
+                request.requirement = requirement;
                 let target = target_of(&call.name, &call.args);
                 // A window the operator already granted covers this exact
                 // target: run it. Read before the cut-in, because a call that
@@ -205,7 +214,8 @@ fn dispatch_core<H: Host, O: Operator>(
                         // constant. The window a grant chose is appended below.
                         grant_window: None,
                     }))?;
-                    match operator.verdict(&request) {
+                    let answer = operator.verdict(&request);
+                    match admit(&request, answer, requirement) {
                         Verdict::Allow => {
                             // A grant answers the question with a window. The
                             // question above carries none because none was
@@ -249,8 +259,14 @@ struct AskingOnly<'a, A> {
 }
 
 impl<A: Approver> Approver for AskingOnly<'_, A> {
-    fn verdict(&mut self, request: &ApprovalRequest) -> Verdict {
+    fn verdict(&mut self, request: &ApprovalRequest) -> ApprovalAnswer {
         self.approver.verdict(request)
+    }
+
+    // The requirement is the wrapped approver's: wrapping for the ask arm
+    // must not silently drop a policy the caller stated.
+    fn requirement(&self, request: &ApprovalRequest) -> HumanRequirement {
+        self.approver.requirement(request)
     }
 }
 

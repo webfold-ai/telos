@@ -295,6 +295,7 @@ mod tests {
                 name: "write".into(),
                 args: json!({"path": command, "content": "x"}),
                 rule: "guarded: write mutates state and needs an approval verdict".into(),
+                requirement: telos_agent::approvals::HumanRequirement::Any,
             },
             std::path::Path::new("/work/repo"),
             GrantAvailability::Unavailable {
@@ -418,6 +419,7 @@ mod tests {
                 name: "write".into(),
                 args: json!({"path": "other.txt", "content": "x"}),
                 rule: "guarded".into(),
+                requirement: telos_agent::approvals::HumanRequirement::Any,
             },
             &dir.0,
             GrantAvailability::Unavailable {
@@ -459,6 +461,7 @@ mod tests {
                 name: "write".into(),
                 args: json!({"path": "secret.txt", "content": "x"}),
                 rule: "guarded".into(),
+                requirement: telos_agent::approvals::HumanRequirement::Any,
             },
             &dir.0,
             GrantAvailability::Unavailable {

@@ -12,6 +12,7 @@
 //! and the reason text is a free diagnostic, never part of the answer.
 
 use crate::types::{ApprovalMode, Danger};
+use telos_policy::StaffPrincipalKind;
 use telos_pure_core::pure_core;
 
 /// Policy decision at the boundary.
@@ -44,6 +45,12 @@ pub struct ApprovalRequest {
     pub name: String,
     pub args: serde_json::Value,
     pub rule: String,
+    /// What the policy demands of the answer to this question. The seam fills
+    /// it from [`Approver::requirement`] before the approver is called, so an
+    /// approver that performs a side effect for its answer applies the
+    /// requirement first. [`HumanRequirement::Any`] is the permissive default;
+    /// the seam's [`admit`] is the enforcement either way.
+    pub requirement: HumanRequirement,
 }
 
 /// An approver's answer to an [`ApprovalRequest`].
@@ -53,11 +60,203 @@ pub enum Verdict {
     Deny(String),
 }
 
-/// Who answers an [`Decision::Ask`]. The seam calls [`Approver::verdict`] once
+/// The surface an approval answer came from. Closed: a new surface is a new
+/// variant, never a free string, so a receipt can name it exhaustively.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AnswerSurface {
+    /// No approver is attached: the absent verdict.
+    #[default]
+    Absent,
+    /// The session's in-process operator channel.
+    OperatorChannel,
+    /// The durable answer source a second process reads and writes.
+    AnswerSource,
+    /// A scripted or fixed approver (tests, automation).
+    Scripted,
+    /// The agent's own tool surface.
+    AgentTool,
+}
+
+impl AnswerSurface {
+    /// The stable spelling a receipt records.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Absent => "absent",
+            Self::OperatorChannel => "operator_channel",
+            Self::AnswerSource => "answer_source",
+            Self::Scripted => "scripted",
+            Self::AgentTool => "agent_tool",
+        }
+    }
+}
+
+/// Who answered an [`ApprovalRequest`]: which principal, from which surface.
+///
+/// Absence is the safe default. An approver that cannot PROVE a human answered
+/// answers as an agent ([`StaffPrincipalKind::Agent`], surface
+/// [`AnswerSurface::Absent`]), so a policy that demands a human refuses it and
+/// fail-closed behaviour is the default rather than an opt-in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AnsweredBy {
+    principal: StaffPrincipalKind,
+    surface: AnswerSurface,
+}
+
+impl Default for AnsweredBy {
+    fn default() -> Self {
+        Self {
+            principal: StaffPrincipalKind::Agent,
+            surface: AnswerSurface::Absent,
+        }
+    }
+}
+
+impl AnsweredBy {
+    /// An answer a human gave, on `surface`.
+    pub const fn human(surface: AnswerSurface) -> Self {
+        Self {
+            principal: StaffPrincipalKind::Human,
+            surface,
+        }
+    }
+
+    /// An answer an agent gave, on `surface`. Also what an approver that cannot
+    /// prove otherwise answers with.
+    pub const fn agent(surface: AnswerSurface) -> Self {
+        Self {
+            principal: StaffPrincipalKind::Agent,
+            surface,
+        }
+    }
+
+    /// The principal that answered.
+    pub const fn principal(&self) -> StaffPrincipalKind {
+        self.principal
+    }
+
+    /// The surface that produced the answer.
+    pub const fn surface(&self) -> AnswerSurface {
+        self.surface
+    }
+
+    /// Whether the answer is human-provenanced. Only an explicit
+    /// [`AnsweredBy::human`] is; nothing is inferred from a verdict.
+    pub const fn is_human(&self) -> bool {
+        matches!(self.principal, StaffPrincipalKind::Human)
+    }
+
+    /// The answer's provenance as a surface renders it, e.g.
+    /// `human on operator_channel`.
+    pub fn describe(&self) -> String {
+        format!("{} on {}", self.principal, self.surface.as_str())
+    }
+}
+
+/// One approver's answer: the closed [`Verdict`], and who gave it.
+///
+/// The verdict stays the closed enum the seam matches on; the provenance is a
+/// field beside it, never folded into the reason text. A denial keeps its free
+/// diagnostic string, which is why the provenance is the only thing a reader can
+/// trust about WHO refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApprovalAnswer {
+    pub verdict: Verdict,
+    pub answered_by: AnsweredBy,
+}
+
+impl ApprovalAnswer {
+    /// `verdict`, answered by `answered_by`.
+    pub const fn new(verdict: Verdict, answered_by: AnsweredBy) -> Self {
+        Self {
+            verdict,
+            answered_by,
+        }
+    }
+
+    /// An allowance from `answered_by`.
+    pub const fn allow(answered_by: AnsweredBy) -> Self {
+        Self::new(Verdict::Allow, answered_by)
+    }
+
+    /// A refusal from `answered_by`, with `reason` as the diagnostic.
+    pub fn deny(reason: impl Into<String>, answered_by: AnsweredBy) -> Self {
+        Self::new(Verdict::Deny(reason.into()), answered_by)
+    }
+
+    /// Whether the answer is human-provenanced.
+    pub const fn is_human(&self) -> bool {
+        self.answered_by.is_human()
+    }
+}
+
+/// What a policy demands of the principal that answers an asked call.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HumanRequirement {
+    /// Any principal may answer; the answer still records which.
+    #[default]
+    Any,
+    /// Only a human-provenanced answer may authorize the call.
+    Human,
+}
+
+impl HumanRequirement {
+    /// Whether only a human may answer.
+    pub const fn requires_human(self) -> bool {
+        matches!(self, Self::Human)
+    }
+}
+
+/// The answer after the policy's human requirement: the answer's own verdict
+/// when it is admissible, and a refusal naming the rule and the principal
+/// otherwise.
+///
+/// Fail-closed in the same shape [`NoApprover`] uses: a refusal carrying a
+/// reason, never a silent allow. A refusal the approver already gave is passed
+/// through unchanged, because a denial is safe whatever its provenance.
+pub fn admit(
+    request: &ApprovalRequest,
+    answer: ApprovalAnswer,
+    requirement: HumanRequirement,
+) -> Verdict {
+    if let Some(reason) = human_refusal(request, &answer.answered_by, requirement) {
+        return Verdict::Deny(reason);
+    }
+    answer.verdict
+}
+
+/// The refusal an answer earns when a policy demands a human and the answer is
+/// not human-provenanced, or `None` when the answer is admissible. The one
+/// wording, shared by [`admit`] and by an approver that must apply the
+/// requirement before its own side effects.
+pub fn human_refusal(
+    request: &ApprovalRequest,
+    answered_by: &AnsweredBy,
+    requirement: HumanRequirement,
+) -> Option<String> {
+    if requirement.requires_human() && !answered_by.is_human() {
+        Some(format!(
+            "{rule} and the answer came from {who}; this call requires a human approval",
+            rule = request.rule,
+            who = answered_by.describe()
+        ))
+    } else {
+        None
+    }
+}
+
+/// Who answers a [`Decision::Ask`]. The seam calls [`Approver::verdict`] once
 /// per asked call, after the cut-in is on the log, so the operator sees the
 /// question before the answer decides the call.
 pub trait Approver {
-    fn verdict(&mut self, request: &ApprovalRequest) -> Verdict;
+    fn verdict(&mut self, request: &ApprovalRequest) -> ApprovalAnswer;
+
+    /// What this approver's policy demands of the answer to `request`. The
+    /// default demands nothing, so an approver that has not thought about
+    /// provenance keeps its old behaviour; a policy that needs a human
+    /// overrides it (see [`RequireHuman`]).
+    fn requirement(&self, _request: &ApprovalRequest) -> HumanRequirement {
+        HumanRequirement::Any
+    }
 }
 
 /// The approver of a run with no operator attached: every question is denied
@@ -66,23 +265,78 @@ pub trait Approver {
 pub struct NoApprover;
 
 impl Approver for NoApprover {
-    fn verdict(&mut self, request: &ApprovalRequest) -> Verdict {
-        Verdict::Deny(format!(
-            "{rule} and no approver is connected \
-             (rerun with --mode sovereign to allow it)",
-            rule = request.rule
-        ))
+    fn verdict(&mut self, request: &ApprovalRequest) -> ApprovalAnswer {
+        ApprovalAnswer::deny(
+            format!(
+                "{rule} and no approver is connected \
+                 (rerun with --mode sovereign to allow it)",
+                rule = request.rule
+            ),
+            AnsweredBy::agent(AnswerSurface::Absent),
+        )
     }
 }
 
 /// An [`Approver`] that answers from a fixed verdict. Test and scripted
 /// callers only; a production host implements [`Approver`] against its own
 /// surface.
+///
+/// Its answer is agent-provenanced on the scripted surface: a script proves
+/// nothing about who was at the keyboard, so it never claims a human. A test
+/// that needs a human answer states one with [`FixedAnswer`].
 pub struct FixedVerdict(pub Verdict);
 
 impl Approver for FixedVerdict {
-    fn verdict(&mut self, _request: &ApprovalRequest) -> Verdict {
+    fn verdict(&mut self, _request: &ApprovalRequest) -> ApprovalAnswer {
+        ApprovalAnswer::new(self.0.clone(), AnsweredBy::agent(AnswerSurface::Scripted))
+    }
+}
+
+/// An [`Approver`] that answers from a fixed [`ApprovalAnswer`], provenance
+/// included. Test and scripted callers only.
+pub struct FixedAnswer(pub ApprovalAnswer);
+
+impl Approver for FixedAnswer {
+    fn verdict(&mut self, _request: &ApprovalRequest) -> ApprovalAnswer {
         self.0.clone()
+    }
+}
+
+/// A policy over an approver: every call it answers is authorized only by a
+/// human-provenanced answer.
+///
+/// The wrapped approver still makes the decision; this type only states the
+/// requirement, which the seam reads beside the answer ([`admit`]). An agent
+/// answer under it stays refused with the rule and the principal named.
+pub struct RequireHuman<A> {
+    inner: A,
+}
+
+impl<A> RequireHuman<A> {
+    pub const fn new(inner: A) -> Self {
+        Self { inner }
+    }
+}
+
+impl<A: Approver> Approver for RequireHuman<A> {
+    fn verdict(&mut self, request: &ApprovalRequest) -> ApprovalAnswer {
+        self.inner.verdict(request)
+    }
+
+    fn requirement(&self, _request: &ApprovalRequest) -> HumanRequirement {
+        HumanRequirement::Human
+    }
+}
+
+// The requirement follows the policy through the ask arm's standing-grant
+// reads too: a wrapper that only answered `verdict` would drop it at the seam.
+impl<A: crate::seam::Operator> crate::seam::Operator for RequireHuman<A> {
+    fn standing_grant(&self, request: &ApprovalRequest) -> Option<crate::seam::GrantWindow> {
+        self.inner.standing_grant(request)
+    }
+
+    fn take_granted(&mut self, request: &ApprovalRequest) -> Option<crate::seam::GrantWindow> {
+        self.inner.take_granted(request)
     }
 }
 
@@ -284,10 +538,11 @@ mod tests {
                 name: "write".into(),
                 args: serde_json::json!({"path": "secret.txt"}),
                 rule,
+                requirement: HumanRequirement::Any,
             },
             other => panic!("guarded write must ask, got {other:?}"),
         };
-        match NoApprover.verdict(&request) {
+        match NoApprover.verdict(&request).verdict {
             Verdict::Deny(reason) => {
                 assert!(reason.contains("guarded"), "{reason}");
                 assert!(reason.contains("no approver is connected"), "{reason}");

@@ -26,7 +26,11 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
-use crate::approvals::ApprovalRequest;
+use telos_receipt::{
+    ApprovalDecision, ApprovalReceipt, ApprovalSurface, ApproverKind, ApproverView,
+};
+
+use crate::approvals::{AnswerSurface, AnsweredBy, ApprovalRequest};
 
 use super::operator_channel::OperatorState;
 
@@ -281,12 +285,23 @@ impl Outcome {
     }
 }
 
-/// One answered call: the outcome, and the exact call it settled.
+/// One answered call: the outcome, the exact call it settled, and who answered.
+///
+/// `rule` and `answered_by` are what make the record auditable rather than
+/// merely readable: without them a denial nobody answered and a human's refusal
+/// differ only in a reason string, and nothing records which surface let a call
+/// run. They default to the safe reading (no rule known, an agent on no
+/// surface) so a record built without them never claims a human.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SettledDecision {
     call_id: String,
     turn: u64,
     outcome: Outcome,
+    /// The policy text that fired, when the record knows it.
+    rule: Option<String>,
+    /// Who answered, when the record knows it. [`AnsweredBy::default`] is an
+    /// agent on the absent surface, never a human.
+    answered_by: AnsweredBy,
 }
 
 impl SettledDecision {
@@ -295,6 +310,8 @@ impl SettledDecision {
             call_id,
             turn,
             outcome,
+            rule: None,
+            answered_by: AnsweredBy::default(),
         }
     }
 
@@ -318,6 +335,20 @@ impl SettledDecision {
         Self::new(call_id, turn, Outcome::AllowedWithoutStandingWindow)
     }
 
+    /// Record the rule that fired.
+    #[must_use]
+    pub fn with_rule(mut self, rule: impl Into<String>) -> Self {
+        self.rule = Some(rule.into());
+        self
+    }
+
+    /// Record who answered.
+    #[must_use]
+    pub fn with_answered_by(mut self, answered_by: AnsweredBy) -> Self {
+        self.answered_by = answered_by;
+        self
+    }
+
     /// The call this settled, so a retry binds to the recorded call rather than
     /// to a position in the log.
     pub fn call_id(&self) -> &str {
@@ -333,6 +364,53 @@ impl SettledDecision {
     pub fn outcome(&self) -> &Outcome {
         &self.outcome
     }
+
+    /// The policy text that fired, when the record carries it.
+    pub fn rule(&self) -> Option<&str> {
+        self.rule.as_deref()
+    }
+
+    /// Who answered. Absence reads as an agent, never as a human.
+    pub fn answered_by(&self) -> &AnsweredBy {
+        &self.answered_by
+    }
+
+    /// The audit receipt of this decision: the call, the rule, the decision,
+    /// and the approver. Replayable and hashable after the fact.
+    pub fn receipt(&self) -> ApprovalReceipt {
+        let decision = match &self.outcome {
+            Outcome::Allowed => ApprovalDecision::Allow,
+            Outcome::Granted { .. } => ApprovalDecision::Grant,
+            Outcome::AllowedWithoutStandingWindow => ApprovalDecision::AllowWithoutStandingWindow,
+            Outcome::Denied { .. } => ApprovalDecision::Deny,
+        };
+        ApprovalReceipt::new(
+            self.call_id.clone(),
+            self.turn,
+            self.rule.clone().unwrap_or_default(),
+            decision,
+            approver_view(&self.answered_by),
+        )
+        .sealed()
+    }
+}
+
+/// The approver as the receipt's closed vocabulary spells it. Total by
+/// construction: both enums are exhaustive, so no principal is flattened into
+/// a string nobody validated.
+fn approver_view(answered_by: &AnsweredBy) -> ApproverView {
+    let kind = match answered_by.principal() {
+        telos_policy::StaffPrincipalKind::Human => ApproverKind::Human,
+        telos_policy::StaffPrincipalKind::Agent => ApproverKind::Agent,
+    };
+    let surface = match answered_by.surface() {
+        AnswerSurface::OperatorChannel => ApprovalSurface::OperatorChannel,
+        AnswerSurface::AnswerSource => ApprovalSurface::AnswerSource,
+        AnswerSurface::Scripted => ApprovalSurface::Scripted,
+        AnswerSurface::AgentTool => ApprovalSurface::AgentTool,
+        AnswerSurface::Absent => ApprovalSurface::Absent,
+    };
+    ApproverView::new(kind, surface)
 }
 
 impl OperatorState {
@@ -350,11 +428,19 @@ impl OperatorState {
         self.suspended.as_ref()
     }
 
-    /// Settle the suspended call: clear the question and record `decision`.
+    /// Settle the suspended call: clear the question and record `decision`,
+    /// annotated with the rule that fired and the principal that answered.
     /// Settling without a question is not a bug — a channel that was never
-    /// asked has nothing pending — so the record stands on its own.
+    /// asked has nothing pending — so the record stands on its own; its
+    /// annotation is then the safe default (no rule, an agent on no surface),
+    /// never a human.
     pub(super) fn settle(&mut self, decision: SettledDecision) {
-        self.suspended = None;
+        let rule = self.suspended.take().map(|q| q.rule().to_string());
+        let answered_by = std::mem::take(&mut self.answering);
+        let decision = match rule {
+            Some(rule) => decision.with_rule(rule).with_answered_by(answered_by),
+            None => decision.with_answered_by(answered_by),
+        };
         self.decisions.push_back(decision);
         while self.decisions.len() > DECISION_HISTORY {
             self.decisions.pop_front();
@@ -379,6 +465,7 @@ mod operator_decision_tests {
             name: "shell".into(),
             args: serde_json::json!({ "command": command }),
             rule: "shell writes outside the jail".into(),
+            requirement: crate::approvals::HumanRequirement::Any,
         }
     }
 

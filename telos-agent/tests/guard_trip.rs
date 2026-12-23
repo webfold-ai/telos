@@ -18,7 +18,9 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use telos_agent::approvals::{ApprovalRequest, Approver, FixedVerdict, Verdict};
+use telos_agent::approvals::{
+    AnswerSurface, AnsweredBy, ApprovalAnswer, ApprovalRequest, Approver, FixedVerdict, Verdict,
+};
 use telos_agent::seam::{dispatch, dispatch_asking};
 use telos_agent::types::{ApprovalMode, Event, EventKind, Host, ToolCall, Toolset};
 
@@ -107,9 +109,12 @@ impl Recorder {
 }
 
 impl Approver for Recorder {
-    fn verdict(&mut self, request: &ApprovalRequest) -> Verdict {
+    fn verdict(&mut self, request: &ApprovalRequest) -> ApprovalAnswer {
         self.asked.push(request.clone());
-        self.answer.clone()
+        ApprovalAnswer::new(
+            self.answer.clone(),
+            AnsweredBy::agent(AnswerSurface::Scripted),
+        )
     }
 }
 

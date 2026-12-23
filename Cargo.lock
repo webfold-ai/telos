@@ -5538,7 +5538,10 @@ dependencies = [
  "serde",
  "serde_json",
  "telos-core",
+ "telos-harness",
+ "telos-policy",
  "telos-pure-core",
+ "telos-receipt",
  "telos-window",
  "tiktoken-rs",
  "toml 0.9.12+spec-1.1.0",
@@ -5707,6 +5710,7 @@ dependencies = [
  "syn 2.0.119",
  "telos-agent",
  "telos-core",
+ "telos-harness",
  "telos-pure-core",
  "toml 0.9.12+spec-1.1.0",
 ]

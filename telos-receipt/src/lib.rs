@@ -4,11 +4,15 @@
 //! `schemas/decision-receipt.schema.json (telos-receipt)` field-for-field), plus
 //! persistence through the crate's own `ReceiptStore` trait.
 
+pub mod approval;
 pub mod authorization;
 pub mod persist;
 pub mod receipt;
 pub mod store;
 
+pub use approval::{
+    ApprovalDecision, ApprovalReceipt, ApprovalSurface, ApproverKind, ApproverView,
+};
 pub use authorization::{
     AuthorizationCommand, AuthorizationPrincipalView, AuthorizationReceipt,
     AuthorizationResourceView,
