@@ -285,25 +285,31 @@ pub fn with_tables<R>(tables: PolicyTables, f: impl FnOnce() -> R) -> R {
 
 /// Who was refused and where: the dispatch id, the task id, the lane id and the host the refusal happened on.
 ///
-/// Every record carries all four (item 824 S2), so the later monitor can escalate with host+item instead of the
-/// content-free line the assessment found (`"item":"","lane":""`). The hook fills it from the environment and
-/// from `/etc/hostname`; this struct is data only, so the pure layer stays free of the environment.
+/// Every record carries all four (item 824 S2). Each is a fact the harness established, never a value the caller
+/// passes: the host is read from `/etc/hostname`, the task from the hook's own session binding, and a field no
+/// harness-side fact establishes today is the literal [`UNKNOWN`] rather than a caller-claimed id (the dispatch
+/// and the lane identity are known only to the launcher that exports them; item 824 S3 issues the principal that
+/// will establish them). A record that says `lane: unknown` is honest; one that names a forged lane is not.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Provenance {
-    /// The orchestration dispatch (`ctx_...`) the lane was started under.
+    /// The orchestration dispatch (`ctx_...`) the refusal happened under, or [`UNKNOWN`].
     pub dispatch: String,
-    /// The Operately task id.
+    /// The Operately task id, from the hook's own binding record, or [`UNKNOWN`].
     pub task: String,
-    /// The lane id (`TELOS_LANE`).
+    /// The lane identity, when a harness-side fact establishes one, or [`UNKNOWN`].
     pub lane: String,
     /// This machine's hostname, read from `/etc/hostname` - never an environment variable a lane can set.
     pub host: String,
 }
 
+/// The marker for a provenance field the harness cannot establish from its own facts. Never a caller's value.
+pub const UNKNOWN: &str = "unknown";
+
 impl Provenance {
-    /// A lane is a process carrying a lane identity: a lane id or a dispatch id. Until item 824 S3 issues a
-    /// principal this is what marks one; the owner carries neither, so his own routes are never refused by the
-    /// redirect rule (an exemption by identity, never by command pattern).
+    /// A principal is a lane when it carries a lane identity: a lane id or a dispatch id. This classifies what a
+    /// caller CLAIMS about itself and grants nothing - item 824 S2 hands the record's path to no caller, so there is
+    /// no owner exemption to wear, and a process that clears both variables is not thereby the owner. Item 824 S3
+    /// replaces the claim with a principal the harness verifies.
     pub fn is_lane(&self) -> bool {
         !self.lane.is_empty() || !self.dispatch.is_empty()
     }
@@ -325,7 +331,7 @@ pub struct RefusalRecord {
     pub tool: String,
     /// The dispatch, task, lane and host the refusal belongs to.
     pub provenance: Provenance,
-    /// For a refused audit-path redirect: the path the lane tried to point the record at.
+    /// For a refused audit-path redirect: the path the caller tried to point the record at.
     pub attempted: Option<String>,
     pub policy: Value,
 }
@@ -333,8 +339,9 @@ pub struct RefusalRecord {
 impl RefusalRecord {
     /// The one JSONL line. It carries no message and no path of the refused call: a refusal's text is for the
     /// agent, and the sweep that counts refusals needs the rule, the class and the policy, never the content. The
-    /// provenance is not content - it is who and where - and `attempted` is the lane's own chosen path (see
-    /// `append_audit`), the one path a record may name because the evidence is useless without it.
+    /// provenance is not content - it is who and where, each field harness-established or [`UNKNOWN`] - and
+    /// `attempted` is the caller's own chosen path, the one path a record may name because the evidence that a
+    /// redirect was attempted is useless without it.
     pub fn jsonl(&self, now: i64) -> String {
         let mut v = json!({
             "ts": now,
@@ -524,6 +531,22 @@ mod tests {
     }
 
     #[test]
+    fn a_lane_is_a_claimed_identity_that_grants_nothing() {
+        let p = |dispatch: &str, lane: &str| Provenance {
+            dispatch: dispatch.into(),
+            task: "item-9".into(),
+            lane: lane.into(),
+            host: "h".into(),
+        };
+        assert!(p("ctx_1", "").is_lane(), "a dispatch alone marks a lane");
+        assert!(p("", "lane-1").is_lane(), "a lane id alone marks a lane");
+        assert!(
+            !p("", "").is_lane(),
+            "no lane identity is not an owner identity"
+        );
+    }
+
+    #[test]
     fn a_record_carries_the_rule_the_tag_and_the_policy_never_a_message() {
         let r = RefusalRecord {
             rule: "R-M".into(),
@@ -569,20 +592,5 @@ mod tests {
         assert_eq!(v["event"], "unbounded_loop_refused");
         assert_eq!(v["loop"], "until blue");
         assert_eq!(v["rounds"], Value::Null);
-    }
-
-    #[test]
-    fn a_lane_is_a_process_with_a_lane_identity_and_the_owner_is_not_one() {
-        let lane = |dispatch: &str, lane: &str| Provenance {
-            dispatch: dispatch.into(),
-            task: "item-9".into(),
-            lane: lane.into(),
-            host: "h".into(),
-        };
-        assert!(lane("ctx_1", "").is_lane(), "a dispatch alone marks a lane");
-        assert!(lane("", "lane-1").is_lane(), "a lane id alone marks a lane");
-        assert!(lane("ctx_1", "lane-1").is_lane());
-        // The owner carries neither; a task id is not a lane identity (the owner works on tasks too).
-        assert!(!lane("", "").is_lane());
     }
 }

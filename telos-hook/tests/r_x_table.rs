@@ -187,7 +187,9 @@ fn private_home(tag: &str) -> PathBuf {
 #[test]
 fn a_refused_unbounded_loop_writes_one_audit_line() {
     let home = private_home("loop");
-    let audit = home.join(".local/state/telos/audit.jsonl");
+    let harness = home.join("harness");
+    let harness_s = harness.to_str().unwrap();
+    let audit = harness.join("audit.jsonl");
     let body = json!({
         "tool_name": "Write",
         "tool_input": {"file_path": home.join("work/brief.md"), "content": "Review until the reviewer is satisfied."},
@@ -195,7 +197,7 @@ fn a_refused_unbounded_loop_writes_one_audit_line() {
         "session_id": "r-x-audit"
     })
     .to_string();
-    let o = run_with(&home, &["gate"], Some(&body), &[("TELOS_LANE", "telos-floor"), ("TELOS_TASK_ID", "item-308")]);
+    let o = run_with(&home, &["gate"], Some(&body), &[("TELOS_HARNESS_DIR", harness_s), ("TELOS_LANE", "telos-floor"), ("TELOS_TASK_ID", "item-308")]);
     assert_eq!(o.code, 2, "{}", o.text);
     let text = std::fs::read_to_string(&audit).expect("the audit line was written");
     let lines: Vec<&str> = text.lines().collect();
@@ -204,11 +206,13 @@ fn a_refused_unbounded_loop_writes_one_audit_line() {
     assert_eq!(v["rule"], "R-X");
     assert_eq!(v["event"], "unbounded_loop_refused");
     assert_eq!(v["loop"], "until the reviewer is satisfied");
-    assert_eq!(v["lane"], "telos-floor");
-    assert_eq!(v["item"], "item-308");
+    // Provenance is harness-derived (item 824 S2): TELOS_LANE/TELOS_TASK_ID above are a caller's claim and are
+    // not recorded, and this HOME has no binding.
+    assert_eq!(v["lane"], "unknown");
+    assert_eq!(v["item"], "unknown");
     // an allowed call writes nothing
     let body = json!({"tool_name": "Bash", "tool_input": {"command": "echo ok"}, "cwd": home.join("work"), "session_id": "r-x-audit"}).to_string();
-    assert_eq!(run_with(&home, &["gate"], Some(&body), &[]).code, 0);
+    assert_eq!(run_with(&home, &["gate"], Some(&body), &[("TELOS_HARNESS_DIR", harness_s)]).code, 0);
     assert_eq!(std::fs::read_to_string(&audit).unwrap().lines().count(), 1);
 }
 
@@ -220,12 +224,14 @@ fn unescape(cmd: &str) -> String {
 #[test]
 fn an_exhausted_verdict_budget_writes_an_audit_line_and_exits_2() {
     let home = private_home("verdict");
-    let audit = home.join(".local/state/telos/audit.jsonl");
+    let harness = home.join("harness");
+    let harness_s = harness.to_str().unwrap();
+    let audit = harness.join("audit.jsonl");
     let o = run_with(
         &home,
         &["harness", "verdict", "--text", "MERGE-AFTER-DISPOSITION: one more look. rounds left: 0", "--rounds", "3"],
         None,
-        &[("TELOS_LANE", "telos-floor"), ("TELOS_TASK_ID", "item-308")],
+        &[("TELOS_HARNESS_DIR", harness_s), ("TELOS_LANE", "telos-floor"), ("TELOS_TASK_ID", "item-308")],
     );
     assert_eq!(o.code, 2, "{}", o.text);
     let text = std::fs::read_to_string(&audit).expect("the exhausted-budget audit line was written");
@@ -233,7 +239,7 @@ fn an_exhausted_verdict_budget_writes_an_audit_line_and_exits_2() {
     assert_eq!(v["event"], "rounds_exhausted");
     assert_eq!(v["rounds"], 0);
     // a refine with budget left is accepted and writes nothing
-    let o = run_with(&home, &["harness", "verdict", "--text", "MERGE-AFTER-DISPOSITION: fix it. rounds left: 2", "--rounds", "3"], None, &[("TELOS_LANE", "telos-floor")]);
+    let o = run_with(&home, &["harness", "verdict", "--text", "MERGE-AFTER-DISPOSITION: fix it. rounds left: 2", "--rounds", "3"], None, &[("TELOS_HARNESS_DIR", harness_s), ("TELOS_LANE", "telos-floor")]);
     assert_eq!(o.code, 0, "{}", o.text);
     assert!(o.text.contains("\"rounds_left\":2"), "{}", o.text);
     assert_eq!(std::fs::read_to_string(&audit).unwrap().lines().count(), 1);

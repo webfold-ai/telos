@@ -35,7 +35,8 @@ impl Scratch {
     }
 
     fn audit(&self) -> std::path::PathBuf {
-        self.dir.path().join("audit.jsonl")
+        // The record's path is the harness's own state root (item 824 S2): no caller selects it.
+        self.dir.path().join("harness/audit.jsonl")
     }
 
     fn bind(&self, task: &str, session: &str, dod: Option<&str>) {
@@ -63,7 +64,7 @@ impl Scratch {
             ])
             .arg(input.to_string())
             .env("HOME", self.home())
-            .env("TELOS_AUDIT_PATH", self.audit())
+            .env("TELOS_HARNESS_DIR", self.dir.path().join("harness"))
             .env_remove("TELOS_TASK_ID")
             .env_remove("OPERATELY_TASK_ID")
             .env_remove("TELOS_SESSION_ID")
