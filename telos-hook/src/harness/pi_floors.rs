@@ -221,6 +221,13 @@ pub fn resolve_lexical(cwd: &str, path: &str) -> PathBuf {
 pub fn outside_write_refusal(path: &str, cwd: &str, home: &str) -> Option<String> {
     let p = resolve_lexical(cwd, path);
     let text = p.to_string_lossy();
+    // A2: the immutable scaffold first, so the refusal names the surface and the reviewed path rather than the
+    // generic worktree boundary (the binding record is inside an allowed root and would otherwise pass).
+    if let Some(surface) = telos_harness::scaffold::surface_of_path(&text)
+        .or_else(|| telos_harness::scaffold::surface_of_path(path))
+    {
+        return Some(surface.write_refusal(&text));
+    }
     let allowed: [String; 5] = [
         cwd.to_string(),
         format!("{home}/.cache/"),

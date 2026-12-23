@@ -1311,6 +1311,52 @@ mod tests {
         assert!(check_authority(&phrase, &wrong).is_err());
     }
 
+    #[test]
+    fn s4_the_owner_applies_and_the_lane_is_refused() {
+        // The same table, the same destination, two authorities. This is the reviewed path's own
+        // function (`policy apply` is the CLI over it), with the live path named so the apply is
+        // a LIVE one - the path the hook reads - while the write lands in a scratch directory.
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("live/placement-policy.json");
+        let source = write(dir.path(), "placement.src.json", PLACEMENT_NEW);
+        let mut input = PolicyInput::to(PolicyKind::Placement, source.clone(), dest.clone());
+        input.live = Some(PolicyKind::Placement.paths()[0].clone());
+        let inputs = [input];
+        let options = ApplyOptions {
+            allow_narrow: true,
+            ..ApplyOptions::default()
+        };
+        // The owner's shape: an interactive terminal, no agent-session variable, and the phrase
+        // that names the bytes, typed at that terminal (the closure stands for the tty).
+        let owner = Authority {
+            interactive: true,
+            agent_session: None,
+            confirmation: None,
+        };
+        let confirm = |phrase: &str| Some(phrase.to_string());
+        let receipt = apply_with(&inputs, &options, Fault::default(), &owner, &confirm)
+            .expect("the owner's reviewed apply succeeds");
+        assert!(receipt.applied);
+        assert_eq!(fs::read_to_string(&dest).unwrap(), PLACEMENT_NEW);
+        let installed = fs::read_to_string(&dest).unwrap();
+        let leaked: &'static str = Box::leak(installed.into_boxed_str());
+        assert!(Placement::parse(leaked, PolicySource::Private).is_ok(), "the change takes effect");
+
+        // The lane's shape: the same confirmation, but an agent session is set. Refused, and
+        // nothing is written.
+        let dest2 = dir.path().join("live/placement-policy-2.json");
+        let mut input2 = PolicyInput::to(PolicyKind::Placement, source, dest2.clone());
+        input2.live = Some(PolicyKind::Placement.paths()[0].clone());
+        let lane = Authority {
+            interactive: true,
+            agent_session: Some("PI_SESSION_ID".to_string()),
+            confirmation: None,
+        };
+        let err = apply_with(&[input2], &options, Fault::default(), &lane, &confirm).unwrap_err();
+        assert!(err.contains("agent session"), "{err}");
+        assert!(!dest2.exists(), "a lane's apply wrote the policy");
+    }
+
     #[cfg(unix)]
     #[test]
     fn the_installed_policy_and_receipt_are_0600() {

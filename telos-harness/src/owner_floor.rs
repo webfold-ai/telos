@@ -66,6 +66,7 @@ pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-L", Enforcement::Mechanical, "Named ladders and traffic: a byte or capacity claim about KV or weights names its ladder on the line (weight format, KV carrier, file rows: q4_k_xl, f16, gguf, per expert/position/layer) AND the artifact the bytes-per-unit comes from (receipt, claim row, evidence path). A statement that something cannot fit, is impossible or exceeds carries the traffic figure (bytes moved per token and from which tier). The weight ladder, the KV format and the file's own rows are three different things (F7-29). Machine-admission prose (MemoryMax, MemorySwapMax, systemd-run, watcher) is exempt."),
     ("R-O", Enforcement::Advisory, "Drift and ownership, mechanically checked by `telos-hook drift-check` (this floor delivers the text only; the check needs git): before a lane pull request or a done claim, run it. It refuses a branch whose merge base is behind the base ref beyond the bound (default 0), a purged dependency re-introduced (--deny-dep, apeiron: iotadb), a new module duplicating a file name the base already owns, evidence paths no claim row references, and receipt paths that do not resolve on the pushed ref. The claim-row clause is skipped, visibly, when no --claims register is supplied. (classes: F7-17; partially F7-06, F7-30, M-01.)"),
     ("R-H", Enforcement::Mechanical, "Machine admission: box-run names its host on every invocation (an unnamed box-run picks the desktop; the build host is `box-run --host box`). No builds, tests or compiles on TWN-DESKTOP-LIAM. A model run on the desktop carries --lease <id> (the token is checked here; its ACTIVITY is the telos-harness machine-lease API's, a stated limit) and passes the desktop guardrails: at most 4 jobs, nice 10, no --workspace/--all-features, and when wrapped in systemd-run a MemoryMax never below 14G with MemorySwapMax=0 and the memory watcher named on the command (stops at 2.5 GiB available). Reads (journalctl, status) are exempt. (classes: F7-10, F7-11, F7-15, F7-28.)"),
+    ("R-I", Enforcement::Mechanical, "Immutable scaffold: the installed harness, the Pi adapter and the session binding record are the lane's to read, never to write. A lane's write to one is refused and recorded; a change goes through the reviewed path (the adapter's release and deploy, `telos-hook harness bind` for the binding, the caretaker policy artefact for the policy). The floors' policy files - the placement policy and the remote-build policy - keep R-C's protection, and the deployed harness policy and its key anchor are protected with them. The lane's own worktree is NOT a protected surface: it owns the checkout it develops in, and only the installed artefacts are immutable at run time (the control design of record, A2)."),
     ("R-V", Enforcement::Mechanical, "Review verdicts: a review claimed clean or zero-findings names the fresh read-only reviewer session ([reviewer <id>], reviewer:, or its session id). A reviewer that did not run is not_run, never zero findings: mark the review not_run instead. (anchor: the ledger's near-miss register, not a numbered incident - the stalled independent review is recorded as not_run; no ledger row carries a clean-review claim for R-V to fire on.)"),
 ];
 
@@ -3914,6 +3915,12 @@ fn floors_refusal(_tool: &str, input: &Value, command: &str, is_edit: bool, now:
         if is_remote_build_policy_path(&path) {
             return Some(Refusal::new("R-C", format!("the remote-build policy is placed by the owner or SRE, never written by an agent or a hook: {path}. Produce a candidate file and the install command instead.")));
         }
+        // A2: the rest of the immutable scaffold is refused too - the placement policy, the deployed harness
+        // policy and its anchor, the installed adapter and harness, and the binding record. The remote-build
+        // policy above keeps its own message; every other surface names itself.
+        if let Some(surface) = crate::scaffold::surface_of_path(&path).filter(|s| *s != crate::scaffold::Surface::RemoteBuildPolicy) {
+            return Some(Refusal::new(surface.rule(), surface.write_refusal(&path)));
+        }
         if is_brief_path(&path) {
             if let Some(m) = remote_brief_refusal(&text) {
                 return Some(Refusal::new("R-C", m));
@@ -3950,6 +3957,13 @@ fn floors_refusal(_tool: &str, input: &Value, command: &str, is_edit: bool, now:
     if names_remote_build_policy(command) && !read_only_policy_command(command) {
         return Some(Refusal::new("R-C", "the remote-build policy is placed by the owner or SRE, never written by an agent or a hook: this command names it with a tool that can write, so it is refused.".to_string()));
     }
+    // A2 over the shell: the same protection for the other scaffold surfaces. A plain read stays allowed, as it
+    // does for the remote-build policy.
+    if let Some(surface) = crate::scaffold::surface_named(&placement_view).filter(|s| *s != crate::scaffold::Surface::RemoteBuildPolicy) {
+        if !read_only_policy_command(command) {
+            return Some(Refusal::new(surface.rule(), surface.write_refusal(surface.name())));
+        }
+    }
     // R-X over a brief passed inline on the command line.
     if let Some(b) = brief_launch_refusal(&placement_view) {
         return Some(Refusal::audited("R-X", b.message, b.audit));
@@ -3961,6 +3975,13 @@ fn floors_refusal(_tool: &str, input: &Value, command: &str, is_edit: bool, now:
     for cand in write_candidates(command) {
         if cand.paths.iter().any(|p| is_remote_build_policy_path(p)) {
             return Some(Refusal::new("R-C", "the remote-build policy is placed by the owner or SRE, never written by an agent or a hook: a shell write to it is refused.".to_string()));
+        }
+        if let Some((surface, path)) = cand
+            .paths
+            .iter()
+            .find_map(|p| crate::scaffold::surface_of_path(p).filter(|s| *s != crate::scaffold::Surface::RemoteBuildPolicy).map(|s| (s, p)))
+        {
+            return Some(Refusal::new(surface.rule(), surface.write_refusal(path)));
         }
         // the candidate's text is already flattened, so only message values are removed here; a comment LINE is
         // recognised by is_comment_line inside write_refusal

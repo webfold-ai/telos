@@ -58,6 +58,7 @@ pub mod policy_apply;
 pub mod policy_tables;
 pub mod read_floor;
 pub mod record;
+pub mod scaffold;
 pub mod session_io;
 pub mod store;
 pub mod worktree_policy;

@@ -27,7 +27,7 @@ use telos_harness::read_floor::Floor;
 
 use crate::policy_reader::{self, Loaded};
 
-mod binding;
+pub mod binding;
 mod completion;
 pub mod drift_check;
 pub mod mcp;
@@ -687,12 +687,19 @@ fn passwd_home(uid: u32) -> Option<PathBuf> {
 ///   principal that will, and until then the values `TELOS_DISPATCH_ID` / `TELOS_LANE` carry are the caller's claim
 ///   and are not recorded.
 fn provenance() -> Provenance {
+    let binding = binding::load(None);
     Provenance {
         dispatch: UNKNOWN.to_owned(),
-        task: binding::load(None)
-            .map(|r| r.task_id)
+        task: binding
+            .as_ref()
+            .map(|r| r.task_id.clone())
             .unwrap_or_else(|| UNKNOWN.to_owned()),
-        lane: UNKNOWN.to_owned(),
+        // Only a signed record establishes a lane identity; an unsigned (migration) record
+        // establishes nothing, as before.
+        lane: binding
+            .as_ref()
+            .and_then(binding::lane_identity)
+            .unwrap_or_else(|| UNKNOWN.to_owned()),
         host: telos_harness::owner_floor::own_hostname(),
     }
 }
@@ -1345,7 +1352,18 @@ fn bind_command(args: &[String]) -> ExitCode {
             }
         }
     };
-    let record = binding::record(&task, session.as_deref(), &cwd, !unverified, dod);
+    let record = {
+        let mut record = binding::record(&task, session.as_deref(), &cwd, !unverified, dod);
+        // The Orca session when the launcher exports it; the design's key. The Pi session stays
+        // the fallback key, and both are recorded so a reader can see which one matched.
+        record.orca_session = flag(args, "--orca-session").or_else(|| {
+            std::env::var("ORCA_SESSION_ID")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        });
+        record
+    };
     if let Err(e) = binding::persist(&record) {
         eprintln!(
             "NOT bound: the binding could not be persisted to {}: {e}",
