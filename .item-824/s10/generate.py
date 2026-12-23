@@ -40,6 +40,17 @@ def main() -> int:
             raise SystemExit(f"duplicate control {inv['control']}")
         controls.append(inv["control"])
 
+    # Every guard the machine names must be a control some invariant owns: a
+    # typo in Seam.tla would otherwise read as "control off" and weaken the base
+    # machine silently.
+    import re
+    named = set(re.findall(r'Control\("([^"]+)"\)', (here / "Seam.tla").read_text()))
+    if named != set(controls):
+        raise SystemExit(
+            f"Seam.tla guards and invariants.toml controls differ: only in spec {sorted(named - set(controls))}, "
+            f"only in invariants {sorted(set(controls) - named)}"
+        )
+
     # The refusal sources are the stages the seam's own order statements name.
     records = sorted(
         s["id"][len("s10-pi-order-"):] for s in statements if s["id"].startswith("s10-pi-order-")

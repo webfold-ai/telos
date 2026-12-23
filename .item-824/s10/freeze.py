@@ -296,6 +296,13 @@ def main() -> int:
     root = Path(args.root).resolve() if args.root else here.parents[1]
     out = Path(args.out) if args.out else here / "statements.toml"
     rev = args.rev
+    if rev == "HEAD" and args.check and out.exists():
+        # Check against the basis the file records, not whatever HEAD is now:
+        # an unrelated commit must not read as drift in the seam.
+        import re as _re
+        m = _re.search(r'^basis = "([0-9a-f]+)"', out.read_text(), _re.M)
+        if m:
+            rev = m.group(1)
     if rev == "HEAD":
         rev = subprocess.run(
             ["git", "-C", str(root), "rev-parse", "HEAD"],
