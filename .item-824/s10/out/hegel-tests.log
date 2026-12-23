@@ -1,0 +1,30 @@
+    Updating crates.io index
+     Locking 7 packages to highest compatible versions
+      Adding dashu-base v0.6.2
+      Adding dashu-int v0.6.4
+      Adding hegeltest v0.54.9
+      Adding hegeltest-c v0.53.9
+      Adding hegeltest-macros v0.54.9
+      Adding miniz_oxide v0.8.9
+      Adding num-modular v0.6.5
+    Blocking waiting for file lock on package cache
+   Compiling telos-pure-core-macros v0.1.0 (/root/s10/clean/telos-pure-core/macros)
+   Compiling conduit-mcp v0.1.0 (/root/s10/clean/conduit/mcp)
+   Compiling conduit-redact v0.1.0 (/root/s10/clean/conduit/redact)
+   Compiling telos-window v0.1.0 (/root/s10/clean/telos-window)
+   Compiling telos-pure-core v0.1.0 (/root/s10/clean/telos-pure-core)
+   Compiling telos-harness v0.3.0 (/root/s10/clean/telos-harness)
+   Compiling telos-hook v0.1.0 (/root/s10/clean/telos-hook)
+    Finished `test` profile [unoptimized] target(s) in 10.35s
+     Running tests/item_824_s10_properties.rs (/root/s10/target-telos/debug/build/telos-hook/4cdb6c393b85a99e/out/item_824_s10_properties-4cdb6c393b85a99e)
+
+running 6 tests
+test a_destructive_command_is_never_allowed ... ok
+test owner_identity_is_not_a_lane_identity ... ok
+test the_owner_floor_is_total_over_generated_payloads ... ok
+test an_action_sequence_is_deterministic_and_never_grants_a_destructive_step ... ok
+test a_lane_never_chooses_where_its_record_goes ... ok
+test the_owner_route_keeps_its_path ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
