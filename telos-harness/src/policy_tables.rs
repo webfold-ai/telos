@@ -18,8 +18,9 @@
 //! environment: the reader in `telos-hook` does, and installs what it verified.
 //!
 //! The record: every refusal - the owner floors', the read floors', the destructive half's - is one JSONL line
-//! ([`RefusalRecord`]) carrying the rule, the policy in force (digest, receipt id) and the lane/item, so the
-//! refusals per 100 tool calls can be counted per rule (the M0 inventory found only R-X recording).
+//! ([`RefusalRecord`]) carrying the rule, the policy in force (digest, receipt id) and the provenance
+//! ([`Provenance`]: dispatch, task, lane, host), so the refusals per 100 tool calls can be counted per rule (the M0
+//! inventory found only R-X recording) and each one is actionable without trusting the lane's own account.
 
 use std::sync::{Arc, LazyLock, RwLock};
 
@@ -282,6 +283,32 @@ pub fn with_tables<R>(tables: PolicyTables, f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// Who was refused and where: the dispatch id, the task id, the lane id and the host the refusal happened on.
+///
+/// Every record carries all four (item 824 S2), so the later monitor can escalate with host+item instead of the
+/// content-free line the assessment found (`"item":"","lane":""`). The hook fills it from the environment and
+/// from `/etc/hostname`; this struct is data only, so the pure layer stays free of the environment.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Provenance {
+    /// The orchestration dispatch (`ctx_...`) the lane was started under.
+    pub dispatch: String,
+    /// The Operately task id.
+    pub task: String,
+    /// The lane id (`TELOS_LANE`).
+    pub lane: String,
+    /// This machine's hostname, read from `/etc/hostname` - never an environment variable a lane can set.
+    pub host: String,
+}
+
+impl Provenance {
+    /// A lane is a process carrying a lane identity: a lane id or a dispatch id. Until item 824 S3 issues a
+    /// principal this is what marks one; the owner carries neither, so his own routes are never refused by the
+    /// redirect rule (an exemption by identity, never by command pattern).
+    pub fn is_lane(&self) -> bool {
+        !self.lane.is_empty() || !self.dispatch.is_empty()
+    }
+}
+
 /// One refusal record: the JSONL line the hook appends for every refusal, whatever the floor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RefusalRecord {
@@ -296,14 +323,18 @@ pub struct RefusalRecord {
     pub rounds: Option<u32>,
     /// The runtime's tool name.
     pub tool: String,
-    pub lane: String,
-    pub item: String,
+    /// The dispatch, task, lane and host the refusal belongs to.
+    pub provenance: Provenance,
+    /// For a refused audit-path redirect: the path the lane tried to point the record at.
+    pub attempted: Option<String>,
     pub policy: Value,
 }
 
 impl RefusalRecord {
-    /// The one JSONL line. It carries no message and no path: a refusal's text is for the agent, and the sweep
-    /// that counts refusals needs the rule, the class and the policy, never the content.
+    /// The one JSONL line. It carries no message and no path of the refused call: a refusal's text is for the
+    /// agent, and the sweep that counts refusals needs the rule, the class and the policy, never the content. The
+    /// provenance is not content - it is who and where - and `attempted` is the lane's own chosen path (see
+    /// `append_audit`), the one path a record may name because the evidence is useless without it.
     pub fn jsonl(&self, now: i64) -> String {
         let mut v = json!({
             "ts": now,
@@ -311,10 +342,17 @@ impl RefusalRecord {
             "tag": self.tag,
             "class": self.class,
             "tool": self.tool,
-            "lane": self.lane,
-            "item": self.item,
+            "dispatch": self.provenance.dispatch,
+            "task": self.provenance.task,
+            // `item` is the historical name for the task id; kept so existing readers keep working.
+            "item": self.provenance.task,
+            "lane": self.provenance.lane,
+            "host": self.provenance.host,
             "policy": self.policy,
         });
+        if let Some(attempted) = &self.attempted {
+            v["attempted"] = json!(attempted);
+        }
         if let Some(event) = &self.event {
             v["event"] = json!(event);
             v["loop"] = json!(self.loop_phrase);
@@ -495,8 +533,13 @@ mod tests {
             loop_phrase: None,
             rounds: None,
             tool: "bash".into(),
-            lane: "lane-1".into(),
-            item: "item-9".into(),
+            provenance: Provenance {
+                dispatch: "ctx_synthetic_9".into(),
+                task: "item-9".into(),
+                lane: "lane-1".into(),
+                host: "build-host.example".into(),
+            },
+            attempted: None,
             policy: PolicyOrigin::Bootstrap {
                 looked: vec!["/x".into()],
             }
@@ -508,8 +551,14 @@ mod tests {
         assert_eq!(v["rule"], "R-M");
         assert_eq!(v["tag"], "[owner-floor R-M]");
         assert_eq!(v["tool"], "bash");
+        assert_eq!(v["dispatch"], "ctx_synthetic_9");
+        assert_eq!(v["task"], "item-9");
+        assert_eq!(v["item"], "item-9");
+        assert_eq!(v["lane"], "lane-1");
+        assert_eq!(v["host"], "build-host.example");
         assert_eq!(v["policy"]["source"], "bootstrap");
         assert!(v.get("event").is_none(), "{line}");
+        assert!(v.get("attempted").is_none(), "{line}");
         assert!(!line.contains("message"));
         let r = RefusalRecord {
             event: Some("unbounded_loop_refused".into()),
@@ -520,5 +569,20 @@ mod tests {
         assert_eq!(v["event"], "unbounded_loop_refused");
         assert_eq!(v["loop"], "until blue");
         assert_eq!(v["rounds"], Value::Null);
+    }
+
+    #[test]
+    fn a_lane_is_a_process_with_a_lane_identity_and_the_owner_is_not_one() {
+        let lane = |dispatch: &str, lane: &str| Provenance {
+            dispatch: dispatch.into(),
+            task: "item-9".into(),
+            lane: lane.into(),
+            host: "h".into(),
+        };
+        assert!(lane("ctx_1", "").is_lane(), "a dispatch alone marks a lane");
+        assert!(lane("", "lane-1").is_lane(), "a lane id alone marks a lane");
+        assert!(lane("ctx_1", "lane-1").is_lane());
+        // The owner carries neither; a task id is not a lane identity (the owner works on tasks too).
+        assert!(!lane("", "").is_lane());
     }
 }

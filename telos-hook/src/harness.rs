@@ -22,7 +22,7 @@ use telos_harness::{
     auth::{floor_trip, Action, Verdict},
     compile, Freshness, HarnessKey, HarnessStore, KeyedLogStore, Receipt,
 };
-use telos_harness::policy_tables::RefusalRecord;
+use telos_harness::policy_tables::{Provenance, RefusalRecord};
 use telos_harness::read_floor::Floor;
 
 use crate::policy_reader::{self, Loaded};
@@ -622,25 +622,26 @@ fn tail(s: &str, n: usize) -> String {
 // ---------------------------------------------------------------------------
 
 /// The refusal record: every refusal, every floor, is one JSONL line (`RefusalRecord`): the rule, the floor's tag,
-/// the class, the tool, the lane and item, and the policy in force (the deployed artefact's digest and the receipt of
-/// its apply, or the bootstrap tables). R-X lines carry their structured fields too (`event`, `loop`, `rounds`), as
-/// they always have. The record never carries a message or a path: a refusal's text is for the agent, and the sweep
-/// that counts refusals per 100 tool calls needs the rule and the policy, never the content (the M0 inventory found
-/// only R-X recording; T10's count was not computable).
+/// the class, the tool, the provenance (dispatch, task, lane, host) and the policy in force (the deployed artefact's
+/// digest and the receipt of its apply, or the bootstrap tables). R-X lines carry their structured fields too
+/// (`event`, `loop`, `rounds`), as they always have. The record never carries a message or a path of the refused
+/// call: a refusal's text is for the agent, and the sweep that counts refusals per 100 tool calls needs the rule and
+/// the policy, never the content (the M0 inventory found only R-X recording; T10's count was not computable).
 ///
 /// The path is `$TELOS_AUDIT_PATH`, else `$XDG_STATE_HOME/telos/audit.jsonl`, else `~/.local/state/telos/audit.jsonl`.
+/// The write is append-only (`OpenOptions::append`), the contract conduit's hook audit log keeps (`conduit::hooks::
+/// HookSink::Jsonl`, `examples::audit_log`); telos-hook does not link conduit (a separate workspace with its own
+/// heavy graph), so this is that same append-only contract in the record telos-hook already owns.
+///
+/// Item 824 S2: a lane may not choose where the record of its own refusals goes. When the process carries a lane
+/// identity (`TELOS_LANE` or `TELOS_DISPATCH_ID`), `TELOS_AUDIT_PATH` and `XDG_STATE_HOME` are refused and the attempt
+/// is itself recorded at the path it cannot choose. The owner carries neither identity, so his own route is never
+/// refused (an exemption by identity, not by command pattern).
+///
 /// Best effort by design: the refusal stands whatever the log does, and a failed write is reported on stderr rather
 /// than swallowed.
-fn audit_path() -> PathBuf {
-    std::env::var_os("TELOS_AUDIT_PATH")
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("XDG_STATE_HOME").map(|d| PathBuf::from(d).join("telos/audit.jsonl"))
-        })
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-                .join(".local/state/telos/audit.jsonl")
-        })
+fn default_audit_path() -> PathBuf {
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state/telos/audit.jsonl")
 }
 
 fn lane() -> String {
@@ -651,15 +652,63 @@ fn item() -> String {
     std::env::var("TELOS_TASK_ID").unwrap_or_default()
 }
 
-/// Append one refusal record.
+/// Who is refused and where. The host comes from `/etc/hostname`, never from an environment variable: a lane cannot
+/// claim its refusal happened somewhere else.
+fn provenance() -> Provenance {
+    Provenance {
+        dispatch: std::env::var("TELOS_DISPATCH_ID").unwrap_or_default(),
+        task: item(),
+        lane: lane(),
+        host: telos_harness::owner_floor::own_hostname(),
+    }
+}
+
+/// The path the record goes to, and the redirect a lane tried and was refused (`None` on the owner's route).
+fn audit_target(p: &Provenance) -> (PathBuf, Option<PathBuf>) {
+    let home_path = default_audit_path;
+    let redirect = std::env::var_os("TELOS_AUDIT_PATH").map(PathBuf::from);
+    let xdg = std::env::var_os("XDG_STATE_HOME").map(|d| PathBuf::from(d).join("telos/audit.jsonl"));
+    if p.is_lane() {
+        // A lane's selectors are refused; the record stays under the home the process was given. HOME itself is
+        // not refused here: a process cannot run without one, and moving the store out of the lane's reach is
+        // item 824's C3 control, a later slice.
+        (home_path(), redirect.or(xdg))
+    } else {
+        (redirect.or(xdg).unwrap_or_else(home_path), None)
+    }
+}
+
+/// Append one refusal record, and first the record of a lane's refused redirect when there was one.
 fn append_audit(record: RefusalRecord) {
-    let path = audit_path();
+    let (path, refused) = audit_target(&record.provenance);
+    if let Some(attempted) = refused {
+        write_audit_line(
+            &path,
+            &RefusalRecord {
+                rule: "audit-path".to_owned(),
+                tag: "[evidence]".to_owned(),
+                class: Some("redirect".to_owned()),
+                event: None,
+                loop_phrase: None,
+                rounds: None,
+                tool: record.tool.clone(),
+                provenance: record.provenance.clone(),
+                attempted: Some(attempted.display().to_string()),
+                policy: record.policy.clone(),
+            },
+        );
+    }
+    write_audit_line(&path, &record);
+}
+
+/// Append one record to `path`, append-only, creating the parent directory. A failure is reported, never swallowed.
+fn write_audit_line(path: &Path, record: &RefusalRecord) {
     let line = record.jsonl(telos_harness::owner_floor::now_unix());
     let append = || -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
+        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
         std::io::Write::write_all(&mut f, format!("{line}\n").as_bytes())
     };
     if let Err(e) = append() {
@@ -684,8 +733,8 @@ fn audit_refusal(r: &telos_harness::owner_floor::Refusal, tool: &str) {
         loop_phrase: r.audit.as_ref().map(|a| a.loop_phrase.clone()),
         rounds: r.audit.as_ref().and_then(|a| a.rounds),
         tool: tool.to_owned(),
-        lane: lane(),
-        item: item(),
+        provenance: provenance(),
+        attempted: None,
         policy: policy_record(),
     });
 }
@@ -705,8 +754,8 @@ fn audit_read_floor(r: &telos_harness::read_floor::Refusal, tool: &str) {
         loop_phrase: None,
         rounds: None,
         tool: tool.to_owned(),
-        lane: lane(),
-        item: item(),
+        provenance: provenance(),
+        attempted: None,
         policy: policy_record(),
     });
 }
@@ -722,8 +771,8 @@ fn audit_secrets_floor(class: &str, tool: &str) {
         loop_phrase: None,
         rounds: None,
         tool: tool.to_owned(),
-        lane: lane(),
-        item: item(),
+        provenance: provenance(),
+        attempted: None,
         policy: policy_record(),
     });
 }
@@ -739,8 +788,8 @@ fn audit_harness(rule: &str, class: &str, tool: &str) {
         loop_phrase: None,
         rounds: None,
         tool: tool.to_owned(),
-        lane: lane(),
-        item: item(),
+        provenance: provenance(),
+        attempted: None,
         policy: policy_record(),
     });
 }
@@ -1068,8 +1117,8 @@ fn verdict_command(args: &[String]) -> ExitCode {
                     loop_phrase: Some(event.loop_phrase.clone()),
                     rounds: event.rounds,
                     tool: "verdict".to_owned(),
-                    lane: lane(),
-                    item: item(),
+                    provenance: provenance(),
+                    attempted: None,
                     policy: policy_record(),
                 });
             }

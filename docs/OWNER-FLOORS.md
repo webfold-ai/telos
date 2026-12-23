@@ -444,15 +444,32 @@ to `$TELOS_AUDIT_PATH`, else `$XDG_STATE_HOME/telos/audit.jsonl`, else `~/.local
 refusal (and an exhausted budget) carries its structured fields as before:
 
 ```json
-{"ts":1766000000,"rule":"R-X","tag":"[owner-floor R-X]","class":null,"event":"unbounded_loop_refused","loop":"until green","lane":"telos-floor","item":"item-308","rounds":null,"tool":"write","policy":{"source":"deployed","digest":"sha256:…","receipt_id":"polrec_…"}}
+{"ts":1766000000,"rule":"R-X","tag":"[owner-floor R-X]","class":null,"event":"unbounded_loop_refused","loop":"until green","dispatch":"ctx_bf3ab577989d","task":"item-308","item":"item-308","lane":"telos-floor","host":"ctwn-lpt","rounds":null,"tool":"write","policy":{"source":"deployed","digest":"sha256:…","receipt_id":"polrec_…"}}
 ```
 
-It carries the loop phrase, the lane (`TELOS_LANE`), the item (`TELOS_TASK_ID`) and the rounds, never the brief's
+It carries the loop phrase, the provenance and the rounds, never the brief's
 text, so the sweep can measure how often a loop was about to be unbounded. Every other refusal carries the rule, the
 tag, the class (a read floor's `secret-path`, the destructive half's class), the tool and the policy in force - the
 deployed artefact's digest and the receipt of its apply, or `bootstrap` with the paths looked in - so the refusals
 per 100 tool calls can be counted per rule ([`harness-policy/deployed-policy.md`](harness-policy/deployed-policy.md)).
 A failed write is reported on stderr and does not weaken the refusal.
+
+**Provenance (item 824 S2).** Every line carries `dispatch` (`TELOS_DISPATCH_ID`), `task` (`TELOS_TASK_ID`, also the
+historical `item` field), `lane` (`TELOS_LANE`) and `host` (`/etc/hostname`, never an environment variable), so a
+refusal is actionable without trusting the lane's own account.
+
+**A lane cannot redirect the record.** A process carrying a lane identity (`TELOS_LANE` or `TELOS_DISPATCH_ID`) may
+not choose the record's path: `TELOS_AUDIT_PATH` and `XDG_STATE_HOME` are refused for it, the record goes to
+`~/.local/state/telos/audit.jsonl`, and the attempt is itself recorded and named:
+
+```json
+{"ts":1766000000,"rule":"audit-path","tag":"[evidence]","class":"redirect","attempted":"/somewhere/else.jsonl","dispatch":"ctx_bf3ab577989d","task":"item-308","item":"item-308","lane":"telos-floor","host":"ctwn-lpt","tool":"write","policy":{"source":"bootstrap","looked":[…]}}
+```
+
+The owner carries neither identity, so his own route keeps `$TELOS_AUDIT_PATH` (an exemption by identity, never by
+command pattern; the test is `the_owner_route_still_honours_the_audit_path`). Stated limit: a lane still runs as the
+owner's OS user, so it can truncate the default file directly; moving the store out of its write reach is C3, a later
+slice.
 
 ### The mutation matrix (each control, the mutation that removes it, the row that goes red)
 
