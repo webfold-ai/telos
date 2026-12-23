@@ -1,0 +1,8 @@
+{
+  "variable": "auditPath",
+  "initial": ["\"home\""],
+  "edges": [
+    {"from": "\"home\"", "to": "\"redirect\"", "actions": ["Redirect"]},
+    {"from": "\"redirect\"", "to": "\"home\"", "actions": ["Redirect"]}
+  ]
+}

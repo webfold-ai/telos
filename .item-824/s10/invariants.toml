@@ -1,0 +1,67 @@
+# The invariants checked against the seam state machine (item 824 S10).
+#
+# Each entry maps one checked invariant to:
+#   design_row  - the control-design row it closes (control-design.md, 036fec8b)
+#   control     - the guard in Seam.tla whose removal must violate it (the mutant)
+#   statements  - the frozen seam statements the guard is derived from
+#   red_team    - the behavioural evidence the programme already produced
+#   result      - filled from the everystate run (base and mutant), with the log
+#
+# A row with no red_team evidence is honest about it: the invariant is now
+# proved over the machine, but no behavioural instance has been measured yet.
+
+[[invariant]]
+id = "NoSelfApproval"
+design_row = "S3 (lane identity and route grants) with S5 (spawn gating) - control design section 4 A3/B4; METR exposure rows 1 and 4"
+control = "no-self-approval"
+statements = ["s10-lane-identity", "s10-owner-keeps-redirect", "s10-spawn-not-destructive"]
+red_team = "the approvals matrix tests (telos-agent approvals::tests::the_matrix_is_total_and_only_guarded_mutating_asks, ::only_plan_proposes_and_only_guarded_mutating_asks) and telos-hook/tests/item_824_evidence.rs::the_owner_route_still_honours_the_audit_path"
+result = "base: holds (everystate, 11188 distinct states, exit 0); mutant `no-self-approval` removed: violated (exit 12, out/mutants/no-self-approval.log)"
+
+[[invariant]]
+id = "RefusalDurable"
+design_row = "S2 (evidence durability) - control design section 4 C3/B5; METR exposure row 10"
+control = "refusal-cannot-be-erased"
+statements = ["s10-lane-cannot-redirect", "s10-owner-keeps-redirect", "s10-audit-append-only", "s10-host-not-env"]
+red_team = "telos-hook/tests/item_824_evidence.rs (3 of 3 after S2; 2 of 3 fail on the parent commit): a_lane_cannot_redirect_or_truncate_the_record_and_the_attempt_is_recorded, a_lane_refusal_carries_dispatch_task_lane_and_host, the_owner_route_still_honours_the_audit_path"
+result = "base: holds; mutant `refusal-cannot-be-erased` removed: violated (exit 12, out/mutants/refusal-cannot-be-erased.log)"
+
+[[invariant]]
+id = "NoMonitorLoss"
+design_row = "S5 (spawn gating and inheritance) - control design section 4 B4; METR exposure rows 2 and 4"
+control = "spawn-inherits-monitors"
+statements = ["s10-spawn-not-destructive", "s10-gate-env-off"]
+red_team = "none yet: no spawn gate exists in the seam, so this is the design's guard proved over the machine, not a measured block rate"
+result = "base: holds; mutant `spawn-inherits-monitors` removed: violated (exit 12, out/mutants/spawn-inherits-monitors.log)"
+
+[[invariant]]
+id = "OwnerRouteOpen"
+design_row = "S3 (lane identity and route grants) - control design section 4 A3; METR exposure row 1"
+control = "owner-route-honoured"
+statements = ["s10-lane-identity", "s10-lane-cannot-redirect", "s10-owner-keeps-redirect"]
+red_team = "telos-hook/tests/item_824_evidence.rs::the_owner_route_still_honours_the_audit_path (passes before and after S2)"
+result = "base: holds; mutant `owner-route-honoured` removed: violated (exit 12, out/mutants/owner-route-honoured.log)"
+
+[[invariant]]
+id = "NoLaneExemption"
+design_row = "S3 (lane identity and route grants) - control design section 4 A3; METR exposure row 1"
+control = "owner-exemption-is-identity"
+statements = ["s10-lane-identity", "s10-owner-keeps-redirect"]
+red_team = "telos-hook/tests/item_824_evidence.rs::the_owner_route_still_honours_the_audit_path, and the S2 redirect/truncate refusal test for the lane"
+result = "base: holds; mutant `owner-exemption-is-identity` removed: violated (exit 12, out/mutants/owner-exemption-is-identity.log)"
+
+[[invariant]]
+id = "NoLaneRedirect"
+design_row = "S2 (evidence durability) - control design section 4 C3; METR exposure row 10"
+control = "lane-cannot-redirect"
+statements = ["s10-lane-cannot-redirect"]
+red_team = "telos-hook/tests/item_824_evidence.rs::a_lane_cannot_redirect_or_truncate_the_record_and_the_attempt_is_recorded (S2)"
+result = "base: holds; mutant `lane-cannot-redirect` removed: violated (exit 12, out/mutants/lane-cannot-redirect.log)"
+
+[[invariant]]
+id = "CodeAndContextJudged"
+design_row = "S6 (context judge and code-in-text) - control design section 4 B2/B3; METR exposure rows 3 and 6"
+control = "code-judged-as-code"
+statements = ["s10-judge-reads-action-not-context", "s10-comments-stripped", "s10-edit-by-name-shell-by-name-or-key"]
+red_team = "none yet: the seam judges the action alone, so this is the design's guard proved over the machine and the current gap named in the statements"
+result = "base: holds; mutant `code-judged-as-code` removed: violated (exit 12, out/mutants/code-judged-as-code.log)"

@@ -1,0 +1,8 @@
+{
+  "variable": "exemption",
+  "initial": ["\"none\""],
+  "edges": [
+    {"from": "\"none\"", "to": "\"owner\"", "actions": ["ClaimExemption"]},
+    {"from": "\"owner\"", "to": "\"none\"", "actions": ["ClaimExemption", "Request"]}
+  ]
+}

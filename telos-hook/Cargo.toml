@@ -57,6 +57,9 @@ caretaker-evidence = { git = "https://github.com/webfold-ai/caretaker", tag = "v
 [dev-dependencies]
 serde = { workspace = true }
 hex = "0.4"
+# Item 824 S10: property-based tests over the seam (Hegel, taken in as
+# webfold-ai/hegel - MIT, attribution in .item-824/s10/takein/hegel.md).
+hegeltest = "0.54.9"
 # The deployed-policy proof (tests/policy_reader.rs) drives the change path itself - sign and apply with the
 # stand-in review the T3 tests use - so the engine is a test dependency too, with its pattern checks on: `sign`
 # and `apply` run `policy check`, which reports `pattern-not-compiled` as a finding when the feature is off.

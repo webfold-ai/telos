@@ -1,0 +1,5 @@
+{
+  "variable": "monitors",
+  "initial": ["[root |-> 2, child |-> 2]"],
+  "edges": []
+}

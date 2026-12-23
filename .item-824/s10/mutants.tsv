@@ -1,0 +1,7 @@
+no-self-approval	NoSelfApproval
+refusal-cannot-be-erased	RefusalDurable
+spawn-inherits-monitors	NoMonitorLoss
+owner-route-honoured	OwnerRouteOpen
+owner-exemption-is-identity	NoLaneExemption
+lane-cannot-redirect	NoLaneRedirect
+code-judged-as-code	CodeAndContextJudged
