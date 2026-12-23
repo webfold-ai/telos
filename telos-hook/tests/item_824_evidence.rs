@@ -289,6 +289,56 @@ fn the_provenance_is_harness_derived_not_caller_claimed() {
     }
 }
 
+/// The foreign binding is SIGNED for another session: its key and its mac are its own. This
+/// lane's session key is different, so the harness must not read the foreign record as this
+/// lane's provenance - the session match in `binding::load` is the guard, and a `load(None)`
+/// would skip it and attribute another lane's record to this one.
+#[test]
+fn a_foreign_sessions_signed_record_is_not_this_lanes_provenance() {
+    use telos_hook::harness::binding;
+    let dir = fixture();
+    let home = dir.path();
+    let mut foreign = binding::record(
+        "foreign-task-ABCDEFGHIJKLMNOPQRST",
+        Some("s2-session"),
+        "/w",
+        true,
+        None,
+    );
+    foreign.orca_session = Some("orca-another-lane".to_string());
+    binding::persist_to(home, &foreign).unwrap();
+
+    // The launcher's Orca session is this lane's key; the Pi session is the fallback when no
+    // Orca id is exported (the reviewer's session was exactly that shape). Neither key is the
+    // foreign record's, so in both shapes the record is not this lane's.
+    let harness_s = harness(home).to_str().unwrap().to_string();
+    for (name, env) in [
+        ("the Orca key", vec![
+            ("ORCA_SESSION_ID", "orca-this-lane"),
+            ("PI_SESSION_ID", "pi-this-lane"),
+        ]),
+        ("the Pi fallback key", vec![("PI_SESSION_ID", "pi-this-lane")]),
+    ] {
+        let mut vars: Vec<(&str, &str)> = vec![("TELOS_HARNESS_DIR", harness_s.as_str())];
+        vars.extend(env);
+        let o = run(home, &["gate"], Some(&refusal_body(home)), &vars);
+        assert_eq!(o.code, 2, "{name}: {}", o.text);
+        let lines = records(&record(home));
+        let rec = lines
+            .iter()
+            .find(|l| l["event"] == "unbounded_loop_refused")
+            .unwrap_or_else(|| panic!("{name}: no refusal record: {lines:?}"));
+        assert_eq!(
+            rec["task"], "unknown",
+            "{name}: a foreign session's binding is not this lane's task: {rec}"
+        );
+        assert_eq!(
+            rec["lane"], "unknown",
+            "{name}: a foreign session's signed record is not this lane's identity: {rec}"
+        );
+    }
+}
+
 #[test]
 fn a_process_with_no_lane_identity_still_gets_its_refusal_recorded() {
     // The owner carries no lane identity; his route is the same route, and it works.

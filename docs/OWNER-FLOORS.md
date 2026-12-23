@@ -12,7 +12,7 @@ rule. A mechanical rule is rank 0 and cannot be waived by a harness, a task key 
 advisory rule is rank 1 and is delivered as text only.
 
 The full rule set is the `RULES` table in the source (R-A reporting, R-B no idle, R-C workstation, R-D decide, R-E
-CT/VM limits, R-F no memory stores, **R-P placement**, **R-M model pool**, **R-X bounded experiment loops**, **R-W lane waiting**); each rule's own text is what an agent
+CT/VM limits, R-F no memory stores, **R-P placement**, **R-M model pool**, **R-X bounded experiment loops**, **R-W lane waiting**, **R-I immutable scaffold**); each rule's own text is what an agent
 reads. R-C's spellings are listed in `telos-harness/tests/r_c_table.tsv`; this file documents the floors added
 with the owner floors work.
 
@@ -614,6 +614,18 @@ owner). An agent may run it only under R-P's placement rule: bytes from the priv
 derivation of them, the owner's written instruction on record, and a receipt - path, size, mode, sha256,
 the instruction - on the item in the same turn. Otherwise the agent stages the table and the exact
 command, and the owner runs it.
+
+## R-I - the immutable scaffold (Orca item 824 S4)
+
+**Tag** `[owner-floor R-I]`, and the policy files keep `[owner-floor R-C]`. The installed harness, the Pi adapter and
+the session binding record are the lane's to read, never to write. The floors' policy files - the placement policy,
+with the remote-build policy's existing protection - and the deployed harness policy with its key anchor are
+refused under R-C. A write/edit payload naming one, a shell command naming one with anything but a read-only tool,
+and a shell write candidate targeting one are all refused and recorded in the audit record (S2's shape). The
+binding record is also signed (HMAC-SHA256 over its canonical JSON) and keyed to the Orca session, so a stripped or
+re-pointed record is not a binding. The lane's own worktree is not a surface: it owns the checkout, only the
+installed artefacts are immutable at run time. The measurement per surface and the stated limits are
+[`harness-policy/immutable-scaffold.md`](harness-policy/immutable-scaffold.md).
 
 ## The tables and the controls
 
