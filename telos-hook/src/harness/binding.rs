@@ -175,7 +175,7 @@ pub fn load_from(home: &std::path::Path, session: Option<&str>) -> Option<Bindin
         return None;
     }
     if let Some(key) = read_key_from(home) {
-        if record.schema.as_deref() != Some(BINDING_SCHEMA) || !verify(&record, &key) {
+        if record.schema.as_deref() != Some(BINDING_SCHEMA) || !verify_mac(&record, &key) {
             return None;
         }
     }
@@ -269,7 +269,7 @@ pub fn mac_for(record: &BindingRecord, key: &[u8; 32]) -> String {
 
 /// Is the record's mac the one its content gives under `key`?
 #[must_use]
-pub fn verify(record: &BindingRecord, key: &[u8; 32]) -> bool {
+pub fn verify_mac(record: &BindingRecord, key: &[u8; 32]) -> bool {
     record
         .mac
         .as_deref()
@@ -722,7 +722,7 @@ mod tests {
         std::fs::create_dir_all(&state).unwrap();
         // The migration state: an unsigned record, no key yet, is still read.
         std::fs::write(
-            state.join(BINDING_FILE),
+            binding_path_in(dir.path()),
             json!({"taskId":"task-A-ABCDEFGHIJKLMNOPQRST","sessionId":"pi-1"}).to_string(),
         )
         .unwrap();
@@ -735,7 +735,7 @@ mod tests {
             None,
         );
         std::fs::write(
-            state.join(BINDING_FILE),
+            binding_path_in(dir.path()),
             json!({"taskId":"task-A-ABCDEFGHIJKLMNOPQRST","sessionId":"pi-1"}).to_string(),
         )
         .unwrap();
