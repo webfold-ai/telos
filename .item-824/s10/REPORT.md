@@ -53,7 +53,7 @@ comment stripping. `freeze.py --check` re-reads the source and fails on any
 drift; it passed at the recorded basis (`a9a583a6`).
 
 The destructive-class statement is an extraction, not an anchor: `freeze.py`
-reads the `BOOTSTRAP_DESTRUCTIVE` table and records its ten class ids, which is
+reads the `BOOTSTRAP_DESTRUCTIVE` table and records its class ids (13 at the basis), which is
 how "no class names a spawn" is a derived fact rather than an assertion.
 
 `STATEMENTS.md` is the index (id, phase, `source:line`, digest prefix).
@@ -150,6 +150,12 @@ code path - `auth::authorize`, `owner_floor::check_payload`,
 Result: **6 passed, 0 failed** from a clean archive of the commit
 (`out/hegel-tests.log`).
 
+The rest of `telos-hook`'s lib suite at the basis is 52 passed, 1 failed:
+`policy_reader::tests::the_anchor_is_the_fixed_path_whatever_the_environment_says`.
+That failure is pre-existing and environment-dependent - the container runs as
+root - and it fails identically on the parent commit `a9a583a6` with no S10
+change applied. It is not this slice's, and it is named here rather than hidden.
+
 ## 5. The take-ins
 
 Both are MIT, both are now our own repositories under `webfold-ai`, and both
@@ -196,7 +202,7 @@ property:
    the real path; the checker proves the design.
 2. **`NoMonitorLoss` has no behavioural instance.** Spawn is not a gated action
    in the source: no destructive class names it (statement
-   `s10-spawn-not-destructive`, the ten extracted ids). The invariant is proved
+   `s10-spawn-not-destructive`, the 13 extracted class ids, none a spawn). The invariant is proved
    of the design's guard, with a mutant, but no measured block rate exists
    until S5 lands.
 3. **`TELOS_HARNESS_GATE=off` is still an environment opt-out** a lane can set
@@ -226,6 +232,7 @@ property:
 | mutant checks | 7, each exit 12, each its own invariant | `out/mutants/*.log` |
 | generated diagrams | 4 projections, 14 edges total | `diagrams/*.mmd`, `out/*.json` |
 | Hegel property tests | 6 passed, 0 failed | `out/hegel-tests.log` |
+| S2 behavioural evidence | 3 passed, 0 failed | `out/s2-evidence.log` |
 | take-ins | everystate MIT `2ac4793c`, Hegel MIT `2f01300b` | `takein/`, the forks' `ATTRIBUTION.md` |
 
 Every number above is the output of the command named beside it, run on CT 8300

@@ -1,0 +1,10 @@
+    Finished `test` profile [unoptimized] target(s) in 0.32s
+     Running tests/item_824_evidence.rs (/root/s10/target-telos/debug/build/telos-hook/32e2957da29e9dcf/out/item_824_evidence-32e2957da29e9dcf)
+
+running 3 tests
+test a_lane_cannot_redirect_or_truncate_the_record_and_the_attempt_is_recorded ... ok
+test a_lane_refusal_carries_dispatch_task_lane_and_host ... ok
+test the_owner_route_still_honours_the_audit_path ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
