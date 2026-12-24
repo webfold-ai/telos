@@ -17,7 +17,7 @@ architecture = "telos/docs/harness-policy/target-architecture.md"
 measured = "2026-12-17"
 
 # -----------------------------------------------------------------------------------------------
-# The floors: one row per row of the inventory (29). `verdict` is the proposed disposition the owner confirms on the
+# The floors: one row per row of the inventory (29), plus R-T (30). `verdict` is the proposed disposition the owner confirms on the
 # Operately task; `also` is the secondary MOVE a KEEP row carries; `data` names the section of this file that holds
 # the row's owner data; `carried_by` names the task that delivers the rest.
 # -----------------------------------------------------------------------------------------------
@@ -114,6 +114,15 @@ carried_by = ["T6"]
 
 [[floors]]
 id = "R-W"
+verdict = "keep"
+data = "rules"
+carried_by = ["T3", "T6"]
+
+# telos's own row, added after the inventory was measured (Operately task
+# orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR): the refusal is code and always on, and this row is what makes the
+# artefact's inventory list it.
+[[floors]]
+id = "R-T"
 verdict = "keep"
 data = "rules"
 carried_by = ["T3", "T6"]
@@ -291,6 +300,15 @@ id = "R-W"
 enforcement = "advisory"
 note = "condensed from docs/OWNER-FLOORS.md (R-W); main delivers no R-W text today"
 text = '''Do-while-waiting: a lane that blocks on a resource (a box compile, a quota window, a review, a seat) names the block, then either continues with the next step of its own deliverable that does not need the blocked resource, or releases its seat explicitly with a wake that re-seats it. It never sits silent. R-B wakes or names a stalled worker from the system side; R-W is what the lane itself does between the block and the wake. A released seat is re-seated by the queue instrument (the coordinator's dispatch queue and stall sweep); a lane does not hold a seat empty against the queue. A lane never starts a second box compile to fill a wait; the pending compile resumes from its pick-up note. A lane never touches another item's writer (not its worktree, branch or files) to fill a wait. Before a long wait the lane leaves a pick-up note in its own worktree under `.item-<n>/` (never committed): the exact command that is pending, the output file its result lands in, and the wake. A lane that did non-blocked work during a wait names it in its report. ADVISORY: no hook can observe a lane's silence; the enforcement is the snapshot, not a refusal.'''
+
+
+# telos's own row, added with the floor rule (Operately task orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR); the
+# text is telos-harness/src/owner_floor.rs's R-T entry, verbatim.
+[[rules]]
+id = "R-T"
+enforcement = "mechanical"
+note = "added after the inventory was measured; the refusal itself is code and is always on"
+text = '''Plain-text descriptions: a record's description is stored as a rich-text wrapper (a `doc` node whose text holds the description, kept as a JSON-encoded string), so a description write carries PLAIN TEXT, never a stored wrapper. A WRITE whose `description` value IS that wrapper is REFUSED: the value is a JSON object whose type is `doc` (the type's value is judged trimmed and case-insensitively), one of the wrapper's nodes on its own - including a text node whose text holds the stored wrapper, which is the shape a read returns once a layer has been peeled off it - a fragment of its nodes, an array of them or of their encoded strings, or a string that parses to any of those; the wrapper's own keys are read whatever their casing. A call is a write when a whole word of its tool name, or of the tool a wrapper call carries (`operately_call`'s `tool`, an MCP `tools/call`'s `name` beside its `arguments`), is one of the write verbs (create/update/edit/set/add/write/patch/delete/remove/move/rename/duplicate/publish/restore/close/reopen/pause/resume/acknowledge/archive/complete/submit/send/post/put/import/upload/apply/merge/replace/save/append/prepend/insert/upsert/sync/copy/transfer/assign/unassign/invite/revoke/enable/disable/attach/detach/link/unlink/subscribe/unsubscribe/change/modify/amend); the runtime's own write/edit tools are not the interface's description and are not judged. EVERY READ PASSES, and so does a tool whose name carries none of those verbs. Everything else PASSES too: plain text, an empty description, a description that merely MENTIONS the wrapper shape in prose, a JSON value that is not a wrapper, a node with no payload, and every other field of the call. The `description` key is found up to 32 levels deep in the input and its casing is not an escape; inside one value the classifier follows at most 8 layers, so a wrapper nest is caught at the first parse and only a value JSON-encoded as a string more than 8 times over passes. To repair a record, peel it with `telos_harness::owner_floor::peel_description`, which returns the text, the layers it peeled and `complete`; when `complete` is false the text is STILL a wrapper (the record has more layers than the helper peels), so peel again and, if it never completes, report the record to the owner instead of writing a partial repair. R-T is ALWAYS on and rank 0, like R-P, R-M and R-X: it does not depend on recognising a workstation, a task key or a harness. KNOWN LIMIT: the floor judges the tool call's own `description` value, so a description written through a shell command (a request to the interface built on a command line), a value an interpreter or a variable builds at run time, an `arguments` field that arrives as a JSON-encoded string, a tool input that is itself a JSON string, another rich-text field (`content`, `mission`, `retrospective`), and a call whose tool name carries no write verb are NOT covered; tests/r_t_table.tsv names every spelling and boundary this rule covers.'''
 
 # -----------------------------------------------------------------------------------------------
 # R-M: the model pools. telos-harness/policy/pools.toml version 3, compiled into the hook today (include_str!).

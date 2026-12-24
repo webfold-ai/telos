@@ -647,24 +647,44 @@ with a gateway answer instead of the record.
 
 ### What it refuses
 
-A tool call whose `description` value IS that wrapper - a JSON object whose `type` is `doc`, an object or array of
-wrapper nodes, or a string that parses to either - whatever the tool is called: `update_task_description`,
-`create_task`, the `operately_call` wrapper that carries the interface's tool and its arguments, an `mcp__…` spelling.
-The value is found at any depth of the input (`arguments.description`, `arguments.input.description`), and the key's
-casing is not an escape. The refusal names the path and the way out: peel the wrapper and write the plain text.
+A description **write** whose `description` value IS that wrapper. The value is a JSON object whose `type` is `doc`
+(the type's value is judged trimmed and case-insensitively), **one of the wrapper's nodes on its own** - including a
+text node whose text holds the stored wrapper, which is the shape a read returns once a layer has been peeled off it -
+a fragment of its nodes, an array of them or of their encoded strings, a `content` that is one node object, a node
+whose type is outside the first cut's list, or a string that parses to any of those; the wrapper's own keys are read
+whatever their casing (`TYPE`, `Type`, `Text`). The refusal names the path, the tool and the way out.
+
+A call is a write when a whole word of its tool name, or of the tool a wrapper call carries (`operately_call`'s
+`tool`, an MCP `tools/call`'s `name` beside its `arguments`), is one of the write verbs
+(create/update/edit/set/add/write/patch/delete/remove/move/rename/duplicate/publish/restore/close/reopen/pause/resume/acknowledge/archive/complete/submit/send/post/put/import/upload/apply/merge/replace/save/append/prepend/insert/upsert/sync/copy/transfer/assign/unassign/invite/revoke/enable/disable/attach/detach/link/unlink/subscribe/unsubscribe/change/modify/amend).
+The outer name wins when it is itself a write, so a record's own `name` beside an `arguments` object can never turn a
+write into a read. The runtime's own `write`/`edit` tools are not the interface's description and are not judged.
 
 ### What it allows
 
-Plain text, an empty description, a description that merely MENTIONS the shape in prose, a JSON value that is not a
-document, a read, and every other field of the call. Another rich-text field (`content`, `mission`, `retrospective`)
-is not judged, and neither is a shell command that carries a wrapper on its command line: both are stated limits,
-not oversights.
+**Every read passes**, even one whose input carries a `description` holding a wrapper: a read is not a description
+write, and a floor that refuses a valid read is an outage. So does a tool whose name carries none of the write verbs.
+Plain text, an empty description, a description that merely MENTIONS the shape in prose, a wrapper with a text prefix,
+a JSON value that is not a wrapper, a node with no payload, a wrapper under another key inside the description value,
+and every other field of the call pass too. Another rich-text field (`content`, `mission`, `retrospective`) is not
+judged, and neither is a shell command that carries a wrapper on its command line: both are stated limits, not
+oversights.
+
+### The bounds, stated
+
+The `description` key is found **up to 32 levels deep** in the input (the walk's bound), and its casing is not an
+escape. Inside one value the classifier follows **at most 8 layers** - JSON-string layers and enclosing levels - so a
+wrapper *nest* is caught at the first parse and only a value JSON-encoded as a string more than 8 times over passes.
 
 ### The helper
 
-`telos_harness::owner_floor::plain_description_text` peels a stored wrapper to the plain text inside it, layer after
-layer (bounded), and returns a value that is not a wrapper unchanged - so a lane repairing a record can hand it any
-description it read. `is_description_wrapper` is the classifier the floor itself judges by.
+`telos_harness::owner_floor::peel_description` peels a stored wrapper to the plain text inside it, layer after layer,
+and returns a value that is not a wrapper unchanged - so a lane repairing a record can hand it any description it
+read. It returns `Peeled { text, layers, complete }`: **the bound is not silent**. At most 8 layers are peeled; a
+record with more layers comes back with `complete == false` and a `text` that is still a wrapper. Do not write that
+text back as if it were plain: peel it again, and if it never completes, the record is the outage case this floor
+exists for - report it to the owner rather than writing a partial repair. The floor refuses a partially peeled value,
+so a lane that ignores the signal fails closed. `is_description_wrapper` is the classifier the floor itself judges by.
 
 ### The measurement it lands on
 
@@ -683,10 +703,20 @@ on a build without it.
 
 ### The table
 
-`telos-harness/tests/r_t_table.tsv` - 29 rows, 15 refused and 14 allowed - is run in process
+`telos-harness/tests/r_t_table.tsv` - 75 rows, 40 refused and 35 allowed - names every spelling and boundary this
+rule covers, the way the model-policy table does: the write spellings, the shapes the classifier reads, the bounds
+(32 levels refused, 33 allowed; 8 JSON-string layers refused, 9 and 12 allowed), every read (including one whose
+input carries a wrapper), the tools whose names carry no write verb, the runtime's own file tools, the other
+rich-text fields, the shell command line, and the two limits the first cut did not name. It is run in process
 (`telos-harness/tests/r_t_table.rs`) and through the REAL `telos-hook` binary (`telos-hook/tests/r_t_table.rs`),
 with the same divergence and tag tests as the other tables; the tool name is passed through verbatim, so a row also
 proves the floor does not depend on a runtime's spelling.
+
+### The deployed artefact
+
+`telos-hook/fixtures/harness-policy.toml` carries an R-T `[[floors]]` row and an R-T `[[rules]]` row (the rule text
+verbatim), added after the inventory was measured, and its digest is re-pinned in `telos-hook/tests/policy_reader.rs`.
+The refusal itself is code and is always on; the rows are what make the artefact's inventory list the rule.
 
 ## The tables and the controls
 
@@ -696,7 +726,7 @@ proves the floor does not depend on a runtime's spelling.
 | `telos-harness/tests/r_m_table.tsv` | 231 | 146 | 85 |
 | `telos-harness/tests/r_m_exhausted.tsv` (pinned clock) | 68 | 46 | 22 |
 | `telos-harness/tests/r_x_table.tsv` | 68 | 37 | 31 |
-| `telos-harness/tests/r_t_table.tsv` | 29 | 15 | 14 |
+| `telos-harness/tests/r_t_table.tsv` | 75 | 40 | 35 |
 
 Each table is run twice: in process (`telos-harness/tests/r_{p,m,x,t}_table.rs`) and through the REAL `telos-hook`
 binary (`telos-hook/tests/r_{p,m,x,t}_table.rs`) — `gate` on stdin, the pi seam, and the in-process check, with a
