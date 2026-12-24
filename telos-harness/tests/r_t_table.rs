@@ -253,18 +253,16 @@ fn the_helper_peels_a_refused_row_and_reports_its_bound() {
     assert_eq!(peeled.layers, 1);
     assert!(peeled.complete);
 
-    // the first allowed description row is plain text: not a wrapper, and the helper returns it unchanged
+    // the plain-text control is an allowed row: not a wrapper, and the helper returns it unchanged
     let (_, tool, payload) = rows()
         .into_iter()
         .find(|(w, t, p)| {
             *w == 0
                 && *t == "update_task_description"
-                && input_of(p)
-                    .get("description")
-                    .map(Value::is_string)
-                    .unwrap_or(false)
+                && input_of(p).get("description").and_then(Value::as_str)
+                    == Some("Definition of Done: 3 tests pass")
         })
-        .expect("an allowed description row");
+        .expect("the plain-text control row");
     let input = input_of(&payload);
     let plain = input
         .get("description")
