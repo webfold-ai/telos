@@ -1,0 +1,29 @@
+{
+  "list_spaces": {
+    "spaces": [
+      {
+        "id": "space-fixture",
+        "name": "Fixture space"
+      }
+    ]
+  },
+  "list_projects": {
+    "projects": []
+  },
+  "list_tasks space_id=space-fixture": {
+    "__error__": "503 Service Unavailable"
+  },
+  "list_goals": {
+    "goals": []
+  },
+  "list_space_discussions": {
+    "discussions": []
+  },
+  "list_docs_and_files": {
+    "nodes": [],
+    "draft_nodes": []
+  },
+  "list_project_templates": {
+    "project_templates": []
+  }
+}

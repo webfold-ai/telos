@@ -1,0 +1,9 @@
+[
+  {
+    "kind": "task",
+    "id": "task-nested",
+    "name": "A task appended three times",
+    "_comment": "three wrappers; the innermost text is the record's own line, each layer adds a tail",
+    "value": "{\"content\":[{\"content\":[{\"text\":\"{\\\"content\\\":[{\\\"content\\\":[{\\\"text\\\":\\\"{\\\\\\\"content\\\\\\\":[{\\\\\\\"content\\\\\\\":[{\\\\\\\"text\\\\\\\":\\\\\\\"the original line\\\\\\\"}]}]} and the second append\\\"}]}]} and the third append\"}]}]}"
+  }
+]

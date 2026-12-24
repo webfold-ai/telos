@@ -1,0 +1,43 @@
+{
+  "list_spaces": {
+    "spaces": [
+      {
+        "id": "space-fixture",
+        "name": "Fixture space"
+      }
+    ]
+  },
+  "list_projects": {
+    "__error__": {
+      "shape": "response terminated",
+      "oversize": true
+    }
+  },
+  "list_tasks space_id=space-fixture": {
+    "tasks": [
+      {
+        "id": "task-oversize",
+        "name": "A task the interface answers Bad Gateway"
+      }
+    ]
+  },
+  "get_task task_id=task-oversize": {
+    "__error__": {
+      "shape": "502 Bad Gateway, non-JSON body",
+      "oversize": true
+    }
+  },
+  "list_goals": {
+    "goals": []
+  },
+  "list_space_discussions": {
+    "discussions": []
+  },
+  "list_docs_and_files": {
+    "nodes": [],
+    "draft_nodes": []
+  },
+  "list_project_templates": {
+    "project_templates": []
+  }
+}

@@ -1,0 +1,16 @@
+[
+  {
+    "kind": "task",
+    "id": "task-flat",
+    "name": "A task held flat",
+    "_comment": "one wrapper - the interface's own document shape - with plain text beneath it",
+    "value": "{\"content\":[{\"content\":[{\"text\":\"a plain description\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+  },
+  {
+    "kind": "task",
+    "id": "task-raw",
+    "name": "A task written as text",
+    "_comment": "no wrapper at all",
+    "value": "a description written as plain text"
+  }
+]
