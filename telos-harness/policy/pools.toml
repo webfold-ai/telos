@@ -33,8 +33,12 @@
 # version 4, 2026-12-24: the provider retired that route on 2026-12-23 (HTTP 410 ModelDeprecated,
 #           naming subq-savant-1.5); the retired entry is banned on the provider's own answer,
 #           and the successor it names is the one allowed entry for that provider.
+# version 5, 2026-12-24: the successor the provider named does not exist at that provider (the
+#           provider answers Model not found for it), and the only subq-savant-1.5 in the fleet
+#           model store is the paid openrouter route; the owner ruled the fleet uses what it has
+#           (Orca item 871), so that route joins the policy as an allowed model entry.
 
-version = 4
+version = 5
 
 # --- banned absolutely (also hard-coded in BANNED_POOLS; listed here so the file reads whole) ---
 
@@ -123,6 +127,17 @@ state = "allowed"
 [[model]]
 id = "zai/glm-5.3-flash"
 state = "allowed"
+
+# The fleet working route after the free-route retirement (Orca item 871): the owner ruled the
+# fleet uses what it has, and this paid route is the only subq-savant-1.5 the fleet model store
+# carries (Orca model catalog; OpenRouter public catalog). An entry for it, mirroring the allowed
+# successor entry above; every other openrouter model stays refused by the unlisted rule.
+
+[[model]]
+id = "openrouter/subquadratic/subq-savant-1.5"
+state = "allowed"
+lanes = 2
+reason = 'the fleet working route after the free-route retirement (Orca item 871; owner ruling 2026-12-23 that the fleet uses what it has): opencode-go answers Model not found for the successor its 410 named, and this paid route is the only subq-savant-1.5 the fleet model store carries (Orca model catalog, probed 2026-12-24; OpenRouter public catalog: 0.05 USD per million input tokens, 0.25 USD per million output tokens); width-limited like the opencode-go successor entry until the coordinator widens it'
 
 # --- openrouter free routes ---
 #
