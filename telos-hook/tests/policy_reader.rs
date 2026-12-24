@@ -1114,7 +1114,7 @@ fn no_deployment_anywhere_is_the_bootstrap_case_and_every_refusal_says_so() {
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("bootstrap (the compiled-in tables)"), "{out}");
     assert!(
-        out.contains("telos-harness/policy/pools.toml version 4"),
+        out.contains("telos-harness/policy/pools.toml version 5"),
         "{out}"
     );
     // A user path is no longer looked in: a directory the agent can write is not a deployment.
