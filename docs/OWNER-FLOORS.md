@@ -302,7 +302,7 @@ Bare `pi` with no model is allowed: the session's configured model governs.
 ### The policy file: `telos-harness/policy/pools.toml`
 
 ```toml
-version = 4
+version = 5
 
 [[pool]]
 name = "anthropic"
@@ -325,6 +325,12 @@ id = "opencode-go/subq-savant-1.5"
 state = "allowed"
 lanes = 2
 reason = "the successor the provider names; …"
+
+[[model]]
+id = "openrouter/subquadratic/subq-savant-1.5"
+state = "allowed"
+lanes = 2
+reason = "the paid route that answers; the store's other subq-savant-1.5 answers Model not found; …"
 ```
 
 R-M is **model-granular**: an entry refuses the model it names, and a provider's exhaustion does not refuse that
@@ -341,9 +347,11 @@ would not be.
 
 Today's states (2026-12-24): `openai-codex/*` exhausted until the owner's reset (the policy sets no date), `anthropic/*`
 until 2026-12-11T13:00:00Z, the named opencode-go paid models until 2026-12-26T00:00:00Z; allowed `minimax/MiniMax-M4`,
-`minimax/MiniMax-M3`, `zai/glm-5.4`, `zai/glm-5.3`, `zai/glm-5.3-flash` and **one** opencode-go route,
-`opencode-go/subq-savant-1.5` (lanes = 2) - the successor the provider named when it retired the free route
-`opencode-go/subq-savant-1.4-free` (banned: HTTP 410 ModelDeprecated, 2026-12-23).
+`minimax/MiniMax-M3`, `zai/glm-5.4`, `zai/glm-5.3`, `zai/glm-5.3-flash` and **two** subq-savant-1.5 routes -
+`opencode-go/subq-savant-1.5` (lanes = 2), the successor the provider named when it retired the free route
+`opencode-go/subq-savant-1.4-free` (banned: HTTP 410 ModelDeprecated, 2026-12-23) but which that provider answers
+Model not found for, and `openrouter/subquadratic/subq-savant-1.5` (lanes = 2), the paid openrouter route that answers
+and is the fleet's working route (Orca item 871).
 
 The rule text an agent reads in its harness does NOT restate these states: `constraints()` appends them, derived from
 the compiled policy (`pools_summary`), so the delivered text cannot promise a date the policy no longer carries
