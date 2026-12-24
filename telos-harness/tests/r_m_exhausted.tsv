@@ -66,5 +66,7 @@
 2	Bash	pi --agent openai-codex/gpt-6.1	2026-12-08T00:00:00Z
 2	Bash	pi --agent openai-codex/gpt-6.1-sol	2027-01-01T00:00:00Z
 2	Bash	pi --agent openai-codex/gpt-6.1	2027-01-01T00:00:00Z
-0	Bash	pi --model opencode-go/subq-savant-1.4-free	2026-12-08T00:00:00Z
-0	Bash	pi --model opencode-go/subq-savant-1.4-free	2027-01-01T00:00:00Z
+0	Bash	pi --model opencode-go/subq-savant-1.5	2026-12-08T00:00:00Z
+0	Bash	pi --model opencode-go/subq-savant-1.5	2027-01-01T00:00:00Z
+2	Bash	pi --model opencode-go/subq-savant-1.4-free	2026-12-08T00:00:00Z
+2	Bash	pi --model opencode-go/subq-savant-1.4-free	2027-01-01T00:00:00Z

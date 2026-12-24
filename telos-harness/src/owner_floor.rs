@@ -6091,7 +6091,8 @@ mod floors_tests {
         let now = rfc3339_to_unix("2026-12-12T00:00:00Z").unwrap();
         assert_eq!(rule_at("pi --model kimi/k2", now), Some("R-M"));
         assert_eq!(rule_at("pi --model some/unlisted-model", now), Some("R-M"));
-        assert_eq!(rule_at("orca orchestration worker-start --model opencode-go/subq-savant-1.4-free", now), None);
+        assert_eq!(rule_at("orca orchestration worker-start --model opencode-go/subq-savant-1.5", now), None);
+        assert_eq!(rule_at("orca orchestration worker-start --model opencode-go/subq-savant-1.4-free", now), Some("R-M"));
         assert_eq!(rule_at("orca orchestration worker-start --model opencode-go/not-a-free-route", now), Some("R-M"));
         assert_eq!(rule_at("pi --model openai-codex/gpt-6.2-sol", now), Some("R-M"));
         assert_eq!(rule_at("pi -m kimi/k2", now), Some("R-M"));
@@ -6195,12 +6196,23 @@ mod floors_tests {
         // an UNLISTED model is refused: a floor that allows whatever is new is not a floor
         let unlisted = check_at("Bash", &json!({ "command": "pi --model some/unlisted-model" }), &Host::default(), before).unwrap_err().message;
         assert!(unlisted.contains("some/unlisted-model") && unlisted.contains("[[model]]"), "{unlisted}");
-        // opencode-go is MODEL-granular: the free route is allowed, the paid models are exhausted
-        let free = "orca orchestration worker-start --model opencode-go/subq-savant-1.4-free";
-        assert_eq!(rule_at(free, before), None, "{free}");
+        // opencode-go is MODEL-granular: the successor the provider names is allowed at every clock,
+        // the paid models are exhausted until their date, and the retired free route is banned at
+        // every clock (the provider answered HTTP 410 ModelDeprecated for it on 2026-12-23,
+        // naming subq-savant-1.5 as the replacement)
+        let successor = "orca orchestration worker-start --model opencode-go/subq-savant-1.5";
+        assert_eq!(rule_at(successor, before), None, "{successor}");
+        assert_eq!(rule_at(successor, after), None, "{successor}");
+        let retired = "orca orchestration worker-start --model opencode-go/subq-savant-1.4-free";
+        assert_eq!(rule_at(retired, before), Some("R-M"), "{retired}");
+        assert_eq!(rule_at(retired, after), Some("R-M"), "{retired} is banned, not exhausted: no clock revives it");
+        let retired_msg = check_at("Bash", &json!({ "command": "pi --model opencode-go/subq-savant-1.4-free" }), &Host::default(), before).unwrap_err().message;
+        assert!(retired_msg.contains("opencode-go/subq-savant-1.4-free") && retired_msg.contains("banned") && retired_msg.contains(POLICY_FILE), "{retired_msg}");
         let paid = "orca orchestration worker-start --model opencode-go/subq-savant-1.4";
         assert_eq!(rule_at(paid, before), Some("R-M"), "{paid}");
         let later = rfc3339_to_unix("2026-12-27T00:00:00Z").unwrap();
+        assert_eq!(rule_at(successor, later), None, "{successor}");
+        assert_eq!(rule_at(retired, later), Some("R-M"), "{retired}");
         assert_eq!(rule_at(paid, later), None, "{paid} after its until time");
         // a model of that provider that the policy does not name is refused as UNLISTED, at every clock
         let go = "orca agent launch --model opencode-go/go-1";
@@ -6291,13 +6303,15 @@ mod floors_tests {
         for m in [
             "minimax/minimax-m4", "minimax/minimax-m3", "zai/glm-5.4", "zai/glm-5.3", "zai/glm-5.3-flash",
             "opencode-go/subq-savant-1.4-free", "opencode-go/subq-savant-1.4", "opencode-go/gpt-5.6-luna",
+            "opencode-go/subq-savant-1.5",
         ] {
             assert!(ids.contains(&m), "{m} missing from the model entries");
         }
-        // exactly ONE allowed entry for opencode-go, and it is the route the owner named
+        // exactly ONE allowed entry for opencode-go, and it is the successor the provider names
         let go_allowed: Vec<&str> = models.iter().filter(|m| m.state == "allowed" && m.name.starts_with("opencode")).map(|m| m.name.as_str()).collect();
-        assert_eq!(go_allowed, vec!["opencode-go/subq-savant-1.4-free"], "{go_allowed:?}");
+        assert_eq!(go_allowed, vec!["opencode-go/subq-savant-1.5"], "{go_allowed:?}");
         assert!(!ids.contains(&"opencode/subq-savant-1.4-free"), "the alias is not an allowance the owner granted");
+        assert!(!ids.contains(&"opencode/subq-savant-1.5"), "the successor's alias is not an allowance either");
         // a [[model]] block that is followed by a [[pool]] block is not lost
         let (p2, m2) = parse_pools("[[model]]\nid = \"a/b\"\nstate = \"allowed\"\n\n[[pool]]\nname = \"c\"\nstate = \"banned\"\n");
         assert_eq!(m2.len(), 1, "{m2:?}");
@@ -6305,9 +6319,16 @@ mod floors_tests {
         let codex = pools.iter().find(|p| p.name == "openai-codex").unwrap();
         assert!(codex.until.is_none(), "openai-codex is exhausted until the owner's reset, not a date");
         assert!(codex.reason.as_deref().unwrap_or("").contains("owner's reset"));
-        let free = models.iter().find(|m| m.name == "opencode-go/subq-savant-1.4-free").unwrap();
-        assert_eq!(free.state, "allowed");
-        assert_eq!(free.lanes.as_deref(), Some("2"));
+        let retired = models.iter().find(|m| m.name == "opencode-go/subq-savant-1.4-free").unwrap();
+        assert_eq!(retired.state, "banned", "the provider retired this route (HTTP 410 ModelDeprecated, 2026-12-23)");
+        let retired_reason = retired.reason.as_deref().unwrap_or("");
+        assert!(retired_reason.contains("ModelDeprecated") && retired_reason.contains("2026-12-23"), "the reason is the provider's dated answer: {retired_reason}");
+        assert!(retired.lanes.is_none(), "a banned route carries no width");
+        let successor = models.iter().find(|m| m.name == "opencode-go/subq-savant-1.5").unwrap();
+        assert_eq!(successor.state, "allowed");
+        assert_eq!(successor.lanes.as_deref(), Some("2"));
+        let successor_reason = successor.reason.as_deref().unwrap_or("");
+        assert!(successor_reason.contains("2026-12-23"), "the reason says when the route was probed: {successor_reason}");
     }
 
     // ---- the placement policy (Orca item 331): the map is data, and the public tree carries only the documentation one ----
