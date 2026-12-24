@@ -83,7 +83,9 @@ fn cedar_grants(cedar: &str) -> Result<BTreeMap<String, BTreeSet<String>>, Strin
         } else if let Some(idx) = block.find(marker) {
             // The generated form: `[ ... ].contains(resource.name)`.
             let head = &block[..idx];
-            let open = head.rfind('[').ok_or("a tool list without an opening bracket")?;
+            let open = head
+                .rfind('[')
+                .ok_or("a tool list without an opening bracket")?;
             &head[open + 1..]
         } else {
             return Err("a profile permit without a tool list".to_string());
