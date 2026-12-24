@@ -11,6 +11,7 @@ pub mod staff;
 pub mod types;
 
 pub use dec::Dec;
+pub use policy::agent_profiles::{AgentProfileGate, AGENT_PROFILES_CEDAR, PROFILE_NAMES};
 pub use engine::{
     Decision, DecisionLayer, PolicyEngine, SpendBand, DEFAULT_PERMIT_CEDAR, MARGIN_CEDAR,
     MARGIN_SPEND_BANDS_JDM, STAFF_RBAC_CEDAR, STAFF_RBAC_SCHEMA, UNLIMITED_JDM,

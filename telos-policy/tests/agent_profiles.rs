@@ -1,0 +1,332 @@
+//! The per-agent MCP tool profiles as Cedar (Orca item
+//! orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR, row 1 of
+//! docs/0sec-strix-port.md).
+//!
+//! Four classes, the lane's done-means:
+//! * POSITIVE — a granted tool passes for the profile that carries it;
+//! * NEGATIVE — a profile with fewer grants refuses the ungranted tool;
+//! * LOAD REFUSAL — an unknown profile or tool is refused (default deny), and
+//!   a policy naming a tool or profile the pinned file does not know fails
+//!   validation (mutation control included);
+//! * DRIFT — the committed Cedar set matches the pinned copy of 0security's
+//!   config/agent-profiles.v1.json in both directions, and the pinned
+//!   approval rows carry the deny-on-timeout rule stated once in Telos.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use telos_policy::{AgentProfileGate, AGENT_PROFILES_CEDAR, PROFILE_NAMES};
+
+const FIXTURE: &str = include_str!("fixtures/agent-profiles.v1.json");
+
+fn gate() -> AgentProfileGate {
+    AgentProfileGate::embedded().expect("the committed profile policy parses")
+}
+
+/// The fixture's grants as `profile -> {"server.tool"}`, groups expanded.
+fn fixture_grants(fx: &serde_json::Value) -> BTreeMap<String, BTreeSet<String>> {
+    let groups = fx["groups"].as_object().expect("fixture groups");
+    let mut group_map: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::new();
+    for (name, grants) in groups {
+        for grant in grants.as_array().expect("grant array") {
+            let server = grant["server"].as_str().expect("grant server");
+            let tools = grant
+                .get("tools")
+                .and_then(|t| t.as_array())
+                .expect("the fixture always names tools (a server-wide grant cannot be a Cedar list)");
+            for tool in tools {
+                group_map
+                    .entry(name.as_str())
+                    .or_default()
+                    .push((server, tool.as_str().expect("tool name")));
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    let agents = fx["profiles"]["console"]["agents"]
+        .as_object()
+        .expect("fixture agent rows");
+    for (name, row) in agents {
+        let mut set = BTreeSet::new();
+        for g in row["mcp"]["groups"].as_array().expect("profile groups") {
+            let gname = g.as_str().expect("group name");
+            for (s, t) in group_map
+                .get(gname.as_str())
+                .unwrap_or_else(|| panic!("profile {name} names unknown group {gname}"))
+            {
+                set.insert(format!("{s}.{t}"));
+            }
+        }
+        out.insert(name.clone(), set);
+    }
+    out
+}
+
+/// The Cedar text's grants as `profile -> {"server.tool"}`, one permit per
+/// profile. A block that does not match the generated shape is an error: the
+/// policy of record must stay mechanically comparable to the fixture.
+fn cedar_grants(cedar: &str) -> Result<BTreeMap<String, BTreeSet<String>>, String> {
+    let mut out = BTreeMap::new();
+    for block in cedar.split("permit (").skip(1) {
+        let principal = block
+            .split_once("principal == Margin::Agent::\"agent-")
+            .map(|(_, rest)| rest)
+            .ok_or("a permit without a profile principal")?;
+        let name = principal
+            .split('"')
+            .next()
+            .ok_or("an unterminated principal id")?
+            .to_string();
+        let list = block
+            .split_once("resource.name in [")
+            .map(|(_, rest)| rest)
+            .ok_or("a profile permit without a tool list")?;
+        let list = &list[..list.find(']').ok_or("an unterminated tool list")?];
+        let mut set = BTreeSet::new();
+        for item in list.split(',') {
+            let item = item.trim().trim_end_matches(',');
+            if item.is_empty() {
+                continue;
+            }
+            let tool = item
+                .strip_prefix("\"mcp.tool.")
+                .and_then(|t| t.strip_suffix('"'))
+                .ok_or_else(|| format!("a non-resource entry in the {name} tool list: {item}"))?;
+            set.insert(tool.to_string());
+        }
+        if set.is_empty() {
+            return Err(format!("the {name} profile grants nothing"));
+        }
+        out.insert(name, set);
+    }
+    Ok(out)
+}
+
+fn assert_no_drift(cedar: &str, fx: &serde_json::Value) {
+    let mut policy = cedar_grants(cedar).expect("the Cedar policy is mechanically comparable");
+    let fixture = fixture_grants(fx);
+    // The forbid block is not a grant: the destructive memory tool appears in
+    // no profile's fixture row either, so the comparison stays exact.
+    policy.retain(|name, _| name != "agent-memory_forbid");
+    assert_eq!(
+        policy.len(),
+        fixture.len(),
+        "the policy and the fixture disagree on the profile rows"
+    );
+    for (name, tools) in &fixture {
+        let got = policy
+            .get(name)
+            .unwrap_or_else(|| panic!("profile {name} is in the fixture but not the policy"));
+        let missing_in_policy: Vec<_> = tools.difference(got).collect();
+        let missing_in_fixture: Vec<_> = got.difference(tools).collect();
+        assert!(
+            missing_in_policy.is_empty(),
+            "profile {name}: granted in the fixture but not the policy: {missing_in_policy:?}"
+        );
+        assert!(
+            missing_in_fixture.is_empty(),
+            "profile {name}: granted in the policy but not the fixture: {missing_in_fixture:?}"
+        );
+    }
+}
+
+#[test]
+fn every_profile_loads_and_grants_its_row_tools() {
+    let g = gate();
+    // One granted tool per surface the profile's row carries.
+    let probes: [(&str, &[(&str, &str)]); 6] = [
+        (
+            "console",
+            &[
+                ("nexus", "list_tasks"),
+                ("operately", "get_space"),
+                ("telos-bridge", "memory_record"),
+                ("netbird", "list_peers"),
+                ("pangolin", "pangolin_orgs"),
+            ],
+        ),
+        ("code", &[("nexus", "list_tasks"), ("operately", "get_space")]),
+        ("security", &[("netbird", "list_peers"), ("telos-bridge", "policy_check")]),
+        ("discovery", &[("pangolin", "pangolin_orgs")]),
+        (
+            "verify",
+            &[("operately", "get_space"), ("telos-bridge", "receipt_list")],
+        ),
+        (
+            "report",
+            &[
+                ("operately", "create_task"),
+                ("telos-bridge", "memory_recall"),
+            ],
+        ),
+    ];
+    for (profile, tools) in probes {
+        for (server, tool) in tools {
+            let d = g.authorize(profile, server, tool);
+            assert!(
+                d.allowed,
+                "{profile} must grant {server}.{tool}: {} ({:?})",
+                d.reason, d.layer
+            );
+        }
+    }
+}
+
+#[test]
+fn a_profile_with_fewer_grants_refuses_the_ungranted_tool() {
+    let g = gate();
+    // Every profile except the console row lacks something another row has;
+    // the console row is the union, so its negative is the forbidden tool.
+    let negatives: [(&str, &[(&str, &str)]); 6] = [
+        ("console", &[("telos-bridge", "memory_forget")]),
+        (
+            "code",
+            &[
+                ("operately", "create_task"),
+                ("netbird", "list_peers"),
+                ("telos-bridge", "memory_recall"),
+            ],
+        ),
+        (
+            "security",
+            &[("nexus", "list_tasks"), ("operately", "create_task")],
+        ),
+        (
+            "discovery",
+            &[
+                ("operately", "get_space"),
+                ("telos-bridge", "policy_check"),
+            ],
+        ),
+        (
+            "verify",
+            &[("nexus", "list_tasks"), ("netbird", "list_peers")],
+        ),
+        (
+            "report",
+            &[
+                ("netbird", "list_peers"),
+                ("telos-bridge", "memory_record"),
+            ],
+        ),
+    ];
+    for (profile, tools) in negatives {
+        for (server, tool) in tools {
+            let d = g.authorize(profile, server, tool);
+            assert!(
+                !d.allowed,
+                "{profile} must NOT grant {server}.{tool}: {}",
+                d.reason
+            );
+        }
+    }
+}
+
+#[test]
+fn an_unknown_profile_is_refused() {
+    let g = gate();
+    for profile in ["ghost", "", "Console", "agent-console"] {
+        let d = g.authorize(profile, "nexus", "list_tasks");
+        assert!(
+            !d.allowed,
+            "profile {profile:?} is not a fixture row and must be refused: {}",
+            d.reason
+        );
+    }
+}
+
+#[test]
+fn an_unknown_server_or_tool_is_refused() {
+    let g = gate();
+    for (server, tool) in [
+        ("nexus", "delete_everything"),
+        ("not-a-server", "list_tasks"),
+        ("telos-bridge", "memory_forget"),
+    ] {
+        let d = g.authorize("console", server, tool);
+        assert!(
+            !d.allowed,
+            "console must not grant {server}.{tool}: {}",
+            d.reason
+        );
+    }
+}
+
+#[test]
+fn the_policy_matches_the_pinned_profile_file() {
+    let fx: serde_json::Value =
+        serde_json::from_str(FIXTURE).expect("the pinned 0sec profile file parses");
+    assert_no_drift(AGENT_PROFILES_CEDAR, &fx);
+}
+
+#[test]
+fn a_tool_added_to_the_policy_without_the_fixture_fails_validation() {
+    let fx: serde_json::Value =
+        serde_json::from_str(FIXTURE).expect("the pinned 0sec profile file parses");
+    // Mutation control for the load-refusal class: widen the code profile by
+    // one tool and the validator must refuse the set.
+    let mutated = AGENT_PROFILES_CEDAR.replace(
+        "    \"mcp.tool.nexus.get_task\"\n",
+        "    \"mcp.tool.nexus.get_task\",\n    \"mcp.tool.nexus.delete_task\"\n",
+    );
+    assert!(
+        mutated != AGENT_PROFILES_CEDAR,
+        "the mutation target must exist"
+    );
+    let policy = cedar_grants(&mutated).expect("the mutated policy is still comparable");
+    let fixture = fixture_grants(&fx);
+    let widened = policy.get("code").expect("code row");
+    assert!(
+        widened.contains("nexus.delete_task") && !fixture["code"].contains("nexus.delete_task"),
+        "the mutation must widen the policy beyond the fixture"
+    );
+    let drifted = policy
+        .iter()
+        .any(|(name, tools)| fixture.get(name).map(|f| f != tools).unwrap_or(true));
+    assert!(drifted, "the widened set must fail the drift comparison");
+}
+
+#[test]
+fn a_grant_in_the_fixture_without_the_policy_fails_validation() {
+    let fx: serde_json::Value =
+        serde_json::from_str(FIXTURE).expect("the pinned 0sec profile file parses");
+    // Mutation control the other way: widen the fixture and the policy set is
+    // now too narrow — the drift comparison must refuse it.
+    let mut widened = fx.clone();
+    widened["groups"]["repo"][0]["tools"]
+        .as_array_mut()
+        .expect("repo tools")
+        .push(serde_json::Value::String("delete_task".into()));
+    let policy =
+        cedar_grants(AGENT_PROFILES_CEDAR).expect("the committed policy is comparable");
+    let fixture = fixture_grants(&widened);
+    let missing: Vec<_> = fixture["code"]
+        .difference(policy.get("code").expect("code row"))
+        .collect();
+    assert_eq!(missing, ["nexus.delete_task"]);
+}
+
+#[test]
+fn the_pinned_approval_rows_carry_the_deny_on_timeout_rule() {
+    // The rule is stated once, in Telos (docs/0sec-strix-port.md, rule 2, with
+    // the primitive at telos-agent/src/host/operator_channel.rs); the 0sec
+    // profile rows consume it. The pinned copy proves the consumption: ask on
+    // the operator, and the timeout in seconds that ends in a denial.
+    let fx: serde_json::Value =
+        serde_json::from_str(FIXTURE).expect("the pinned 0sec profile file parses");
+    let agents = fx["profiles"]["console"]["agents"]
+        .as_object()
+        .expect("fixture agent rows");
+    for name in PROFILE_NAMES {
+        let approval = &agents[name]["approval"];
+        assert_eq!(
+            approval["policy"].as_str().expect("approval policy"),
+            "ask",
+            "profile {name}: consent asks the operator"
+        );
+        assert_eq!(
+            approval["timeoutSeconds"].as_i64().expect("timeout"),
+            300,
+            "profile {name}: the timeout that denies is 300s"
+        );
+    }
+}
