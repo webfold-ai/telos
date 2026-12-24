@@ -1,11 +1,11 @@
-//! R-T plain-text-description floor through the REAL `telos-hook` binary (Operately task
+//! R-T rich-text floor through the REAL `telos-hook` binary (Operately task
 //! `orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR`).
 //!
 //! The same rows as `telos-harness/tests/r_t_table.rs` go through the gate, the Pi seam and the in-process check, and
 //! the three must agree - that is the divergence test: the floor is active in the live gate binary, not only in
-//! process. The tool name is passed through VERBATIM (the rows name the interface's own tools and the wrapper tool
-//! around them, which is what the Pi adapter hands the seam), so a row also proves the floor does not depend on a
-//! runtime's spelling.
+//! process. The tool name is passed through VERBATIM (the rows name the interface's own tools, the harness's prefix
+//! on them and the wrapper tool around them, which is what the Pi adapter hands the seam), so a row also proves the
+//! floor does not depend on a runtime's spelling.
 //!
 //! `TELOS_HOOK_UNDER_TEST=/path/to/telos-hook` runs the table against another build (used to prove the table is red on
 //! main); `RT_REPORT=1` prints one line per row, and run with `--nocapture`.

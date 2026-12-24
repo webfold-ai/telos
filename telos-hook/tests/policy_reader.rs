@@ -62,7 +62,7 @@ use telos_hook::policy_reader::{Current, DeployOutcome, KEYS_ANCHOR, SYSTEM_DEPL
 /// the default mode - the one caretaker's tree reads the file in - it reads 0.
 const ARTEFACT: &str = include_str!("../fixtures/harness-policy.toml");
 const ARTEFACT_DIGEST: &str =
-    "sha256:8d913a3da8063cd7bbee971f1fe9123bee93b68c308412650be30b41124aa1ae";
+    "sha256:b279be31db25e3744e680073f1422b083e107ffd99af0aa1464a5ac3d2e3ad65";
 const POLICY: &str = "policy/harness-policy.toml";
 /// The compiled-in documentation placement map (`telos-harness/policy/placement.json`), for the bootstrap
 /// comparison: the hand-placed route reads it from `TELOS_PLACEMENT_POLICY_JSON`.

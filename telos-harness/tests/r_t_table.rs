@@ -1,17 +1,19 @@
-//! R-T plain-text-description floor regression table, in-process half (Operately task
+//! R-T rich-text floor regression table, in-process half (Operately task
 //! `orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR`). The rows live in `r_t_table.tsv`, shared with
 //! `telos-hook/tests/r_t_table.rs`, which runs the same rows through the real `telos-hook` binary.
 //!
-//! The table is the floor's statement of scope: every refused row is a description WRITE whose `description` value IS
-//! the stored rich-text wrapper - the document, one of its nodes on its own (including a text node whose text holds
-//! the stored wrapper), a fragment of them, an array of them or of their encoded strings, or a string that parses to
-//! any of those - and every allowed row is plain text, an empty description, a mention of the shape in prose, JSON
-//! that is not a wrapper, a node with no payload, a read (even one whose input carries a wrapper), a tool whose name
-//! carries no write verb, the runtime's own file tools, another rich-text field, a shell command line, or one of the
+//! The table is the floor's statement of scope: every refused row is a call whose EFFECTIVE tool name is in the
+//! rule's inventory - the interface's own list of the tools that write a rich-text field - and whose own rich-text
+//! field holds the stored wrapper; and every allowed row is plain text, an empty value, a number, a boolean, null, a
+//! JSON value that is not a document, a mention of the shape in prose, another rich-text field beside the tool's own,
+//! a read, a name the interface does not offer, the runtime's own file tools, a shell command line, or one of the
 //! stated bounds.
 
 use serde_json::Value;
-use telos_harness::owner_floor::{check, is_description_wrapper, peel_description, Host};
+use telos_harness::owner_floor::{
+    check, is_description_wrapper, peel_description, Host, DESCRIPTION_HARNESS_RICH_TEXT_TOOLS,
+    DESCRIPTION_RICH_TEXT_TOOLS,
+};
 
 pub const TABLE: &str = include_str!("r_t_table.tsv");
 
@@ -91,7 +93,7 @@ fn the_table_names_every_kind_of_row_the_rule_decides() {
     let refused = rows.iter().filter(|(w, _, _)| *w == 2).count();
     let allowed = rows.iter().filter(|(w, _, _)| *w == 0).count();
     assert!(
-        refused >= 30 && allowed >= 25,
+        refused >= 150 && allowed >= 45,
         "{refused} refused / {allowed} allowed rows"
     );
     // the rule is not a one-tool rule: the refused rows name several write tools, and the wrapper tool among them
@@ -139,6 +141,92 @@ fn the_table_names_every_kind_of_row_the_rule_decides() {
         node_holding_wrapper,
         "the table must name a text node whose text holds the stored wrapper"
     );
+}
+
+#[test]
+fn the_table_names_every_tool_in_the_inventory_in_each_spelling_the_harness_exposes_it() {
+    let rows = rows();
+    let named: Vec<&str> = rows.iter().map(|(_, t, _)| *t).collect();
+    for (name, _) in DESCRIPTION_RICH_TEXT_TOOLS
+        .iter()
+        .chain(DESCRIPTION_HARNESS_RICH_TEXT_TOOLS.iter())
+    {
+        let bare = *name;
+        let prefixed = format!("mcp__operately__{bare}");
+        let shouted = bare.to_ascii_uppercase();
+        // every spelling the harness exposes the tool under is a refused row
+        for tool in [bare, prefixed.as_str(), shouted.as_str()] {
+            assert!(
+                rows.iter().any(|(w, t, _)| *w == 2 && *t == tool),
+                "the table does not name {tool} as a refused row"
+            );
+        }
+        // and the wrapper call that carries it
+        let carried = rows.iter().any(|(_, t, p)| {
+            *t == "operately_call"
+                && serde_json::from_str::<Value>(p)
+                    .ok()
+                    .and_then(|v| v.get("tool").and_then(Value::as_str).map(|n| n == bare))
+                    .unwrap_or(false)
+        });
+        assert!(carried, "the table does not name the wrapper call for {bare}");
+        // the bare name is named too, of course
+        assert!(named.contains(&bare), "{bare}");
+    }
+}
+
+#[test]
+fn the_table_names_the_name_resolution_in_both_directions() {
+    let rows = rows();
+    // a read whose own fields name a write: the carried name decides, so the call is judged as that write
+    let read_naming_a_write = rows.iter().any(|(w, t, p)| {
+        *w == 2
+            && *t == "get_task"
+            && serde_json::from_str::<Value>(p)
+                .ok()
+                .and_then(|v| v.get("tool").and_then(Value::as_str).map(|n| n == "update_task_description"))
+                .unwrap_or(false)
+    });
+    assert!(
+        read_naming_a_write,
+        "the table must name a read whose own fields name a write"
+    );
+    // a write whose own fields name a read: the carried name decides, so the call passes
+    let write_naming_a_read = rows.iter().any(|(w, t, p)| {
+        *w == 0
+            && *t == "update_task_description"
+            && serde_json::from_str::<Value>(p)
+                .ok()
+                .and_then(|v| v.get("tool").and_then(Value::as_str).map(|n| n == "get_task"))
+                .unwrap_or(false)
+    });
+    assert!(
+        write_naming_a_read,
+        "the table must name a write whose own fields name a read"
+    );
+    // the all-caps spelling is judged
+    assert!(
+        rows.iter()
+            .any(|(w, t, _)| *w == 2 && *t == "UPDATE_TASK_DESCRIPTION"),
+        "the table must name the all-caps spelling"
+    );
+    // the runtime's own file tools are allowed, in every spelling
+    for tool in [
+        "write",
+        "edit",
+        "multiedit",
+        "notebookedit",
+        "apply_patch",
+        "write_file",
+        "edit_file",
+        "create_file",
+        "apply-patch",
+    ] {
+        assert!(
+            rows.iter().any(|(w, t, _)| *w == 0 && *t == tool),
+            "the table must name the runtime's own file tool {tool} as an allowed row"
+        );
+    }
 }
 
 #[test]

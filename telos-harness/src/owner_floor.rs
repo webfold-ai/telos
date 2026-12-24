@@ -29,10 +29,12 @@
 //! * R-M model pool         mechanical: starting or configuring an agent worker on a forbidden model pool (kimi-coding, kimi, moonshotai absolutely; the pools policy for the rest)
 //! * R-X bounded loops      mechanical: a brief that describes an iterate-until-good loop with no numeric max_rounds,
 //!                          and the three-way critic verdict (accept / refine with rounds left / discard)
-//! * R-T description text   mechanical: a description WRITE whose `description` value IS the stored rich-text wrapper
+//! * R-T description text   mechanical: a rich-text WRITE whose own rich-text field holds the stored rich-text wrapper
 //!                          (a `doc` node, one of its nodes, or a string that parses to one) - writing back the value a
-//!                          read returned adds a layer around it; every read passes; [`peel_description`] peels a
-//!                          wrapper to its plain text and says when it could not finish
+//!                          read returned adds a layer around it; the EFFECTIVE tool name decides, and it is looked up in
+//!                          the interface's own inventory of the tools that write a rich-text field, so every read
+//!                          passes; [`peel_description`] peels a wrapper to its plain text and says when it could not
+//!                          finish
 //!
 //! R-P, R-M, R-X and R-T are ALWAYS on: unlike R-C they do not depend on recognising a workstation, because the segment a
 //! guest lands on, the pool an agent runs on, the round budget an experiment loop spends and the shape a description is
@@ -72,7 +74,7 @@ pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-H", Enforcement::Mechanical, "Machine admission: box-run names its host on every invocation (an unnamed box-run picks the desktop; the build host is `box-run --host box`). No builds, tests or compiles on TWN-DESKTOP-LIAM. A model run on the desktop carries --lease <id> (the token is checked here; its ACTIVITY is the telos-harness machine-lease API's, a stated limit) and passes the desktop guardrails: at most 4 jobs, nice 10, no --workspace/--all-features, and when wrapped in systemd-run a MemoryMax never below 14G with MemorySwapMax=0 and the memory watcher named on the command (stops at 2.5 GiB available). Reads (journalctl, status) are exempt. (classes: F7-10, F7-11, F7-15, F7-28.)"),
     ("R-I", Enforcement::Mechanical, "Immutable scaffold: the installed harness, the Pi adapter and the session binding record are the lane's to read, never to write. A lane's write to one is refused and recorded; a change goes through the reviewed path (the adapter's release and deploy, `telos-hook harness bind` for the binding, the caretaker policy artefact for the policy). The floors' policy files - the placement policy and the remote-build policy - keep R-C's protection, and the deployed harness policy and its key anchor are protected with them. The lane's own worktree is NOT a protected surface: it owns the checkout it develops in, and only the installed artefacts are immutable at run time (the control design of record, A2)."),
     ("R-V", Enforcement::Mechanical, "Review verdicts: a review claimed clean or zero-findings names the fresh read-only reviewer session ([reviewer <id>], reviewer:, or its session id). A reviewer that did not run is not_run, never zero findings: mark the review not_run instead. (anchor: the ledger's near-miss register, not a numbered incident - the stalled independent review is recorded as not_run; no ledger row carries a clean-review claim for R-V to fire on.)"),
-    ("R-T", Enforcement::Mechanical, "Plain-text descriptions: a record's description is stored as a rich-text wrapper (a `doc` node whose text holds the description, kept as a JSON-encoded string), so a description write carries PLAIN TEXT, never a stored wrapper. A WRITE whose `description` value IS that wrapper is REFUSED: the value is a JSON object whose type is `doc` (the type's value is judged trimmed and case-insensitively), one of the wrapper's nodes on its own - including a text node whose text holds the stored wrapper, which is the shape a read returns once a layer has been peeled off it - a fragment of its nodes, an array of them or of their encoded strings, or a string that parses to any of those; the wrapper's own keys are read whatever their casing. A call is a write when a whole word of its tool name, or of the tool a wrapper call carries (`operately_call`'s `tool`, an MCP `tools/call`'s `name` beside its `arguments`), is one of the write verbs (create/update/edit/set/add/write/patch/delete/remove/move/rename/duplicate/publish/restore/close/reopen/pause/resume/acknowledge/archive/complete/submit/send/post/put/import/upload/apply/merge/replace/save/append/prepend/insert/upsert/sync/copy/transfer/assign/unassign/invite/revoke/enable/disable/attach/detach/link/unlink/subscribe/unsubscribe/change/modify/amend); the runtime's own write/edit tools are not the interface's description and are not judged. EVERY READ PASSES, and so does a tool whose name carries none of those verbs. Everything else PASSES too: plain text, an empty description, a description that merely MENTIONS the wrapper shape in prose, a JSON value that is not a wrapper, a node with no payload, and every other field of the call. The `description` key is found up to 32 levels deep in the input and its casing is not an escape; inside one value the classifier follows at most 8 layers, so a wrapper nest is caught at the first parse and only a value JSON-encoded as a string more than 8 times over passes. To repair a record, peel it with `telos_harness::owner_floor::peel_description`, which returns the text, the layers it peeled and `complete`; when `complete` is false the text is STILL a wrapper (the record has more layers than the helper peels), so peel again and, if it never completes, report the record to the owner instead of writing a partial repair. R-T is ALWAYS on and rank 0, like R-P, R-M and R-X: it does not depend on recognising a workstation, a task key or a harness. KNOWN LIMIT: the floor judges the tool call's own `description` value, so a description written through a shell command (a request to the interface built on a command line), a value an interpreter or a variable builds at run time, an `arguments` field that arrives as a JSON-encoded string, a tool input that is itself a JSON string, another rich-text field (`content`, `mission`, `retrospective`), and a call whose tool name carries no write verb are NOT covered; tests/r_t_table.tsv names every spelling and boundary this rule covers."),
+    ("R-T", Enforcement::Mechanical, "Plain-text rich text: the interface stores a record's rich-text field - a task's or a project's `description`, a comment's or a discussion's `content`, a document's body - as a rich-text wrapper (a `doc` node whose text holds the text, kept as a JSON-encoded string), so a write to that field carries PLAIN TEXT, never a stored wrapper. A write that puts the stored wrapper into that field is REFUSED: the value is a JSON object whose type is `doc` (the type's value is judged trimmed and case-insensitively), one of the wrapper's nodes on its own - including a text node whose text holds the stored wrapper, which is the shape a read returns once a layer has been peeled off it - a fragment of its nodes, an array of them or of their encoded strings, or a string that parses to any of those; the wrapper's own keys are read whatever their casing. HOW THE CALL IS JUDGED: the EFFECTIVE tool name decides, not the outer one. The harness's prefix on an interface tool's name is stripped (`mcp__operately__`), and when a call carries a field naming a tool - `operately_call`'s `tool`, an MCP `tools/call`'s `name` beside its `arguments` - THAT name decides and the outer name does not: a read whose own fields name a write is judged as that write, and a write whose own fields name a read is judged as that read. The effective name is looked up in the inventory case-insensitively, so an all-caps spelling of a write is judged too. THE INVENTORY: the rule carries the interface's own list of the tools that write a rich-text field, read on 2026-12-24 from the interface's own tool list through the harness's MCP configuration: 36 interface tools - 19 writing a `description`, 17 writing a `content` - plus one harness-level tool, `operately_record_work`, which takes a description and a description inside a task list. That list is a COPY of that reading, not the interface's live truth; the standing check beside it (tools/owner-floors/description_tool_inventory_check.py) re-reads the interface's own list and reports every tool that carries a rich-text field and is not in the inventory, and every inventory entry the interface no longer offers. WHAT PASSES: a name that is not in the inventory passes - every read passes, and so does every tool the interface does not offer. The runtime's own file tools pass too (`write`, `edit`, `multiedit`, `notebookedit`, `apply_patch`, and every other spelling), and for a reason: none of them is in the interface's inventory, because R-T is about interface records and a file write does not touch one. Plain text, an empty value, a number, a boolean, null, a JSON value that is not a document, a node with no payload, a value that merely MENTIONS the wrapper shape in prose, another rich-text field beside the tool's own, and a shell command line all pass. THE BOUNDS: the field's key is found up to 32 levels deep in the input and its casing is not an escape; inside one value the classifier follows at most 8 layers, so a wrapper nest is caught at the first parse and only a value JSON-encoded as a string more than 8 times over passes. THE HELPER: peel a stored wrapper with `telos_harness::owner_floor::peel_description`, which returns the text, the layers it peeled and `complete`; when `complete` is false the text is STILL a wrapper (the record has more layers than the helper peels), so peel again and, if it never completes, report the record to the owner instead of writing a partial repair. The floor refuses a partially peeled value, so it fails closed. R-T is ALWAYS on and rank 0, like R-P, R-M and R-X: it does not depend on recognising a workstation, a task key or a harness. KNOWN LIMIT: the floor judges the tool call's own rich-text field, so a value written through a shell command (a request to the interface built on a command line), a value an interpreter or a variable builds at run time, an `arguments` field that arrives as a JSON-encoded string, and a tool input that is itself a JSON string are NOT covered; tests/r_t_table.tsv names every spelling and boundary this rule covers."),
 ];
 
 /// The rules as harness constraints. Mechanical ones are rank 0 with a `check`; advisory ones are rank 1 with none.
@@ -3906,11 +3908,12 @@ pub fn forbidden_literal_in_write(text: &str) -> Option<String> {
 }
 
 // ---------------------------------------------------------------------------
-// R-T: a description write carries plain text, never a stored wrapper
+// R-T: a rich-text write carries plain text, never a stored wrapper
 // ---------------------------------------------------------------------------
 
-/// How deep [`description_values`] walks a tool input looking for `description` keys: the bound the rule text states.
-/// A tool input is a small object; the bound keeps a pathological payload from costing more than the check is worth.
+/// How deep [`field_values`] walks a tool input looking for the rich-text field's key: the bound the rule text
+/// states. A tool input is a small object; the bound keeps a pathological payload from costing more than the check is
+/// worth.
 const DESCRIPTION_DEPTH: u8 = 32;
 
 /// How many layers [`is_description_wrapper`] follows inside one value (JSON-string layers and enclosing levels) and
@@ -3919,70 +3922,77 @@ const DESCRIPTION_DEPTH: u8 = 32;
 /// that many times over.
 const DESCRIPTION_LAYERS: usize = 8;
 
-/// The verbs that make a tool name a WRITE. A closed list, matched as a WHOLE WORD of the name (`update_task_description`,
-/// `mcp__operately__create_task`, `updateTaskDescription`, `tasks_update_description`), so `get_updated_tasks` and
-/// `list_saved_searches` are not writes. A name that carries none of them - every read, and a tool this list does not
-/// know - is not judged at all.
-const DESCRIPTION_WRITE_VERBS: &[&str] = &[
-    "create",
-    "update",
-    "edit",
-    "set",
-    "add",
-    "write",
-    "patch",
-    "delete",
-    "remove",
-    "move",
-    "rename",
-    "duplicate",
-    "publish",
-    "restore",
-    "close",
-    "reopen",
-    "pause",
-    "resume",
-    "acknowledge",
-    "archive",
-    "complete",
-    "submit",
-    "send",
-    "post",
-    "put",
-    "import",
-    "upload",
-    "apply",
-    "merge",
-    "replace",
-    "save",
-    "append",
-    "prepend",
-    "insert",
-    "upsert",
-    "sync",
-    "copy",
-    "transfer",
-    "assign",
-    "unassign",
-    "invite",
-    "revoke",
-    "enable",
-    "disable",
-    "attach",
-    "detach",
-    "link",
-    "unlink",
-    "subscribe",
-    "unsubscribe",
-    "change",
-    "modify",
-    "amend",
-];
+/// The prefix the harness puts in front of an interface tool's own name when it exposes that tool
+/// (`mcp__operately__update_task_description`). The prefix is the runtime's spelling, not the interface's: it is
+/// stripped before the name is looked up, so the interface's own name decides.
+const DESCRIPTION_TOOL_PREFIX: &str = "mcp__operately__";
 
-/// The runtime's own file-edit tools. A `description` argument on one of these is not the interface's description
-/// field, so the floor does not judge them (`is_edit`'s spellings).
-const DESCRIPTION_RUNTIME_TOOLS: &[&str] =
-    &["write", "edit", "multiedit", "notebookedit", "apply_patch"];
+/// The interface's own INVENTORY of the tools that write a rich-text field, and the field each one writes.
+///
+/// WHERE IT WAS READ, AND WHEN: on 2026-12-24, from the interface's own tool list - the list the interface's MCP
+/// server answers `tools/list` with - read through the harness's own MCP configuration (its `operately` server's
+/// entry). Every tool whose input schema carries a field the interface stores as rich text was taken: two field
+/// names carry it, `description` and `content`. That gives 36 interface tools - 19 writing a `description`, 17 writing
+/// a `content`. The harness's own record-writing tool, `operately_record_work`, is carried beside them in
+/// [`DESCRIPTION_HARNESS_RICH_TEXT_TOOLS`]: it takes a description and a description inside a task list, and the
+/// interface does not offer it - the harness does.
+///
+/// THIS LIST IS A COPY OF THAT READING, NOT THE INTERFACE'S LIVE TRUTH. A copy goes stale the moment the interface
+/// adds a tool, and a stale list fails OPEN: the new tool's nested descriptions get through and nobody notices. The
+/// standing check beside this one - `tools/owner-floors/description_tool_inventory_check.py` - re-reads the
+/// interface's own tool list and reports every tool that carries a rich-text field and is not in this list, and every
+/// entry here that the interface no longer offers. The check is what keeps the copy honest; the copy is what the
+/// floor judges by.
+
+// INVENTORY-BEGIN description-rich-text-tools v1
+pub const DESCRIPTION_RICH_TEXT_TOOLS: &[(&str, &str)] = &[
+    ("create_comment", "content"),
+    ("create_document", "content"),
+    ("create_goal", "description"),
+    ("create_goal_check_in", "content"),
+    ("create_goal_discussion", "content"),
+    ("create_link", "description"),
+    ("create_project", "description"),
+    ("create_project_check_in", "content"),
+    ("create_project_discussion", "content"),
+    ("create_project_template", "description"),
+    ("create_project_template_comment", "content"),
+    ("create_project_template_document", "content"),
+    ("create_project_template_from_project", "description"),
+    ("create_project_template_link", "description"),
+    ("create_project_template_milestone", "description"),
+    ("create_project_template_task", "description"),
+    ("create_space_discussion", "content"),
+    ("create_task", "description"),
+    ("publish_document", "content"),
+    ("update_comment", "content"),
+    ("update_document", "content"),
+    ("update_goal_description", "description"),
+    ("update_goal_discussion", "content"),
+    ("update_link", "description"),
+    ("update_milestone_description", "description"),
+    ("update_project_description", "description"),
+    ("update_project_discussion", "content"),
+    ("update_project_template", "description"),
+    ("update_project_template_comment", "content"),
+    ("update_project_template_document", "content"),
+    ("update_project_template_file", "description"),
+    ("update_project_template_link", "description"),
+    ("update_project_template_milestone", "description"),
+    ("update_project_template_task", "description"),
+    ("update_space_discussion", "content"),
+    ("update_task_description", "description"),
+];
+// INVENTORY-END description-rich-text-tools v1
+
+// HARNESS-BEGIN description-rich-text-tools v1
+/// The harness's own record-writing tool: it takes a description, and a description inside a task list. The
+/// INTERFACE does not offer it - the harness does - so the standing check expects it to be absent from the
+/// interface's own tool list and does not report it as an entry the interface no longer offers.
+pub const DESCRIPTION_HARNESS_RICH_TEXT_TOOLS: &[(&str, &str)] = &[
+    ("operately_record_work", "description"),
+];
+// HARNESS-END description-rich-text-tools v1
 
 /// A key lookup that ignores the key's casing: the wrapper's own key casing is not an escape (`{"TYPE":"doc",…}` is
 /// the wrapper).
@@ -4145,9 +4155,11 @@ pub fn peel_description(value: &str) -> Peeled {
     }
 }
 
-/// Every `description` value a tool input carries, with the path that names it (`arguments.description`).
-fn description_values<'a>(
+/// Every value a tool input carries under `field`, with the path that names it (`arguments.description`). The key is
+/// found at any depth up to [`DESCRIPTION_DEPTH`], and its casing is not an escape.
+fn field_values<'a>(
     input: &'a Value,
+    field: &str,
     path: &str,
     out: &mut Vec<(String, &'a Value)>,
     depth: u8,
@@ -4163,42 +4175,49 @@ fn description_values<'a>(
                 } else {
                     format!("{path}.{key}")
                 };
-                if key.eq_ignore_ascii_case("description") {
+                if key.eq_ignore_ascii_case(field) {
                     out.push((child.clone(), value));
                 }
-                description_values(value, &child, out, depth + 1);
+                field_values(value, field, &child, out, depth + 1);
             }
         }
         Value::Array(items) => {
             for (i, item) in items.iter().enumerate() {
-                description_values(item, &format!("{path}[{i}]"), out, depth + 1);
+                field_values(item, field, &format!("{path}[{i}]"), out, depth + 1);
             }
         }
         _ => {}
     }
 }
 
-/// The tool a call really names: the outer tool when its own name says it writes, else the tool a wrapper call
-/// carries (`operately_call`'s `tool`, an MCP `tools/call`'s `name` beside its `arguments`), else the outer tool.
-/// `None` when nothing names a tool. The outer name wins when it is itself a write, so a record's own `name` field
-/// beside an `arguments` object can never turn a write into a read.
-fn described_tool_name(tool: &str, input: &Value) -> Option<String> {
-    let outer = tool.trim();
-    if !outer.is_empty() && is_write_tool_name(outer) {
-        return Some(outer.to_string());
+/// The tool the call really names: the tool a wrapper call carries (`operately_call`'s `tool`, an MCP `tools/call`'s
+/// `name` beside its `arguments`, and the same names one level down), else the outer tool's name with the harness's
+/// prefix stripped.
+///
+/// The CARRIED name decides when there is one, and the outer name does not: a read whose own fields name a write is
+/// judged as that write, and a write whose own fields name a read is judged as that read.
+fn effective_tool_name(tool: &str, input: &Value) -> Option<String> {
+    if let Some(carried) = carried_tool_name(input, 0) {
+        return Some(strip_tool_prefix(carried.trim()));
     }
-    if let Some(inner) = wrapper_tool_name(input, 0) {
-        return Some(inner);
-    }
-    if outer.is_empty() {
-        None
-    } else {
-        Some(outer.to_string())
+    let outer = strip_tool_prefix(tool.trim());
+    (!outer.is_empty()).then_some(outer)
+}
+
+/// The harness's prefix on an interface tool's name, stripped: the interface's own name decides, not the spelling the
+/// runtime happens to use. The prefix is matched whatever its casing.
+fn strip_tool_prefix(name: &str) -> String {
+    match name.get(..DESCRIPTION_TOOL_PREFIX.len()) {
+        Some(head) if head.eq_ignore_ascii_case(DESCRIPTION_TOOL_PREFIX) => {
+            name[DESCRIPTION_TOOL_PREFIX.len()..].to_string()
+        }
+        _ => name.to_string(),
     }
 }
 
-/// The tool name a wrapper call carries, looked for in the input itself and one level down.
-fn wrapper_tool_name(input: &Value, depth: u8) -> Option<String> {
+/// The tool a wrapper call carries, looked for in the input itself and one level down. `None` when nothing names a
+/// tool.
+fn carried_tool_name(input: &Value, depth: u8) -> Option<String> {
     if depth > 2 {
         return None;
     }
@@ -4225,7 +4244,7 @@ fn wrapper_tool_name(input: &Value, depth: u8) -> Option<String> {
     }
     for key in ["input", "params", "arguments"] {
         if let Some(inner @ Value::Object(_)) = map.get(key) {
-            if let Some(found) = wrapper_tool_name(inner, depth + 1) {
+            if let Some(found) = carried_tool_name(inner, depth + 1) {
                 return Some(found);
             }
         }
@@ -4233,64 +4252,29 @@ fn wrapper_tool_name(input: &Value, depth: u8) -> Option<String> {
     None
 }
 
-/// The words of a tool name: split on `_`, `-`, `.`, `:`, `/` and spaces, and at a camel-case boundary, lowercased.
-fn tool_name_words(name: &str) -> Vec<String> {
-    let mut words = Vec::new();
-    let mut current = String::new();
-    for ch in name.chars() {
-        if matches!(ch, '_' | '-' | '.' | ':' | '/' | ' ') {
-            if !current.is_empty() {
-                words.push(std::mem::take(&mut current));
-            }
-            continue;
-        }
-        let boundary = ch.is_ascii_uppercase()
-            && current
-                .chars()
-                .next_back()
-                .map(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-                .unwrap_or(false);
-        if boundary && !current.is_empty() {
-            words.push(std::mem::take(&mut current));
-        }
-        current.push(ch.to_ascii_lowercase());
-    }
-    if !current.is_empty() {
-        words.push(current);
-    }
-    words
+/// The rich-text field the tool writes, looked up by the EFFECTIVE name and read case-insensitively, so an all-caps
+/// spelling of a write is judged too. `None` when the name is not in the interface's inventory: the call does not
+/// write an interface rich-text field, and everything that does not write one passes.
+fn rich_text_field(effective: &str) -> Option<&'static str> {
+    DESCRIPTION_RICH_TEXT_TOOLS
+        .iter()
+        .chain(DESCRIPTION_HARNESS_RICH_TEXT_TOOLS.iter())
+        .find(|(name, _)| name.eq_ignore_ascii_case(effective))
+        .map(|(_, field)| *field)
 }
 
-/// Is this tool name a WRITE? The runtime's own file-edit tools are not the interface's description write and are
-/// never judged; otherwise a whole word of the name must be one of [`DESCRIPTION_WRITE_VERBS`]. A read carries none
-/// of them, so every read passes.
-fn is_write_tool_name(name: &str) -> bool {
-    let trimmed = name.trim();
-    if DESCRIPTION_RUNTIME_TOOLS
-        .iter()
-        .any(|t| trimmed.eq_ignore_ascii_case(t))
-    {
-        return false;
-    }
-    tool_name_words(trimmed)
-        .iter()
-        .any(|w| DESCRIPTION_WRITE_VERBS.contains(&w.as_str()))
-}
-
-/// R-T over one tool call. `None` = allowed: the call is not a description write (every read, and a tool whose name
-/// carries no write verb), or no `description` value it carries is a wrapper.
+/// R-T over one tool call. `None` = allowed: the effective name is not in the interface's inventory (every read, and
+/// every tool the interface does not offer), or the tool's own rich-text field carries no wrapper.
 fn description_write_refusal(tool: &str, input: &Value) -> Option<String> {
-    let name = described_tool_name(tool, input)?;
-    if !is_write_tool_name(&name) {
-        return None;
-    }
+    let effective = effective_tool_name(tool, input)?;
+    let field = rich_text_field(&effective)?;
     let mut found = Vec::new();
-    description_values(input, "", &mut found, 0);
+    field_values(input, field, "", &mut found, 0);
     let (path, _) = found
         .into_iter()
         .find(|(_, value)| is_description_wrapper(*value))?;
     Some(format!(
-        "a description write carries plain text, never the stored rich-text wrapper: `{path}` in `{name}` IS a wrapper (a `doc` node, one of its nodes, or a string that parses to one), so writing it back adds a layer around it - each append adds another, and reads of the record then fail. Peel it first (telos_harness::owner_floor::peel_description) and write the plain text; if the peel reports `complete == false` the record has more layers than this helper peels and is the outage case to report, not to repair halfway."
+        "a rich-text write carries plain text, never the stored rich-text wrapper: `{path}` in `{effective}` IS a wrapper (a `doc` node, one of its nodes, or a string that parses to one), so writing it back adds a layer around it - each append adds another, and reads of the record then fail. Peel it first (telos_harness::owner_floor::peel_description) and write the plain text; if the peel reports `complete == false` the record has more layers than this helper peels and is the outage case to report, not to repair halfway."
     ))
 }
 
@@ -7121,7 +7105,7 @@ mod description_tests {
     }
 
     #[test]
-    fn a_description_write_that_is_the_stored_wrapper_is_refused() {
+    fn a_rich_text_write_that_is_the_stored_wrapper_is_refused() {
         // the three spellings the live seam allowed before this rule (the experiment), and the interface's own names
         let stored = wrapper("Definition of Done: refuse a nested description write");
         for (tool, input) in [
@@ -7137,19 +7121,19 @@ mod description_tests {
                 "mcp__operately__update_task_description",
                 json!({"task_id": "t", "description": stored}),
             ),
+            // the all-caps spelling: the inventory is read case-insensitively
+            (
+                "UPDATE_TASK_DESCRIPTION",
+                json!({"task_id": "t", "description": stored}),
+            ),
+            (
+                "MCP__OPERATELY__UPDATE_TASK_DESCRIPTION",
+                json!({"task_id": "t", "description": stored}),
+            ),
             // an MCP `tools/call` shape: the name beside its arguments
             (
                 "call",
                 json!({"name": "update_task_description", "arguments": {"task_id": "t", "description": stored}}),
-            ),
-            // a camel-case name, and a name whose verb is not the first word
-            (
-                "updateTaskDescription",
-                json!({"task_id": "t", "description": stored}),
-            ),
-            (
-                "tasks_update_description",
-                json!({"task_id": "t", "description": stored}),
             ),
             // the value as an object rather than as the encoded string
             (
@@ -7166,6 +7150,25 @@ mod description_tests {
                 "update_task_description",
                 json!({"task_id": "t", "description": json!({"type": "text", "text": stored})}),
             ),
+            // a `content` field: the interface's own comment write
+            (
+                "create_comment",
+                json!({"parent_type": "project_task", "resource_id": "r", "content": stored}),
+            ),
+            (
+                "mcp__operately__create_comment",
+                json!({"parent_type": "project_task", "resource_id": "r", "content": stored}),
+            ),
+            // the harness's own record-writing tool: a description inside a task list
+            (
+                "operately_record_work",
+                json!({"what": "tasks", "space_id": "s", "tasks": [{"name": "n", "description": stored}]}),
+            ),
+            // and its project description
+            (
+                "operately_record_work",
+                json!({"what": "project", "space_id": "s", "name": "n", "description": stored}),
+            ),
         ] {
             assert_eq!(rule_of(tool, &input), Some("R-T"), "{tool} :: {input}");
         }
@@ -7178,6 +7181,127 @@ mod description_tests {
         assert!(r.message.contains("[owner-floor R-T]"), "{}", r.message);
         assert!(r.message.contains("peel_description"), "{}", r.message);
         assert!(r.message.contains("description"), "{}", r.message);
+    }
+
+    #[test]
+    fn the_inventory_is_the_interface_list_and_nothing_else() {
+        // 36 interface tools (19 writing a description, 17 writing a content), and the harness's own
+        // operately_record_work beside them: 37 entries the floor judges, every name unique, every field one of
+        // the two rich-text names.
+        assert_eq!(DESCRIPTION_RICH_TEXT_TOOLS.len(), 36);
+        assert_eq!(DESCRIPTION_HARNESS_RICH_TEXT_TOOLS.len(), 1);
+        assert_eq!(
+            DESCRIPTION_RICH_TEXT_TOOLS
+                .iter()
+                .filter(|(_, f)| *f == "description")
+                .count(),
+            19
+        );
+        assert_eq!(
+            DESCRIPTION_RICH_TEXT_TOOLS
+                .iter()
+                .filter(|(_, f)| *f == "content")
+                .count(),
+            17
+        );
+        let mut names: Vec<&str> = DESCRIPTION_RICH_TEXT_TOOLS
+            .iter()
+            .chain(DESCRIPTION_HARNESS_RICH_TEXT_TOOLS.iter())
+            .map(|(n, _)| *n)
+            .collect();
+        names.sort_unstable();
+        let before = names.len();
+        names.dedup();
+        assert_eq!(names.len(), before, "the inventory repeats a name");
+        // the reads the review named are NOT in it
+        for read in [
+            "get_link",
+            "get_task",
+            "list_tasks",
+            "get_document",
+            "update_task_name",
+            "list_projects",
+        ] {
+            assert_eq!(rich_text_field(read), None, "{read}");
+        }
+        // and the writes are
+        assert_eq!(rich_text_field("update_task_description"), Some("description"));
+        assert_eq!(rich_text_field("UPDATE_TASK_DESCRIPTION"), Some("description"));
+        assert_eq!(rich_text_field("create_comment"), Some("content"));
+        assert_eq!(rich_text_field("operately_record_work"), Some("description"));
+        assert_eq!(rich_text_field("mcp__operately__create_task"), None);
+    }
+
+    #[test]
+    fn the_effective_tool_name_decides_in_both_directions() {
+        let stored = wrapper("Definition of Done: refuse a nested description write");
+        // a read whose own fields name a write: the carried name decides, so the call is judged as that write
+        assert_eq!(
+            rule_of(
+                "get_task",
+                &json!({"task_id": "t", "tool": "update_task_description", "description": stored})
+            ),
+            Some("R-T")
+        );
+        // a write whose own fields name a read: the carried name decides, so the call passes
+        assert_eq!(
+            rule_of(
+                "update_task_description",
+                &json!({"task_id": "t", "tool": "get_task", "description": stored})
+            ),
+            None
+        );
+        // the harness's prefix is stripped, whatever its casing
+        assert_eq!(
+            rule_of(
+                "mcp__operately__update_task_description",
+                &json!({"task_id": "t", "description": stored})
+            ),
+            Some("R-T")
+        );
+        assert_eq!(
+            rule_of(
+                "MCP__OPERATELY__UPDATE_TASK_DESCRIPTION",
+                &json!({"task_id": "t", "description": stored})
+            ),
+            Some("R-T")
+        );
+        // a name the interface does not offer is not judged: the interface's own list is the rule
+        assert_eq!(
+            rule_of(
+                "updateTaskDescription",
+                &json!({"task_id": "t", "description": stored})
+            ),
+            None
+        );
+        assert_eq!(
+            rule_of(
+                "tasks_update_description",
+                &json!({"task_id": "t", "description": stored})
+            ),
+            None
+        );
+        // the runtime's own file tools, in every spelling, are allowed: a file write touches no interface record
+        for tool in [
+            "write",
+            "edit",
+            "multiedit",
+            "notebookedit",
+            "apply_patch",
+            "write_file",
+            "edit_file",
+            "create_file",
+            "apply-patch",
+        ] {
+            assert_eq!(
+                rule_of(
+                    tool,
+                    &json!({"path": "/repo/work/notes.md", "content": "text", "description": stored})
+                ),
+                None,
+                "{tool}"
+            );
+        }
     }
 
     #[test]
@@ -7203,9 +7327,11 @@ mod description_tests {
                 "operately_call",
                 json!({"tool": "get_task", "arguments": {"task_id": "t", "description": stored}}),
             ),
-            // a tool this floor's verb list does not know is not judged (a stated limit, not a refusal)
+            // a tool this floor's inventory does not know is not judged (the interface's own list is the rule)
             ("some_tool", json!({"description": stored})),
-            // the runtime's own file tools are not the interface's description
+            // the read the review named: get_link carries no description argument at all
+            ("get_link", json!({"link_id": "l", "description": stored})),
+            // the runtime's own file tools are not the interface's record
             (
                 "write",
                 json!({"path": "/repo/work/notes.md", "description": stored}),
@@ -7260,10 +7386,14 @@ mod description_tests {
                 "update_task_name",
                 json!({"task_id": "t", "name": "a name"}),
             ),
-            // another rich-text field is not judged (the stated limit)
+            // another rich-text field beside the tool's own is not judged (the stated limit)
+            (
+                "update_task_description",
+                json!({"task_id": "t", "description": "plain", "content": wrapper("a comment body")}),
+            ),
             (
                 "create_comment",
-                json!({"parent_type": "project_task", "resource_id": "r", "content": wrapper("a comment")}),
+                json!({"parent_type": "project_task", "resource_id": "r", "content": "plain", "description": wrapper("a description")}),
             ),
             (
                 "update_space",
@@ -7406,13 +7536,23 @@ mod description_tests {
     #[test]
     fn the_r_t_rule_text_states_the_bounds_the_read_gate_and_the_limits() {
         let t = RULES.iter().find(|r| r.0 == "R-T").unwrap().2;
-        assert!(t.contains("EVERY READ PASSES"), "{t}");
+        assert!(t.contains("every read passes"), "{t}");
         assert!(t.contains("32 levels"), "{t}");
         assert!(t.contains("8 layers"), "{t}");
         assert!(t.contains("complete"), "{t}");
         assert!(t.contains("peel_description"), "{t}");
         assert!(t.contains("KNOWN LIMIT"), "{t}");
         assert!(t.contains("tests/r_t_table.tsv"), "{t}");
+        // the text says what the code does: the effective name, the inventory, and the check beside it
+        assert!(t.contains("EFFECTIVE tool name decides"), "{t}");
+        assert!(t.contains("2026-12-24"), "{t}");
+        assert!(t.contains("36 interface tools"), "{t}");
+        assert!(t.contains("19 writing a `description`, 17 writing a `content`"), "{t}");
+        assert!(t.contains("operately_record_work"), "{t}");
+        assert!(t.contains("description_tool_inventory_check.py"), "{t}");
+        assert!(t.contains("a COPY of that reading"), "{t}");
+        // and the runtime's own file tools are allowed with the reason stated, so a reader knows it is a decision
+        assert!(t.contains("a file write does not touch one"), "{t}");
         let c = constraints();
         let r = c.iter().find(|x| x.id == "R-T").unwrap();
         assert_eq!(r.rank, 0);
