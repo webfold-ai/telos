@@ -1,0 +1,37 @@
+# R-T plain-text-description floor regression table (Operately task orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR).
+# Columns: expected exit code TAB tool TAB payload (the tool input, as JSON). Shared by
+# telos-harness/tests/r_t_table.rs (in process) and telos-hook/tests/r_t_table.rs (the real gate binary, the pi seam
+# and the in-process check must agree).
+# Refused rows: a `description` value that IS the stored rich-text wrapper (a doc node, a fragment of its nodes, or a
+# string that parses to one), whatever the tool is called.
+# Allowed rows: plain text, an empty description, a mention of the shape in prose, JSON that is not a document, a read,
+# another rich-text field, and a shell command that carries the wrapper on its command line.
+2	update_task_description	{"task_id": "t1", "description": "{\"content\": [{\"content\": [{\"text\": \"Definition of Done: refuse a nested description write\", \"type\": \"text\"}], \"type\": \"paragraph\"}], \"type\": \"doc\"}"}
+2	update_task_description	{"task_id": "t1", "description": {"content": [{"content": [{"text": "Definition of Done: refuse a nested description write", "type": "text"}], "type": "paragraph"}], "type": "doc"}}
+2	operately_call	{"tool": "update_task_description", "arguments": {"task_id": "t1", "description": "{\"content\": [{\"content\": [{\"text\": \"Definition of Done: refuse a nested description write\", \"type\": \"text\"}], \"type\": \"paragraph\"}], \"type\": \"doc\"}"}}
+2	mcp__operately__update_task_description	{"task_id": "t1", "description": "{\"content\": [{\"content\": [{\"text\": \"Definition of Done: refuse a nested description write\", \"type\": \"text\"}], \"type\": \"paragraph\"}], \"type\": \"doc\"}"}
+2	create_task	{"name": "a task", "project_id": "p1", "description": "{\"content\": [{\"content\": [{\"text\": \"Definition of Done: refuse a nested description write\", \"type\": \"text\"}], \"type\": \"paragraph\"}], \"type\": \"doc\"}"}
+2	create_project	{"name": "a project", "space_id": "s1", "description": "{\"content\": [{\"content\": [{\"text\": \"Definition of Done: refuse a nested description write\", \"type\": \"text\"}], \"type\": \"paragraph\"}], \"type\": \"doc\"}"}
+2	update_project_description	{"project_id": "p1", "description": "{\"content\": [{\"content\": [{\"text\": \"Definition of Done: refuse a nested description write\", \"type\": \"text\"}], \"type\": \"paragraph\"}], \"type\": \"doc\"}"}
+2	update_goal_description	{"goal_id": "g1", "description": "{\"content\": [{\"content\": [{\"text\": \"Definition of Done: refuse a nested description write\", \"type\": \"text\"}], \"type\": \"paragraph\"}], \"type\": \"doc\"}"}
+2	update_milestone_description	{"milestone_id": "m1", "description": "{\"content\": [{\"content\": [{\"text\": \"Definition of Done: refuse a nested description write\", \"type\": \"text\"}], \"type\": \"paragraph\"}], \"type\": \"doc\"}"}
+2	update_task_description	{"task_id": "t1", "description": "{\"content\": [{\"content\": [{\"text\": \"{\\\"content\\\": [{\\\"content\\\": [{\\\"text\\\": \\\"first description\\\", \\\"type\\\": \\\"text\\\"}], \\\"type\\\": \\\"paragraph\\\"}], \\\"type\\\": \\\"doc\\\"}\", \"type\": \"text\"}], \"type\": \"paragraph\"}], \"type\": \"doc\"}"}
+2	update_task_description	{"task_id": "t1", "description": "{\"type\":\"doc\",\"content\":[]}"}
+2	update_task_description	{"task_id": "t1", "description": "{\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"x\"}]}]}"}
+2	update_task_description	{"task_id": "t1", "description": "[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"x\"}]}]"}
+2	operately_call	{"tool": "update_task_description", "arguments": {"task_id": "t1", "input": {"description": "{\"content\": [{\"content\": [{\"text\": \"Definition of Done: refuse a nested description write\", \"type\": \"text\"}], \"type\": \"paragraph\"}], \"type\": \"doc\"}"}}}
+2	update_task_description	{"task_id": "t1", "Description": "{\"content\": [{\"content\": [{\"text\": \"Definition of Done: refuse a nested description write\", \"type\": \"text\"}], \"type\": \"paragraph\"}], \"type\": \"doc\"}"}
+0	update_task_description	{"task_id": "t1", "description": "Definition of Done: 3 tests pass"}
+0	update_task_description	{"task_id": "t1", "description": ""}
+0	update_task_description	{"task_id": "t1", "description": "never write back the stored {\"type\":\"doc\"} wrapper"}
+0	update_task_description	{"task_id": "t1", "description": "{\"a\":1}"}
+0	update_task_description	{"task_id": "t1", "description": "\"a JSON-encoded plain string\""}
+0	update_task_description	{"task_id": "t1", "description": {"type": "string", "description": "a schema field"}}
+0	update_task_description	{"task_id": "t1", "description": "{\"type\":\"paragraph\"}"}
+0	update_task_description	{"task_id": "t1", "description": "[1,2,3]"}
+0	update_task_name	{"task_id": "t1", "name": "a name"}
+0	get_task	{"task_id": "t1"}
+0	operately_call	{"tool": "get_task", "arguments": {"task_id": "t1"}}
+0	create_comment	{"parent_type": "project_task", "resource_id": "r1", "content": "{\"content\": [{\"content\": [{\"text\": \"a comment\", \"type\": \"text\"}], \"type\": \"paragraph\"}], \"type\": \"doc\"}"}
+0	bash	{"command": "echo '{\"content\": [{\"content\": [{\"text\": \"a description\", \"type\": \"text\"}], \"type\": \"paragraph\"}], \"type\": \"doc\"}'"}
+0	write	{"file_path": "/repo/work/notes.md", "content": "the stored wrapper is {\"type\":\"doc\"}"}

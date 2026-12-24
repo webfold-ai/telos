@@ -12,7 +12,7 @@ rule. A mechanical rule is rank 0 and cannot be waived by a harness, a task key 
 advisory rule is rank 1 and is delivered as text only.
 
 The full rule set is the `RULES` table in the source (R-A reporting, R-B no idle, R-C workstation, R-D decide, R-E
-CT/VM limits, R-F no memory stores, **R-P placement**, **R-M model pool**, **R-X bounded experiment loops**, **R-W lane waiting**, **R-I immutable scaffold**); each rule's own text is what an agent
+CT/VM limits, R-F no memory stores, **R-P placement**, **R-M model pool**, **R-X bounded experiment loops**, **R-W lane waiting**, **R-I immutable scaffold**, **R-T plain-text descriptions**); each rule's own text is what an agent
 reads. R-C's spellings are listed in `telos-harness/tests/r_c_table.tsv`; this file documents the floors added
 with the owner floors work.
 
@@ -634,6 +634,60 @@ re-pointed record is not a binding. The lane's own worktree is not a surface: it
 installed artefacts are immutable at run time. The measurement per surface and the stated limits are
 [`harness-policy/immutable-scaffold.md`](harness-policy/immutable-scaffold.md).
 
+## R-T - plain-text descriptions (Operately task `orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR`)
+
+**Tag** `[owner-floor R-T]`, rank 0, ALWAYS on (like R-P, R-M and R-X: it does not depend on recognising a
+workstation, a task key or a harness), and the one floor whose call is neither a shell command nor an edit payload -
+it is an interface tool's own input.
+
+A record's description is stored as a rich-text wrapper: a `doc` node whose text holds the description, kept as a
+JSON-encoded string. An agent that appends by writing back the value it just read stores a wrapper inside a wrapper;
+each append adds a layer, the value grows past what the interface can return, and reads of that record begin to fail
+with a gateway answer instead of the record.
+
+### What it refuses
+
+A tool call whose `description` value IS that wrapper - a JSON object whose `type` is `doc`, an object or array of
+wrapper nodes, or a string that parses to either - whatever the tool is called: `update_task_description`,
+`create_task`, the `operately_call` wrapper that carries the interface's tool and its arguments, an `mcp__…` spelling.
+The value is found at any depth of the input (`arguments.description`, `arguments.input.description`), and the key's
+casing is not an escape. The refusal names the path and the way out: peel the wrapper and write the plain text.
+
+### What it allows
+
+Plain text, an empty description, a description that merely MENTIONS the shape in prose, a JSON value that is not a
+document, a read, and every other field of the call. Another rich-text field (`content`, `mission`, `retrospective`)
+is not judged, and neither is a shell command that carries a wrapper on its command line: both are stated limits,
+not oversights.
+
+### The helper
+
+`telos_harness::owner_floor::plain_description_text` peels a stored wrapper to the plain text inside it, layer after
+layer (bounded), and returns a value that is not a wrapper unchanged - so a lane repairing a record can hand it any
+description it read. `is_description_wrapper` is the classifier the floor itself judges by.
+
+### The measurement it lands on
+
+Before this rule existed the harness binary answered the seam with the interface's own description write and a
+wrapper-shaped value:
+
+```sh
+telos-hook harness check --runtime pi --tool update_task_description \
+  --input '{"task_id":"orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR","description":"{\"content\":[{\"content\":[{\"text\":\"Definition of Done: refuse a nested description write\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"}'
+# {"decision":"allow"}   exit 0
+```
+
+The `operately_call` and `mcp__operately__update_task_description` spellings answered the same, and so did a
+plain-text control. The seam did not refuse, so the rule belongs in the floor, and the table's refused rows are red
+on a build without it.
+
+### The table
+
+`telos-harness/tests/r_t_table.tsv` - 29 rows, 15 refused and 14 allowed - is run in process
+(`telos-harness/tests/r_t_table.rs`) and through the REAL `telos-hook` binary (`telos-hook/tests/r_t_table.rs`),
+with the same divergence and tag tests as the other tables; the tool name is passed through verbatim, so a row also
+proves the floor does not depend on a runtime's spelling.
+
 ## The tables and the controls
 
 | table | rows | refused | allowed |
@@ -642,13 +696,14 @@ installed artefacts are immutable at run time. The measurement per surface and t
 | `telos-harness/tests/r_m_table.tsv` | 231 | 146 | 85 |
 | `telos-harness/tests/r_m_exhausted.tsv` (pinned clock) | 68 | 46 | 22 |
 | `telos-harness/tests/r_x_table.tsv` | 68 | 37 | 31 |
+| `telos-harness/tests/r_t_table.tsv` | 29 | 15 | 14 |
 
-Each table is run twice: in process (`telos-harness/tests/r_{p,m,x}_table.rs`) and through the REAL `telos-hook`
-binary (`telos-hook/tests/r_{p,m,x}_table.rs`) — `gate` on stdin, the pi seam, and the in-process check, with a
+Each table is run twice: in process (`telos-harness/tests/r_{p,m,x,t}_table.rs`) and through the REAL `telos-hook`
+binary (`telos-hook/tests/r_{p,m,x,t}_table.rs`) — `gate` on stdin, the pi seam, and the in-process check, with a
 divergence test that fails if the three ever disagree, and a tag test that fails if a refusal does not name its rule.
 
 `TELOS_HOOK_UNDER_TEST=/path/to/telos-hook` runs a table against another build (used to prove the table is red on
-main); `RP_REPORT=1` / `RM_REPORT=1` print one line per row.
+main); `RP_REPORT=1` / `RM_REPORT=1` / `RT_REPORT=1` print one line per row.
 
 `tools/owner-floors/` is the table's tooling (Orca item 331). `gen_tables.py` emits the three tables above from the
 documentation vectors. `gen_count.py` runs it in memory and prints each table's row count and row count per expected
