@@ -11,10 +11,16 @@
     "projects": []
   },
   "list_tasks space_id=space-fixture": {
-    "__error__": "503 Service Unavailable"
+    "__error__": "503"
   },
   "list_goals": {
     "goals": []
+  },
+  "list_goal_check_ins": {
+    "check_ins": []
+  },
+  "list_goal_discussions": {
+    "discussions": []
   },
   "list_space_discussions": {
     "discussions": []

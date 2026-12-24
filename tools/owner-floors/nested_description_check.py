@@ -6,17 +6,43 @@ check-in's, a template's; a discussion's message or body; a document's content;
 a comment's content - is stored as a rich-text wrapper: a JSON object with a
 `content` array whose first element has a `content` array whose first element
 has a `text`. That is the interface's ordinary shape, so a value carrying one
-such layer with plain text beneath it is FLAT. A value is NESTED when the text
-beneath a layer is itself a wrapper: an agent appended by writing back the value
-it had just read, so every append wrapped the one before it and the value grew
-until the interface stopped answering the record.
+such layer with plain text beneath it is FLAT. A value is NESTED when a text
+leaf beneath a layer carries a copy of another value: an agent appended by
+writing back the value it had just read, so every append wrapped the one before
+it and the value grew until the interface stopped answering the record.
 
-Layers are counted by peeling one at a time. At each layer the text is the layer
-below as a JSON value followed by whatever was appended at that layer, so the
-text is split at the end of the JSON value and the tail is kept; the record's
-plain text is the innermost text plus every tail, in the order the layers were
-added. A layer carried as a JSON string rather than as a wrapper is peeled
-through without counting as a layer of its own.
+A carried copy takes one of three shapes, and the finding says which:
+
+  document          a carried document object that parses - repaired by a
+                    flatten, because the copy is a well-formed wrapper whose
+                    text is the value beneath;
+  document-unparsed a carried document that does not parse - a string the
+                    platform's mention handling left unterminated, or a comma
+                    missing where one belongs. A flatten cannot repair it: the
+                    inner document has to be rebuilt first;
+  array             a carried rich-text array - the carried text is a JSON
+                    array of nodes (`doc>rich`) rather than a document object.
+                    Also repaired by a node-tree rebuild, not a flatten.
+
+When several copies with different shapes are carried, the finding carries all
+of them, joined with `+`.
+
+Layers are counted by peeling one layer at a time, and a carried value counts
+in EVERY text leaf, not only the first leaf of the first node: the first leaf
+is routinely an empty paragraph, a mention or a link, and the copy then sits in
+a later leaf. At each layer the carried text is the layer below as a JSON value
+followed by whatever was appended at that layer, so the text is split at the end
+of the JSON value and the tail is kept; the record's plain text is the innermost
+text plus every tail, in the order the layers were added. For an unparsed blob
+or an array the innermost text is the blob itself, so `plain_len` is the length
+of the blob plus the tails and not a plain-text length - the shape on the
+finding says so. A layer carried as a JSON string rather than as a wrapper is
+peeled through without counting as a layer of its own.
+
+Not every text that opens with a brace, a quote or a bracket is a carried copy:
+an empty object, a JSON object that is not a document, a bracket in prose and a
+quoted string are none of them carried, and 86 records of the walk this
+threshold comes from open one of those ways without being nested.
 
 The check walks the organisation's records through the interface, reports every
 record whose description or body is nested, and exits non-zero when it finds
@@ -40,12 +66,16 @@ printed on stderr and does not change the exit status.
     --max-value-chars N    a stored value longer than this fails the gate
                            (default 1000000, or NESTED_CHECK_MAX_VALUE_CHARS)
     --warn-value-chars N   a stored value longer than this is a warning, which
-                           does not fail the gate (default 250000, or
+                           does not fail the gate (default 500000, or
                            NESTED_CHECK_WARN_VALUE_CHARS)
-    --limit N              stop after N records (a bounded, partial walk)
-    --delay-ms N           pause between interface calls (the interface answers
-                           429 when it is pushed; the check backs off and stops
-                           rather than call that a record's fault)
+    --limit N              stop after N records (a bounded, partial walk: it
+                           exits 2 when it found nothing, because a walk that
+                           stopped early has not earned a pass)
+    --delay-ms N           pause between interface calls (default 500: the
+                           standing pace, which leaves the key's other users
+                           room; the interface answers 429 when it is pushed,
+                           and the check backs off and stops rather than call
+                           that a record's fault)
     --verbose              walk counts and per-record notes on stderr
 
     environment:
@@ -57,72 +87,115 @@ printed on stderr and does not change the exit status.
       NESTED_CHECK_WARN_VALUE_CHARS  the warning size threshold, in characters
 
     exit status: 0 no failing finding (warnings may have been printed on
-    stderr), 1 at least one failing finding, 2 the check could not walk (no
-    interface, an unknown space, a walk that inspected nothing)
+    stderr), 1 at least one failing finding, 2 the check could not walk, or
+    did not walk the whole organisation: no interface, an unknown space, a
+    walk that inspected nothing, a walk stopped by --limit with no finding,
+    or a crash inside the walk
 
 A finding is one tab-separated line: the finding, the record's kind, the
 record's name, then the fields that finding carries. Lengths are stored
-characters.
+characters. The name is the only content-bearing field, and the check prints
+it by design; every other field is a count, a key name or a status code.
 
-    nested               layers=<n> value_len=<chars> plain_len=<chars>   fails
-    oversize             value_len=<chars> max_value_chars=<n>            fails
-    oversize             answer=<the shape of the failing answer>         fails
-    oversize-warn        value_len=<chars> warn_value_chars=<n>           warns
-    unreadable           answer=<the shape of the failing answer>         fails
-    unreadable-listing   answer=<the shape of the failing answer>         fails
+    nested               layers=<n> shape=<s> value_len=<chars>
+                         plain_len=<chars>                             fails
+    oversize             value_len=<chars> max_value_chars=<n>          fails
+    oversize-warn        value_len=<chars> warn_value_chars=<n>         warns
+    unanswered           answer=<the shape of the outage-shaped answer> fails
+    unreadable           answer=<the shape of the failing answer>       fails
+    unreadable-listing   answer=<the shape of the failing answer>       fails
 
-`unreadable` is a record whose value could not be read and
-`unreadable-listing` a listing that failed, which hides every record in it:
-both are findings, because a record the check could not read is not a record
-the check has passed.
+`unreadable` is a record whose value could not be read and `unreadable-listing`
+a listing that failed or answered a shape the walk does not recognise: both are
+findings, because a record the check could not read is not a record the check
+has passed, and no such record is counted among the records inspected. The
+shapes a read or a listing may print are structural: a key name, a status code,
+an exception class - an error answer's own text is never printed, so a value
+cannot reach the output through it.
 
-A read that answers a plain-text Bad Gateway body, or whose response is
-terminated, is reported as `oversize` and not as `unreadable`: that is the
-shape the oversize fault was measured to take, and a size comparison alone
-cannot see it, because the value never arrives.
+`unanswered` is an answer in the shape of an outage: a plain-text Bad Gateway
+body, a terminated response, a connection reset. The oversize fault was
+measured to answer exactly this shape - a value too big for the interface to
+return answers with a gateway body, because the value never arrives - but so
+does an interface that is merely down, and "too big" and "not answering" are
+different faults. The finding says what was seen (no answer); whether the
+record behind it is oversize is a property the size of its neighbours may
+suggest, and the walk of the same record after the interface is back is what
+settles it. A value that ARRIVES and is longer than the failing threshold is
+`oversize`, measured, not inferred.
+
+A record is counted as inspected only when a value was read from it. A read
+that answers without the record (an empty object, a null record, the record
+under a key the walk does not know, a bare list), and a record that carries
+none of the value fields the walk knows, are unreadable findings. A known
+value field present but null is a record read and empty: it is inspected and
+flat. Documents, links and files are read on their own (`get_document`,
+`get_link`, `get_file`), not classified from their listing node.
 """
 import argparse
 import http.client
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
 import urllib.request
 
 # The size thresholds, in stored characters. Both are CHOSEN, not measured, and
-# they rest on one measurement: the threshold lane wrote descriptions of
+# they rest on two measurements. The threshold lane wrote descriptions of
 # increasing size and reads answered at every size up to and including
 # 16,000,000 characters; at that size two reads answered a plain-text Bad
 # Gateway body and a terminated response while six others answered, so the size
 # at which reads always fail lies above 16,000,000 and was not measured (the
-# brief forbids writing past the first failing read). The failing threshold
-# sits far below that cliff and far above the healthy population the 65536-byte
-# placeholder cried wolf on (twelve records, 66346 to 285643 bytes); the
-# warning sits lower still.
+# brief forbids writing past the first failing read). The check's own live walk
+# (2026-12-24) measured the healthy population: the largest value in a healthy
+# record was 284,499 characters - the same record the pull request's evidence
+# carries as 285,643 bytes; the thresholds count stored characters, which is
+# Python's len of the text, and that record is the unit bridge between the two
+# measurements.
+#
+# The failing threshold sits 16x below the 16,000,000-character first failing
+# read and 3.50x above the largest healthy value. The warning sits ABOVE the
+# healthy population - 1.76x above its largest value - so a warning marks a
+# value larger than anything the organisation has shown to be healthy. An
+# earlier warning at 250,000 sat BELOW that largest value (0.88x of it) and
+# warned on a healthy record; a warning inside the healthy range teaches people
+# to ignore it, which is the same fault as a gate that cries wolf.
 DEFAULT_MAX_VALUE_CHARS = 1_000_000
-DEFAULT_WARN_VALUE_CHARS = 250_000
+DEFAULT_WARN_VALUE_CHARS = 500_000
 MAX_VALUE_CHARS_ENV = "NESTED_CHECK_MAX_VALUE_CHARS"
 WARN_VALUE_CHARS_ENV = "NESTED_CHECK_WARN_VALUE_CHARS"
 
 # One layer is the interface's own document wrapper around the record's text;
-# a value is nested when the text beneath a layer is itself a wrapper.
+# a value is nested when a text leaf beneath a layer carries another value.
 NESTED_LAYERS = 2
+
+# The standing pace. The live walk is about 6,000 calls; at a new connection
+# per call each costs about 290 ms of the interface's own time, so at this
+# pause a full walk is about 6,600 calls in roughly an hour and a half - about
+# a third of the pace that refused an unrelated user of the same key while the
+# review's walk ran. A schedule that runs the check says its own cost beside it.
+DEFAULT_DELAY_MS = 500
 
 PROTOCOL = "2025-11-25"
 TIMEOUT_SECONDS = 30.0
 RETRIES = 5
 BACKOFF_SECONDS = (2.0, 5.0, 15.0, 30.0, 60.0)
 NAME_LIMIT = 200
+SHAPE_LIMIT = 160
 
-# The field each kind's check reads, in order of preference.
+# The field each kind's check reads, in order of preference. These are the
+# fields the interface actually uses: a goal check-in carries its body under
+# `message` (all of them, on the walk this was measured on), a document its
+# body under `content`, a link or a file its description.
 VALUE_FIELDS = {
     "task": ("description",),
     "project": ("description",),
     "goal": ("description",),
     "milestone": ("description",),
     "project-template": ("description",),
-    "check-in": ("description", "content"),
+    "check-in": ("description", "content", "message"),
     "discussion": ("message", "body", "content"),
     "comment": ("content", "message", "body"),
     "document": ("content", "body"),
@@ -131,6 +204,15 @@ VALUE_FIELDS = {
 }
 KINDS = tuple(VALUE_FIELDS)
 
+# The record each kind's read answers with. A read that answers without this
+# key - an empty object, a null record, the record under another key, a bare
+# list - is an unreadable record, not an empty one. `get_project_template`
+# answers under `template`; the walk accepts the name it was written against
+# as well.
+RECORD_KEYS = {
+    "project-template": ("template", "project_template"),
+}
+
 USAGE = (
     "nested_description_check.py [--records FILE|-] [--space ID]... [--kind KIND]...\n"
     "                            [--read record|list] [--max-value-chars N] [--warn-value-chars N]\n"
@@ -138,19 +220,33 @@ USAGE = (
 )
 
 
+def squash(text):
+    return " ".join(str(text).split())
+
+
 class AnswerError(Exception):
     """An interface call that did not answer with a value."""
 
-    def __init__(self, shape, *, fatal=False, rate_limited=False, oversize=False):
+    def __init__(self, shape, *, fatal=False, rate_limited=False, unanswered=False):
         super().__init__(shape)
-        self.shape = shape
+        # A shape is structural: a key name, a status code, an exception class.
+        # No answer's own text reaches it, and the bound below is a second lid
+        # on anything a fixture or an interface puts in one.
+        self.shape = squash(shape)[:SHAPE_LIMIT]
         self.fatal = fatal  # the credential or the endpoint itself, not a record
         self.rate_limited = rate_limited  # the check's own pace, not a record's fault
-        self.oversize = oversize  # the shape the oversize fault takes
+        self.unanswered = unanswered  # the shape of an outage, not of an error
 
 
 class WalkAborted(Exception):
     """The walk could not go on; the check has not seen the organisation."""
+
+    def __init__(self, message):
+        super().__init__(message)
+        self.message = squash(message)[:240]
+
+    def __str__(self):
+        return self.message
 
 
 class StopWalk(Exception):
@@ -174,67 +270,172 @@ class Finding:
         return "\t".join([self.cls, self.kind, name] + list(self.fields))
 
 
-def squash(text):
-    return " ".join(str(text).split())
+def text_leaves(obj):
+    """Every text leaf of a decoded document, in document order.
+
+    A text leaf is any dict's `text` string, wherever the document carries it:
+    the first paragraph, a later paragraph, a node inside a list, a leaf after
+    a mention or a link. A copy can sit in any of them.
+    """
+    out = []
+    stack = [obj]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            text = node.get("text")
+            if isinstance(text, str):
+                out.append(text)
+            for key, value in reversed(list(node.items())):
+                if key != "text" and isinstance(value, (dict, list)):
+                    stack.append(value)
+        elif isinstance(node, list):
+            stack.extend(reversed(node))
+    return out
 
 
-def first_text(obj):
-    """The text of a wrapper: content[0].content[0].text, or None."""
-    if not isinstance(obj, dict):
-        return None
-    content = obj.get("content")
-    if not isinstance(content, list) or not content:
-        return None
-    first = content[0]
-    if not isinstance(first, dict):
-        return None
-    inner = first.get("content")
-    if not isinstance(inner, list) or not inner:
-        return None
-    leaf = inner[0]
-    if not isinstance(leaf, dict):
-        return None
-    text = leaf.get("text")
-    return text if isinstance(text, str) else None
+def _wrapper(obj):
+    """A document wrapper: a dict whose `content` is a list."""
+    return isinstance(obj, dict) and isinstance(obj.get("content"), list)
 
 
+def _node_array(obj):
+    """A rich-text body carried as an array of nodes: a list of dicts, every
+    one carrying a `type`."""
+    return (
+        isinstance(obj, list)
+        and bool(obj)
+        and all(isinstance(node, dict) and isinstance(node.get("type"), str) for node in obj)
+    )
+
+
+_CARRIED_DOCUMENT_HEAD = re.compile(r'\{\s*"content"')
+_CARRIED_ARRAY_HEAD = re.compile(r'\[\s*\{\s*"type"')
 _DECODER = json.JSONDecoder()
+
+
+def carried(text):
+    """What a carried leaf text is: (shape, decoded), or (None, None).
+
+    Shapes: "document" - a document object that parses and carries a text
+    leaf; "document-unparsed" - text that opens like a document object and
+    does not parse; "array" - a rich-text array of nodes, parseable or not.
+    Anything else - an empty object, a JSON object that is not a document, a
+    bracket in prose, a quoted string, prose that only mentions the shape - is
+    not a carried value.
+    """
+    stripped = text.lstrip()
+    if not stripped:
+        return None, None
+    first = stripped[0]
+    if first == "{":
+        try:
+            obj, _end = _DECODER.raw_decode(stripped)
+        except ValueError:
+            if _CARRIED_DOCUMENT_HEAD.match(stripped):
+                return "document-unparsed", None
+            return None, None
+        if _wrapper(obj) and text_leaves(obj):
+            return "document", obj
+        return None, None
+    if first == "[":
+        try:
+            obj, _end = _DECODER.raw_decode(stripped)
+        except ValueError:
+            if _CARRIED_ARRAY_HEAD.match(stripped):
+                return "array", None
+            return None, None
+        if _node_array(obj):
+            return "array", obj
+        return None, None
+    return None, None
 
 
 def peel(value):
     """Peel wrapper layers off a stored value.
 
-    Returns (layers, tails, bottom): how many wrappers were peeled, the text
-    appended at each layer (outermost first) and the text beneath the last one.
+    Returns (layers, tails, bottom, shapes): how many wrappers were peeled and
+    carried copies counted, the text appended at each layer (outermost first),
+    the text at the bottom of the layers, and the shape of every carried copy
+    found, in the order found. A copy counts in every text leaf, not only the
+    first leaf of the first node; the first copy found is followed deeper, a
+    further copy in another leaf counts one layer of its own.
     """
     layers = 0
     tails = []
+    shapes = []
+    bottom = value
     cur = value
     while isinstance(cur, str):
         stripped = cur.lstrip()
-        if not stripped or stripped[0] not in '{"':
+        if not stripped:
+            break
+        first = stripped[0]
+        lead = len(cur) - len(stripped)
+        if first == '"':
+            # A layer carried as a JSON string rather than as a wrapper: no
+            # layer of its own, but the value beneath it is that string.
+            try:
+                obj, end = _DECODER.raw_decode(stripped)
+            except ValueError:
+                break
+            if not isinstance(obj, str):
+                break
+            tails.append(cur[:lead] + stripped[end:])
+            cur = obj
+            continue
+        if first not in "{[":
             break
         try:
             obj, end = _DECODER.raw_decode(stripped)
         except ValueError:
+            if first == "{" and _CARRIED_DOCUMENT_HEAD.match(stripped):
+                # The stored text itself opens like a document and does not
+                # parse: one layer, and nothing beneath it to peel.
+                layers += 1
+                shapes.append("document-unparsed")
+                bottom = cur
             break
-        lead = len(cur) - len(stripped)
         tail = cur[:lead] + stripped[end:]
-        text = first_text(obj)
-        if text is not None:
-            layers += 1
-            tails.append(tail)
-            cur = text
-            continue
         if isinstance(obj, str):
-            # The layer below, carried as a JSON string rather than as a
-            # wrapper: no layer of its own, but the value beneath it is that
-            # string, so keep peeling through it.
             tails.append(tail)
             cur = obj
             continue
+        if _wrapper(obj):
+            container = obj
+        elif first == "[" and _node_array(obj):
+            # The record's value stored as a node array instead of a wrapper:
+            # it takes the wrapper's place as one layer, and its leaves are
+            # scanned the same way.
+            container = obj
+        else:
+            break
+        layers += 1
+        tails.append(tail)
+        leaves = text_leaves(container)
+        found = []
+        for leaf in leaves:
+            shape, _decoded = carried(leaf)
+            if shape is not None:
+                found.append((shape, leaf))
+        if not found:
+            # Plain text beneath: the interface's ordinary shape.
+            bottom = leaves[0] if leaves else ""
+            break
+        for shape, _leaf in found[1:]:
+            # A further carried copy in another leaf: one layer each.
+            layers += 1
+            shapes.append(shape)
+        shape, leaf = found[0]
+        shapes.append(shape)
+        if shape == "document":
+            cur = leaf
+            continue
+        # An unparseable document or a node array: it counts the layer it was
+        # carried at, and there is nothing beneath it to peel.
+        layers += 1
+        bottom = leaf
         break
-    return layers, tails, cur
+    return layers, tails, bottom, shapes
 
 
 def plain_text(tails, bottom):
@@ -252,7 +453,7 @@ def classify(kind, name, value, thresholds=(DEFAULT_MAX_VALUE_CHARS, DEFAULT_WAR
     failing_at, warning_at = thresholds
     findings = []
     size = char_len(value)
-    layers, tails, bottom = peeled if peeled is not None else peel(value)
+    layers, tails, bottom, shapes = peeled if peeled is not None else peel(value)
     if layers >= NESTED_LAYERS:
         plain = plain_text(tails, bottom)
         findings.append(
@@ -260,7 +461,12 @@ def classify(kind, name, value, thresholds=(DEFAULT_MAX_VALUE_CHARS, DEFAULT_WAR
                 "nested",
                 kind,
                 name,
-                ["layers=%d" % layers, "value_len=%d" % size, "plain_len=%d" % char_len(plain)],
+                [
+                    "layers=%d" % layers,
+                    "shape=%s" % "+".join(sorted(set(shapes))),
+                    "value_len=%d" % size,
+                    "plain_len=%d" % char_len(plain),
+                ],
             )
         )
     if size > failing_at:
@@ -307,18 +513,21 @@ TERMINATED = (
 )
 
 
-def gateway_shape(status, reason, body):
-    """The shape of an answer that is the oversize fault rather than a record's own error, or None.
+def gateway_shape(status, body):
+    """The shape of an answer that is an outage rather than the interface's own error, or None.
 
-    The fault was measured to answer a plain-text Bad Gateway body; an answer
-    that is JSON is the interface's own, whatever it says. Only the head of the
-    body is looked at, and none of it is printed.
+    The oversize fault was measured to answer a plain-text Bad Gateway body,
+    and an ordinary outage answers the same shape, so the finding is
+    `unanswered` - what was seen is that no answer came. An answer that is JSON
+    is the interface's own, whatever it says. Only the head of the body is
+    looked at, and none of it is printed: the shape carries the status code
+    and no words of the answer's own.
     """
     head = body[:BODY_HEAD]
     if head.lstrip()[:1] in ("{", "["):
         return None
     if status in GATEWAY_STATUSES or "bad gateway" in head.lower():
-        return "%s %s, non-JSON body" % (status, reason) if status else "non-JSON Bad Gateway body"
+        return "%s, non-JSON body" % status if status else "non-JSON Bad Gateway body"
     return None
 
 
@@ -344,10 +553,9 @@ class McpInterface:
         if isinstance(answer, dict) and answer.get("error"):
             error = answer["error"]
             message = str(error.get("message", ""))
-            raise AnswerError(
-                "jsonrpc %s: %s" % (error.get("code"), squash(message)[:80]),
-                rate_limited="rate limit" in message.lower(),
-            )
+            # The error's own text is never printed: the shape carries the
+            # error's class and code, and nothing of what it says.
+            raise AnswerError("jsonrpc error %s" % error.get("code"), rate_limited="rate limit" in message.lower())
         result = answer.get("result") if isinstance(answer, dict) else None
         if not isinstance(result, dict):
             raise AnswerError("answer without a result")
@@ -355,15 +563,17 @@ class McpInterface:
             part.get("text", "") for part in result.get("content") or [] if isinstance(part, dict)
         )
         if result.get("isError"):
-            shape = gateway_shape(None, None, text)
+            shape = gateway_shape(None, text)
             if shape:
-                raise AnswerError(shape, oversize=True)
-            raise AnswerError("tool error: %s" % squash(text)[:80], rate_limited="rate limit" in text.lower())
+                raise AnswerError(shape, unanswered=True)
+            # A tool error's own text is never printed either, for the same
+            # reason; the rate limit is read from it but not shown.
+            raise AnswerError("tool error", rate_limited="rate limit" in text.lower())
         try:
             return json.loads(text)
         except ValueError:
-            shape = gateway_shape(None, None, text)
-            raise AnswerError(shape or "unparsed answer", oversize=bool(shape))
+            shape = gateway_shape(None, text)
+            raise AnswerError(shape or "unparsed answer", unanswered=bool(shape))
 
     def _open(self):
         if self.ready:
@@ -384,7 +594,7 @@ class McpInterface:
         except AnswerError as error:
             raise AnswerError("initialize: %s" % error.shape, fatal=True)
         if isinstance(answer, dict) and answer.get("error"):
-            raise AnswerError("initialize: %s" % squash(answer["error"].get("message", ""))[:80], fatal=True)
+            raise AnswerError("initialize: jsonrpc error %s" % answer["error"].get("code"), fatal=True)
         self.ready = True
 
     def _id(self):
@@ -413,27 +623,27 @@ class McpInterface:
                     body = error.read(BODY_HEAD).decode("utf-8", "replace")
                 except (OSError, ValueError, AttributeError, http.client.HTTPException):
                     body = ""
-                shape = gateway_shape(error.code, error.reason, body)
+                shape = gateway_shape(error.code, body)
                 failure = AnswerError(
-                    shape or "%s %s" % (error.code, error.reason),
+                    shape or "%s" % error.code,
                     fatal=error.code in (401, 403),
                     rate_limited=error.code == 429,
-                    oversize=shape is not None,
+                    unanswered=shape is not None,
                 )
                 if failure.rate_limited and attempt + 1 < RETRIES:
                     time.sleep(BACKOFF_SECONDS[attempt])
                     continue
                 raise failure
             except urllib.error.URLError as error:
-                raise AnswerError("unreachable: %s" % squash(error.reason)[:80], fatal=True)
+                raise AnswerError("unreachable: %s" % type(error.reason).__name__, fatal=True)
             except TERMINATED:
-                raise AnswerError("response terminated", oversize=True)
+                raise AnswerError("response terminated", unanswered=True)
             except TimeoutError:
                 raise AnswerError("timeout")
             except http.client.HTTPException as error:
                 raise AnswerError("unreadable answer: %s" % type(error).__name__)
             except OSError as error:
-                raise AnswerError("connection dropped: %s" % squash(error)[:80])
+                raise AnswerError("connection dropped: %s" % type(error).__name__)
             if raw.startswith("event:") or raw.startswith("data:"):
                 raw = "".join(line[5:].strip() for line in raw.splitlines() if line.startswith("data:"))
             if not raw.strip():
@@ -441,17 +651,17 @@ class McpInterface:
             try:
                 return json.loads(raw)
             except ValueError:
-                shape = gateway_shape(200, "OK", raw)
-                raise AnswerError(shape or "unparsed answer", oversize=bool(shape))
+                shape = gateway_shape(200, raw)
+                raise AnswerError(shape or "unparsed answer", unanswered=bool(shape))
         raise AnswerError("rate limited", rate_limited=True)
 
 
 class FixtureInterface:
     """An interface answered from a fixture: `{tool [arg=value]...}` -> answer.
 
-    An answer of `{"__error__": "502 Bad Gateway"}` fails the way the interface
-    fails; `{"__error__": {"shape": "...", "oversize": true}}` fails in the
-    shape the oversize fault takes.
+    An answer of `{"__error__": "503"}` fails the way the interface fails;
+    `{"__error__": {"shape": "...", "unanswered": true}}` fails in the shape an
+    outage answers - which is also the shape the oversize fault takes.
     """
 
     def __init__(self, answers):
@@ -470,7 +680,7 @@ class FixtureInterface:
                     failure = answer["__error__"]
                     if isinstance(failure, dict):
                         raise AnswerError(
-                            str(failure.get("shape") or "unreadable"), oversize=bool(failure.get("oversize"))
+                            str(failure.get("shape") or "unreadable"), unanswered=bool(failure.get("unanswered"))
                         )
                     raise AnswerError(str(failure))
                 return answer
@@ -527,11 +737,15 @@ class Walk:
         return error.fatal or error.rate_limited
 
     def _entries(self, tool, args, keys, kind, scope, *, container=False):
-        """The entries of one listing; a listing that fails is a finding.
+        """The entries of one listing; a listing that fails, or that answers a
+        shape the walk does not recognise, is a finding.
 
         A container listing (the spaces' projects and goals) is always made:
         the records inside it are found through it even when the container's
-        own record is not wanted.
+        own record is not wanted. Every recognised list key is walked - a space
+        discussion listing also carries the space's drafts - and at least one
+        recognised key must hold a list, empty or not: an answer without one is
+        an unreadable listing, not an empty one.
         """
         if not container and not self._wanted(kind):
             return []
@@ -543,54 +757,81 @@ class Walk:
                 raise WalkAborted("%s %s: %s" % (tool, args, error.shape))
             self._report(
                 Finding(
-                    "oversize" if error.oversize else "unreadable-listing",
+                    "unanswered" if error.unanswered else "unreadable-listing",
                     kind + "-list",
                     scope,
                     ["answer=%s" % error.shape],
                 )
             )
             return []
-        if not isinstance(answer, dict):
+        lists = [answer[key] for key in keys if isinstance(answer, dict) and isinstance(answer.get(key), list)]
+        if not lists:
+            self._report(
+                Finding(
+                    "unreadable-listing",
+                    kind + "-list",
+                    scope,
+                    ["answer=no %s in the answer" % " or ".join(keys)],
+                )
+            )
             return []
-        for key in keys:
-            if isinstance(answer.get(key), list):
-                return answer[key]
-        return []
+        return [entry for listing in lists for entry in listing]
 
     def _read(self, get, rid):
-        """One record on its own: (the record, None), or (None, the failure)."""
-        tool, arg, key = get
+        """One record on its own: (the record, None), or (None, the failure).
+
+        The record must sit under the key the interface answers it with. An
+        answer that carries no record - an empty object, a null record, the
+        record under a key the walk does not know, a bare list - is an
+        unreadable record, not an empty one, and never a record passed.
+        """
+        tool, arg, keys = get
+        keyset = keys if isinstance(keys, tuple) else (keys,)
         try:
             answer = self._call(tool, {arg: rid})
         except AnswerError as error:
             if self._fatal(error):
                 raise WalkAborted("%s %s: %s" % (tool, rid, error.shape))
             return None, error
-        if isinstance(answer, dict) and isinstance(answer.get(key), dict):
-            return answer[key], None
-        return (answer if isinstance(answer, dict) else None), None
+        if isinstance(answer, dict):
+            for key in keyset:
+                record = answer.get(key)
+                if isinstance(record, dict):
+                    return record, None
+        return None, AnswerError("no %s in the answer" % " or ".join(keyset))
 
     def _inspect(self, kind, entry, get=None):
-        """Read one record's value and report what it carries."""
+        """Read one record's value and report what it carries.
+
+        A record counts as inspected only when a value was read from it. A
+        read that answers without the record, and a record that carries none of
+        the value fields the walk knows, are unreadable findings - not records
+        passed, and not counted. A known value field present but null is a
+        record read and empty: inspected, and flat.
+        """
         if not isinstance(entry, dict) or not self._wanted(kind):
             return None
         rid = entry.get("id")
-        if (kind, rid) in self.seen:
-            return None
-        self.seen.add((kind, rid))
+        # A record without an id cannot be told apart from another record of
+        # its kind without one, so none of them is skipped: each entry is
+        # inspected on its own, from the entry the interface gave - there is
+        # no id to read it with.
+        if rid is not None:
+            if (kind, rid) in self.seen:
+                return None
+            self.seen.add((kind, rid))
         if self.limit is not None and self.inspected >= self.limit:
             raise StopWalk()
         name = record_name(entry)
+        fields = VALUE_FIELDS.get(kind, ("description", "body", "content", "message"))
         record = entry
-        if get and self.read == "record":
+        if get and self.read == "record" and rid is not None:
             read, failure = self._read(get, rid)
             if failure is not None:
-                self.inspected += 1
-                self.counts[kind] = self.counts.get(kind, 0) + 1
                 self.log("%s %s: unreadable (%s)" % (kind, rid, failure.shape))
                 self._report(
                     Finding(
-                        "oversize" if failure.oversize else "unreadable",
+                        "unanswered" if failure.unanswered else "unreadable",
                         kind,
                         name,
                         ["answer=%s" % failure.shape],
@@ -598,12 +839,22 @@ class Walk:
                 )
                 return None
             record = read if isinstance(read, dict) else entry
+        value = first_present(record, fields)
+        if value is None:
+            if not any(field in record for field in fields):
+                self.log("%s %s: no value field (one of %s)" % (kind, rid, ", ".join(fields)))
+                self._report(
+                    Finding(
+                        "unreadable",
+                        kind,
+                        name,
+                        ["answer=no value field (one of %s)" % ", ".join(fields)],
+                    )
+                )
+                return None
+            value = ""
         self.inspected += 1
         self.counts[kind] = self.counts.get(kind, 0) + 1
-        value = first_present(record, VALUE_FIELDS.get(kind, ("description", "body", "content", "message")))
-        if value is None:
-            self.log("%s %s: no value field" % (kind, rid))
-            return record
         if not isinstance(value, str):
             value = json.dumps(value, separators=(",", ":"))
         peeled = peel(value)
@@ -638,7 +889,8 @@ class Walk:
                 ("get_space_discussion", "discussion_id", "discussion"),
             ),
         }[scope]
-        for discussion in self._entries(tool, {arg: parent_id}, ("discussions",), "discussion", parent_name):
+        keys = ("discussions", "my_drafts") if scope == "space" else ("discussions",)
+        for discussion in self._entries(tool, {arg: parent_id}, keys, "discussion", parent_name):
             self._comments(self._inspect("discussion", discussion, get=get))
 
     def _check_ins(self, scope, parent_id, parent_name):
@@ -674,7 +926,7 @@ class Walk:
                 raise WalkAborted("list_docs_and_files %s: %s" % (args, error.shape))
             self._report(
                 Finding(
-                    "oversize" if error.oversize else "unreadable-listing",
+                    "unanswered" if error.unanswered else "unreadable-listing",
                     "document-list",
                     scope,
                     ["answer=%s" % error.shape],
@@ -686,6 +938,14 @@ class Walk:
             for key in ("nodes", "draft_nodes"):
                 if isinstance(answer.get(key), list):
                     nodes.extend(answer[key])
+        # Documents, links and files are read on their own, not classified from
+        # the listing's node: a node that carries no content is a record the
+        # walk has not read, not a record it has passed.
+        get_by_kind = {
+            "document": ("get_document", "document_id", "document"),
+            "link": ("get_link", "link_id", "link"),
+            "file": ("get_file", "file_id", "file"),
+        }
         for node in nodes:
             if not isinstance(node, dict):
                 continue
@@ -696,13 +956,18 @@ class Walk:
             if kind not in ("document", "link", "file") or not self._wanted(kind):
                 continue
             inner = node.get(kind)
-            self._inspect(kind, inner if isinstance(inner, dict) and inner.get("id") else node)
+            entry = inner if isinstance(inner, dict) and inner.get("id") else node
+            self._inspect(kind, entry, get=get_by_kind[kind])
 
     def _templates(self, space_id, scope):
         for template in self._entries(
             "list_project_templates", {"space_id": space_id}, ("project_templates", "templates"), "project-template", scope
         ):
-            self._inspect("project-template", template, get=("get_project_template", "template_id", "project_template"))
+            self._inspect(
+                "project-template",
+                template,
+                get=("get_project_template", "template_id", RECORD_KEYS["project-template"]),
+            )
 
     def run(self):
         """Walk every space the interface lists. Raises WalkAborted when it cannot."""
@@ -712,11 +977,13 @@ class Walk:
         except AnswerError as error:
             raise WalkAborted("list_spaces: %s" % error.shape)
         spaces = answer.get("spaces") if isinstance(answer, dict) else None
-        listed = {space.get("id") for space in spaces or [] if isinstance(space, dict)}
+        if not isinstance(spaces, list):
+            raise WalkAborted("list_spaces: no spaces in the answer")
+        listed = {space.get("id") for space in spaces if isinstance(space, dict)}
         missing = [sid for sid in (self.spaces or []) if sid not in listed]
         if missing:
             raise WalkAborted("no space %s in the interface's listing" % ", ".join(sorted(missing)))
-        for space in spaces or []:
+        for space in spaces:
             if not isinstance(space, dict):
                 continue
             sid = space.get("id")
@@ -752,8 +1019,8 @@ def load_records(source):
 
     Each record is {"kind", "name", "value"} or {"kind", "name", "error"}; a
     `value` given as an object is taken as its compact JSON text, and an
-    `error` given as {"shape": ..., "oversize": true} fails in the shape the
-    oversize fault takes.
+    `error` given as {"shape": ..., "unanswered": true} fails in the shape an
+    outage answers.
     """
     if source == "-":
         text = sys.stdin.read()
@@ -777,7 +1044,7 @@ def load_records(source):
         if entry.get("error"):
             error = entry["error"]
             if isinstance(error, dict):
-                failure = AnswerError(str(error.get("shape") or "unreadable"), oversize=bool(error.get("oversize")))
+                failure = AnswerError(str(error.get("shape") or "unreadable"), unanswered=bool(error.get("unanswered")))
             else:
                 failure = AnswerError(str(error))
             records.append((kind, name, None, failure))
@@ -799,7 +1066,7 @@ def check_records(records, emit, *, thresholds=(DEFAULT_MAX_VALUE_CHARS, DEFAULT
             findings += 1
             emit(
                 Finding(
-                    "oversize" if failure.oversize else "unreadable",
+                    "unanswered" if failure.unanswered else "unreadable",
                     kind,
                     name,
                     ["answer=%s" % failure.shape],
@@ -858,8 +1125,8 @@ def main(argv=None):
     parser.add_argument("--read", choices=("record", "list"), default="record", help="read every record on its own (default) or trust the listing's value")
     parser.add_argument("--max-value-chars", metavar="N", help="a stored value longer than this fails the gate (default %d, or %s)" % (DEFAULT_MAX_VALUE_CHARS, MAX_VALUE_CHARS_ENV))
     parser.add_argument("--warn-value-chars", metavar="N", help="a stored value longer than this is a warning (default %d, or %s)" % (DEFAULT_WARN_VALUE_CHARS, WARN_VALUE_CHARS_ENV))
-    parser.add_argument("--limit", metavar="N", type=int, help="stop after N records (a bounded, partial walk)")
-    parser.add_argument("--delay-ms", metavar="N", type=int, default=0, help="pause between interface calls")
+    parser.add_argument("--limit", metavar="N", type=int, help="stop after N records (a bounded, partial walk: it exits 2 when it found nothing)")
+    parser.add_argument("--delay-ms", metavar="N", type=int, default=DEFAULT_DELAY_MS, help="pause between interface calls (default %d, the standing pace)" % DEFAULT_DELAY_MS)
     parser.add_argument("--verbose", action="store_true", help="walk counts and per-record notes on stderr")
     args = parser.parse_args(argv)
 
@@ -893,7 +1160,20 @@ def main(argv=None):
         except (OSError, ValueError) as error:
             print("nested_description_check: %s" % error, file=sys.stderr)
             return 2
-        check_records(records, emit, thresholds=thresholds)
+        except Exception as error:
+            print(
+                "nested_description_check: the check failed reading the records (%s)" % type(error).__name__,
+                file=sys.stderr,
+            )
+            return 2
+        try:
+            check_records(records, emit, thresholds=thresholds)
+        except Exception as error:
+            print(
+                "nested_description_check: the check failed classifying the records (%s)" % type(error).__name__,
+                file=sys.stderr,
+            )
+            return 2
         note(
             "records=%d failing=%d warnings=%d max_value_chars=%d warn_value_chars=%d"
             % ((len(records), tally["failing"], tally["warnings"]) + thresholds)
@@ -939,6 +1219,22 @@ def main(argv=None):
     except AnswerError as error:
         print("nested_description_check: the interface failed: %s" % error.shape, file=sys.stderr)
         return 2
+    except Exception as error:
+        # A crash inside the walk is not a finding: the fail-closed status is
+        # the walk's own, and only the exception's class is named, because an
+        # exception's message can quote the value that broke it.
+        print(
+            "nested_description_check: the check failed inside the walk (%s), after %d records and %d calls; "
+            "the organisation has not been walked" % (type(error).__name__, walk.inspected, walk.calls),
+            file=sys.stderr,
+        )
+        return 2
+    if partial:
+        print(
+            "nested_description_check: the walk stopped at --limit %d after %d records; "
+            "the organisation has not been fully walked" % (args.limit, walk.inspected),
+            file=sys.stderr,
+        )
     note(
         "records=%d listings=%d calls=%d failing=%d warnings=%d max_value_chars=%d warn_value_chars=%d%s"
         % (
@@ -955,6 +1251,8 @@ def main(argv=None):
     note("per kind: " + ", ".join("%s=%d" % (kind, walk.counts[kind]) for kind in sorted(walk.counts)))
     if walk.inspected == 0 and walk.findings == 0:
         print("nested_description_check: the walk inspected no record; that is not a pass", file=sys.stderr)
+        return 2
+    if partial and walk.findings == 0:
         return 2
     return 1 if walk.findings else 0
 

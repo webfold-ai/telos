@@ -1,0 +1,101 @@
+[
+  {
+    "kind": "task",
+    "name": "A carried document that parses",
+    "_comment": "one wrapper; the text beneath it is another wrapper plus an appended tail",
+    "value": "{\"content\":[{\"content\":[{\"text\":\"{\\\"content\\\":[{\\\"content\\\":[{\\\"text\\\":\\\"the original line\\\",\\\"type\\\":\\\"text\\\"}],\\\"type\\\":\\\"paragraph\\\"}],\\\"type\\\":\\\"doc\\\"} and the appended tail\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+  },
+  {
+    "kind": "task",
+    "name": "A carried document that does not parse",
+    "_comment": "the carried document lost its last brace: the parser refuses it, and the finding says document-unparsed",
+    "value": "{\"content\":[{\"content\":[{\"text\":\"{\\\"content\\\":[{\\\"content\\\":[{\\\"text\\\":\\\"the original line\\\",\\\"type\\\":\\\"text\\\"}],\\\"type\\\":\\\"paragraph\\\"}],\\\"type\\\":\\\"doc\\\" and the appended tail\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+  },
+  {
+    "kind": "task",
+    "name": "A carried rich-text array",
+    "_comment": "the carried text is an array of nodes, not a document object",
+    "value": "{\"content\":[{\"content\":[{\"text\":\"[{\\\"content\\\":[{\\\"text\\\":\\\"the original line\\\",\\\"type\\\":\\\"text\\\"}],\\\"type\\\":\\\"paragraph\\\"}] and the appended tail\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+  },
+  {
+    "kind": "task",
+    "name": "A carried array that does not parse",
+    "_comment": "an array whose string was left unterminated - the shape the live captable record takes",
+    "value": "{\"content\":[{\"content\":[{\"text\":\"[{\\\"type\\\":\\\"paragraph\\\",\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"unterminated\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+  },
+  {
+    "kind": "task",
+    "name": "A copy in a later leaf",
+    "_comment": "the new text first, the carried copy after it",
+    "value": "{\"content\":[{\"content\":[{\"text\":\"the new text first\",\"type\":\"text\"}],\"type\":\"paragraph\"},{\"content\":[{\"text\":\"{\\\"content\\\":[{\\\"content\\\":[{\\\"text\\\":\\\"the original line\\\",\\\"type\\\":\\\"text\\\"}],\\\"type\\\":\\\"paragraph\\\"}],\\\"type\\\":\\\"doc\\\"} and the appended tail\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+  },
+  {
+    "kind": "task",
+    "name": "A copy between two texts",
+    "value": "{\"content\":[{\"content\":[{\"text\":\"before the copy\",\"type\":\"text\"}],\"type\":\"paragraph\"},{\"content\":[{\"text\":\"{\\\"content\\\":[{\\\"content\\\":[{\\\"text\\\":\\\"the original line\\\",\\\"type\\\":\\\"text\\\"}],\\\"type\\\":\\\"paragraph\\\"}],\\\"type\\\":\\\"doc\\\"}\",\"type\":\"text\"}],\"type\":\"paragraph\"},{\"content\":[{\"text\":\"after the copy\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+  },
+  {
+    "kind": "task",
+    "name": "A copy after an empty first paragraph",
+    "value": "{\"content\":[{\"content\":[],\"type\":\"paragraph\"},{\"content\":[{\"text\":\"{\\\"content\\\":[{\\\"content\\\":[{\\\"text\\\":\\\"the original line\\\",\\\"type\\\":\\\"text\\\"}],\\\"type\\\":\\\"paragraph\\\"}],\\\"type\\\":\\\"doc\\\"}\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+  },
+  {
+    "kind": "task",
+    "name": "A copy after a mention",
+    "value": "{\"content\":[{\"content\":[{\"type\":\"mention\",\"attrs\":{\"label\":\"a person\"}}],\"type\":\"paragraph\"},{\"content\":[{\"text\":\"{\\\"content\\\":[{\\\"content\\\":[{\\\"text\\\":\\\"the original line\\\",\\\"type\\\":\\\"text\\\"}],\\\"type\\\":\\\"paragraph\\\"}],\\\"type\\\":\\\"doc\\\"}\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+  },
+  {
+    "kind": "task",
+    "name": "A copy inside a bare node array",
+    "_comment": "the record's own value is a node array; the carried document inside it is still reached",
+    "value": "[{\"content\":[{\"text\":\"a node of text\",\"type\":\"text\"}],\"type\":\"paragraph\"},{\"content\":[{\"text\":\"{\\\"content\\\":[{\\\"content\\\":[{\\\"text\\\":\\\"the original line\\\",\\\"type\\\":\\\"text\\\"}],\\\"type\\\":\\\"paragraph\\\"}],\\\"type\\\":\\\"doc\\\"}\",\"type\":\"text\"}],\"type\":\"paragraph\"}]"
+  },
+  {
+    "kind": "task",
+    "name": "The same document, well-formed",
+    "_comment": "the broken record above with its inner document intact: reported, as a document that parses",
+    "value": "{\"content\":[{\"content\":[{\"text\":\"{\\\"content\\\":[{\\\"content\\\":[{\\\"text\\\":\\\"the original line\\\",\\\"type\\\":\\\"text\\\"}],\\\"type\\\":\\\"paragraph\\\"}],\\\"type\\\":\\\"doc\\\"} and the appended tail\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+  },
+  {
+    "kind": "task",
+    "name": "Prose that mentions the shape",
+    "value": "{\"content\":[{\"content\":[{\"text\":\"the agent wrote {\\\"content\\\":[{\\\"content\\\":[{\\\"text\\\":\\\"the original line\\\",\\\"type\\\":\\\"text\\\"}],\\\"type\\\":\\\"paragraph\\\"}],\\\"type\\\":\\\"doc\\\"} in prose\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+  },
+  {
+    "kind": "task",
+    "name": "A brace that is not a document",
+    "value": "{\"content\":[{\"content\":[{\"text\":\"{\\\"error\\\": \\\"not a document\\\"}\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+  },
+  {
+    "kind": "task",
+    "name": "An empty object",
+    "value": "{\"content\":[{\"content\":[{\"text\":\"{}\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+  },
+  {
+    "kind": "task",
+    "name": "An empty object and prose",
+    "value": "{\"content\":[{\"content\":[{\"text\":\"{} and prose after it\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+  },
+  {
+    "kind": "task",
+    "name": "A bracket that parses but is not nodes",
+    "value": "{\"content\":[{\"content\":[{\"text\":\"[1] item one\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+  },
+  {
+    "kind": "task",
+    "name": "A bracket in prose",
+    "value": "{\"content\":[{\"content\":[{\"text\":\"[see the note below\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+  },
+  {
+    "kind": "task",
+    "name": "A bare node array with plain text",
+    "_comment": "one layer: the array takes the wrapper's place, and nothing is carried inside it",
+    "value": "[{\"content\":[{\"text\":\"just text in a node array\",\"type\":\"text\"}],\"type\":\"paragraph\"}]"
+  },
+  {
+    "kind": "task",
+    "name": "A wrapper with no text leaf",
+    "_comment": "an empty first paragraph only: one layer, flat",
+    "value": "{\"content\":[{\"content\":[],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+  }
+]

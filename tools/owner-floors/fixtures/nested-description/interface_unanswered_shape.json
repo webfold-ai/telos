@@ -10,7 +10,7 @@
   "list_projects": {
     "__error__": {
       "shape": "response terminated",
-      "oversize": true
+      "unanswered": true
     }
   },
   "list_tasks space_id=space-fixture": {
@@ -23,12 +23,18 @@
   },
   "get_task task_id=task-oversize": {
     "__error__": {
-      "shape": "502 Bad Gateway, non-JSON body",
-      "oversize": true
+      "shape": "502, non-JSON body",
+      "unanswered": true
     }
   },
   "list_goals": {
     "goals": []
+  },
+  "list_goal_check_ins": {
+    "check_ins": []
+  },
+  "list_goal_discussions": {
+    "discussions": []
   },
   "list_space_discussions": {
     "discussions": []

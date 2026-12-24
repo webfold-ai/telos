@@ -697,3 +697,59 @@ Their table is `telos-harness/tests/f7_table.tsv`, run in process
 (`telos-hook/tests/f7_table.rs`), with the same divergence and tag tests as the floors above;
 the drift gate is covered end to end against a real git repository
 (`telos-hook/tests/drift_check.rs`).
+
+## The standing check for nested rich-text descriptions
+
+`tools/owner-floors/nested_description_check.py` walks the organisation's
+records through the interface and reports every record whose description or
+body is nested - a value holding a carried copy of a previous value, the shape
+that grew a record's stored value past what the interface answers (Operately
+task `orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR`). It is a gate: exit 1
+on a failing finding, 0 clean, 2 when it could not walk or did not walk the
+whole organisation. It prints names, kinds, layer counts, lengths and which of
+the three carried shapes it found - a document that parses (a flatten repairs
+it), one that does not (the inner document needs rebuilding first), a rich-text
+array - and no part of any value.
+
+A record is counted as inspected only when a value was read from it. A read
+that answers without the record, a record with none of the value fields the
+walk knows, and a listing that answers a shape the walk does not recognise are
+findings, not passes; documents, links and files are read on their own; a
+bounded walk (`--limit`) and a crashed walk exit 2. An outage-shaped answer (a
+plain-text Bad Gateway body, a terminated response) is `unanswered`, distinct
+from `oversize`, which is measured on a value that arrived.
+
+**What runs it.** `tools/owner-floors/run_nested_check.sh` runs the walk at
+the standing pace and files its output under
+`$HOME/.cache/nested-description-check/` (outside the repository);
+`tools/owner-floors/nested-description-check.timer` is a user timer that runs
+it weekly (`OnCalendar=Sun *-*-* 03:17:00`, persistent). Enabling it takes one
+command on the machine that holds the interface's key, with the `ExecStart`
+path in `nested-description-check.service` pointed at the checkout:
+
+    systemctl --user enable --now nested-description-check.timer
+
+**The pace, and its cost.** The standing pace is 500 ms between calls
+(`NESTED_CHECK_DELAY_MS` overrides it for a one-off run). One full walk
+measured 6,669 interface calls - every record is read on its own, documents
+and links included - and ran 50 minutes at a 300 ms pause; the standing pace
+scales to about 80 minutes, roughly a third of the pace that refused an
+unrelated user of the same key while a walk ran at full speed. The timer
+states this cost beside the schedule. The walk opens a new connection for
+every call; reusing one is the next lever if the pace has to come down
+further.
+
+**The thresholds.** The failing threshold is 1,000,000 stored characters: 16x
+below the 16,000,000-character read the threshold lane measured as the first
+failing read, and 3.50x above the largest value the live walk measured in a
+healthy record (284,499 characters). The warning is 500,000 - above that
+largest healthy value, so a warning marks a value larger than anything the
+organisation has shown to be healthy; the earlier 250,000 sat below it and
+warned on a healthy record. Both are in the check's own constants and can be
+set through the environment or the flags; the walk's summary line always
+prints the ones in force.
+
+**The self-test.** `tools/owner-floors/test_nested_description_check.py` runs
+over fixtures small enough to read: the three carried shapes and their
+controls, a copy in a later leaf, one fixture record or listing per way a pass
+was earned that should not be, and the gate's exit status in each state.
