@@ -29,10 +29,9 @@ fn fixture_grants(fx: &serde_json::Value) -> BTreeMap<String, BTreeSet<String>> 
     for (name, grants) in groups {
         for grant in grants.as_array().expect("grant array") {
             let server = grant["server"].as_str().expect("grant server");
-            let tools = grant
-                .get("tools")
-                .and_then(|t| t.as_array())
-                .expect("the fixture always names tools (a server-wide grant cannot be a Cedar list)");
+            let tools = grant.get("tools").and_then(|t| t.as_array()).expect(
+                "the fixture always names tools (a server-wide grant cannot be a Cedar list)",
+            );
             for tool in tools {
                 group_map
                     .entry(name.as_str())
@@ -50,7 +49,7 @@ fn fixture_grants(fx: &serde_json::Value) -> BTreeMap<String, BTreeSet<String>> 
         for g in row["mcp"]["groups"].as_array().expect("profile groups") {
             let gname = g.as_str().expect("group name");
             for (s, t) in group_map
-                .get(gname.as_str())
+                .get(gname)
                 .unwrap_or_else(|| panic!("profile {name} names unknown group {gname}"))
             {
                 set.insert(format!("{s}.{t}"));
@@ -76,11 +75,19 @@ fn cedar_grants(cedar: &str) -> Result<BTreeMap<String, BTreeSet<String>>, Strin
             .next()
             .ok_or("an unterminated principal id")?
             .to_string();
-        let list = block
-            .split_once("resource.name in [")
-            .map(|(_, rest)| rest)
-            .ok_or("a profile permit without a tool list")?;
-        let list = &list[..list.find(']').ok_or("an unterminated tool list")?];
+        let marker = "].contains(resource.name)";
+        let list = if let Some((_, rest)) = block.split_once("resource.name in [") {
+            // The `in` form (Cedar refuses it for set membership; kept here so
+            // a legacy edit fails the extraction loudly, never silently).
+            &rest[..rest.find(']').ok_or("an unterminated tool list")?]
+        } else if let Some(idx) = block.find(marker) {
+            // The generated form: `[ ... ].contains(resource.name)`.
+            let head = &block[..idx];
+            let open = head.rfind('[').ok_or("a tool list without an opening bracket")?;
+            &head[open + 1..]
+        } else {
+            return Err("a profile permit without a tool list".to_string());
+        };
         let mut set = BTreeSet::new();
         for item in list.split(',') {
             let item = item.trim().trim_end_matches(',');
@@ -144,8 +151,14 @@ fn every_profile_loads_and_grants_its_row_tools() {
                 ("pangolin", "pangolin_orgs"),
             ],
         ),
-        ("code", &[("nexus", "list_tasks"), ("operately", "get_space")]),
-        ("security", &[("netbird", "list_peers"), ("telos-bridge", "policy_check")]),
+        (
+            "code",
+            &[("nexus", "list_tasks"), ("operately", "get_space")],
+        ),
+        (
+            "security",
+            &[("netbird", "list_peers"), ("telos-bridge", "policy_check")],
+        ),
         ("discovery", &[("pangolin", "pangolin_orgs")]),
         (
             "verify",
@@ -155,7 +168,7 @@ fn every_profile_loads_and_grants_its_row_tools() {
             "report",
             &[
                 ("operately", "create_task"),
-                ("telos-bridge", "memory_recall"),
+                ("telos-bridge", "receipt_list"),
             ],
         ),
     ];
@@ -192,10 +205,7 @@ fn a_profile_with_fewer_grants_refuses_the_ungranted_tool() {
         ),
         (
             "discovery",
-            &[
-                ("operately", "get_space"),
-                ("telos-bridge", "policy_check"),
-            ],
+            &[("operately", "get_space"), ("telos-bridge", "policy_check")],
         ),
         (
             "verify",
@@ -203,10 +213,7 @@ fn a_profile_with_fewer_grants_refuses_the_ungranted_tool() {
         ),
         (
             "report",
-            &[
-                ("netbird", "list_peers"),
-                ("telos-bridge", "memory_record"),
-            ],
+            &[("netbird", "list_peers"), ("telos-bridge", "memory_record")],
         ),
     ];
     for (profile, tools) in negatives {
@@ -263,10 +270,11 @@ fn a_tool_added_to_the_policy_without_the_fixture_fails_validation() {
     let fx: serde_json::Value =
         serde_json::from_str(FIXTURE).expect("the pinned 0sec profile file parses");
     // Mutation control for the load-refusal class: widen the code profile by
-    // one tool and the validator must refuse the set.
+    // one tool and the validator must refuse the set. The target is the code
+    // list's last entry (no trailing comma), so exactly one list widens.
     let mutated = AGENT_PROFILES_CEDAR.replace(
-        "    \"mcp.tool.nexus.get_task\"\n",
-        "    \"mcp.tool.nexus.get_task\",\n    \"mcp.tool.nexus.delete_task\"\n",
+        "    \"mcp.tool.operately.list_project_template_comments\"\n",
+        "    \"mcp.tool.operately.list_project_template_comments\",\n    \"mcp.tool.nexus.delete_task\"\n",
     );
     assert!(
         mutated != AGENT_PROFILES_CEDAR,
@@ -296,8 +304,7 @@ fn a_grant_in_the_fixture_without_the_policy_fails_validation() {
         .as_array_mut()
         .expect("repo tools")
         .push(serde_json::Value::String("delete_task".into()));
-    let policy =
-        cedar_grants(AGENT_PROFILES_CEDAR).expect("the committed policy is comparable");
+    let policy = cedar_grants(AGENT_PROFILES_CEDAR).expect("the committed policy is comparable");
     let fixture = fixture_grants(&widened);
     let missing: Vec<_> = fixture["code"]
         .difference(policy.get("code").expect("code row"))

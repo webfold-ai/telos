@@ -30,7 +30,14 @@ pub const AGENT_PROFILES_CEDAR: &str = include_str!("../../policies/cedar/agent_
 
 /// The six profile names, in the 0sec file's row order. A caller asking for a
 /// name outside this set is denied, never defaulted.
-pub const PROFILE_NAMES: [&str; 6] = ["console", "code", "security", "discovery", "verify", "report"];
+pub const PROFILE_NAMES: [&str; 6] = [
+    "console",
+    "code",
+    "security",
+    "discovery",
+    "verify",
+    "report",
+];
 
 /// The resource name a profile call carries: `mcp.tool.{server}.{tool}`.
 #[must_use]
@@ -38,7 +45,9 @@ pub fn resource_name(server: &str, tool: &str) -> String {
     format!("mcp.tool.{server}.{tool}")
 }
 
-/// The principal id the engine builds for a profile: `agent-{profile}`.
+/// The principal id the engine builds for a profile: `Margin::Agent::"agent-{profile}"`.
+/// The engine owns the `agent-` prefix ([`PolicyEngine::authorize`] wraps the
+/// tenant id itself), so a caller passes the bare profile name.
 #[must_use]
 pub fn principal_id(profile: &str) -> String {
     format!("agent-{profile}")
@@ -84,7 +93,7 @@ impl AgentProfileGate {
             side_effects: vec!["tool_call".into()],
             max_unit_cost: crate::Dec::ZERO,
         };
-        let agent = crate::proposal::AgentContext::no_budget(principal_id(profile));
+        let agent = crate::proposal::AgentContext::no_budget(profile.to_string());
         self.engine.authorize_blocking(&agent, &proposal)
     }
 }
