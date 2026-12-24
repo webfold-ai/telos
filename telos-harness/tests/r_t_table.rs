@@ -256,7 +256,14 @@ fn the_helper_peels_a_refused_row_and_reports_its_bound() {
     // the first allowed description row is plain text: not a wrapper, and the helper returns it unchanged
     let (_, tool, payload) = rows()
         .into_iter()
-        .find(|(w, t, _)| *w == 0 && *t == "update_task_description")
+        .find(|(w, t, p)| {
+            *w == 0
+                && *t == "update_task_description"
+                && input_of(p)
+                    .get("description")
+                    .map(Value::is_string)
+                    .unwrap_or(false)
+        })
         .expect("an allowed description row");
     let input = input_of(&payload);
     let plain = input

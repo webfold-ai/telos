@@ -697,8 +697,9 @@ command line all pass.
 ### The bounds, stated
 
 The field's key is found **up to 32 levels deep** in the input (the walk's bound), and its casing is not an escape.
-Inside one value the classifier follows **at most 8 layers** - JSON-string layers and enclosing levels - so a wrapper
-*nest* is caught at the first parse and only a value JSON-encoded as a string more than 8 times over passes.
+Inside one value the classifier follows **at most 8 levels** - the JSON-string layers and the enclosing levels share
+that budget - so a wrapper *nest* is caught at the first parse, a value JSON-encoded as a string 7 times over is still
+caught, and one encoded 8 times over passes.
 
 ### The helper
 
@@ -727,11 +728,11 @@ on a build without it.
 
 ### The table
 
-`telos-harness/tests/r_t_table.tsv` - 217 rows, 166 refused and 51 allowed - names every spelling and boundary this
+`telos-harness/tests/r_t_table.tsv` - 226 rows, 174 refused and 52 allowed - names every spelling and boundary this
 rule covers, the way the model-policy table does: every tool in the inventory, in each spelling the harness exposes it
 (the bare name, the harness's `mcp__operately__` prefix, the `operately_call` wrapper) and in the all-caps spelling;
 the name resolution in both directions; the shapes the classifier reads; the bounds (32 levels refused, 33 allowed;
-8 JSON-string layers refused, 9 and 12 allowed); plain text, an empty value, a number, a boolean, null, a JSON value
+7 JSON-string layers refused, 8, 9 and 12 allowed); plain text, an empty value, a number, a boolean, null, a JSON value
 that is not a document, a prose mention of the shape, another rich-text field, a shell command line; the runtime's own
 file tools; every read the interface offers; every unlisted name; and the two stated limits. It is run in process
 (`telos-harness/tests/r_t_table.rs`) and through the REAL `telos-hook` binary (`telos-hook/tests/r_t_table.rs`),
@@ -764,7 +765,7 @@ The refusal itself is code and is always on; the rows are what make the artefact
 | `telos-harness/tests/r_m_table.tsv` | 231 | 146 | 85 |
 | `telos-harness/tests/r_m_exhausted.tsv` (pinned clock) | 68 | 46 | 22 |
 | `telos-harness/tests/r_x_table.tsv` | 68 | 37 | 31 |
-| `telos-harness/tests/r_t_table.tsv` | 217 | 166 | 51 |
+| `telos-harness/tests/r_t_table.tsv` | 226 | 174 | 52 |
 
 Each table is run twice: in process (`telos-harness/tests/r_{p,m,x,t}_table.rs`) and through the REAL `telos-hook`
 binary (`telos-hook/tests/r_{p,m,x,t}_table.rs`) — `gate` on stdin, the pi seam, and the in-process check, with a
