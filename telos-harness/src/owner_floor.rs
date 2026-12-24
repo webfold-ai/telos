@@ -7538,7 +7538,9 @@ mod description_tests {
         let t = RULES.iter().find(|r| r.0 == "R-T").unwrap().2;
         assert!(t.contains("every read passes"), "{t}");
         assert!(t.contains("32 levels"), "{t}");
-        assert!(t.contains("8 layers"), "{t}");
+        assert!(t.contains("8 levels"), "{t}");
+        assert!(t.contains("7 times over"), "{t}");
+        assert!(t.contains("8 times over"), "{t}");
         assert!(t.contains("complete"), "{t}");
         assert!(t.contains("peel_description"), "{t}");
         assert!(t.contains("KNOWN LIMIT"), "{t}");
