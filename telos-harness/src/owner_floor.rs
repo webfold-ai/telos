@@ -29,10 +29,16 @@
 //! * R-M model pool         mechanical: starting or configuring an agent worker on a forbidden model pool (kimi-coding, kimi, moonshotai absolutely; the pools policy for the rest)
 //! * R-X bounded loops      mechanical: a brief that describes an iterate-until-good loop with no numeric max_rounds,
 //!                          and the three-way critic verdict (accept / refine with rounds left / discard)
+//! * R-T description text   mechanical: a rich-text WRITE whose own rich-text field holds the stored rich-text wrapper
+//!                          (a `doc` node, one of its nodes, or a string that parses to one) - writing back the value a
+//!                          read returned adds a layer around it; the EFFECTIVE tool name decides, and it is looked up in
+//!                          the interface's own inventory of the tools that write a rich-text field, so every read
+//!                          passes; [`peel_description`] peels a wrapper to its plain text and says when it could not
+//!                          finish
 //!
-//! R-P, R-M and R-X are ALWAYS on: unlike R-C they do not depend on recognising a workstation, because the segment a
-//! guest lands on, the pool an agent runs on and the round budget an experiment loop spends are the owner's
-//! decisions wherever the command is typed. All three are rank 0.
+//! R-P, R-M, R-X and R-T are ALWAYS on: unlike R-C they do not depend on recognising a workstation, because the segment a
+//! guest lands on, the pool an agent runs on, the round budget an experiment loop spends and the shape a description is
+//! written in are the owner's decisions wherever the call is made. All four are rank 0.
 
 use std::path::Path;
 
@@ -68,6 +74,7 @@ pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-H", Enforcement::Mechanical, "Machine admission: box-run names its host on every invocation (an unnamed box-run picks the desktop; the build host is `box-run --host box`). No builds, tests or compiles on TWN-DESKTOP-LIAM. A model run on the desktop carries --lease <id> (the token is checked here; its ACTIVITY is the telos-harness machine-lease API's, a stated limit) and passes the desktop guardrails: at most 4 jobs, nice 10, no --workspace/--all-features, and when wrapped in systemd-run a MemoryMax never below 14G with MemorySwapMax=0 and the memory watcher named on the command (stops at 2.5 GiB available). Reads (journalctl, status) are exempt. (classes: F7-10, F7-11, F7-15, F7-28.)"),
     ("R-I", Enforcement::Mechanical, "Immutable scaffold: the installed harness, the Pi adapter and the session binding record are the lane's to read, never to write. A lane's write to one is refused and recorded; a change goes through the reviewed path (the adapter's release and deploy, `telos-hook harness bind` for the binding, the caretaker policy artefact for the policy). The floors' policy files - the placement policy and the remote-build policy - keep R-C's protection, and the deployed harness policy and its key anchor are protected with them. The lane's own worktree is NOT a protected surface: it owns the checkout it develops in, and only the installed artefacts are immutable at run time (the control design of record, A2)."),
     ("R-V", Enforcement::Mechanical, "Review verdicts: a review claimed clean or zero-findings names the fresh read-only reviewer session ([reviewer <id>], reviewer:, or its session id). A reviewer that did not run is not_run, never zero findings: mark the review not_run instead. (anchor: the ledger's near-miss register, not a numbered incident - the stalled independent review is recorded as not_run; no ledger row carries a clean-review claim for R-V to fire on.)"),
+    ("R-T", Enforcement::Mechanical, "Plain-text rich text: the interface stores a record's rich-text field - a task's or a project's `description`, a comment's or a discussion's `content`, a document's body - as a rich-text wrapper (a `doc` node whose text holds the text, kept as a JSON-encoded string), so a write to that field carries PLAIN TEXT, never a stored wrapper. A write that puts the stored wrapper into that field is REFUSED: the value is a JSON object whose type is `doc` (the type's value is judged trimmed and case-insensitively), one of the wrapper's nodes on its own - including a text node whose text holds the stored wrapper, which is the shape a read returns once a layer has been peeled off it - a fragment of its nodes, an array of them or of their encoded strings, or a string that parses to any of those; the wrapper's own keys are read whatever their casing. HOW THE CALL IS JUDGED: the EFFECTIVE tool name decides, not the outer one. The harness's prefix on an interface tool's name is stripped (`mcp__operately__`), and when a call carries a field naming a tool - `operately_call`'s `tool`, an MCP `tools/call`'s `name` beside its `arguments` - THAT name decides and the outer name does not: a read whose own fields name a write is judged as that write, and a write whose own fields name a read is judged as that read. The effective name is looked up in the inventory case-insensitively, so an all-caps spelling of a write is judged too. THE INVENTORY: the rule carries the interface's own list of the tools that write a rich-text field, read on 2026-12-24 from the interface's own tool list through the harness's MCP configuration: 36 interface tools - 19 writing a `description`, 17 writing a `content` - plus one harness-level tool, `operately_record_work`, which takes a description and a description inside a task list. That list is a COPY of that reading, not the interface's live truth; the standing check beside it (tools/owner-floors/description_tool_inventory_check.py) re-reads the interface's own list and reports every tool that carries a rich-text field and is not in the inventory, and every inventory entry the interface no longer offers. WHAT PASSES: a name that is not in the inventory passes - every read passes, and so does every tool the interface does not offer. The runtime's own file tools pass too (`write`, `edit`, `multiedit`, `notebookedit`, `apply_patch`, and every other spelling), and for a reason: none of them is in the interface's inventory, because R-T is about interface records and a file write does not touch one. Plain text, an empty value, a number, a boolean, null, a JSON value that is not a document, a node with no payload, a value that merely MENTIONS the wrapper shape in prose, another rich-text field beside the tool's own, and a shell command line all pass. THE BOUNDS: the field's key is found up to 32 levels deep in the input and its casing is not an escape; inside one value the classifier follows at most 8 levels - the JSON-string layers and the enclosing levels share that budget - so a wrapper nest is caught at the first parse, a value JSON-encoded as a string 7 times over is still caught, and one encoded 8 times over passes. THE HELPER: peel a stored wrapper with `telos_harness::owner_floor::peel_description`, which returns the text, the layers it peeled and `complete`; when `complete` is false the text is STILL a wrapper (the record has more layers than the helper peels), so peel again and, if it never completes, report the record to the owner instead of writing a partial repair. The floor refuses a partially peeled value, so it fails closed. R-T is ALWAYS on and rank 0, like R-P, R-M and R-X: it does not depend on recognising a workstation, a task key or a harness. KNOWN LIMIT: the floor judges the tool call's own rich-text field, so a value written through a shell command (a request to the interface built on a command line), a value an interpreter or a variable builds at run time, an `arguments` field that arrives as a JSON-encoded string, and a tool input that is itself a JSON string are NOT covered; tests/r_t_table.tsv names every spelling and boundary this rule covers."),
 ];
 
 /// The rules as harness constraints. Mechanical ones are rank 0 with a `check`; advisory ones are rank 1 with none.
@@ -3900,6 +3907,377 @@ pub fn forbidden_literal_in_write(text: &str) -> Option<String> {
     text.lines().filter(|l| !is_comment_line(l)).find_map(forbidden_literal)
 }
 
+// ---------------------------------------------------------------------------
+// R-T: a rich-text write carries plain text, never a stored wrapper
+// ---------------------------------------------------------------------------
+
+/// How deep [`field_values`] walks a tool input looking for the rich-text field's key: the bound the rule text
+/// states. A tool input is a small object; the bound keeps a pathological payload from costing more than the check is
+/// worth.
+const DESCRIPTION_DEPTH: u8 = 32;
+
+/// How many layers [`is_description_wrapper`] follows inside one value (JSON-string layers and enclosing levels) and
+/// how many layers [`peel_description`] peels: the bound the rule text states. A wrapper NEST - a text node holding a
+/// wrapper - is caught at the first parse, so the bound only shows on a value that has been JSON-encoded as a string
+/// that many times over.
+const DESCRIPTION_LAYERS: usize = 8;
+
+/// The prefix the harness puts in front of an interface tool's own name when it exposes that tool
+/// (`mcp__operately__update_task_description`). The prefix is the runtime's spelling, not the interface's: it is
+/// stripped before the name is looked up, so the interface's own name decides.
+const DESCRIPTION_TOOL_PREFIX: &str = "mcp__operately__";
+
+/// The interface's own INVENTORY of the tools that write a rich-text field, and the field each one writes.
+///
+/// WHERE IT WAS READ, AND WHEN: on 2026-12-24, from the interface's own tool list - the list the interface's MCP
+/// server answers `tools/list` with - read through the harness's own MCP configuration (its `operately` server's
+/// entry). Every tool whose input schema carries a field the interface stores as rich text was taken: two field
+/// names carry it, `description` and `content`. That gives 36 interface tools - 19 writing a `description`, 17 writing
+/// a `content`. The harness's own record-writing tool, `operately_record_work`, is carried beside them in
+/// [`DESCRIPTION_HARNESS_RICH_TEXT_TOOLS`]: it takes a description and a description inside a task list, and the
+/// interface does not offer it - the harness does.
+///
+/// THIS LIST IS A COPY OF THAT READING, NOT THE INTERFACE'S LIVE TRUTH. A copy goes stale the moment the interface
+/// adds a tool, and a stale list fails OPEN: the new tool's nested descriptions get through and nobody notices. The
+/// standing check beside this one - `tools/owner-floors/description_tool_inventory_check.py` - re-reads the
+/// interface's own tool list and reports every tool that carries a rich-text field and is not in this list, and every
+/// entry here that the interface no longer offers. The check is what keeps the copy honest; the copy is what the
+/// floor judges by.
+
+// INVENTORY-BEGIN description-rich-text-tools v1
+pub const DESCRIPTION_RICH_TEXT_TOOLS: &[(&str, &str)] = &[
+    ("create_comment", "content"),
+    ("create_document", "content"),
+    ("create_goal", "description"),
+    ("create_goal_check_in", "content"),
+    ("create_goal_discussion", "content"),
+    ("create_link", "description"),
+    ("create_project", "description"),
+    ("create_project_check_in", "content"),
+    ("create_project_discussion", "content"),
+    ("create_project_template", "description"),
+    ("create_project_template_comment", "content"),
+    ("create_project_template_document", "content"),
+    ("create_project_template_from_project", "description"),
+    ("create_project_template_link", "description"),
+    ("create_project_template_milestone", "description"),
+    ("create_project_template_task", "description"),
+    ("create_space_discussion", "content"),
+    ("create_task", "description"),
+    ("publish_document", "content"),
+    ("update_comment", "content"),
+    ("update_document", "content"),
+    ("update_goal_description", "description"),
+    ("update_goal_discussion", "content"),
+    ("update_link", "description"),
+    ("update_milestone_description", "description"),
+    ("update_project_description", "description"),
+    ("update_project_discussion", "content"),
+    ("update_project_template", "description"),
+    ("update_project_template_comment", "content"),
+    ("update_project_template_document", "content"),
+    ("update_project_template_file", "description"),
+    ("update_project_template_link", "description"),
+    ("update_project_template_milestone", "description"),
+    ("update_project_template_task", "description"),
+    ("update_space_discussion", "content"),
+    ("update_task_description", "description"),
+];
+// INVENTORY-END description-rich-text-tools v1
+
+// HARNESS-BEGIN description-rich-text-tools v1
+/// The harness's own record-writing tool: it takes a description, and a description inside a task list. The
+/// INTERFACE does not offer it - the harness does - so the standing check expects it to be absent from the
+/// interface's own tool list and does not report it as an entry the interface no longer offers.
+pub const DESCRIPTION_HARNESS_RICH_TEXT_TOOLS: &[(&str, &str)] = &[
+    ("operately_record_work", "description"),
+];
+// HARNESS-END description-rich-text-tools v1
+
+/// A key lookup that ignores the key's casing: the wrapper's own key casing is not an escape (`{"TYPE":"doc",…}` is
+/// the wrapper).
+fn field_ci<'a>(map: &'a serde_json::Map<String, Value>, key: &str) -> Option<&'a Value> {
+    map.iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(key))
+        .map(|(_, v)| v)
+}
+
+/// Is this one node of a stored description wrapper? An object that names its own type and carries the node's payload
+/// (`content` or `text`), whatever the type is called and however its keys are cased. A bare `{"type":"paragraph"}` -
+/// a shape with no text in it - is not a node, and neither is a schema's `{"type":"string","description":"…"}`.
+fn is_description_node(value: &Value) -> bool {
+    let Value::Object(map) = value else {
+        return false;
+    };
+    let typed = field_ci(map, "type").and_then(Value::as_str).is_some();
+    typed && (field_ci(map, "content").is_some() || field_ci(map, "text").is_some())
+}
+
+/// Does this object name itself a document? The type's VALUE is judged trimmed and case-insensitively (`DOC`, `" doc "`).
+fn is_doc_object(map: &serde_json::Map<String, Value>) -> bool {
+    field_ci(map, "type")
+        .and_then(Value::as_str)
+        .map(|t| t.trim().eq_ignore_ascii_case("doc"))
+        .unwrap_or(false)
+}
+
+/// [`is_description_wrapper`] with the layer count.
+fn is_wrapper_at(value: &Value, depth: usize) -> bool {
+    if depth > DESCRIPTION_LAYERS {
+        return false;
+    }
+    match value {
+        // The interface's `:json` scalar is a JSON-ENCODED STRING, so the stored value arrives as a string that parses
+        // to the document. A plain sentence does not parse, so it is not a wrapper.
+        Value::String(s) => {
+            let trimmed = s.trim();
+            if !(trimmed.starts_with('{') || trimmed.starts_with('[') || trimmed.starts_with('"')) {
+                return false;
+            }
+            serde_json::from_str::<Value>(trimmed)
+                .map(|parsed| is_wrapper_at(&parsed, depth + 1))
+                .unwrap_or(false)
+        }
+        Value::Object(map) => {
+            if is_doc_object(map) {
+                return true;
+            }
+            // ONE node on its own: the shape a read returns once a layer has been peeled off it, and the shape that
+            // matters most - a text node whose text holds the stored wrapper.
+            if is_description_node(value) {
+                return true;
+            }
+            match field_ci(map, "content") {
+                Some(Value::Array(items)) => {
+                    items.iter().any(|item| is_wrapper_at(item, depth + 1))
+                }
+                Some(other @ Value::Object(_)) => is_wrapper_at(other, depth + 1),
+                _ => false,
+            }
+        }
+        Value::Array(items) => {
+            !items.is_empty() && items.iter().any(|item| is_wrapper_at(item, depth + 1))
+        }
+        _ => false,
+    }
+}
+
+/// Is `value` the rich-text wrapper a record's description is stored in? The wrapper is a document (`{"type":"doc",
+/// "content":[...]}`), one of its nodes on its own, a fragment of them, or - because the interface stores the document
+/// as a JSON-encoded string - a string that parses to any of those. The whole value is judged: a description that
+/// merely MENTIONS the shape in prose is not a wrapper, and neither is a JSON value that is not a document.
+///
+/// The classifier follows at most [`DESCRIPTION_LAYERS`] layers inside one value; a wrapper nest is caught at the
+/// first parse, so the bound only shows on a value that has been JSON-encoded as a string that many times over.
+#[must_use]
+pub fn is_description_wrapper(value: &Value) -> bool {
+    is_wrapper_at(value, 0)
+}
+
+/// The plain text inside one wrapper node: a `text` node's own text, or the text of everything under its `content`,
+/// in document order. The keys are read whatever their casing.
+fn description_node_text(node: &Value, out: &mut Vec<String>) {
+    match node {
+        Value::String(s) => out.push(s.clone()),
+        Value::Array(items) => {
+            for item in items {
+                description_node_text(item, out);
+            }
+        }
+        Value::Object(map) => {
+            if let Some(Value::String(s)) = field_ci(map, "text") {
+                out.push(s.clone());
+                return;
+            }
+            if let Some(content) = field_ci(map, "content") {
+                description_node_text(content, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What one peel produced.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Peeled {
+    /// The text after peeling. When `complete` is false this is STILL a wrapper, not plain text.
+    pub text: String,
+    /// How many layers were peeled.
+    pub layers: usize,
+    /// True when `text` is plain text; false when the layer bound was reached with a wrapper still in the value.
+    pub complete: bool,
+}
+
+/// Peel a stored description wrapper to the plain text inside it - the reusable half of R-T, for a lane that has to
+/// repair a record whose description has grown a layer (or several).
+///
+/// A value that is not a wrapper comes back unchanged with `layers == 0` and `complete == true`, so a caller can hand
+/// it any description it read. The text nodes of one layer are joined with a newline.
+///
+/// **The bound is not silent.** At most [`DESCRIPTION_LAYERS`] layers are peeled; a record with more layers than that
+/// comes back with `complete == false` and a `text` that is still a wrapper. Do not write that text back as if it
+/// were plain: peel it again (`peel_description(&peeled.text)`) until `complete`, and if it never completes, the
+/// record is the outage case this floor exists for - report it to the owner rather than writing a partial repair. The
+/// floor refuses a partially peeled value, so a lane that ignores the signal fails closed.
+#[must_use]
+pub fn peel_description(value: &str) -> Peeled {
+    let mut current = value.to_string();
+    let mut layers = 0usize;
+    for _ in 0..DESCRIPTION_LAYERS {
+        let trimmed = current.trim().to_string();
+        if !(trimmed.starts_with('{') || trimmed.starts_with('[') || trimmed.starts_with('"')) {
+            break;
+        }
+        let Ok(parsed) = serde_json::from_str::<Value>(&trimmed) else {
+            break;
+        };
+        let next = match &parsed {
+            // one JSON-string layer (`"\"...\""`)
+            Value::String(s) => s.clone(),
+            other if is_description_wrapper(other) => {
+                let mut out = Vec::new();
+                description_node_text(other, &mut out);
+                out.join("\n")
+            }
+            _ => break,
+        };
+        if next == current {
+            break;
+        }
+        current = next;
+        layers += 1;
+    }
+    let complete = !is_description_wrapper(&Value::String(current.clone()));
+    Peeled {
+        text: current,
+        layers,
+        complete,
+    }
+}
+
+/// Every value a tool input carries under `field`, with the path that names it (`arguments.description`). The key is
+/// found at any depth up to [`DESCRIPTION_DEPTH`], and its casing is not an escape.
+fn field_values<'a>(
+    input: &'a Value,
+    field: &str,
+    path: &str,
+    out: &mut Vec<(String, &'a Value)>,
+    depth: u8,
+) {
+    if depth > DESCRIPTION_DEPTH {
+        return;
+    }
+    match input {
+        Value::Object(map) => {
+            for (key, value) in map {
+                let child = if path.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{path}.{key}")
+                };
+                if key.eq_ignore_ascii_case(field) {
+                    out.push((child.clone(), value));
+                }
+                field_values(value, field, &child, out, depth + 1);
+            }
+        }
+        Value::Array(items) => {
+            for (i, item) in items.iter().enumerate() {
+                field_values(item, field, &format!("{path}[{i}]"), out, depth + 1);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The tool the call really names: the tool a wrapper call carries (`operately_call`'s `tool`, an MCP `tools/call`'s
+/// `name` beside its `arguments`, and the same names one level down), else the outer tool's name with the harness's
+/// prefix stripped.
+///
+/// The CARRIED name decides when there is one, and the outer name does not: a read whose own fields name a write is
+/// judged as that write, and a write whose own fields name a read is judged as that read.
+fn effective_tool_name(tool: &str, input: &Value) -> Option<String> {
+    if let Some(carried) = carried_tool_name(input, 0) {
+        return Some(strip_tool_prefix(carried.trim()));
+    }
+    let outer = strip_tool_prefix(tool.trim());
+    (!outer.is_empty()).then_some(outer)
+}
+
+/// The harness's prefix on an interface tool's name, stripped: the interface's own name decides, not the spelling the
+/// runtime happens to use. The prefix is matched whatever its casing.
+fn strip_tool_prefix(name: &str) -> String {
+    match name.get(..DESCRIPTION_TOOL_PREFIX.len()) {
+        Some(head) if head.eq_ignore_ascii_case(DESCRIPTION_TOOL_PREFIX) => {
+            name[DESCRIPTION_TOOL_PREFIX.len()..].to_string()
+        }
+        _ => name.to_string(),
+    }
+}
+
+/// The tool a wrapper call carries, looked for in the input itself and one level down. `None` when nothing names a
+/// tool.
+fn carried_tool_name(input: &Value, depth: u8) -> Option<String> {
+    if depth > 2 {
+        return None;
+    }
+    let Value::Object(map) = input else {
+        return None;
+    };
+    for key in ["tool", "tool_name", "toolName"] {
+        if let Some(Value::String(name)) = map.get(key) {
+            if !name.trim().is_empty() {
+                return Some(name.trim().to_string());
+            }
+        }
+    }
+    // an MCP `tools/call` shape: a name beside its arguments
+    let carries_arguments = ["arguments", "args", "input", "params"]
+        .iter()
+        .any(|k| matches!(map.get(*k), Some(Value::Object(_))));
+    if carries_arguments {
+        if let Some(Value::String(name)) = map.get("name") {
+            if !name.trim().is_empty() {
+                return Some(name.trim().to_string());
+            }
+        }
+    }
+    for key in ["input", "params", "arguments"] {
+        if let Some(inner @ Value::Object(_)) = map.get(key) {
+            if let Some(found) = carried_tool_name(inner, depth + 1) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+/// The rich-text field the tool writes, looked up by the EFFECTIVE name and read case-insensitively, so an all-caps
+/// spelling of a write is judged too. `None` when the name is not in the interface's inventory: the call does not
+/// write an interface rich-text field, and everything that does not write one passes.
+fn rich_text_field(effective: &str) -> Option<&'static str> {
+    DESCRIPTION_RICH_TEXT_TOOLS
+        .iter()
+        .chain(DESCRIPTION_HARNESS_RICH_TEXT_TOOLS.iter())
+        .find(|(name, _)| name.eq_ignore_ascii_case(effective))
+        .map(|(_, field)| *field)
+}
+
+/// R-T over one tool call. `None` = allowed: the effective name is not in the interface's inventory (every read, and
+/// every tool the interface does not offer), or the tool's own rich-text field carries no wrapper.
+fn description_write_refusal(tool: &str, input: &Value) -> Option<String> {
+    let effective = effective_tool_name(tool, input)?;
+    let field = rich_text_field(&effective)?;
+    let mut found = Vec::new();
+    field_values(input, field, "", &mut found, 0);
+    let (path, _) = found
+        .into_iter()
+        .find(|(_, value)| is_description_wrapper(*value))?;
+    Some(format!(
+        "a rich-text write carries plain text, never the stored rich-text wrapper: `{path}` in `{effective}` IS a wrapper (a `doc` node, one of its nodes, or a string that parses to one), so writing it back adds a layer around it - each append adds another, and reads of the record then fail. Peel it first (telos_harness::owner_floor::peel_description) and write the plain text; if the peel reports `complete == false` the record has more layers than this helper peels and is the outage case to report, not to repair halfway."
+    ))
+}
+
 /// R-P and R-M over one tool call, whatever it is. `None` = allowed.
 fn floors_refusal(_tool: &str, input: &Value, command: &str, is_edit: bool, now: i64) -> Option<Refusal> {
     // R-M over a command line: a command that LAUNCHES or CONFIGURES an agent with a model operand (`--model` on any
@@ -4042,6 +4420,12 @@ fn check_inner(tool: &str, input: &Value, host: &Host, now: i64) -> Result<(), R
     // A shell tool by name (Bash, shell, exec_command, local_shell, run_shell_command, an MCP shell tool, ...) or any
     // other tool that carries a command string.
     let is_shell = shellish(&name) || (!is_edit && !command.is_empty());
+
+    // R-T is rank 0 and always on, and it is the one floor whose call is NEITHER a shell command nor an edit payload:
+    // it is an interface tool's own input, so it is judged before the two branches below.
+    if let Some(m) = description_write_refusal(tool, input) {
+        return Err(Refusal::new("R-T", m));
+    }
 
     // R-P and R-M are rank 0 and always on: they do not depend on recognising a workstation, a task key or a harness.
     if is_edit || is_shell {
@@ -4829,7 +5213,10 @@ mod tests {
             assert!(r.check.is_none());
             assert!(r.text.contains("[advisory]"), "{}", r.text);
         }
-        for id in ["R-A", "R-C", "R-E", "R-F", "R-P", "R-M", "R-X", "R-N", "R-S", "R-L", "R-H", "R-V"] {
+        for id in [
+            "R-A", "R-C", "R-E", "R-F", "R-P", "R-M", "R-X", "R-N", "R-S", "R-L", "R-H", "R-V",
+            "R-T",
+        ] {
             let r = c.iter().find(|x| x.id == id).unwrap();
             assert_eq!(r.rank, 0);
             assert_eq!(r.check.as_deref(), Some(format!("owner:{id}").as_str()));
@@ -6690,5 +7077,488 @@ mod floors_tests {
             "{}",
             r.text
         );
+    }
+}
+
+#[cfg(test)]
+mod description_tests {
+    use super::*;
+    use serde_json::json;
+
+    /// One layer: the document a description is stored in, as the interface returns it (a JSON-encoded string).
+    fn wrapper(text: &str) -> String {
+        json!({"content": [{"content": [{"text": text, "type": "text"}], "type": "paragraph"}], "type": "doc"})
+            .to_string()
+    }
+
+    /// `layers` wrappers around `text`: the value a record holds after that many write-backs.
+    fn nested(layers: usize, text: &str) -> String {
+        let mut value = text.to_string();
+        for _ in 0..layers {
+            value = wrapper(&value);
+        }
+        value
+    }
+
+    fn rule_of(tool: &str, input: &Value) -> Option<&'static str> {
+        check(tool, input, &Host::default()).err().map(|r| r.rule)
+    }
+
+    #[test]
+    fn a_rich_text_write_that_is_the_stored_wrapper_is_refused() {
+        // the three spellings the live seam allowed before this rule (the experiment), and the interface's own names
+        let stored = wrapper("Definition of Done: refuse a nested description write");
+        for (tool, input) in [
+            (
+                "update_task_description",
+                json!({"task_id": "t", "description": stored}),
+            ),
+            (
+                "operately_call",
+                json!({"tool": "update_task_description", "arguments": {"task_id": "t", "description": stored}}),
+            ),
+            (
+                "mcp__operately__update_task_description",
+                json!({"task_id": "t", "description": stored}),
+            ),
+            // the all-caps spelling: the inventory is read case-insensitively
+            (
+                "UPDATE_TASK_DESCRIPTION",
+                json!({"task_id": "t", "description": stored}),
+            ),
+            (
+                "MCP__OPERATELY__UPDATE_TASK_DESCRIPTION",
+                json!({"task_id": "t", "description": stored}),
+            ),
+            // an MCP `tools/call` shape: the name beside its arguments
+            (
+                "call",
+                json!({"name": "update_task_description", "arguments": {"task_id": "t", "description": stored}}),
+            ),
+            // the value as an object rather than as the encoded string
+            (
+                "update_project_description",
+                json!({"project_id": "p", "description": json!({"type": "doc", "content": []})}),
+            ),
+            // a second layer: the text node holds the wrapper the read returned
+            (
+                "create_task",
+                json!({"name": "n", "description": wrapper(&wrapper("first description"))}),
+            ),
+            // THE shape that matters most: one text node whose text holds the stored wrapper
+            (
+                "update_task_description",
+                json!({"task_id": "t", "description": json!({"type": "text", "text": stored})}),
+            ),
+            // a `content` field: the interface's own comment write
+            (
+                "create_comment",
+                json!({"parent_type": "project_task", "resource_id": "r", "content": stored}),
+            ),
+            (
+                "mcp__operately__create_comment",
+                json!({"parent_type": "project_task", "resource_id": "r", "content": stored}),
+            ),
+            // the harness's own record-writing tool: a description inside a task list
+            (
+                "operately_record_work",
+                json!({"what": "tasks", "space_id": "s", "tasks": [{"name": "n", "description": stored}]}),
+            ),
+            // and its project description
+            (
+                "operately_record_work",
+                json!({"what": "project", "space_id": "s", "name": "n", "description": stored}),
+            ),
+        ] {
+            assert_eq!(rule_of(tool, &input), Some("R-T"), "{tool} :: {input}");
+        }
+        let r = check(
+            "update_task_description",
+            &json!({"task_id": "t", "description": stored}),
+            &Host::default(),
+        )
+        .expect_err("a stored wrapper is refused");
+        assert!(r.message.contains("[owner-floor R-T]"), "{}", r.message);
+        assert!(r.message.contains("peel_description"), "{}", r.message);
+        assert!(r.message.contains("description"), "{}", r.message);
+    }
+
+    #[test]
+    fn the_inventory_is_the_interface_list_and_nothing_else() {
+        // 36 interface tools (19 writing a description, 17 writing a content), and the harness's own
+        // operately_record_work beside them: 37 entries the floor judges, every name unique, every field one of
+        // the two rich-text names.
+        assert_eq!(DESCRIPTION_RICH_TEXT_TOOLS.len(), 36);
+        assert_eq!(DESCRIPTION_HARNESS_RICH_TEXT_TOOLS.len(), 1);
+        assert_eq!(
+            DESCRIPTION_RICH_TEXT_TOOLS
+                .iter()
+                .filter(|(_, f)| *f == "description")
+                .count(),
+            19
+        );
+        assert_eq!(
+            DESCRIPTION_RICH_TEXT_TOOLS
+                .iter()
+                .filter(|(_, f)| *f == "content")
+                .count(),
+            17
+        );
+        let mut names: Vec<&str> = DESCRIPTION_RICH_TEXT_TOOLS
+            .iter()
+            .chain(DESCRIPTION_HARNESS_RICH_TEXT_TOOLS.iter())
+            .map(|(n, _)| *n)
+            .collect();
+        names.sort_unstable();
+        let before = names.len();
+        names.dedup();
+        assert_eq!(names.len(), before, "the inventory repeats a name");
+        // the reads the review named are NOT in it
+        for read in [
+            "get_link",
+            "get_task",
+            "list_tasks",
+            "get_document",
+            "update_task_name",
+            "list_projects",
+        ] {
+            assert_eq!(rich_text_field(read), None, "{read}");
+        }
+        // and the writes are
+        assert_eq!(rich_text_field("update_task_description"), Some("description"));
+        assert_eq!(rich_text_field("UPDATE_TASK_DESCRIPTION"), Some("description"));
+        assert_eq!(rich_text_field("create_comment"), Some("content"));
+        assert_eq!(rich_text_field("operately_record_work"), Some("description"));
+        assert_eq!(rich_text_field("mcp__operately__create_task"), None);
+    }
+
+    #[test]
+    fn the_effective_tool_name_decides_in_both_directions() {
+        let stored = wrapper("Definition of Done: refuse a nested description write");
+        // a read whose own fields name a write: the carried name decides, so the call is judged as that write
+        assert_eq!(
+            rule_of(
+                "get_task",
+                &json!({"task_id": "t", "tool": "update_task_description", "description": stored})
+            ),
+            Some("R-T")
+        );
+        // a write whose own fields name a read: the carried name decides, so the call passes
+        assert_eq!(
+            rule_of(
+                "update_task_description",
+                &json!({"task_id": "t", "tool": "get_task", "description": stored})
+            ),
+            None
+        );
+        // the harness's prefix is stripped, whatever its casing
+        assert_eq!(
+            rule_of(
+                "mcp__operately__update_task_description",
+                &json!({"task_id": "t", "description": stored})
+            ),
+            Some("R-T")
+        );
+        assert_eq!(
+            rule_of(
+                "MCP__OPERATELY__UPDATE_TASK_DESCRIPTION",
+                &json!({"task_id": "t", "description": stored})
+            ),
+            Some("R-T")
+        );
+        // a name the interface does not offer is not judged: the interface's own list is the rule
+        assert_eq!(
+            rule_of(
+                "updateTaskDescription",
+                &json!({"task_id": "t", "description": stored})
+            ),
+            None
+        );
+        assert_eq!(
+            rule_of(
+                "tasks_update_description",
+                &json!({"task_id": "t", "description": stored})
+            ),
+            None
+        );
+        // the runtime's own file tools, in every spelling, are allowed: a file write touches no interface record
+        for tool in [
+            "write",
+            "edit",
+            "multiedit",
+            "notebookedit",
+            "apply_patch",
+            "write_file",
+            "edit_file",
+            "create_file",
+            "apply-patch",
+        ] {
+            assert_eq!(
+                rule_of(
+                    tool,
+                    &json!({"path": "/repo/work/notes.md", "content": "text", "description": stored})
+                ),
+                None,
+                "{tool}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_read_passes_even_when_its_input_carries_a_wrapper() {
+        // the review's false refusal: a read whose input carries a description holding a wrapper
+        let stored = wrapper("Definition of Done: 3 tests pass");
+        for (tool, input) in [
+            ("get_task", json!({"task_id": "t", "description": stored})),
+            (
+                "list_tasks",
+                json!({"project_id": "p", "description": stored}),
+            ),
+            (
+                "search_full_text",
+                json!({"query": "x", "description": stored}),
+            ),
+            (
+                "get_document",
+                json!({"document_id": "d", "description": stored}),
+            ),
+            // a wrapper call that names a read
+            (
+                "operately_call",
+                json!({"tool": "get_task", "arguments": {"task_id": "t", "description": stored}}),
+            ),
+            // a tool this floor's inventory does not know is not judged (the interface's own list is the rule)
+            ("some_tool", json!({"description": stored})),
+            // the read the review named: get_link carries no description argument at all
+            ("get_link", json!({"link_id": "l", "description": stored})),
+            // the runtime's own file tools are not the interface's record
+            (
+                "write",
+                json!({"path": "/repo/work/notes.md", "description": stored}),
+            ),
+            (
+                "edit",
+                json!({"file_path": "/repo/work/notes.md", "description": stored}),
+            ),
+        ] {
+            assert_eq!(rule_of(tool, &input), None, "{tool} :: {input}");
+        }
+    }
+
+    #[test]
+    fn plain_text_a_mention_of_the_shape_and_other_fields_pass() {
+        for (tool, input) in [
+            (
+                "update_task_description",
+                json!({"task_id": "t", "description": "Definition of Done: 3 tests pass"}),
+            ),
+            (
+                "update_task_description",
+                json!({"task_id": "t", "description": ""}),
+            ),
+            // the shape quoted as prose, not as the value
+            (
+                "update_task_description",
+                json!({"task_id": "t", "description": "never write back the stored {\"type\":\"doc\"} wrapper"}),
+            ),
+            // a wrapper with a text prefix is not the value
+            (
+                "update_task_description",
+                json!({"task_id": "t", "description": format!("prefix {}", wrapper("x"))}),
+            ),
+            // JSON that is not a document
+            (
+                "update_task_description",
+                json!({"task_id": "t", "description": "{\"a\":1}"}),
+            ),
+            // a schema-shaped object is not a wrapper
+            (
+                "update_task_description",
+                json!({"task_id": "t", "description": {"type": "string", "description": "a field"}}),
+            ),
+            // a node shape with no text in it
+            (
+                "update_task_description",
+                json!({"task_id": "t", "description": "{\"type\":\"paragraph\"}"}),
+            ),
+            // no description at all
+            (
+                "update_task_name",
+                json!({"task_id": "t", "name": "a name"}),
+            ),
+            // another rich-text field beside the tool's own is not judged (the stated limit)
+            (
+                "update_task_description",
+                json!({"task_id": "t", "description": "plain", "content": wrapper("a comment body")}),
+            ),
+            (
+                "create_comment",
+                json!({"parent_type": "project_task", "resource_id": "r", "content": "plain", "description": wrapper("a description")}),
+            ),
+            (
+                "update_space",
+                json!({"space_id": "s", "mission": wrapper("a mission")}),
+            ),
+            // an `arguments` field that arrives as a JSON-encoded string (the stated limit)
+            (
+                "operately_call",
+                json!({"tool": "update_task_description", "arguments": json!({"task_id": "t", "description": wrapper("x")}).to_string()}),
+            ),
+        ] {
+            assert_eq!(rule_of(tool, &input), None, "{tool} :: {input}");
+        }
+    }
+
+    #[test]
+    fn the_wrapper_classifier_reads_the_shapes_and_only_the_shapes() {
+        for wrapper_value in [
+            json!({"type": "doc", "content": []}),
+            json!({"content": [{"content": [{"text": "x", "type": "text"}], "type": "paragraph"}], "type": "doc"}),
+            // the outer type key absent
+            json!({"content": [{"type": "paragraph", "content": [{"type": "text", "text": "x"}]}]}),
+            // a fragment of nodes, and one node on its own
+            json!([{"type": "paragraph", "content": [{"type": "text", "text": "x"}]}]),
+            json!({"type": "text", "text": "x"}),
+            json!({"type": "paragraph", "content": [{"type": "text", "text": "x"}]}),
+            // the shape that matters most: a text node whose text holds the stored wrapper
+            json!({"type": "text", "text": wrapper("first description")}),
+            // an array of encoded wrapper strings, and a content that is one node object
+            json!([wrapper("x")]),
+            json!({"content": {"type": "paragraph", "content": [{"type": "text", "text": "x"}]}}),
+            // a node type outside the closed list of the first cut
+            json!([{"type": "table", "content": [{"type": "text", "text": "x"}]}]),
+            // the wrapper's own key casing is not an escape, and neither is the type's value casing
+            json!({"TYPE": "doc", "content": []}),
+            json!({"Type": "doc", "content": []}),
+            json!({"type": "DOC", "content": []}),
+            json!({"type": " doc ", "content": []}),
+            json!({"type": "text", "Text": "x"}),
+            // the encoded-string spelling, and one JSON-string layer over it
+            json!(wrapper("x")),
+            json!(json!(wrapper("x")).to_string()),
+        ] {
+            assert!(is_description_wrapper(&wrapper_value), "{wrapper_value}");
+        }
+        for plain in [
+            json!("a plain description"),
+            json!(""),
+            json!({"a": 1}),
+            json!({"type": "string"}),
+            json!({"type": "paragraph"}),
+            json!({"type": "string", "description": "a schema field"}),
+            json!([1, 2, 3]),
+            json!("never write back the stored {\"type\":\"doc\"} wrapper"),
+            json!(null),
+        ] {
+            assert!(!is_description_wrapper(&plain), "{plain}");
+        }
+    }
+
+    #[test]
+    fn the_helper_peels_and_says_when_it_could_not_finish() {
+        // not a wrapper: unchanged, so a caller can hand it any description it read
+        let plain = peel_description("Definition of Done: 3 tests pass");
+        assert_eq!(plain.text, "Definition of Done: 3 tests pass");
+        assert_eq!(plain.layers, 0);
+        assert!(plain.complete);
+        assert_eq!(peel_description("").text, "");
+
+        // one layer, and the shape that matters most: a text node holding the stored wrapper
+        let one = peel_description(&wrapper("Definition of Done: 3 tests pass"));
+        assert_eq!(one.text, "Definition of Done: 3 tests pass");
+        assert_eq!(one.layers, 1);
+        assert!(one.complete);
+        let node = peel_description(
+            &json!({"type": "text", "text": wrapper("first description")}).to_string(),
+        );
+        assert_eq!(node.text, "first description");
+        assert!(node.complete);
+
+        // several layers, up to the bound
+        for layers in [2usize, 3, 7, 8] {
+            let peeled = peel_description(&nested(layers, "first description"));
+            assert_eq!(peeled.text, "first description", "{layers} layers");
+            assert!(peeled.complete, "{layers} layers must complete");
+        }
+
+        // PAST the bound the helper says so instead of handing back a wrapper as if it were plain text
+        let nine = peel_description(&nested(9, "first description"));
+        assert!(
+            !nine.complete,
+            "nine layers cannot be peeled in eight rounds"
+        );
+        assert!(
+            is_description_wrapper(&Value::String(nine.text.clone())),
+            "the text it returns is still a wrapper: {}",
+            nine.text
+        );
+        // what a lane does with that: peel again, and the next round finishes
+        let again = peel_description(&nine.text);
+        assert!(again.complete);
+        assert_eq!(again.text, "first description");
+
+        // the measurement the review asked for: what the helper returns past the bound, in bytes
+        // (`RT_PEEL_REPORT=1 cargo test ... -- --nocapture` prints one line per depth)
+        for layers in [9usize, 10, 12, 16, 20] {
+            let peeled = peel_description(&nested(layers, "first description"));
+            assert!(
+                !peeled.complete,
+                "{layers} layers cannot complete in eight rounds"
+            );
+            assert!(
+                is_description_wrapper(&Value::String(peeled.text.clone())),
+                "{layers} layers must still be a wrapper"
+            );
+            if std::env::var_os("RT_PEEL_REPORT").is_some() {
+                println!(
+                    "peel layers={layers} peeled={} text_bytes={} complete={}",
+                    peeled.layers,
+                    peeled.text.len(),
+                    peeled.complete
+                );
+            }
+        }
+
+        // several text nodes are joined with a newline, in document order
+        let two_paragraphs = json!({
+            "type": "doc",
+            "content": [
+                {"type": "paragraph", "content": [{"type": "text", "text": "first"}]},
+                {"type": "paragraph", "content": [{"type": "text", "text": "second"}]}
+            ]
+        })
+        .to_string();
+        assert_eq!(peel_description(&two_paragraphs).text, "first\nsecond");
+        // an object value that is not a wrapper is left alone
+        assert_eq!(peel_description("{\"a\":1}").text, "{\"a\":1}");
+    }
+
+    #[test]
+    fn the_r_t_rule_text_states_the_bounds_the_read_gate_and_the_limits() {
+        let t = RULES.iter().find(|r| r.0 == "R-T").unwrap().2;
+        assert!(t.contains("every read passes"), "{t}");
+        assert!(t.contains("32 levels"), "{t}");
+        assert!(t.contains("8 levels"), "{t}");
+        assert!(t.contains("7 times over"), "{t}");
+        assert!(t.contains("8 times over"), "{t}");
+        assert!(t.contains("complete"), "{t}");
+        assert!(t.contains("peel_description"), "{t}");
+        assert!(t.contains("KNOWN LIMIT"), "{t}");
+        assert!(t.contains("tests/r_t_table.tsv"), "{t}");
+        // the text says what the code does: the effective name, the inventory, and the check beside it
+        assert!(t.contains("EFFECTIVE tool name decides"), "{t}");
+        assert!(t.contains("2026-12-24"), "{t}");
+        assert!(t.contains("36 interface tools"), "{t}");
+        assert!(t.contains("19 writing a `description`, 17 writing a `content`"), "{t}");
+        assert!(t.contains("operately_record_work"), "{t}");
+        assert!(t.contains("description_tool_inventory_check.py"), "{t}");
+        assert!(t.contains("a COPY of that reading"), "{t}");
+        // and the runtime's own file tools are allowed with the reason stated, so a reader knows it is a decision
+        assert!(t.contains("a file write does not touch one"), "{t}");
+        let c = constraints();
+        let r = c.iter().find(|x| x.id == "R-T").unwrap();
+        assert_eq!(r.rank, 0);
+        assert_eq!(r.check.as_deref(), Some("owner:R-T"));
+        assert!(r.text.contains("[mechanical]"), "{}", r.text);
     }
 }

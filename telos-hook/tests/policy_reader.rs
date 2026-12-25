@@ -54,14 +54,15 @@ use std::process::{Command, Stdio};
 use telos_harness::owner_floor::LOOP_PHRASES;
 use telos_hook::policy_reader::{Current, DeployOutcome, KEYS_ANCHOR, SYSTEM_DEPLOYMENT};
 
-/// The committed documentation instance of `policy/harness-policy.toml` at caretaker `1dadbf67` (PR #122), byte
-/// for byte; its digest is [`ARTEFACT_DIGEST`]. It sits under `telos-hook/fixtures/`, not `tests/fixtures/`, because
+/// The committed documentation instance of `policy/harness-policy.toml` at caretaker `1dadbf67` (PR #122), plus
+/// telos's own R-T row (Operately task `orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR`); its digest is
+/// [`ARTEFACT_DIGEST`]. It sits under `telos-hook/fixtures/`, not `tests/fixtures/`, because
 /// telos's exposure scanner reads `telos-hook/tests/` in its strict mode, where the artefact's own R-C text (the
 /// loopback block, in `workstation.self_targets_refused`) reads as an address outside the documentation blocks; in
 /// the default mode - the one caretaker's tree reads the file in - it reads 0.
 const ARTEFACT: &str = include_str!("../fixtures/harness-policy.toml");
 const ARTEFACT_DIGEST: &str =
-    "sha256:db43d7ea682501d0e3708fd1ed892c478f3f98a0e12bc7f973d8d6de4411ddd1";
+    "sha256:b9c8ed21371bd1b4031abdc213f1e757ae866c1b0de6c5b1a16613b9860f1e53";
 const POLICY: &str = "policy/harness-policy.toml";
 /// The compiled-in documentation placement map (`telos-harness/policy/placement.json`), for the bootstrap
 /// comparison: the hand-placed route reads it from `TELOS_PLACEMENT_POLICY_JSON`.
