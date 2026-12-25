@@ -8,10 +8,12 @@
 //! a profile is loaded strictly or refused. This module is the Telos side of
 //! that row: the committed Cedar set
 //! [`policies/cedar/agent_profiles.cedar`](../../policies/cedar/agent_profiles.cedar)
-//! is the policy of record, and the 0sec profile file is validated against it
-//! by the drift test (`telos-policy/tests/agent_profiles.rs`, pinned fixture
-//! `tests/fixtures/agent-profiles.v1.json`). The 0sec TS gate stays the runtime
-//! for the console; its grants must match this set or the drift test fails.
+//! is the policy of record. 0security consumes it (slice P2 of the plan): it
+//! pins a byte-identical copy of the Cedar text and renders its profile file
+//! from it, its console loads that file checked against the set, and the drift
+//! test here (`telos-policy/tests/agent_profiles.rs`) pins the GENERATED file as
+//! its fixture (`tests/fixtures/agent-profiles.v1.json`): a difference in either
+//! direction fails, so the test's role is "the consumer was regenerated".
 //!
 //! The request shape is the telos-gate one (`PolicyEngine::authorize`):
 //! principal `Margin::Agent::"agent-{profile}"`, action `Action::"invoke"`,

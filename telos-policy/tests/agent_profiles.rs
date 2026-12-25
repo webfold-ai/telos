@@ -11,6 +11,9 @@
 //! * DRIFT — the committed Cedar set matches the pinned copy of 0security's
 //!   config/agent-profiles.v1.json in both directions, and the pinned
 //!   approval rows carry the deny-on-timeout rule stated once in Telos.
+//!   Since slice P2 the fixture IS the consumer's GENERATED file (0security
+//!   renders it from a byte-identical copy of the Cedar set), so the drift
+//!   test's role is "the consumer was regenerated".
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,22 +25,34 @@ fn gate() -> AgentProfileGate {
     AgentProfileGate::embedded().expect("the committed profile policy parses")
 }
 
-/// The fixture's grants as `profile -> {"server.tool"}`, groups expanded.
+fn fixture_grant_list(grants: &[serde_json::Value], where_: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for grant in grants {
+        let server = grant["server"].as_str().expect("grant server");
+        let tools = grant
+            .get("tools")
+            .and_then(|t| t.as_array())
+            .unwrap_or_else(|| panic!("{where_}: a server-wide grant cannot be a Cedar list"));
+        for tool in tools {
+            out.push((
+                server.to_string(),
+                tool.as_str().expect("tool name").to_string(),
+            ));
+        }
+    }
+    out
+}
+
+/// The fixture's grants as `profile -> {"server.tool"}`: the generated shape
+/// (direct `mcp.grants` on each row) and the older `groups` form both expand.
 fn fixture_grants(fx: &serde_json::Value) -> BTreeMap<String, BTreeSet<String>> {
-    let groups = fx["groups"].as_object().expect("fixture groups");
-    let mut group_map: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::new();
-    for (name, grants) in groups {
-        for grant in grants.as_array().expect("grant array") {
-            let server = grant["server"].as_str().expect("grant server");
-            let tools = grant.get("tools").and_then(|t| t.as_array()).expect(
-                "the fixture always names tools (a server-wide grant cannot be a Cedar list)",
+    let mut group_map: BTreeMap<&str, Vec<(String, String)>> = BTreeMap::new();
+    if let Some(groups) = fx["groups"].as_object() {
+        for (name, grants) in groups {
+            group_map.insert(
+                name.as_str(),
+                fixture_grant_list(grants.as_array().expect("grant array"), name),
             );
-            for tool in tools {
-                group_map
-                    .entry(name.as_str())
-                    .or_default()
-                    .push((server, tool.as_str().expect("tool name")));
-            }
         }
     }
     let mut out = BTreeMap::new();
@@ -45,17 +60,26 @@ fn fixture_grants(fx: &serde_json::Value) -> BTreeMap<String, BTreeSet<String>> 
         .as_object()
         .expect("fixture agent rows");
     for (name, row) in agents {
-        let mut set = BTreeSet::new();
-        for g in row["mcp"]["groups"].as_array().expect("profile groups") {
-            let gname = g.as_str().expect("group name");
-            for (s, t) in group_map
-                .get(gname)
-                .unwrap_or_else(|| panic!("profile {name} names unknown group {gname}"))
-            {
-                set.insert(format!("{s}.{t}"));
+        let where_ = format!("profile {name}");
+        let mut list: Vec<(String, String)> = Vec::new();
+        if let Some(grouped) = row["mcp"]["groups"].as_array() {
+            for g in grouped {
+                let gname = g.as_str().expect("group name");
+                list.extend(
+                    group_map
+                        .get(gname)
+                        .unwrap_or_else(|| panic!("{where_} names unknown group {gname}"))
+                        .clone(),
+                );
             }
         }
-        out.insert(name.clone(), set);
+        if let Some(direct) = row["mcp"]["grants"].as_array() {
+            list.extend(fixture_grant_list(direct, &where_));
+        }
+        out.insert(
+            name.clone(),
+            list.into_iter().map(|(s, t)| format!("{s}.{t}")).collect(),
+        );
     }
     out
 }
@@ -90,6 +114,9 @@ fn cedar_grants(cedar: &str) -> Result<BTreeMap<String, BTreeSet<String>>, Strin
         } else {
             return Err("a profile permit without a tool list".to_string());
         };
+        if out.contains_key(&name) {
+            return Err(format!("a second permit for the {name} profile"));
+        }
         let mut set = BTreeSet::new();
         for item in list.split(',') {
             let item = item.trim().trim_end_matches(',');
@@ -100,7 +127,9 @@ fn cedar_grants(cedar: &str) -> Result<BTreeMap<String, BTreeSet<String>>, Strin
                 .strip_prefix("\"mcp.tool.")
                 .and_then(|t| t.strip_suffix('"'))
                 .ok_or_else(|| format!("a non-resource entry in the {name} tool list: {item}"))?;
-            set.insert(tool.to_string());
+            if !set.insert(tool.to_string()) {
+                return Err(format!("a duplicate entry in the {name} tool list: {tool}"));
+            }
         }
         if set.is_empty() {
             return Err(format!("the {name} profile grants nothing"));
@@ -300,11 +329,18 @@ fn a_grant_in_the_fixture_without_the_policy_fails_validation() {
     let fx: serde_json::Value =
         serde_json::from_str(FIXTURE).expect("the pinned 0sec profile file parses");
     // Mutation control the other way: widen the fixture and the policy set is
-    // now too narrow — the drift comparison must refuse it.
+    // now too narrow — the drift comparison must refuse it. The generated
+    // fixture carries direct grants: the code row's nexus grant is the target.
     let mut widened = fx.clone();
-    widened["groups"]["repo"][0]["tools"]
+    let nexus = widened["profiles"]["console"]["agents"]["code"]["mcp"]["grants"]
         .as_array_mut()
-        .expect("repo tools")
+        .expect("code grants")
+        .iter_mut()
+        .find(|grant| grant["server"] == "nexus")
+        .expect("the code row grants nexus");
+    nexus["tools"]
+        .as_array_mut()
+        .expect("nexus tools")
         .push(serde_json::Value::String("delete_task".into()));
     let policy = cedar_grants(AGENT_PROFILES_CEDAR).expect("the committed policy is comparable");
     let fixture = fixture_grants(&widened);
@@ -312,6 +348,54 @@ fn a_grant_in_the_fixture_without_the_policy_fails_validation() {
         .difference(policy.get("code").expect("code row"))
         .collect();
     assert_eq!(missing, ["nexus.delete_task"]);
+}
+
+#[test]
+fn the_pinned_fixture_is_the_consumer_s_generated_file() {
+    // Since P2 the fixture is 0security's RENDERED file, not a hand-written one:
+    // one profile, no `groups` section, one direct grant per server on every row,
+    // the description naming its source, and the approval row of rule 4. A
+    // hand-edited fixture in the old shape fails here even if its grants agree.
+    let fx: serde_json::Value =
+        serde_json::from_str(FIXTURE).expect("the pinned 0sec profile file parses");
+    assert!(
+        fx.get("groups").is_none(),
+        "the generated file carries no groups section"
+    );
+    let profiles = fx["profiles"].as_object().expect("profiles");
+    assert_eq!(profiles.len(), 1, "one deployment profile");
+    let console = &fx["profiles"]["console"];
+    assert!(
+        console["description"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("config/telos/agent_profiles.cedar"),
+        "the description names the Cedar copy the file was rendered from"
+    );
+    let agents = console["agents"].as_object().expect("agent rows");
+    assert_eq!(agents.len(), PROFILE_NAMES.len());
+    for (name, row) in agents {
+        assert!(
+            row["mcp"].get("groups").is_none(),
+            "{name}: direct grants only"
+        );
+        let grants = row["mcp"]["grants"].as_array().expect("direct grants");
+        let mut servers: Vec<&str> = Vec::new();
+        for grant in grants {
+            let server = grant["server"].as_str().expect("grant server");
+            assert!(
+                !servers.contains(&server),
+                "{name}: one grant per server ({server} twice)"
+            );
+            servers.push(server);
+            assert!(
+                grant["tools"].as_array().is_some_and(|t| !t.is_empty()),
+                "{name}: every grant names tools"
+            );
+        }
+        assert_eq!(row["approval"]["policy"], "ask", "{name}: rule 4");
+        assert_eq!(row["approval"]["timeoutSeconds"], 300, "{name}: rule 4");
+    }
 }
 
 #[test]
