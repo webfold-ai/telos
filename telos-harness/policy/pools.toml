@@ -143,6 +143,31 @@ state = "allowed"
 lanes = 2
 reason = 'the fleet working route after the free-route retirement (Orca item 871; owner ruling 2026-12-23 that the fleet uses what it has): the fleet model store carries two subq-savant-1.5 entries - opencode-go/subq-savant-1.5, the successor the provider named, which that provider answers Model not found for, and this paid openrouter route, which answers; so this is the one that answers and it is the fleet working route (Orca model catalog, probed 2026-12-24; OpenRouter public catalog: 0.05 USD per million input tokens, 0.25 USD per million output tokens); width-limited like the opencode-go successor entry until the coordinator widens it'
 
+# --- OpenRouter routes ordered by the owner on 26 December ---
+[[model]]
+id = "openrouter/mistralai/mistral-5-flash"
+state = "allowed"
+lanes = 2
+reason = "owner order 26 December: reviews and light lanes"
+
+[[model]]
+id = "openrouter/qwen/qwen4-35b-a3b"
+state = "allowed"
+lanes = 2
+reason = "owner order 26 December: heavy code lanes"
+
+[[model]]
+id = "openrouter/mistralai/mistral-5-nano"
+state = "allowed"
+lanes = 2
+reason = "owner order 26 December: reviews and light lanes"
+
+[[model]]
+id = "openrouter/deepseek/deepseek-v4.1-flash-1214"
+state = "allowed"
+lanes = 2
+reason = "owner order 26 December: reviews and light lanes"
+
 # --- openrouter free routes ---
 #
 # The free routes are a per-day quota (50 requests/day), not a fixed date, so an entry for
