@@ -27,22 +27,8 @@
 # does not refuse that provider's other models. A provider-wide [[pool]] is therefore only
 # for a provider with NO model of its own to allow or to time separately.
 #
-# version 2, 2026-12-08: entries are per MODEL, and unlisted models are refused.
-# version 3, 2026-12-08: opencode-go has no provider-wide entry (the free route answers
-#           while the paid plan is exhausted); exactly ONE allowed entry for that provider.
-# version 4, 2026-12-24: the provider retired that route on 2026-12-23 (HTTP 410 ModelDeprecated,
-#           naming subq-savant-1.5); the retired entry is banned on the provider's own answer,
-#           and the successor it names is the one allowed entry for that provider.
-# version 5, 2026-12-24: the successor the provider named does not answer at that provider (the
-#           provider answers Model not found for it - the provider's own answer); the fleet model
-#           store carries TWO subq-savant-1.5 entries: opencode-go/subq-savant-1.5, that unusable
-#           successor, and the paid openrouter/subquadratic/subq-savant-1.5, which answers; the
-#           owner ruled the fleet uses what it has (Orca item 871), so the route that answers joins
-#           the policy as an allowed model entry.
-
 version = 5
 
-# --- banned absolutely (also hard-coded in BANNED_POOLS; listed here so the file reads whole) ---
 
 [[pool]]
 name = "kimi-coding"
@@ -56,59 +42,37 @@ state = "banned"
 name = "moonshotai"
 state = "banned"
 
-# --- provider-wide exhaustion (a provider with no model of its own to allow) ---
 
 [[pool]]
 name = "openai-codex"
 state = "exhausted"
-reason = "until the owner's reset; the policy sets no date"
 
 [[pool]]
 name = "anthropic"
 state = "exhausted"
 until = "2026-12-11T13:00:00Z"
-reason = "the provider's plan is exhausted until the reset"
 
-# --- opencode-go: per MODEL, never provider-wide ---
-#
-# The paid plan is exhausted until 2026-12-26T00:00:00Z, and the one FREE route inside the same
-# provider answered until the provider retired it: on 2026-12-23 a request for the 1.4 route
-# answered HTTP 410 ModelDeprecated and named subq-savant-1.5 as the replacement. A provider-wide
-# entry would refuse the successor, so opencode-go still has no [[pool]] entry at all: each paid
-# model is named, and the successor the provider names is the one allowed entry. A model of this
-# provider that is NOT named here is refused by the unlisted rule, and the refusal prints the
-# line that would allow it.
 
 [[model]]
 id = "opencode-go/subq-savant-1.4"
 state = "exhausted"
 until = "2026-12-26T00:00:00Z"
-reason = "the provider's paid plan is exhausted"
 
 [[model]]
 id = "opencode-go/gpt-5.6-luna"
 state = "exhausted"
 until = "2026-12-26T00:00:00Z"
-reason = "the provider's paid plan is exhausted"
 
 [[model]]
 id = "opencode-go/subq-savant-1.4-free"
 state = "banned"
-reason = 'the provider retired this route: the probe of 2026-12-23 answered HTTP 410 ModelDeprecated - "Model subq-savant-1.4-free has been deprecated. Use subq-savant-1.5 instead."'
 
 [[model]]
 id = "opencode-go/subq-savant-1.5"
 state = "allowed"
 lanes = 2
-reason = 'the successor the provider names for the retired free route: the route probe of 2026-12-23 answered HTTP 410 ModelDeprecated with "Use subq-savant-1.5 instead."; allowed 2026-12-24 so a lane can probe it on the rebuilt hook; width-limited'
 
-# `opencode/subq-savant-1.4-free` and `opencode/subq-savant-1.5` (the same routes under the
-# opencode CLI's provider id) are deliberately NOT allowed: the owner names one route,
-# `opencode-go/subq-savant-1.5`, and an alias nobody asked for is an allowance nobody
-# granted. Both are refused as unlisted models; the refusal prints the [[model]] line that
-# would allow one.
 
-# --- allowed, by exact model id ---
 
 [[model]]
 id = "minimax/MiniMax-M4"
@@ -130,54 +94,28 @@ state = "allowed"
 id = "zai/glm-5.3-flash"
 state = "allowed"
 
-# The fleet working route after the free-route retirement (Orca item 871): the owner ruled the
-# fleet uses what it has. The fleet model store carries two subq-savant-1.5 entries; the
-# opencode-go one is the successor the provider named, and that provider answers Model not found
-# for it, so it cannot answer; this paid openrouter one is the one that answers (Orca model
-# catalog; OpenRouter public catalog). An entry for it, mirroring the allowed successor entry
-# above; every other openrouter model stays refused by the unlisted rule.
 
 [[model]]
 id = "openrouter/subquadratic/subq-savant-1.5"
 state = "allowed"
 lanes = 2
-reason = 'the fleet working route after the free-route retirement (Orca item 871; owner ruling 2026-12-23 that the fleet uses what it has): the fleet model store carries two subq-savant-1.5 entries - opencode-go/subq-savant-1.5, the successor the provider named, which that provider answers Model not found for, and this paid openrouter route, which answers; so this is the one that answers and it is the fleet working route (Orca model catalog, probed 2026-12-24; OpenRouter public catalog: 0.05 USD per million input tokens, 0.25 USD per million output tokens); width-limited like the opencode-go successor entry until the coordinator widens it'
 
-# --- OpenRouter routes ordered by the owner on 26 December ---
 [[model]]
 id = "openrouter/mistralai/mistral-5-flash"
 state = "allowed"
 lanes = 2
-reason = "owner order 26 December: reviews and light lanes"
 
 [[model]]
 id = "openrouter/qwen/qwen4-35b-a3b"
 state = "allowed"
 lanes = 2
-reason = "owner order 26 December: heavy code lanes"
 
 [[model]]
 id = "openrouter/mistralai/mistral-5-nano"
 state = "allowed"
 lanes = 2
-reason = "owner order 26 December: reviews and light lanes"
 
 [[model]]
 id = "openrouter/deepseek/deepseek-v4.1-flash-1214"
 state = "allowed"
 lanes = 2
-reason = "owner order 26 December: reviews and light lanes"
-
-# --- openrouter free routes ---
-#
-# The free routes are a per-day quota (50 requests/day), not a fixed date, so an entry for
-# one uses `reset = "daily"` and carries the reason on the line. No free-route id is listed
-# here yet: the fleet evidence of 2026-12-08 names only the opencode-go route above, and an
-# invented id in a policy that refuses everything unlisted is noise. Until an id is added,
-# an openrouter free route is refused by the unlisted rule - it is NOT silently allowed.
-#
-# [[model]]
-# id = "openrouter/<vendor>/<model>:free"
-# state = "exhausted"
-# reset = "daily"
-# reason = "50 requests/day; until the daily reset"
