@@ -1,0 +1,11 @@
+[Unit]
+Description=the standing check for nested rich-text descriptions
+
+[Service]
+Type=oneshot
+# The path of this repository's checkout on the machine that holds the
+# interface's key; adjust it to where the checkout lives on that machine.
+ExecStart=%h/telos/tools/owner-floors/run_nested_check.sh
+# The check exits 1 on a failing finding and 2 when it could not walk, so a
+# failed unit is the gate's signal; the walk's output lands in
+# $HOME/.cache/nested-description-check/ (outside the repository).

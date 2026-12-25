@@ -1,0 +1,184 @@
+{
+  "list_spaces": {
+    "spaces": [
+      {
+        "id": "space-fixture",
+        "name": "Fixture space"
+      }
+    ]
+  },
+  "list_projects": {
+    "projects": [
+      {
+        "id": "project-fixture",
+        "name": "Fixture project"
+      }
+    ]
+  },
+  "get_project": {
+    "project": {
+      "id": "project-fixture",
+      "name": "Fixture project",
+      "description": "{\"content\":[{\"content\":[{\"text\":\"a plain description\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+    }
+  },
+  "list_tasks space_id=space-fixture": {
+    "tasks": [
+      {
+        "id": "task-void",
+        "name": "A task the read answers without"
+      },
+      {
+        "id": "task-elsewhere",
+        "name": "A task answered under another key"
+      },
+      {
+        "id": "task-bare-list",
+        "name": "A task answered a bare list"
+      },
+      {
+        "id": "task-nofield",
+        "name": "A task whose read carries no value field"
+      },
+      {
+        "id": "task-empty",
+        "name": "A task with an empty description"
+      }
+    ]
+  },
+  "list_tasks project_id=project-fixture": {
+    "tasks": []
+  },
+  "get_task task_id=task-void": {},
+  "get_task task_id=task-elsewhere": {
+    "record": {
+      "id": "task-elsewhere",
+      "name": "A task answered under another key",
+      "description": "{\"content\":[{\"content\":[{\"text\":\"{\\\"content\\\":[{\\\"content\\\":[{\\\"text\\\":\\\"the original line\\\",\\\"type\\\":\\\"text\\\"}],\\\"type\\\":\\\"paragraph\\\"}],\\\"type\\\":\\\"doc\\\"}\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+    }
+  },
+  "get_task task_id=task-bare-list": [
+    "not",
+    "an",
+    "object"
+  ],
+  "get_task task_id=task-nofield": {
+    "task": {
+      "id": "task-nofield",
+      "name": "A task whose read carries no value field"
+    }
+  },
+  "get_task task_id=task-empty": {
+    "task": {
+      "id": "task-empty",
+      "name": "A task with an empty description",
+      "description": null
+    }
+  },
+  "list_goal_check_ins": {
+    "check_ins": [
+      {
+        "id": "checkin-fixture",
+        "name": "A check-in carried under message",
+        "message": "{\"content\":[{\"content\":[{\"text\":\"{\\\"content\\\":[{\\\"content\\\":[{\\\"text\\\":\\\"the original line\\\",\\\"type\\\":\\\"text\\\"}],\\\"type\\\":\\\"paragraph\\\"}],\\\"type\\\":\\\"doc\\\"}\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+      }
+    ]
+  },
+  "get_goal_check_in check_in_id=checkin-fixture": {
+    "check_in": {
+      "id": "checkin-fixture",
+      "name": "A check-in carried under message",
+      "message": "{\"content\":[{\"content\":[{\"text\":\"{\\\"content\\\":[{\\\"content\\\":[{\\\"text\\\":\\\"the original line\\\",\\\"type\\\":\\\"text\\\"}],\\\"type\\\":\\\"paragraph\\\"}],\\\"type\\\":\\\"doc\\\"}\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+    }
+  },
+  "list_goals": {
+    "goals": [
+      {
+        "id": "goal-fixture",
+        "name": "Fixture goal"
+      }
+    ]
+  },
+  "get_goal": {
+    "goal": {
+      "id": "goal-fixture",
+      "name": "Fixture goal",
+      "description": "{\"content\":[{\"content\":[{\"text\":\"a plain description\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+    }
+  },
+  "list_goal_discussions": {
+    "discussions": []
+  },
+  "list_project_check_ins": {
+    "check_ins": []
+  },
+  "list_project_discussions": {
+    "items": []
+  },
+  "list_space_discussions": {
+    "drafts": []
+  },
+  "list_docs_and_files": {
+    "nodes": [
+      {
+        "type": "document",
+        "document": {
+          "id": "doc-fixture",
+          "name": "A document read on its own"
+        }
+      },
+      {
+        "type": "link",
+        "link": {
+          "id": "link-fixture",
+          "name": "A link read on its own"
+        }
+      },
+      {
+        "type": "file",
+        "file": {
+          "id": "file-fixture",
+          "name": "A file read on its own"
+        }
+      }
+    ],
+    "draft_nodes": []
+  },
+  "get_document document_id=doc-fixture": {
+    "document": {
+      "id": "doc-fixture",
+      "name": "A document read on its own",
+      "content": "{\"content\":[{\"content\":[{\"text\":\"{\\\"content\\\":[{\\\"content\\\":[{\\\"text\\\":\\\"the original line\\\",\\\"type\\\":\\\"text\\\"}],\\\"type\\\":\\\"paragraph\\\"}],\\\"type\\\":\\\"doc\\\"}\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+    }
+  },
+  "get_link link_id=link-fixture": {
+    "link": {
+      "id": "link-fixture",
+      "name": "A link read on its own",
+      "description": "{\"content\":[{\"content\":[{\"text\":\"a plain description\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+    }
+  },
+  "get_file file_id=file-fixture": {
+    "file": {
+      "id": "file-fixture",
+      "name": "A file read on its own",
+      "description": "{\"content\":[{\"content\":[{\"text\":\"a plain description\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+    }
+  },
+  "list_project_templates": {
+    "templates": [
+      {
+        "id": "template-fixture",
+        "name": "Fixture template",
+        "description": "{\"content\":[{\"content\":[{\"text\":\"a plain description\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+      }
+    ]
+  },
+  "get_project_template template_id=template-fixture": {
+    "template": {
+      "id": "template-fixture",
+      "name": "Fixture template",
+      "description": "{\"content\":[{\"content\":[{\"text\":\"a plain description\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+    }
+  }
+}

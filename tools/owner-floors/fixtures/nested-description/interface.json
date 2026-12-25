@@ -1,0 +1,90 @@
+{
+  "list_spaces": {
+    "spaces": [
+      {
+        "id": "space-fixture",
+        "name": "Fixture space"
+      }
+    ]
+  },
+  "list_projects": {
+    "projects": [
+      {
+        "id": "project-fixture",
+        "name": "Fixture project",
+        "description": "{\"content\":[{\"content\":[{\"text\":\"a plain description\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+      }
+    ]
+  },
+  "get_project": {
+    "project": {
+      "id": "project-fixture",
+      "name": "Fixture project",
+      "description": "{\"content\":[{\"content\":[{\"text\":\"a plain description\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+    }
+  },
+  "list_tasks space_id=space-fixture": {
+    "tasks": [
+      {
+        "id": "task-flat",
+        "name": "A task held flat",
+        "description": "{\"content\":[{\"content\":[{\"text\":\"a plain description\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+      },
+      {
+        "id": "task-nested",
+        "name": "A task appended three times",
+        "description": "{\"content\":[{\"content\":[{\"text\":\"{\\\"content\\\":[{\\\"content\\\":[{\\\"text\\\":\\\"{\\\\\\\"content\\\\\\\":[{\\\\\\\"content\\\\\\\":[{\\\\\\\"text\\\\\\\":\\\\\\\"the original line\\\\\\\"}]}]} and the second append\\\"}]}]} and the third append\"}]}]}"
+      },
+      {
+        "id": "task-unreadable",
+        "name": "A task the interface will not answer"
+      }
+    ]
+  },
+  "list_tasks project_id=project-fixture": {
+    "tasks": []
+  },
+  "get_task task_id=task-flat": {
+    "task": {
+      "id": "task-flat",
+      "name": "A task held flat",
+      "description": "{\"content\":[{\"content\":[{\"text\":\"a plain description\",\"type\":\"text\"}],\"type\":\"paragraph\"}],\"type\":\"doc\"}"
+    }
+  },
+  "get_task task_id=task-nested": {
+    "task": {
+      "id": "task-nested",
+      "name": "A task appended three times",
+      "description": "{\"content\":[{\"content\":[{\"text\":\"{\\\"content\\\":[{\\\"content\\\":[{\\\"text\\\":\\\"{\\\\\\\"content\\\\\\\":[{\\\\\\\"content\\\\\\\":[{\\\\\\\"text\\\\\\\":\\\\\\\"the original line\\\\\\\"}]}]} and the second append\\\"}]}]} and the third append\"}]}]}"
+    }
+  },
+  "get_task task_id=task-unreadable": {
+    "__error__": "500"
+  },
+  "list_goals": {
+    "goals": []
+  },
+  "list_goal_check_ins": {
+    "check_ins": []
+  },
+  "list_goal_discussions": {
+    "discussions": []
+  },
+  "list_project_check_ins": {
+    "check_ins": []
+  },
+  "list_project_discussions": {
+    "discussions": []
+  },
+  "list_space_discussions": {
+    "discussions": [],
+    "my_drafts": []
+  },
+  "list_docs_and_files": {
+    "nodes": [],
+    "draft_nodes": []
+  },
+  "list_project_templates": {
+    "project_templates": []
+  }
+}

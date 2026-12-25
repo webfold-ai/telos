@@ -1,0 +1,35 @@
+{
+  "list_spaces": {
+    "spaces": [
+      {
+        "id": "space-fixture",
+        "name": "Fixture space"
+      }
+    ]
+  },
+  "list_projects": {
+    "projects": []
+  },
+  "list_tasks space_id=space-fixture": {
+    "__error__": "503"
+  },
+  "list_goals": {
+    "goals": []
+  },
+  "list_goal_check_ins": {
+    "check_ins": []
+  },
+  "list_goal_discussions": {
+    "discussions": []
+  },
+  "list_space_discussions": {
+    "discussions": []
+  },
+  "list_docs_and_files": {
+    "nodes": [],
+    "draft_nodes": []
+  },
+  "list_project_templates": {
+    "project_templates": []
+  }
+}
