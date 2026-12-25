@@ -15,12 +15,17 @@
 // `.contains(...)`, not `in` (`in` checks the entity hierarchy; Cedar's own
 // error names this).
 //
-// THIS FILE IS MECHANICALLY PINNED to telos-policy/tests/fixtures/
-// agent-profiles.v1.json (a copy of 0security's committed profile file). The
-// drift test `agent_profiles::the_policy_matches_the_pinned_profile_file`
-// fails on any drift in either direction: a tool granted here but not in the
-// fixture, or in the fixture but not here. Edit the fixture, regenerate this
-// list, review both in one diff.
+// THIS FILE IS THE ONE DEFINITION. webfold-ai/0security consumes it (slice P2 of
+// the port plan): that repository pins a byte-identical copy at
+// config/telos/agent_profiles.cedar and RENDERS its config/agent-profiles.v1.json
+// from it (`pnpm profiles:render --write`; a staleness test re-renders and compares
+// byte for byte, and its console refuses at load a profile file that differs from
+// the set). telos-policy/tests/fixtures/agent-profiles.v1.json is that generated
+// file, pinned here as the drift fixture: the drift test
+// `agent_profiles::the_policy_matches_the_pinned_profile_file` fails on any
+// difference in either direction, so its role is "the consumer was regenerated".
+// To change a row: edit this file, re-pin the 0security copy, regenerate there,
+// copy the generated file over the fixture, and review both diffs together.
 //
 // Default deny: there is deliberately no permit-all and no wildcard. The one
 // forbid below keeps the destructive memory tool out even if a future grant
