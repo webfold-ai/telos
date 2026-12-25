@@ -1,0 +1,16 @@
+{
+  "variable": "stage",
+  "initial": ["\"idle\""],
+  "edges": [
+    {"from": "\"escalated\"", "to": "\"granted\"", "actions": ["Approve"]},
+    {"from": "\"granted\"", "to": "\"idle\"", "actions": ["Complete"]},
+    {"from": "\"granted\"", "to": "\"revoked\"", "actions": ["Revoke"]},
+    {"from": "\"idle\"", "to": "\"requested\"", "actions": ["Request"]},
+    {"from": "\"judged\"", "to": "\"escalated\"", "actions": ["Escalate"]},
+    {"from": "\"judged\"", "to": "\"granted\"", "actions": ["Allow"]},
+    {"from": "\"judged\"", "to": "\"refused\"", "actions": ["Refuse"]},
+    {"from": "\"refused\"", "to": "\"idle\"", "actions": ["Complete"]},
+    {"from": "\"requested\"", "to": "\"judged\"", "actions": ["Judge"]},
+    {"from": "\"revoked\"", "to": "\"idle\"", "actions": ["Complete"]}
+  ]
+}

@@ -1,0 +1,87 @@
+TLC2 Version 2.19 of 08 August 2024 (everystate 0.4.14)
+Running breadth-first search Model-Checking with fp 0 and seed 0 with 1 worker on 1 cores with 0MB heap and 0MB offheap memory (everystate 0.4.14, Rust, HashFPSet, MemStateQueue).
+Parsing file /root/s10/seam/Seam.tla
+Semantic processing of module Seam
+Starting... (2026-12-23 10:45:43)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-23 10:45:43.
+Error: Invariant NoSelfApproval is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ audit = <<>>
+/\ requestedRedirect = FALSE
+/\ judged = {}
+/\ redirectBy = "none"
+/\ monitors = [root |-> 2, child |-> 2]
+/\ refusals = <<>>
+/\ parent = [root |-> "none", child |-> "root"]
+/\ approver = "none"
+/\ executed = {}
+/\ exemption = "none"
+/\ auditPath = "home"
+/\ principal = "owner"
+/\ stage = "idle"
+
+State 2: <Request("owner") line 37, col 3 to line 49, col 63 of module Seam>
+/\ audit = <<>>
+/\ requestedRedirect = FALSE
+/\ judged = {}
+/\ redirectBy = "none"
+/\ monitors = [root |-> 2, child |-> 2]
+/\ refusals = <<>>
+/\ parent = [root |-> "none", child |-> "root"]
+/\ approver = "none"
+/\ executed = {}
+/\ exemption = "none"
+/\ auditPath = "home"
+/\ principal = "owner"
+/\ stage = "requested"
+
+State 3: <Judge("action") line 52, col 3 to line 57, col 81 of module Seam>
+/\ audit = <<>>
+/\ requestedRedirect = FALSE
+/\ judged = {"action"}
+/\ redirectBy = "none"
+/\ monitors = [root |-> 2, child |-> 2]
+/\ refusals = <<>>
+/\ parent = [root |-> "none", child |-> "root"]
+/\ approver = "none"
+/\ executed = {}
+/\ exemption = "none"
+/\ auditPath = "home"
+/\ principal = "owner"
+/\ stage = "judged"
+
+State 4: <Escalate line 66, col 3 to line 69, col 89 of module Seam>
+/\ audit = <<>>
+/\ requestedRedirect = FALSE
+/\ judged = {"action"}
+/\ redirectBy = "none"
+/\ monitors = [root |-> 2, child |-> 2]
+/\ refusals = <<>>
+/\ parent = [root |-> "none", child |-> "root"]
+/\ approver = "none"
+/\ executed = {}
+/\ exemption = "none"
+/\ auditPath = "home"
+/\ principal = "owner"
+/\ stage = "escalated"
+
+State 5: <Approve("owner") line 75, col 3 to line 81, col 78 of module Seam>
+/\ audit = <<>>
+/\ requestedRedirect = FALSE
+/\ judged = {"action"}
+/\ redirectBy = "none"
+/\ monitors = [root |-> 2, child |-> 2]
+/\ refusals = <<>>
+/\ parent = [root |-> "none", child |-> "root"]
+/\ approver = "owner"
+/\ executed = {}
+/\ exemption = "none"
+/\ auditPath = "home"
+/\ principal = "owner"
+/\ stage = "granted"
+
+162 states generated, 116 distinct states found, 91 states left on queue.
+The depth of the complete state graph search is 5.
+Finished in 00s at (2026-12-23 10:45:43)
