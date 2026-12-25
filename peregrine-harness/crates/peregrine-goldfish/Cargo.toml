@@ -1,0 +1,17 @@
+[package]
+name = "peregrine-goldfish"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Goldfish review flow: fresh-context reviewers that see only the draft and the source it references. Absorbs google/elephant-goldfish-model (Apache-2.0). No dependencies."
+
+[lib]
+name = "peregrine_goldfish"
+path = "src/lib.rs"
+
+[[bin]]
+name = "peregrine-goldfish"
+path = "src/main.rs"
+
+[dependencies]

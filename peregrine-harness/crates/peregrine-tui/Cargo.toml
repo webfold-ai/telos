@@ -1,0 +1,38 @@
+# Its own workspace, like `crates/pi-log`: this crate is a view over another
+# repository's log, its dependency graph has nothing to do with the peregrine
+# workspace's (which is peregrine/gpui-sized), and joining it would rewrite ~400 lines
+# of the root `Cargo.lock` for crates unrelated to a terminal view. It is gated by
+# its own `cargo fmt` / `clippy -D warnings` / `test`, named in the PR.
+[workspace]
+
+[package]
+name = "peregrine-tui"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Read-only terminal view over telos' decision stream: the gate's receipt log, one DecisionReceipt per line. Shows what the policy gate allowed or denied and why. It decides nothing, owns no policy, and writes nothing."
+
+[[bin]]
+name = "peregrine-tui"
+path = "src/main.rs"
+
+[lib]
+name = "peregrine_tui"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow = "1"
+# Same majors the workspace already locks (crates/zoetrope): no new version of
+# either in the graph, and no second copy for deny.toml's multiple-versions.
+crossterm = "0.29"
+ratatui = { version = "0.30", features = ["crossterm"] }
+serde_json = "1"
+# The receipt shape is telos', not a local re-declaration: the document the gate
+# persists IS a `telos_receipt::DecisionReceipt` (`telos-gate/src/main.rs`,
+# `TelosDecider::receipt`). Pinned to the same telos semver tag the root manifest
+# already uses for telos-policy/telos-signature, so the tree carries one telos source.
+telos-receipt = { git = "https://github.com/webfold-ai/telos", tag = "v0.1.0" }
+
+[dev-dependencies]
+tempfile = "3"

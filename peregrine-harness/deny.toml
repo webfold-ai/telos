@@ -1,0 +1,135 @@
+# cargo-deny configuration for peregrine-coding-agent.
+#
+# Run with: cargo deny check
+#
+# Mirrors the cargo-audit ignore list in .cargo/audit.toml — see comments
+# there for the rationale + upstream-bump tracking. The `supply-chain` job
+# in .github/workflows/supply-chain.yml is a BLOCKING gate on every PR
+# touching Rust. cargo-deny and cargo-audit run side-by-side:
+#   - cargo-deny: banned licenses, banned sources, banned deps, yanked
+#     versions, advisory surface.
+#   - cargo-audit: rustsec advisory database (the canonical CVE feed for
+#     the Rust ecosystem).
+#
+# Together: the supply-chain gate enforces Peregrine's policy that no Peregrine
+# substrate crate ships a known-vulnerable dep or an incompatible license
+# without an explicit exception. Both checks fail the PR; caretaker's
+# release-pr job will not merge until they're green.
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+    # rsa Marvin-attack timing side-channel (sqlx-mysql transitive; no upstream fix).
+    "RUSTSEC-2023-0071",
+    # rustls-webpki reachable-panic in CRL parse (tonic/reqwest tls transitive).
+    "RUSTSEC-2026-0104",
+    # dlopen_derive unmaintained (fastembed transitive).
+    "RUSTSEC-2023-0051",
+    # rustls-pemfile unmaintained (tonic/reqwest transitive).
+    "RUSTSEC-2025-0134",
+    # rand unsound with custom logger in rng() (we don't install one).
+    "RUSTSEC-2026-0097",
+]
+
+[licenses]
+version = 2
+# Allowed licenses — broad but excluding strong copyleft (we ship
+# server-side binaries, not redistributable libraries with mixed licensing).
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Zlib",
+    "MPL-2.0", # weak copyleft on file basis — acceptable for server binaries
+    "CDLA-Permissive-2.0",
+    "CC0-1.0",
+    "OpenSSL",
+    "Unlicense",
+    "FSL-1.1-ALv2", # Functional Source License: allowed for any crate that still declares it.
+                    # At the revisions pinned in Cargo.lock, guardfold at tag v0.1.0 (9f23aea)
+                    # still declares FSL-1.1-ALv2. The other webfold-ai git dependencies whose
+                    # manifests could be read declare Apache-2.0 (transport v0.1.0: MIT OR
+                    # Apache-2.0; conduit's taskq: MIT). transcode f855e42 and kleis at iotadb
+                    # 8c7e3f3 declare no licence field; hashtrinity, kleis a696e1d and apeiron
+                    # a2b5093 could not be read at their pinned revisions.
+                    # Remove this entry once `cargo deny check licenses` passes without it.
+]
+confidence-threshold = 0.93
+
+[licenses.private]
+ignore = true
+
+[bans]
+# Banned crates — keep this list SHORT. The Peregrine substrate (memoryfold,
+# wirefold, apeiron, kleis, sangdb, modelfold, verdict, guardfold,
+# telos, talon) is a path-dep stack, not a crates.io dep. Anything else
+# pulled from crates.io must have a justified reason.
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+# Local path-deps are the canonical Peregrine substrate path; the [patch]
+# section of Cargo.toml maps all git-dep fetches to local paths. Block
+# crates-io fetches of substrate crates explicitly: `unknown-git = "deny"` plus
+# an explicit allow-list, so a new forge cannot enter the graph without a line
+# somewhere in this table.
+#
+# `unknown-git` used to be declared TWICE in this table. A duplicate key is a
+# TOML parse error, so `cargo deny` failed on the config itself -- "failed to
+# parse config: duplicate key: `unknown-git`" -- before a single source was ever
+# checked. Every supply-chain gate on every branch was red for that reason.
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# cargo-deny 0.19.4 matches `allow-git` entries as exact source URLs, NOT as
+# globs. A `/*` entry therefore matches nothing: measured 2026-11-27,
+# `cargo deny check sources` reported six such entries as `unmatched-source`
+# while 41 `webfold-ai` sources were still refused. Those six (`Ptyktos/*`,
+# `twn/peregrine/*`, `sanguinehost/*`, `sang-codspeed/*`, `nautilus-modelfold/*`,
+# `orhun/*`) have been pruned; do not re-add a `/*` entry. Org-wide trust is the
+# mechanism that actually works, in `allow-org` below.
+allow-git = [
+    # The owner's answered intent, kept as a comment: allow the whole
+    # `webfold-ai` forge so a new dependency there never breaks this gate.
+    # It is INERT as config in cargo-deny 0.19.4, which is why it is not a live
+    # entry. Measured, same lockfile and binary:
+    #   with this line present   41 `webfold-ai` `source-not-allowed` errors,
+    #                            and the line itself reported `unmatched-source`
+    #   plus one exact URL       exactly that one repo cleared, 40 still refused
+    #   `allow-org` (below)      all 41 cleared
+    # An `allow-git` entry matches an exact source URL; `/*` matches nothing.
+    # It is written out rather than summarised so a cargo-deny version that does
+    # support the glob can simply uncomment it.
+    # "https://github.com/webfold-ai/*",
+
+    # The one git source in the graph that no org covers: written exactly as
+    # Cargo.lock resolves it, which is the only form that matches.
+    "https://gitlab.tas.twn.network/twn/peregrine/hashtrinity.git",
+
+    # TWN's Operately Rust bindings (`operately-sdk`). They are pulled in transitively by `webfold-ai/conduit`, not named
+    # by this workspace. Allowed by EXACT URL, the only form `allow-git` matches in cargo-deny 0.19.4, and not by
+    # allowing the whole `TWN-Systems` org: least privilege, so a second crate from that org still has to be added here
+    # on purpose.
+    "https://github.com/TWN-Systems/operately-rs",
+]
+
+# caretakers routes Peregrine's release-management through caretaker
+# (forge-neutral maintenance control plane); the Peregrine forge
+# (`https://github.com/Ptyktos/*`) is the trusted source.
+#
+# `allow-org` is a table of forges, not a bare string. Written as a string it
+# fails to deserialize and takes the whole config down with it, so this line has
+# never been in force either.
+#
+# `webfold-ai` is added because Cargo.toml already fetches thirteen of its
+# repositories (apeiron, caretaker, conduit, guardfold, iotadb, modelfold,
+# talon, telos, transport, wirefold, ...). This file not listing them was the
+# config being out of date with the manifest after those dependencies moved to
+# the org -- not the manifest being unvetted. Same trust, written down.
+allow-org = { github = ["Peregrine", "webfold-ai"] }

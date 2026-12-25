@@ -1,0 +1,31 @@
+[package]
+name = "agent-skill"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/webfold-ai/peregrine-agent"
+publish = false
+description = "Adapter for upstream SKILL.md schemas (addyosmani, mattpocock, hallmark) into the TWN agent-workspace shape. Each adapter is a pure-Rust trait that turns an upstream artifact into a TWN Skill, a Rust test pattern, or a Hallmark check. The skill content stays in the upstream repo; this crate is the integration surface."
+keywords = ["agent", "skill", "hallmark", "adapter", "fold"]
+categories = ["api-bindings", "development-tools"]
+
+[package.metadata]
+x-rust-standard-profile = "L2"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+regex = "1"
+
+[[example]]
+name = "hallmark_check_html"
+path = "examples/hallmark_check_html.rs"
+
+[[example]]
+name = "addyosmani_to_twn"
+path = "examples/addyosmani_to_twn.rs"
+
+[[example]]
+name = "pocock_test_patterns"
+path = "examples/pocock_test_patterns.rs"

@@ -1,0 +1,46 @@
+---
+title: Vapi Adapter (preview)
+description: VapiAgentAdapter — stubbed transport, capability declaration is final.
+---
+
+import { Callout } from "vocs/components";
+
+# `VapiAgentAdapter` (preview)
+
+Designed to drive a Vapi outbound assistant.
+
+<Callout type="info">
+  **TypeScript: not yet available.** `VapiAgentAdapter` is Python-only today — it
+  is not exported from `@langwatch/scenario` (tracked in
+  [#563](https://github.com/langwatch/scenario/issues/563)).
+</Callout>
+
+<Callout type="warning">
+  **Transport not yet implemented.** Calling `connect()` raises
+  `PendingTransportError`. The capability declaration is final (it matches the
+  wire spec); only the transport glue code is pending. Track progress in
+  follow-up issues on the [scenario repo](https://github.com/langwatch/scenario/issues).
+</Callout>
+
+## Constructor
+
+```python
+import os
+import scenario
+
+adapter = scenario.VapiAgentAdapter(
+    assistant_id=os.environ["VAPI_ASSISTANT_ID"],
+    api_key=os.environ["VAPI_API_KEY"],
+)
+```
+
+## Capabilities
+
+| streaming_transcripts | native_vad | dtmf | interruption | input_formats | output_formats |
+| --- | --- | --- | --- | --- | --- |
+| ✅ | ✅ | ❌ | ❌ | `pcm16/16000` | `pcm16/16000` |
+
+## Worked examples
+
+No shipping demo yet — see test fixtures in
+[`python/tests/voice/test_adapter_stubs.py`](https://github.com/langwatch/scenario/blob/main/python/tests/voice/test_adapter_stubs.py).

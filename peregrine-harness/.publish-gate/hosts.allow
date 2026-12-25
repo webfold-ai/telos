@@ -1,0 +1,5 @@
+# path-prefix  reason   (every entry is an exemption someone must be able to explain)
+crates/peregrine/edge/ self-hostable edge server source: runs only where its operator deploys it; the desktop and CLI reach it only when PEREGRINE_EDGE_URL names one
+crates/peregrine/crates/engine/src/auth.rs sign-in API base is read only when PEREGRINE_WORKOS_CLIENT_ID names a client id; there is no default client id (auth.rs, desktop main.rs test nothing_configured_means_no_hosted_service)
+crates/peregrine/scripts/ comments that describe the upstream installer layout; nothing here runs at start-up
+crates/publish-gate/ unit-test fixtures that feed the gate hostnames on purpose

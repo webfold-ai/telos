@@ -34,9 +34,9 @@ bash = [
 # The brush-free half. Everything the substrate actually consumes — process
 # control, output decoding, cancellation, the rtk-derived minimizer — lives
 # here and compiles without brush.
-pi-shell = { optional = true, git = "https://github.com/webfold-ai/peregrine-harness", rev = "466e73e41a68aee03780835bca23dabc4eade4cf" }
-pi-builtins = { optional = true, git = "https://github.com/webfold-ai/peregrine-harness", rev = "466e73e41a68aee03780835bca23dabc4eade4cf" }
-pi-vfs = { optional = true, git = "https://github.com/webfold-ai/peregrine-harness", rev = "466e73e41a68aee03780835bca23dabc4eade4cf" }
+pi-shell = { optional = true, path = "../peregrine-harness/crates/pi-shell" }
+pi-builtins = { optional = true, path = "../peregrine-harness/crates/pi-builtins" }
+pi-vfs = { optional = true, path = "../peregrine-harness/crates/pi-vfs" }
 
 # brush-core 0.2.16 — the version src/brush_compat.rs documents this code as
 # written against ("brush-core 0.2.16 (the version whose base API was written

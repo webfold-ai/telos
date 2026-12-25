@@ -1,0 +1,37 @@
+# cargo-audit configuration for peregrine-coding-agent.
+#
+# Path matters: cargo-audit reads `.cargo/audit.toml`, not a root-level
+# `audit.toml`. A file at the repo root is silently ignored.
+#
+# The `supply-chain` job in .github/workflows/supply-chain.yml is a BLOCKING
+# gate. It runs on every PR touching Rust and nightly on the schedule.
+#
+# Anything ignored here must be listed explicitly, with a reason. Hidden
+# ignore lists let CVEs sit in green CI runs (RUSTSEC-2026-0258 in h2
+# sat green until the explicit ignore policy was introduced elsewhere).
+
+[advisories]
+ignore = []
+
+# Report every informational category as well as vulnerabilities.
+informational_warnings = ["unmaintained", "unsound", "notice"]
+
+# cargo-audit 0.22.1 uses a top-level database table and the `url` key.
+# Refresh on every invocation; do not accept a stale database or delay fetches.
+[database]
+url = "https://github.com/RustSec/advisory-db.git"
+fetch = true
+stale = false
+
+# Match the supply-chain workflow's `cargo audit --deny warnings` locally.
+[output]
+deny = ["warnings"]
+quiet = false
+
+# Keep registry/yank checks enabled, including refreshing the registry index.
+[yanked]
+enabled = true
+update_index = true
+
+# Cross-repository evidence is emitted by the supply-chain workflow;
+# cargo-audit has no `dataflow` configuration field.

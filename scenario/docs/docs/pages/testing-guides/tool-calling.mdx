@@ -1,0 +1,420 @@
+---
+title: Testing AI Agent Tool Calls & Function Calling
+description: Learn how to test and validate AI agent tool usage comprehensively. Complete guide covering assertions on function calls, mocking tool responses, verifying tool call arguments, testing tool calling flows, and validating agent tool selection behavior.
+---
+
+# Testing Tool Calls in Scenarios
+
+Tool calls are essential to modern agent workflows. This guide covers verifying tool usage, asserting on tool call behavior, and mocking tool responses for robust, deterministic tests.
+
+## Checking for Tool Calls
+
+Verify that your agent makes the correct tool call using the `state.has_tool_call("tool_name")` API in an assertion function. Place assertion functions directly in the `script` list as steps following the relevant agent or user turns.
+
+**Example: Verify Weather Agent Calls the Weather API**
+
+:::code-group
+
+```python [python]
+@pytest.mark.agent_test
+@pytest.mark.asyncio
+async def test_weather_agent_tool_call():
+    class WeatherAgent(scenario.AgentAdapter):
+        async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
+            # Your agent logic that triggers a tool call
+            return await my_weather_agent.process(input.messages)
+
+    # Define a custom assertion for the tool call
+    def check_for_weather_tool_call(state: scenario.ScenarioState):
+        assert state.has_tool_call("get_current_weather")
+
+    result = await scenario.run(
+        name="weather tool call",
+        description="User asks for the weather in Paris.",
+        agents=[
+            WeatherAgent(),
+            scenario.UserSimulatorAgent(),
+            scenario.JudgeAgent()
+        ],
+        script=[
+            scenario.user(),
+            scenario.agent(),
+            check_for_weather_tool_call, # Assertion function as a script step
+            scenario.judge(criteria=[
+                "Agent should call the weather tool with the correct location"
+            ]),
+        ],
+    )
+```
+
+```typescript [typescript]
+import { openai } from "@ai-sdk/openai";
+import scenario, { type AgentAdapter, AgentRole } from "@langwatch/scenario";
+import { describe, it, expect } from "vitest";
+
+const weatherAgent: AgentAdapter = {
+  role: AgentRole.AGENT,
+  call: async (input) => {
+    return await myWeatherAgent.process(input.messages);
+  },
+};
+
+describe("Weather Agent", () => {
+  it("should call the get_current_weather tool in the scenario", async () => {
+    const result = await scenario.run({
+      name: "checking the weather",
+      description: `
+        The user is planning a boat trip from Barcelona to Rome,
+        and is wondering what the weather will be like.
+      `,
+      agents: [
+        weatherAgent,
+        scenario.userSimulatorAgent({ model: openai("gpt-6-luna") }),
+      ],
+      script: [
+        scenario.user(),
+        scenario.agent(),
+        (state) => expect(state.hasToolCall("get_current_weather")).toBe(true),
+        scenario.succeed(),
+      ],
+    });
+    expect(result.success).toBe(true);
+  });
+});
+```
+
+:::
+
+## Verify Tool Call Arguments
+
+Verify not only that a tool was called, but also that it was called with the correct arguments.
+
+:::code-group
+
+```python [python]
+def check_tool_call_args(state):
+    tool_calls = state.latest_agent_message().tool_calls
+    assert tool_calls, "No tool calls found"
+    assert tool_calls[0].function.name == "get_current_weather"
+    assert "Paris" in tool_calls[0].function.arguments
+
+result = await scenario.run(
+    ...,
+    script=[
+        scenario.user("What's the weather in Paris?"),
+        scenario.agent(),
+        check_tool_call_args,
+        scenario.succeed(),
+    ],
+)
+```
+
+```typescript [typescript]
+const response = await scenario.run({
+  ...
+  script: [
+    scenario.user("What's the weather in Paris?"),
+    scenario.agent(),
+    (state) => {
+      const toolCalls = state.latestAgentMessage().toolCalls;
+      expect(toolCalls).toBeDefined();
+      expect(toolCalls[0].toolName).toBe("get_current_weather");
+      expect(toolCalls[0].args.location).toBe("Paris");
+    },
+    scenario.succeed(),
+  ],
+});
+```
+
+:::
+
+## Evaluating Tool Calls with JudgeAgent Criteria
+
+For more nuanced or subjective tool call evaluation, use JudgeAgent with natural language criteria.
+
+:::code-group
+
+```python [python]
+result = await scenario.run(
+    ...,
+    agents=[
+        WeatherAgent(),
+        scenario.UserSimulatorAgent(),
+        scenario.JudgeAgent()
+    ],
+    script=[
+        scenario.user("Should I bring an umbrella to Rome?"),
+        scenario.agent(),
+        scenario.judge(criteria=[
+            "The agent should call the get_current_weather tool with the correct location (Rome) and use the result to answer the user's question."
+        ]),
+    ],
+)
+```
+
+```typescript [typescript]
+const result = await scenario.run({
+  ...
+  agents: [
+    weatherAgent,
+    scenario.userSimulatorAgent(),
+    scenario.judgeAgent()
+  ],
+  script: [
+    scenario.user("Should I bring an umbrella to Rome?"),
+    scenario.agent(),
+    scenario.judge({
+      criteria: [
+        "The agent should call the get_current_weather tool with the correct location (Rome) and use the result to answer the user's question."
+      ],
+    }), // JudgeAgent will evaluate based on criteria
+  ],
+});
+```
+
+:::
+
+## Mocking or Scripting Tool Call Results
+
+To make your tests deterministic and avoid backend setup, inject a tool response directly using `scenario.message()`.
+
+:::code-group
+
+```python [python]
+import pytest
+import scenario
+import litellm
+from function_schema import get_function_schema
+
+
+@pytest.mark.agent_test
+@pytest.mark.asyncio
+async def test_mocked_weather_agent_tool():
+    # Integrate with your agent
+    class WeatherAgent(scenario.AgentAdapter):
+        async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
+            return weather_agent(input.messages)
+
+    # Run the scenario
+    result = await scenario.run(
+        name="checking the weather",
+        description="""
+            The user is planning a boat trip from Barcelona to Rome,
+            and is wondering what the weather will be like.
+        """,
+        agents=[
+            WeatherAgent(),
+            scenario.UserSimulatorAgent(model="openai/gpt-6-luna"),
+        ],
+        script=[
+            scenario.message(
+                {"role": "user", "content": "What's the weather in Paris?"}
+            ),
+            scenario.message(
+                {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": "call_123",
+                            "function": {
+                                "name": "get_current_weather",
+                                "arguments": '{"location": "Paris"}',
+                            },
+                            "type": "function",
+                        }
+                    ],
+                }
+            ),
+            scenario.message(
+                {
+                    "role": "tool",
+                    "tool_call_id": "call_123",
+                    "content": "The weather in Paris is sunny and 75°F.",
+                }
+            ),
+            scenario.agent(),
+            scenario.succeed(),
+        ],
+        set_id="python-examples",
+    )
+
+    # Assert the simulation was successful
+    assert result.success
+
+
+# Example agent implementation, without any frameworks
+import litellm
+import random
+
+
+def get_current_weather(city: str) -> str:
+    """
+    Get the current weather in a given city.
+
+    Args:
+        city: The city to get the weather for.
+
+    Returns:
+        The current weather in the given city.
+    """
+
+    choices = [
+        "sunny",
+        "cloudy",
+        "rainy",
+        "snowy",
+    ]
+    temperature = random.randint(0, 30)
+    return f"The weather in {city} is {random.choice(choices)} with a temperature of {temperature}°C."
+
+
+@scenario.cache()
+def weather_agent(messages, response_messages=[]) -> scenario.AgentReturnTypes:
+    tools = [
+        get_current_weather,
+    ]
+
+    response = litellm.completion(
+        model="openai/gpt-6-luna",
+        messages=[
+            {
+                "role": "system",
+                "content": """
+                    You a helpful assistant that may help the user with weather information.
+                    Do not guess the city if they don't provide it.
+                """,
+            },
+            *messages,
+            *response_messages,
+        ],
+        tools=[
+            {"type": "function", "function": get_function_schema(tool)}
+            for tool in tools
+        ],
+        tool_choice="auto",
+    )
+
+    message = response.choices[0].message  # type: ignore
+
+    return [*response_messages, message]  # type: ignore
+
+```
+
+```typescript [typescript]
+const getCurrentWeather = tool({ ... });
+
+const agent = (): AgentAdapter => ({
+  role: AgentRole.AGENT,
+  call: async (input) => {
+    const response = await generateText({
+      model: openai("gpt-6-luna"),
+      messages: [
+        {
+          role: "system",
+          content: `
+            You are a helpful assistant that may help the user with weather information.
+            Do not guess the city if they don't provide it.
+          `,
+        },
+        ...input.messages,
+      ],
+      tools: { get_current_weather: getCurrentWeather },
+      toolChoice: "auto",
+    });
+
+    return response.text;
+  },
+});
+
+const result = await scenario.run({
+  name: "checking the weather",
+  description: `
+    The user is planning a boat trip from Barcelona to Rome,
+    and is wondering what the weather will be like.
+  `,
+  agents: [
+    agent(),
+    scenario.userSimulatorAgent(),
+  ],
+  script: [
+    scenario.message({
+      "role": "user",
+      "content": "What's the weather in Paris?"
+    }),
+    scenario.message({
+      "role": "assistant",
+      "content": [{
+        type: "tool-call",
+        toolName: "get_current_weather",
+        toolCallId: "call_123",
+        args: getCurrentWeather.parameters.parse({ city: "Paris" })
+      }],
+    }),
+    scenario.message({
+      role: "tool",
+      content: [{
+        type: "tool-result",
+        toolName: "get_current_weather",
+        toolCallId: "call_123",
+        result: "The weather in Paris is sunny and 75°F."
+      }],
+    }),
+    scenario.agent(), // Agent processes the tool result
+    scenario.succeed(),
+  ],
+});
+```
+
+:::
+
+## Grade a tool call with an evaluator
+
+An evaluator grades a tool call after the run has its verdict and reports the result in LangWatch next to the criteria. Map its `output` input to the call, because a tool call is never inferred from the input name, and pass the question in `settings`.
+
+:::code-group
+
+```python [python]
+result = await scenario.run(
+    ...,
+    evaluators=[
+        scenario.evaluator(
+            "langevals/llm_boolean",
+            required=False,
+            mappings={"output": lambda state: state.tool_calls("get_current_weather").last.input},
+            settings={
+                "prompt": "Is the location argument a city, not a country? Answer true or false.",
+            },
+        ),
+    ],
+)
+```
+
+```typescript [typescript]
+const result = await scenario.run({
+  // ...
+  evaluators: [
+    scenario.evaluator("langevals/llm_boolean", {
+      required: false,
+      mappings: { output: (state) => state.toolCalls("get_current_weather").last?.input },
+      settings: {
+        prompt: "Is the location argument a city, not a country? Answer true or false.",
+      },
+    }),
+  ],
+});
+```
+
+:::
+
+**Also check:** [Judge Criteria, Script Assertions and Evaluators](/testing-guides/judge-assertions-and-evaluators) for when a tool call check belongs in a script assertion, in the judge criteria or on an evaluator.
+
+## Summary of Tool Call Testing Approaches
+
+Designing robust scenario tests for tool-using agents requires more than just checking if a tool was called. The following best practices help ensure your tests are reliable, maintainable, and accurately reflect real-world agent behavior—covering everything from argument validation to error handling and deterministic scripting.
+
+- **Add assertion functions directly to your script** to check tool call behavior at the right moment.
+- **Check tool call arguments** to verify the agent is using tools correctly, not just that a call was made.
+- **Simulate tool failures or edge cases** by scripting tool responses, making your tests robust to error handling.
+- **Use JudgeAgent with natural language criteria** for nuanced or subjective tool call evaluation.
+- **Script tool responses** with `scenario.message()` to make tests deterministic and avoid external dependencies.

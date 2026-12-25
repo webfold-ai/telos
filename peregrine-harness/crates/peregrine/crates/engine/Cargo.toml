@@ -1,0 +1,68 @@
+[package]
+name = "peregrine-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+peregrine-preview.workspace = true
+peregrine-proto.workspace = true
+peregrine-doc.workspace = true
+peregrine-sync.workspace = true
+# Optional rusqlite: TEST-ONLY (see the `storage-sqlite` feature at the end of
+# this manifest). It opens the real `docs.sqlite3` behind `DocsStore` to inject
+# failures the public API cannot express (`doc_host.rs`'s
+# `publication_eviction_tests`: a `BEFORE INSERT` trigger that raises, so
+# snapshot persistence can be made to fail) and to read the store from the
+# outside in `tests/codex_subagents.rs`. No non-test module in this crate names
+# `rusqlite`.
+rusqlite = { workspace = true, optional = true }
+peregrine-agent-harness.workspace = true
+peregrine-rpc.workspace = true
+peregrine-update.workspace = true
+loro.workspace = true
+tokio.workspace = true
+futures.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+notify.workspace = true
+portable-pty.workspace = true
+base64 = "0.22"
+toml = "0.8"
+libc.workspace = true
+gethostname.workspace = true
+tokio-util = { workspace = true, features = ["rt"] }
+sha2.workspace = true
+reqwest.workspace = true
+ignore.workspace = true
+nucleo-matcher.workspace = true
+
+tempfile.workspace = true
+# Host-bound editor saves only; never a preflight authorization followed by a local write.
+telos-harness = { git = "https://github.com/webfold-ai/telos", tag = "v0.1.0", default-features = false, features = ["native-workspace", "plan-graph"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_Pipes", "Win32_System_Threading"] }
+
+[dev-dependencies]
+peregrine-agent-harness = { workspace = true, features = ["installer-fixture"] }
+zip.workspace = true
+tokio-tungstenite.workspace = true
+# In-process registry server for the two-engine workspace integration tests.
+peregrine-sync = { workspace = true, features = ["mock-server"] }
+
+# Storage-backend wiring: the optional `rusqlite` dependency above
+# (failure-injection triggers + external store reads) is only compiled when the
+# sqlite backend is the one under test. Default is peregrine-sync's PG-wire
+# backend, so the default build links no database library at all.
+[features]
+# Opt-in host API; compiling this feature alone does not enroll any checkout.
+native-workspace = ["dep:telos-harness"]
+storage-sqlite = ["peregrine-sync/storage-sqlite", "dep:rusqlite"]

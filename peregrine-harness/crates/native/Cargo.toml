@@ -1,0 +1,47 @@
+[package]
+name = "peregrine-napi"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.94"
+license = "Apache-2.0"
+authors = ["Peregrine"]
+description = "Node.js native module for Peregrine (napi-rs FFI binding). Lets pi load Peregrine in-process."
+
+[lib]
+name = "peregrine_napi"
+crate-type = ["cdylib"]
+
+[build-dependencies]
+napi-build = "2"
+
+[features]
+prof-svg = []
+
+[dependencies]
+# Peregrine substrate (the recursive framework, sangdb-backed ontology, etc.) — the repository
+# root crate, two levels up from `crates/native`.
+peregrine = { path = "../../" }
+# napi-rs FFI binding for Node.js native module.
+napi = { version = "2", features = ["latin1"] }
+napi-derive = "2"
+serde_json = "1"
+wirefold = { version = "0.1.0", git = "https://github.com/webfold-ai/wirefold", rev = "28d875794d4541eb952d23984be411348dc3f1c0", default-features = false, features = ["codec", "derive"] }
+# Snapcompact frame rendering (lifted from crates/pi-natives/src/snapcompact.rs)
+fontdue = "0.9"
+png = "0.18"
+parking_lot = "0.12"
+smallvec = "1"
+base64 = "0.22"
+regex = "1"
+# Conformal admission — `guardfold` is the Peregrine split-conformal guard
+# (lifted from modelfold::auto as its own zero-dep primitive). Used by
+# `conformal_calibrate` / `conformal_admit` napi functions to wire
+# conformal-on-everything into every Peregrine TS extension.
+guardfold = { git = "https://github.com/webfold-ai/guardfold", rev = "9f23aeab50e909609b68a1167ad2544b69b1e38d", default-features = false }
+
+# This binding has its own lockfile and builds independently.
+[workspace]
+
+# Independent root: inherit no patch table from the path dependency above.
+[patch.crates-io]
+smartstring = { git = "https://github.com/webfold-ai/telos", tag = "v0.1.0" }

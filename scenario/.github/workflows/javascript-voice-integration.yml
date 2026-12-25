@@ -1,0 +1,219 @@
+name: javascript-voice-integration
+
+# All OpenAI-compatible HTTP traffic (judge and user-sim LLMs, TTS, STT)
+# rides the LangWatch AI Gateway: OPENAI_API_KEY holds a LangWatch virtual
+# key, and these base URLs point every client family (openai SDK, litellm,
+# ai-sdk) at the gateway.
+#
+# The two realtime lanes ride it as well. Their media websockets still run to
+# the vendor, because the gateway proxies HTTP only, but the credential each
+# one opens with is minted through the gateway first: OpenAI Realtime at
+# POST /v1/realtime/client_secrets, ElevenLabs ConvAI at
+# GET /v1/convai/conversation/get-signed-url. Both are the vendor's own mint
+# path, and the gateway mirrors them, so each session is checked against the
+# virtual key's budget and session cap and billed as one spend record.
+#
+# ELEVENLABS_BASE_URL carries no /v1: the ElevenLabs SDK appends it, so a base
+# URL that already has one requests /v1/v1/convai/... and 404s. It moves the
+# hosted ConvAI adapter only. The gateway does not front /v1/speech-to-text or
+# /v1/text-to-speech, so the composable ElevenLabs voices keep talking to the
+# vendor and take an explicit baseUrl if they ever need one.
+env:
+  OPENAI_BASE_URL: https://gateway.langwatch.ai/v1
+  OPENAI_API_BASE: https://gateway.langwatch.ai/v1
+  ELEVENLABS_BASE_URL: https://gateway.langwatch.ai
+
+# On-demand workflow for the JavaScript voice e2e demos that hit live providers
+# (OpenAI Realtime, ElevenLabs, Gemini Live) and the bundled Pipecat stub bot.
+# These tests cost real API money, so they do NOT run on every PR and do NOT run
+# on a schedule — invocation is explicit via the Actions tab or
+# `gh workflow run`. The TS twin of `voice-integration.yml` (which covers the
+# Python demos); both upload their per-demo recordings as an artifact.
+#
+# Scope:
+#   - javascript/examples/vitest/tests/voice/*.test.ts — the `@e2e` per-demo
+#     wrappers (openai_realtime_agent/user, elevenlabs_hosted/branded,
+#     gemini_live, composable_stt_swap, recording_playback, voice_text_parity,
+#     pipecat_ws). Each self-skips when its required key/infra is absent.
+#
+# Secrets required (configure in repo settings):
+#   - OPENAI_API_KEY:     the LangWatch virtual key. Judge LLM, user-sim TTS,
+#                          STT, the OpenAI Realtime mint, and the ElevenLabs
+#                          ConvAI mint all present it.
+#   - LANGWATCH_API_KEY:  telemetry export
+#   - GEMINI_API_KEY:     Gemini Live adapter
+#   - ELEVENLABS_API_KEY: the real vendor key. Agent provisioning, and the
+#                          branded and composable ElevenLabs STT and TTS demos,
+#                          which the gateway does not front.
+#
+# Twilio inbound/outbound demos stay MANUAL (real phone + ngrok tunnel +
+# TWILIO_PHONE_NUMBER_2) and are NOT run here — matching the capability matrix's
+# "⏸ real phone" gate. Normal PR CI (javascript-ci.yml) does NOT depend on this
+# workflow, so a flaky real-key run never blocks a merge.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  voice-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CI: true
+      ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v3
+
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          version: 10.22.0
+
+      - name: Use Node.js 24.x
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          cache-dependency-path: "javascript/pnpm-lock.yaml"
+          node-version: 24.x
+          cache: "pnpm"
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+        working-directory: javascript
+
+      # The Pipecat stub bot is a Python process; install uv to run it.
+      - name: Set up Python 3.12
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+
+      - name: Install Python deps (for the stub bot + provisioning)
+        run: uv sync --frozen
+        working-directory: python
+
+      # ---------------------------------------------------------------
+      # @e2e bring-up: start the bundled stub bot so the pipecat_ws demo
+      # stops skipping. Mirrors voice-integration.yml's bring-up.
+      # ---------------------------------------------------------------
+      - name: Start bundled Pipecat stub bot
+        run: |
+          uv run python examples/voice/_bot/bot.py \
+            >> /tmp/voice-pipecat-bot.log 2>&1 &
+          echo "$!" > /tmp/voice-bot.pid
+          # Poll until port 8765 accepts connections (up to 30 s).
+          for i in $(seq 1 60); do
+            if python3 -c "import socket; socket.create_connection(('127.0.0.1', 8765), 0.5)" 2>/dev/null; then
+              echo "voice stub bot: ready (PID=$(cat /tmp/voice-bot.pid))"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          echo "ERROR: voice stub bot did not start within 30 s"
+          cat /tmp/voice-pipecat-bot.log || true
+          exit 1
+        working-directory: python
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+
+      # ---------------------------------------------------------------
+      # @e2e bring-up: provision ElevenLabs agent (if API key present).
+      # Exports ELEVENLABS_AGENT_ID into GITHUB_ENV for subsequent steps.
+      # Reuses the same provisioning script the Python workflow uses.
+      # ---------------------------------------------------------------
+      - name: Provision ElevenLabs test agent
+        if: ${{ env.ELEVENLABS_API_KEY != '' }}
+        run: |
+          AGENT_ID=$(uv run python ../scripts/provision_elevenlabs_agent.py)
+          # Mask BEFORE writing to GITHUB_ENV so any later step that echos
+          # $ELEVENLABS_AGENT_ID gets `***` instead of the raw ID.
+          echo "::add-mask::${AGENT_ID}"
+          echo "ELEVENLABS_AGENT_ID=${AGENT_ID}" >> "${GITHUB_ENV}"
+        working-directory: python
+
+      # ---------------------------------------------------------------
+      # Run the JS @e2e voice demos. The vitest-examples package builds
+      # the SDK (buildpack) then runs every voice demo; each demo self-
+      # skips when its required key is absent, so a partial key set still
+      # produces a green run for the demos that DID run.
+      # ---------------------------------------------------------------
+      - name: Run @e2e voice demos
+        # CI honesty (#708): `tee` is the last command in the pipe, so without
+        # `pipefail` the step exits 0 (tee's status) even when vitest fails —
+        # the bug that let run 28175076500 report `success` while the vitest
+        # summary read `Test Files 4 failed`. GitHub's default `run` shell is
+        # `bash -e {0}` (no pipefail); `shell: bash` + `set -o pipefail` make
+        # vitest's non-zero exit the pipeline's exit, so a real test failure
+        # fails this step and the workflow.
+        shell: bash
+        run: |
+          set -o pipefail
+          # Flake tolerance (#708): the hosted-ElevenLabs live demos are
+          # ambiently flaky (intermittent `receiveAudio timed out` /
+          # `Event POST failed`). `--retry.count=1` reruns only a failing test
+          # once — a transient flake is absorbed, but a genuinely-failing test
+          # fails BOTH attempts and still goes red, so the gate stays both
+          # deterministic and honest (retry is not the same as swallowing).
+          pnpm -F vitest-examples test run tests/voice --retry.count=1 2>&1 | tee /tmp/js-e2e-voice-results.log
+        working-directory: javascript
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          LANGWATCH_API_KEY: ${{ secrets.LANGWATCH_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          # Two ElevenLabs credentials, because two destinations. The hosted
+          # ConvAI demos mint through the gateway, which authenticates the same
+          # virtual key OPENAI_API_KEY holds: the SDK sends it as `xi-api-key`,
+          # the gateway takes that header as a bearer and resolves the
+          # workspace's own ElevenLabs credential. The composable and branded
+          # demos call /v1/speech-to-text and /v1/text-to-speech, which the
+          # gateway does not front, so they keep the real vendor key.
+          ELEVENLABS_CONVAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          # The bundled Pipecat stub bot was brought up + readiness-polled above,
+          # so the bot-gated demos (angry_customer, basic_greeting,
+          # background_handoff, interruption_recovery, random_interruptions,
+          # pipecat_scenario) must NOT self-skip. Without this flag `botUp` is
+          # always false and all six silently skip even with the bot running
+          # (review P3 / T1).
+          SCENARIO_PIPECAT_BOT_UP: "1"
+
+      # ---------------------------------------------------------------
+      # Teardown: stop the bot regardless of pass/fail. (`make
+      # voice-pipecat-down` is unreliable — it kills the uv wrapper, not
+      # the .venv child — so kill the recorded PID directly.)
+      # ---------------------------------------------------------------
+      - name: Stop Pipecat stub bot
+        if: always()
+        run: |
+          if [ -f /tmp/voice-bot.pid ]; then
+            kill -TERM "$(cat /tmp/voice-bot.pid)" 2>/dev/null || true
+            rm -f /tmp/voice-bot.pid
+          fi
+          pkill -KILL -f examples/voice/_bot/bot.py 2>/dev/null || true
+
+      - name: Upload voice demo recordings
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: js-voice-demo-recordings
+          path: javascript/examples/vitest/outputs/recordings/**
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Upload test logs on failure
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: js-voice-integration-logs
+          path: |
+            /tmp/voice-pipecat-bot.log
+            /tmp/js-e2e-voice-results.log
+          retention-days: 14
+          if-no-files-found: ignore

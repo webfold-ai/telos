@@ -1,0 +1,14 @@
+[package]
+name = "peregrine-frontend"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Which GUI surface a headed peregrine launch shows — the switch between the desktop session controller and the Void infinite canvas, in one binary."
+
+[lib]
+name = "peregrine_frontend"
+path = "src/lib.rs"
+
+[dependencies]
+clap = { workspace = true }

@@ -1,0 +1,15 @@
+# Hosted services this repository must never contact by default. A hit in shipped source is a finding
+# unless its path is in hosts.allow with a reason (an opt-in endpoint, a self-hostable server, a doc link).
+webfold.ai
+webfold.dev
+webfold.io
+twn.network
+twn.systems
+tas.twn.network
+zeron.sh
+peregrine.sh
+workos.com
+codync.dev
+posthog.com
+ptyktos.com
+ptyktos.io

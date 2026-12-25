@@ -1,0 +1,25 @@
+[workspace]
+
+[package]
+name = "pi-vcs"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+authors = ["Peregrine"]
+homepage = "0.1"
+repository = "0.1"
+
+[dependencies]
+gix = "0.55"
+gix-utils = { version = "0.3.6", default-features = false }
+jj-lib = "0.12"
+pi-iso = { path = "../pi-iso" }
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
+tokio-util = { version = "0.7", features = ["codec"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"

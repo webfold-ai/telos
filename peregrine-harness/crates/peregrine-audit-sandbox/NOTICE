@@ -1,0 +1,13 @@
+peregrine-audit-sandbox
+
+The four execution-safety rules implemented here (no external network; an empty environment populated
+from an explicit allowlist with scratch-local HOME, temporary directories and caches; a read-only target
+and toolchain whose target-controlled process writes only inside its assigned scratch directory;
+explicit CPU, memory, process, file-size and wall-clock limits) are taken from the "Universal execution
+safety" section of skills/security-audit/SKILL.md in cloudflare/security-audit-skill
+(https://github.com/cloudflare/security-audit-skill, commit c1c8a8c1471069fb0e188eeaff69b8e8db6564a8),
+MIT License, Copyright (c) 2025-2026 Cloudflare, Inc. The full licence text is
+LICENSE-cloudflare-security-audit-skill in this directory.
+
+No upstream file is copied; the rules are re-expressed as a Rust policy type and a bubblewrap command
+builder.

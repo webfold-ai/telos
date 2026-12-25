@@ -1,0 +1,168 @@
+[workspace]
+
+[package]
+name = "pi-natives"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+authors = ["Peregrine"]
+homepage = "https://peregrine.com"
+repository = "https://github.com/webfold-ai/peregrine-agent"
+
+[lib]
+crate-type = ["cdylib"]
+
+
+
+[features]
+# The Wayland screencast path moved to webfold-ai/peregrine-desktop with the
+# desktop natives (Orca item 280); the pipewire feature it needed went with it.
+default = []
+# In-process bash interpreter. Off by default and currently unbuildable: it
+# needs `pi-bash`, which needs brush-core 0.2.16 — a version that is on no
+# registry and unusable from crates.io (see commit c49c6695c8). Everything
+# else in this crate (grep, glob, ast, pty, file_lock, highlight, tokens) is
+# brush-free and builds without it. `shell.rs` keeps its brush-free half —
+# vfs::ShellFilesystem, which ast/glob/grep depend on — unconditionally.
+bash = ["dep:pi-bash"]
+
+[dependencies]
+anyhow = "1"
+async-trait = "0.1"
+arboard = "3.6.1"
+ast-grep-core = "0.39.9"
+base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
+globset = "0.4"
+heapless = "0.9"
+fontdue = "0.9"
+grep-matcher = "0.1"
+futures = "0.3"
+grep-pcre2 = "0.1"
+grep-regex = "0.1"
+grep-searcher = "0.1"
+# html-to-markdown-rs — webfold replaces
+icy_sixel = "0.7.0"
+ignore = "0.4"
+image = { version = "0.25", features = ["bmp"] }
+resvg = "0.48.1"
+# Feature activation only (see workspace manifest): zune-jpeg needs `log` to compile.
+zune-jpeg = "0.5.6"
+# Upstream pinning only (see workspace manifest): tinyvec 1.13.0 is broken upstream.
+tinyvec = "1.13.0"
+inferno = "0.12.8"
+# Upstream (can1357/oh-my-pi) Cargo.toml pins napi 3; the Peregrine merge pinned
+# this to 2, but src/ is written against the v3 API — `napi::threadsafe_function`,
+# `bindgen_prelude::execute_tokio_future`, `Utf16String: From<Vec<u16>>`,
+# `JsString::value()`. Pinning v2 resolved 2.16.17 and failed with ~45 errors.
+# The standalone `native/` crate legitimately stays on v2 (7 simple #[napi] fns,
+# no threadsafe fn / tokio) — do not bump that one.
+napi = { version = "3", features = ["napi10", "tokio_rt", "tokio_time"] }
+napi-derive = "3"
+parking_lot = "0.12"
+# pdf-inspector — superdocuments replaces
+phf = { version = "0.11", features = ["macros"] }
+flume = "0.11.1"
+pi-ast = { path = "../pi-ast" }
+# crates/pi-shell/ was moved into crates/ by the Peregrine merge but the
+# [dependencies] wiring was never added. src/{pty,ps,tokens,highlight}.rs all
+# `use pi_shell::…`, so the crate failed to resolve (E0432/E0433 x14).
+# NOTE: `pub mod shell;` stays commented out in src/lib.rs — a prior session
+# disabled it pending brush-core 0.5.0 compat. This dep is for the *other*
+# modules that consume pi_shell, not for re-enabling that module.
+pi-shell = { path = "../pi-shell" }
+# Only pulled in with `--features bash`. brush-core has no working resolution
+# (crates.io 0.2.16 does not compile on a modern rustc; vendor/brush-core is a
+# stub; the intermediate 0.2.x releases were never published), so making this
+# an optional dep is what lets the default build succeed at all.
+pi-bash = { path = "../pi-bash", optional = true }
+pi-diff = { path = "../pi-diff" }
+pi-edit = { path = "../pi-edit" }
+pi-iso = { path = "../pi-iso" }
+pi-vfs = { path = "../pi-vfs" }
+pi-walker = { path = "../pi-walker" }
+portable-pty = "0.9.0"
+png = "0.18"
+rayon = "1"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+smallvec = "1"
+# `yaml-load` gates `SyntaxDefinition::load_from_str`, used by highlight.rs to
+# parse a syntax definition at runtime. The Peregrine merge set
+# default-features = false and kept only default-syntaxes + regex-onig, so the
+# fn was compiled out and highlight.rs failed with E0599.
+syntect = { version = "5.3.0", default-features = false, features = ["default-syntaxes", "regex-onig", "parsing", "yaml-load"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
+tokio-util = { version = "0.7.19", features = ["codec"] }
+toml = "0.9.6"
+xutf = "1.5.0"
+zstd = "0.13.3"
+xxhash-rust = { version = "0.8", features = ["xxh3", "xxh64"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+log = "0.4"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = "=0.3.2"
+objc2 = "=0.6.4"
+objc2-foundation = "=0.3.2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_Power", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+clipboard-win = "5"
+winreg = "0.52"
+
+[dev-dependencies]
+fancy-regex = "0.19.2" # utok scanner differential oracle
+shlex = "1"
+tiktoken-rs = "0.6" # utok openai differential oracle
+
+[build-dependencies]
+napi-build = "2"
+shlex = "1"
+# Transitive-only pin: see find-msvc-tools in the root workspace manifest.
+find-msvc-tools = "0.1.12"
+
+# ── Profiles ────────────────────────────────────────────────────────────────
+# This crate carries `[workspace]`, so it does NOT inherit the root workspace's
+# profiles. Upstream (can1357/oh-my-pi) has no `[workspace]` here and is a root
+# member (Cargo.toml:12), which is why it never needed its own copy.
+# The Peregrine merge added `[workspace]` above to detach pi-natives from the root
+# (path-dep cycle with the peregrine substrate) but omitted these profiles, so
+# `packages/natives/scripts/build-bindings.ts:214` — which hardcodes
+# `--profile local` — failed with `error: profile 'local' is not defined`.
+# Keep these three in sync with the root Cargo.toml.
+
+[profile.ci]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
+debug = false
+strip = "symbols"
+# Safe here only because `debug = false` leaves no debuginfo to lose.
+split-debuginfo = "off"
+
+[profile.local]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
+incremental = true
+strip = false
+
+[profile.profiling]
+inherits = "release"
+debug = "line-tables-only"
+split-debuginfo = "unpacked"
+strip = false
+
+# Unify the VFS, builtin and minimizer types with this standalone workspace.
+[patch."https://github.com/webfold-ai/peregrine-harness"]
+pi-builtins = { path = "../pi-builtins" }
+pi-shell = { path = "../pi-shell" }
+pi-vfs = { path = "../pi-vfs" }
+pi-walker = { path = "../pi-walker" }

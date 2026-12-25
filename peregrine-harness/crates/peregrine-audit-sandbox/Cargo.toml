@@ -1,0 +1,13 @@
+[package]
+name = "peregrine-audit-sandbox"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Sandbox policy for running target-controlled code during a security audit: no network, an empty environment from an allowlist, a read-only target, writes only in scratch, explicit limits. Absorbs the execution-safety rules of cloudflare/security-audit-skill (MIT). No dependencies."
+
+[lib]
+name = "peregrine_audit_sandbox"
+path = "src/lib.rs"
+
+[dependencies]

@@ -1,0 +1,61 @@
+# Peregrine/coding-agent — omnix-style `just w` shorthand for the dev loop.
+#
+# Lifted from omnix's justfile pattern (`w` = enter dev shell, `b` = build,
+# `t` = test, `c` = check, plus Peregrine-specific recipes at the bottom).
+# Run `just` (no args) for a list, or `just w` to drop into the nix develop
+# shell that the parent Peregrine monorepo defines.
+
+set shell := ["bash", "-uc"]
+
+# Default dev shell (delegates to flake.nix → upstream/devShells).
+w:
+    nix develop
+
+# Build the whole workspace (Cargo workspace + bun workspaces).
+b:
+    cargo build --workspace
+    cd upstream && bun install --frozen-lockfile
+
+# Run all tests across both Cargo and bun workspaces.
+t:
+    cargo test --workspace
+    cd upstream && bun test
+
+# Format-check the Nix files (flake.nix, justfile).
+c:
+    nix fmt -- --check flake.nix
+
+# Autoformat (opposite of `c`).
+fmt:
+    nix fmt flake.nix
+
+# Lint (clippy + biome/tsc for TypeScript).
+lint:
+    cargo clippy --workspace -- -D warnings
+    cd upstream && bun run lint
+
+# The full local CI loop (mirrors what the GitHub Actions workflow runs).
+ci: c lint t
+    @echo "✓ ci pipeline green"
+
+# Peregrine-specific shortcuts -------------------------------------------------
+
+# Browse Claude/Codex session JSONL through the agentvfs 'mem' feature.
+log:
+    cd upstream && bun run packages/coding-agent/src/cli.ts log
+
+# Explain a Lean proof failure (lumos pattern; calls `lake build`).
+verify theorem:
+    cd upstream && bun run packages/coding-agent/src/cli.ts verify --explain "{{theorem}}"
+
+# Memoryfold: list recent session checkpoints (git-stash per turn).
+checkpoints:
+    git for-each-ref --sort=-creatordate --format='%(creatordate:short) %(refname:short)' refs/notes/memoryfold | head -20
+
+# Peregrine gate (telos-shaped policy) against an arbitrary bash command.
+gate cmd:
+    ./upstream/packages/coding-agent/bin/peregrine gate bash "{{cmd}}"
+
+# Run a single bun package's tests (usage: `just pt packages/verify`).
+pt pkg:
+    cd upstream && bun test "{{pkg}}/"

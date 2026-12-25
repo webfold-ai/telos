@@ -1,0 +1,22 @@
+peregrine-harness
+Copyright 2026 TWN Group Pty Ltd.
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes software developed by others, under their own licences. The notices that licence terms require
+are kept in these files:
+
+- oh-my-pi (https://github.com/can1357/oh-my-pi), MIT: Copyright (c) 2025 Mario Zechner, Copyright (c) 2025-2026 Can Bölük,
+  Copyright (c) 2026 Stencil Labs, Inc. The pi coding agent by Mario Zechner is the base of oh-my-pi. Code inherited from
+  them (the `pi-*` crates, `packages/tui`, parts of `docs/`) stays under that MIT notice, in LICENSE-MIT-oh-my-pi.
+- Peregrine desktop (https://github.com/zeronsh/peregrine), MIT: Copyright (c) 2026 Wing. Vendored in `crates/peregrine/`
+  with its own LICENSE, THIRD_PARTY_NOTICES.md and CONTRIBUTORS.md. The desktop application itself — the GUI executable
+  and the platform natives it is built on — moved to webfold-ai/peregrine-desktop on 2026-12-07 (Orca item 280); the
+  NOTICE rows for the code that moved travel with it.
+- Vendored Rust sources keep the licence files they shipped with: `crates/vendor/`, `vendor/`, `crates/zoetrope/` (MIT,
+  furkankly) and `crates/rataflow/`.
+- Rust and npm dependencies are fetched by Cargo and Bun under their own licences. THIRD-PARTY-LICENSES.md is the
+  inventory generated from this repository's root Cargo.lock. THIRD-PARTY-NOTICES.txt is the aggregate notice set
+  inherited from the oh-my-pi release; it is not a lockfile inventory and does not cover this repository's graph.
+
+ATTRIBUTION.md says which parts of this repository came from where.

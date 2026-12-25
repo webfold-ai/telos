@@ -1,0 +1,18 @@
+peregrine-goldfish
+
+The reviewer personas in prompts/ and the document standards in standards/ are verbatim copies of
+agents/*.md and resources/document_standards/*.md from google/elephant-goldfish-model
+(https://github.com/google/elephant-goldfish-model, commit e4747323aab66157812cd3a71755f6447b2803a2),
+Apache License 2.0; the licence text is LICENSE-elephant-goldfish-model. They are unmodified.
+Their `name:` front matter keeps the upstream `egm-` prefix.
+
+The review loop in src/ (fresh-context reviewers, retry-once then not_run, clean round, two consecutive
+clean rounds, a 5 round cap, settled findings, churn) is a Rust implementation of the rules in
+skills/egm-review-loop/SKILL.md and agents/synthesizer.md of the same project. Changes: it is a library
+with a spawn trait instead of an agent skill; the reviewer context is built by code that has no way to
+carry a conversation; and it emits the caretaker.review-loop/1 record that Peregrine/caretaker's
+`caretaker-gate review-loop` verifies.
+
+standards/wf-rd-001-standard.md is NOT an upstream file. It is a Webfold standard written for this
+repository, from the proposed WF-RD-001 process. It is the only file in standards/ that is not a verbatim
+copy of google/elephant-goldfish-model, and it is registered in src/persona.rs with a comment saying so.

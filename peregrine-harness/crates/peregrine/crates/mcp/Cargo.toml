@@ -1,0 +1,22 @@
+[package]
+name = "peregrine-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The one MCP server protocol core (framing, lifecycle, dispatch, error codes); this crate supplies its tools.
+conduit-mcp = { git = "https://github.com/webfold-ai/telos", tag = "v0.1.0", package = "conduit-mcp" }
+peregrine-proto.workspace = true
+peregrine-doc.workspace = true
+peregrine-rpc.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+async-trait.workspace = true
+futures.workspace = true

@@ -1,0 +1,21 @@
+# The self-hosted e2b template for the Webfold coding agent (Orca item 217).
+#
+# Format: the e2b CLI's own config file. The accepted keys are parsed in e2b-dev/e2b,
+# packages/cli/src/commands/template/migrate.ts (template_id, dockerfile, template_name,
+# start_cmd, ready_cmd, cpu_count, memory_mb); `e2b template build` sends this plus the
+# Dockerfile to the (self-hosted) e2b API. See README.md for the exact references.
+#
+# Owner decision e6996: e2b is used SELF-HOSTED only, never the SaaS platform. The template
+# is ours: there is no account-side registration step.
+
+template_id = "webfold-coding-agent"
+template_name = "webfold-coding-agent"
+dockerfile = "e2b.Dockerfile"
+
+# `peregrine serve` listens on a unix socket; `peregrine ping` answers
+# {"pong":"peregrine-recursive"} (measured in the image, 2026-12-09).
+start_cmd = "peregrine serve"
+ready_cmd = "peregrine ping | grep -q pong"
+
+cpu_count = 2
+memory_mb = 1024

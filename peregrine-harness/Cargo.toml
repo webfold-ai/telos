@@ -1,0 +1,336 @@
+[workspace]
+members = [
+	"crates/agent-skill",
+	"crates/peregrine-parallel",
+	# The GUI surface switch (desktop session controller | Void canvas). GUI-free on
+	# purpose: the decision is testable without a GPU stack, and both surfaces and
+	# the CLI agree on one name.
+	"crates/peregrine-frontend",
+	"crates/peregrine-void",
+	# Goldfish review flow (fresh-context reviewers; google/elephant-goldfish-model, Apache-2.0) and
+	# the audit sandbox policy (cloudflare/security-audit-skill, MIT). Both are dependency-free.
+	"crates/peregrine-goldfish",
+	"crates/peregrine-audit-sandbox",
+	# Zoetrope: the semantic session model (timeline, tailer, transcript) that
+	# both the activity feed and the views fold against.
+	"crates/zoetrope",
+	# Peregrine, subsumed whole — desktop controller + engine, pi-first over ACP.
+	"crates/peregrine/crates/theme",
+	"crates/peregrine/crates/proto",
+	"crates/peregrine/crates/preview",
+	"crates/peregrine/crates/doc",
+	"crates/peregrine/crates/sync",
+	"crates/peregrine/crates/harness",
+	"crates/peregrine/crates/engine",
+	"crates/peregrine/crates/rpc",
+	"crates/peregrine/crates/update",
+	"crates/peregrine/crates/ui",
+	"crates/peregrine/crates/syntax",
+	"crates/peregrine/crates/markdown",
+	"crates/peregrine/crates/mcp",
+]
+# The desktop application (the GUI executable and the platform natives it is
+# built on) moved to webfold-ai/peregrine-desktop on 2026-12-07 (Orca item
+# 280), with its history. The desktop repository consumes the crates below
+# from this repository at a pinned revision; the dependency points desktop →
+# harness, never the other way round, so nothing here depends on it.
+# peregrine-harness is deliberately NOT a member — it must build standalone even
+# when this workspace's own dependency graph won't resolve (it's the harness
+# tool the gate hook shells out to). Keep this exclude even if `members` later
+# grows a glob.
+#
+# margin (the autonomous P&L operator on Circle Arc) used to live here as crates/margin. It moved to
+# webfold-ai/telos `margin/` on 2026-11-26 (telos MIGRATION.md step (b)), with its history; it is no longer
+# in this repository.
+# crates/native is the napi crate: it has its own [workspace] table (it must build free of this
+# workspace's dependency graph), so it is excluded here like the other two nested workspaces.
+exclude = ["crates/native", "crates/peregrine-harness"]
+resolver = "2"
+
+[workspace.package]
+version = "0.2.98"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[patch.crates-io]
+rataflow = { path = "crates/rataflow" }
+# Original std::String adapter checked with Telos policy and the SWC lexer.
+# A dependency's workspace patch does not propagate to this consumer root.
+smartstring = { git = "https://github.com/webfold-ai/telos", tag = "v0.1.0" }
+
+[package]
+name = "peregrine"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.94"
+license = "Apache-2.0"
+authors = ["Peregrine"]
+description = "The coding agent CLI invoked by pi-coding-agent extensions. Replaces SQLite memory, git-checkpoint, tool-gate, and event-bus with memoryfold, wirefold, apeiron, kleis, iotadb."
+
+[lib]
+name = "peregrine"
+path = "src/lib.rs"
+
+[[bin]]
+name = "peregrine"
+path = "src/main.rs"
+
+[build-dependencies]
+napi-build = "2"
+
+[dependencies]
+chrono           = { workspace = true }
+modelfold = { git = "https://github.com/webfold-ai/modelfold", rev = "88a8c7f21f8f8d0e7034f0fdbb229ba597044900" }
+# The credential-plane crate is an iotadb workspace member; its default features are empty.
+kleis = { git = "https://github.com/webfold-ai/iotadb", rev = "a5392c151af13e6dc3e8086d11ceab0440604987", package = "kleis" }
+# Canonical harness identity (`HarnessId`). The substrate must not invent a
+# second harness vocabulary: `harness::REGISTRY` maps onto this type so that
+# adding a variant upstream is a compile error here, rather than a harness that
+# silently never syncs. Deps are all already in-tree (serde/serde_json/uuid/
+# chrono/pulldown-cmark), so this edge costs no new compilation.
+peregrine-proto      = { workspace = true }
+# Single-source emit helper for HMAC-signed caretakerd evidence.
+# Used by peregrine ci emit-pr-triage (this crate) and peregrine-parallel.
+#
+# Pinned to the Peregrine/caretaker tag that contains the crate. This was
+# `path = "../caretaker-emit"`, which made this published repo unbuildable
+# from a fresh clone: the crate lived only in a sibling checkout and was on
+# no remote at all (LF-18).
+caretaker-emit = { git = "https://github.com/webfold-ai/caretaker", rev = "761986e8150ae2df4b3084c67b66fcd32cb3e705" }
+apeiron = { git = "https://github.com/webfold-ai/apeiron", rev = "85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc" }
+iotadb = { git = "https://github.com/webfold-ai/iotadb", rev = "a5392c151af13e6dc3e8086d11ceab0440604987" }
+# Full Peregrine ecosystem — git path-deps to canonical repos (not local
+# forks). The TUI stays pi's; these replace what's UNDER the TUI
+# (state, memory, ontology, gate, policy, telemetry). Each is a few-KB
+# substrate that closes the gap between Peregrine's napi surface and
+# upstream's ~3.7M LOC of TS code paths.
+telos-policy = { git = "https://github.com/webfold-ai/telos", tag = "v0.1.0" }
+telos-signature = { git = "https://github.com/webfold-ai/telos", tag = "v0.1.0" }
+# Peregrine conformal-on-everything primitive: split-conformal admission
+# guard + model-tier switchyard. Zero external dependencies by default.
+# The napi module exposes `conformal_calibrate` / `conformal_admit` so every
+# Peregrine TS extension can opt in to calibrated statistical decisions on
+# its outputs.
+guardfold = { git = "https://github.com/webfold-ai/guardfold", rev = "9f23aeab50e909609b68a1167ad2544b69b1e38d", default-features = false }
+# Parallel walker for `peregrine sbh scan`. Re-exported from modelfold's
+# tree (a transitive dep) so we don't pull a second copy; declared here
+# so `use rayon::prelude::*` resolves in `src/sbh/`.
+rayon            = "1.10"
+# Share the parser representation with iotadb's ontology API.
+wirefold = { git = "https://github.com/webfold-ai/wirefold", rev = "28d875794d4541eb952d23984be411348dc3f1c0", features = ["syntax", "error"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+tokio = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "macros", "time", "process", "io-util", "net"] }
+napi = "2"
+napi-derive = "2"
+thiserror = "2"
+tempfile = "3"
+
+[dev-dependencies]
+serde_json = "1"
+
+[[test]]
+name = "longmemeval_smoke"
+path = "tests/longmemeval_smoke.rs"
+
+[profile.ci]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
+debug = false
+strip = "symbols"
+# Safe here only because `debug = false` leaves no debuginfo to lose. Never
+# copy this line into a profile that sets `debug` — see [profile.dev] below.
+split-debuginfo = "off"
+
+[profile.local]
+inherits = "release"
+lto = "thin"
+codegen-units = 16
+incremental = true
+strip = false
+# `release` codegen with symbols kept for `perf`/`samply`/Instruments. Full
+# opt-level so timings match production; only the binary size differs.
+# `cargo build --profile profiling`.
+
+[profile.profiling]
+inherits = "release"
+debug = "line-tables-only"
+split-debuginfo = "unpacked"
+strip = false
+
+[profile.release]
+# peregrine desktop distribution (scripts/package-linux.sh): thin LTO buys most of
+# fat LTO's size/speed win at a fraction of the link time; strip debug symbols.
+lto = "thin"
+strip = "symbols"
+
+[profile.dev]
+# gpui is slow unoptimized; match zed's approach for deps
+opt-level = 0
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[workspace.dependencies]
+zoetrope = { path = "crates/zoetrope", default-features = false, features = ["native"] }
+peregrine-proto = { path = "crates/peregrine/crates/proto" }
+peregrine-preview = { path = "crates/peregrine/crates/preview" }
+peregrine-doc = { path = "crates/peregrine/crates/doc" }
+peregrine-sync = { path = "crates/peregrine/crates/sync" }
+peregrine-agent-harness = { path = "crates/peregrine/crates/harness" }
+peregrine-engine = { path = "crates/peregrine/crates/engine" }
+peregrine-rpc = { path = "crates/peregrine/crates/rpc" }
+peregrine-update = { path = "crates/peregrine/crates/update" }
+peregrine-ui = { path = "crates/peregrine/crates/ui" }
+peregrine-syntax = { path = "crates/peregrine/crates/syntax" }
+peregrine-markdown = { path = "crates/peregrine/crates/markdown" }
+peregrine-theme = { path = "crates/peregrine/crates/theme" }
+peregrine-mcp = { path = "crates/peregrine/crates/mcp" }
+
+# CRDT
+loro = "1.13"
+# Wire protocol for the SessionRoom DO rooms — official Rust twin of the npm
+# `loro-protocol` package the TS edge speaks (same monorepo, byte-identical
+# frames, cross-checked by its js_snapshots tests).
+loro-protocol = "0.3"
+
+# gpui — zeronsh/zui, extracted from wingleeio/zed e2ddcc6 with identical
+# crate sources; adds bounded blur passes and shared Gaussian weights.
+# Removes GPL tracing crates and composites deferred GPUI content above native macOS views.
+# Preserved fork history: upstream f14fea9 + commits on
+# `comet/edge-fade-horizontal` (tip of `comet/line-wrap-closing-punctuation`
+# + 5d1f83d horizontal per-pixel EdgeFade for quads/images; rebase when bumping the
+# upstream rev): a6bf17c fixes BOTH wrap-rule copies (LineWrapper +
+# line_layout's shaped-text duplicate); 14baea0 adds the EdgeFade primitive
+# (Window::with_edge_fade — per-primitive scroll-edge fades for the glass
+# sidebar); a6c1ad5 adds BackdropBlur + horizontal EdgeFade + glass fixes;
+# 9b672fa bounds renderer GPU memory (region-sized backdrop blur scratch,
+# idle release of blur/path intermediates, instance pool shrink,
+# PEREGRINE_GPU_STATS=1 diagnostics); b687328 adds ImageSource::evict (frees
+# sprite-atlas tiles — remove_asset alone leaked them, see
+# attachments::flush_evicted); ac135eb adds device memory to the stats line;
+# f596cde fixes destination alpha on transparent windows (Porter-Duff OVER,
+# not additive); 53518c0 merges the edge-fade line: per-edge fade bands +
+# per-pixel EdgeFade for quads/images (true fade-into-glass), and
+# object-fit Cover cropping via atlas-tile UVs so image corner radii hold;
+# 8a8954c switches the macOS blurred view to UnderWindowBackground (macOS 26
+# stopped vending CABackdropLayer for Selection — window blur went dead);
+# b68970e rasterizes BackdropBlur in the wgpu renderer (frosted floats on
+# Linux — the Metal path's snapshot/blur/composite, ported).
+# Paint-time rounded image masks (#9), bounded Windows backdrop blur and
+# translucent compositing, plus blur-aware scene batching (#10).
+gpui = { git = "https://github.com/zeronsh/zui", rev = "18a89af04cfe079d55275b111ac349d5640d9cda" }
+gpui_platform = { git = "https://github.com/zeronsh/zui", rev = "18a89af04cfe079d55275b111ac349d5640d9cda", features = [
+    "wayland",
+    "x11",
+    "font-kit",
+    "runtime_shaders",
+] }
+gpui_tokio = { git = "https://github.com/zeronsh/zui", rev = "18a89af04cfe079d55275b111ac349d5640d9cda" }
+gpui-base = { git = "https://github.com/zeronsh/gpui-component", rev = "103f13da91ff2c7c52941bdc2b1910f29716dc19" }
+
+# diffs
+similar = "2"
+
+# async / net
+tokio = { version = "1", features = ["full"] }
+tokio-util = "0.7"
+libc = "0.2"
+gethostname = "1"
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
+futures = "0.3"
+async-trait = "0.1"
+
+# serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+json5 = "0.4"
+# antigravity writes `settings.json` but reads it back with `hjson.load`, so a
+# user's comments and unquoted keys have to survive our read of the same file.
+deser-hjson = "2.2"
+plist = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+# storage
+# `rusqlite` has exactly ONE consumer in this workspace: `peregrine-sync`
+# (`crates/peregrine/crates/sync/src/store.rs` — `DocsStore`, the local `docs.sqlite3` doc-snapshot and outbox store —
+# plus `sync_jobs.rs`, which adds the durable-work queries to it). That is production code: `peregrine-client`'s
+# `LiveBackend` holds an `Arc<DocsStore>` and the engine's recovery loop calls `pending_sync_jobs`.
+#
+# **It is not bundled.** `bundled` is gone from this declaration, so `libsqlite3-sys` links the SYSTEM SQLite
+# instead of compiling the C amalgamation into anything that depends on it — which is the owner's instruction
+# ("it shouldn't be bundled") and what RUSTSEC-2026-0459's own text calls unaffected: "A build that links a system
+# SQLite instead of the bundled source is not affected by the copy in this crate."
+#
+# The cost is real and belongs in the record: a host that builds `peregrine-sync` now needs SQLite's development files
+# (`libsqlite3-dev` on Debian, and `nix/dev-shell.nix` already carries `sqlite`). The build box had none, so the
+# gate below runs with `SQLITE3_INCLUDE_DIR`/`SQLITE3_LIB_DIR` pointing at a Nix-provided SQLite — see the PR body.
+#
+# `default-features = false, features = ["cache"]`: rusqlite 0.41's defaults are `cache` + `ffi-sqlite-wasm-rs`,
+# and the latter drags `sqlite-wasm-rs`/`rsqlite-vfs` into the lockfile for a wasm target this workspace does not
+# build. `cache` is kept because it is the statement cache `DocsStore` relies on for its per-query hot path.
+#
+# Storage-swap wiring (owner decision 2026-11-30: swappable postgres/sqlite/iotadb, iotadb's PG wire
+# as the default wire, NOTHING bundled — this branch's re-added `bundled` was drift and is removed again):
+#   * peregrine-sync's `storage-sqlite` feature = the rusqlite path above, SYSTEM sqlite only, OFF by default.
+#   * the DEFAULT backend is `storage-pg`: `DocsStore` speaks Postgres-wire SQL through tokio-postgres,
+#     pointed at iotadb's PG face (`iotadb::resp::pg_serve`) or any Postgres. Pure Rust client — the default
+#     build needs no system dev packages and no amalgamation.
+#   * pinned-rev caveat (measured, iotadb a5392c151af1): its PG face serves the simple `Query` protocol only
+#     (`resp.rs`: "Not yet ported: prepared statements (Parse/Bind…)") and its SQL executor no-ops
+#     BEGIN/COMMIT (`sqlexec.rs`), so the PG client needs a real Postgres — or an iotadb rev with
+#     Parse/Bind + transaction semantics — until then.
+#
+# Nothing else may take this entry. Three declarations used to, and all three are gone:
+#   * this crate's own `state::session_end` (deleted 2026-10-02, see `src/state.rs`): it opened
+#     `.ptyktos/sangdb.sqlite` inside `if let Ok(..) { let _ = ..; }`, swallowed every error and wrote nothing
+#     durable — a violation of `store`'s module doc ("no sqlite"; `rel.kvlog` replaces the sqlite session tables).
+#     The root `[dependencies]` declaration outlived it and is deleted: the `ptyktos` binary had been compiling the
+#     bundled SQLite C amalgamation into a binary that never called it.
+#   * `peregrine-engine`, which only ever used `rusqlite::Connection` from `#[cfg(test)]` code — now in that crate's
+#     `[dev-dependencies]` (behind its `storage-sqlite` feature).
+#   * `crates/webfoldd`, which is not in this workspace (it keeps its own `Cargo.lock`; build it
+#     from their own directory).
+#
+# headroom/ moved to webfold-ai/telos on 2026-11-29 (telos MIGRATION.md step (c)); the JEV-as-a-Judge
+# eval moved to webfold-ai/agent-evals on the same day (decision-evals/jev-as-judge). Neither is
+# built from this repository any more.
+rusqlite = { version = "0.41", default-features = false, features = ["cache"] }
+# PG-wire client for peregrine-sync's default backend. Pure Rust — a default
+# desktop build compiles no C and links no system database library.
+tokio-postgres = "0.7"
+
+# misc
+# Global allocator on macOS only: libmalloc retains the churn high-water mark
+# as permanent RSS - measured as the top residency cause in
+# docs/memory-plan.md. Pinned to mimalloc v2: the crate's default (v3.3.2)
+# has the same watermark pathology itself - transient streaming/render churn
+# became permanent RSS (~6x glibc growth, daemon at 908MB for 7.3MB of docs,
+# no idle recovery). Linux stays on glibc, which measured flat on the same
+# workloads.
+mimalloc = { version = "0.1", features = ["v2"] }
+anyhow = "1"
+tempfile = "3"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+clap = { version = "4", features = ["derive"] }
+chrono = { version = "0.4", features = ["serde"] }
+sha2 = "0.10"
+zip = { version = "7.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+notify = "7"
+portable-pty = "0.8"
+alacritty_terminal = "0.26"
+pulldown-cmark = "0.12"
+unicode-segmentation = "1"
+unicode-width = "0.2"
+fontdb = "0.23"
+ttf-parser = "0.25.1"
+# Packaged GUI apps do not inherit shell proxy variables; honor the macOS and
+# Windows system proxy for provider usage probes and other HTTP clients.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "system-proxy"] }
+ignore = "0.4"
+nucleo-matcher = "0.3"

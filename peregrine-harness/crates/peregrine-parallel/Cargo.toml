@@ -1,0 +1,49 @@
+[package]
+name = "peregrine-parallel"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Peregrine parallel-agent orchestrator — spawn N pi sessions on the same prompt, merge by vote/merge/cascade"
+publish = false
+
+[[bin]]
+name = "peregrine-parallel"
+path = "src/main.rs"
+
+[dependencies]
+# Pi over ACP — the same path peregrine-agentd uses for hosted pi sessions
+peregrine-agent-harness = { path = "../peregrine/crates/harness" }
+peregrine-proto = { path = "../peregrine/crates/proto" }
+# Pinned to the caretaker tag that actually contains this crate; see the note in the
+# workspace Cargo.toml (this was `path = "../../../caretaker-emit"`, which made a fresh clone
+# of this published repo fail to resolve).
+#
+# CORRECTION 2026-10-05: this was `git = "https://github.com/Ptyktos/caretaker-emit", tag = "v0.1.0"`.
+# Two things were wrong with that and neither was recoverable at the consumer:
+#   - `Peregrine/caretaker-emit` is not a repository. `caretaker-emit` is a member crate *inside*
+#     `Peregrine/caretaker` (`caretaker/Cargo.toml` members list), so the URL 404s — "Repository not
+#     found", which is why the failure read as an auth problem rather than a wrong path.
+#   - `v0.1.0` never existed on `Peregrine/caretaker`. Its tags are v0.2.0 and v0.3.0.
+# `git cat-file -e v0.2.0:caretaker-emit/Cargo.toml` fails; v0.3.0 succeeds — the crate first
+# appears in v0.3.0.
+#
+# Pinned to a rev rather than that tag because v0.3.0 still ships a manifest cargo cannot parse:
+# `caretaker-ossf/templates/fuzz/Cargo.toml` is a `{{CRATE_NAME}}` template, and cargo reads every
+# Cargo.toml under a member's directory. Fixed in Peregrine/caretaker as `a9dad28` (workspace
+# `exclude`), which is not tagged or pushed yet. `a9dad28` is the rev that carries the crate AND the
+# exclude, so this becomes correct the moment caretaker is pushed — at v0.3.0 it cannot resolve.
+caretaker-emit = { git = "https://github.com/webfold-ai/caretaker", rev = "761986e8150ae2df4b3084c67b66fcd32cb3e705" }
+
+tokio = { version = "1", features = ["full"] }
+futures = "0.3"
+async-trait = "0.1"
+clap = { version = "4", features = ["derive", "env"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-features = false }
+# Telemetry to caretakerd's PR-triage format on completion
+hmac = "0.12"
+sha2 = "0.10"
+hex = "0.4"
+chrono = { version = "0.4", features = ["serde"] }

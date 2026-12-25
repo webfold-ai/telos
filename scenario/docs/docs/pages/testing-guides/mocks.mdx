@@ -1,0 +1,268 @@
+---
+title: Mocking External APIs in Agent Tests
+description: Learn how to mock external dependencies for fast, reliable agent tests. Complete guide to isolating agent behavior from third-party services with tool mocking patterns, database mocking, API service mocking, and testing tool failures for deterministic offline testing.
+---
+
+import { LanguageTabs } from "../../components/LanguageTabs";
+import SimpleToolMockingTS from "../_generated/examples/simple-tool-mocking.test.mdx";
+import SimpleToolMockingPy from "../_generated/examples/test_simple_tool_mocking.mdx";
+import DatabaseToolMockingTS from "../_generated/examples/database-tool-mocking.test.mdx";
+import DatabaseToolMockingPy from "../_generated/examples/test_database_tool_mocking.mdx";
+import ApiServiceMockingTS from "../_generated/examples/api-service-mocking.test.mdx";
+import ApiServiceMockingPy from "../_generated/examples/test_api_service_mocking.mdx";
+import ToolFailureSimulationTS from "../_generated/examples/tool-failure-simulation.test.mdx";
+import ToolFailureSimulationPy from "../_generated/examples/test_tool_failure_simulation.mdx";
+import LlmProviderMockingTS from "../_generated/examples/llm-provider-mocking.test.mdx";
+import LlmProviderMockingPy from "../_generated/examples/test_llm_provider_mocking.mdx";
+
+# Mocking External Dependencies
+
+Mocks are simulated implementations of external dependencies (APIs, databases, tools, or services) that scenario tests use to ensure **deterministic, offline-friendly** execution.
+
+:::tip
+**Modern Agent Architecture**
+
+Production agents typically use **tool calling** to interact with external systems instead of making direct API calls in their core logic. This separation of concerns makes agents more testable, maintainable, and reliable. Mock the tool execution functions rather than the agent's reasoning logic.
+
+**If you're new to tool calling with agents, check out our [Tool Calling Guide](./tool-calling) first to understand the fundamentals.**
+:::
+
+:::tip
+**Benefits:**
+
+- **Determinism**: Predictable responses regardless of external service state
+- **Speed & Reliability**: No network calls or external dependencies
+- **Edge Case Testing**: Simulate failures, timeouts, and error conditions
+- **Cost Control**: Avoid expensive API calls during testing
+- **Tool Isolation**: Test agent reasoning separately from external tool implementation
+  :::
+
+## Understanding Mock Levels
+
+When testing agents, you can mock at different levels of your system architecture. Each level serves different testing purposes:
+
+### Level 1: Tool Function Mocking
+
+- **Purpose**: Test that your agent calls the right tools with correct parameters
+- **Use case**: Verify agent reasoning, tool selection, and parameter passing
+- **What you're testing**: Agent logic and tool orchestration
+- **Trade-off**: Fast and simple, but doesn't test tool implementation
+
+### Level 2: API/Service Mocking
+
+- **Purpose**: Test tool implementation without external dependencies
+- **Use case**: Test HTTP calls, database queries, and external integrations within tools
+- **What you're testing**: Tool implementation and external service interfaces
+- **Trade-off**: More realistic but requires mocking at the right boundaries
+
+### Level 3: Dependency Injection
+
+- **Purpose**: Design your system for testability from the ground up
+- **Use case**: Production systems where you control the architecture
+- **What you're testing**: Full system behavior with swappable dependencies
+- **Trade-off**: Most flexible but requires architectural planning
+
+:::tip
+**Dependency Injection** is the gold standard for testable systems but requires designing your agent architecture upfront. For a deeper dive into DI patterns, see [Dependency Injection Principles](https://martinfowler.com/articles/injection.html) and [Testing with DI](https://testing-library.com/docs/guiding-principles/).
+:::
+
+## Mocking Patterns
+
+The following examples demonstrate different mocking levels, ordered by frequency of use in agent testing:
+
+### 1. Tool Function Mocking (Level 1)
+
+Mock tool execution functions to test your agent's tool usage behavior. This is the most common mocking pattern for modern agents.
+
+#### API Data Fetching Tools
+
+<LanguageTabs>
+  <LanguageTabs.CodeTab language="typescript">
+    <SimpleToolMockingTS />
+  </LanguageTabs.CodeTab>
+  <LanguageTabs.CodeTab language="python">
+    <SimpleToolMockingPy />
+  </LanguageTabs.CodeTab>
+</LanguageTabs>
+
+#### Database Operations Tools
+
+<LanguageTabs>
+  <LanguageTabs.CodeTab language="typescript">
+    <DatabaseToolMockingTS />
+  </LanguageTabs.CodeTab>
+  <LanguageTabs.CodeTab language="python">
+    <DatabaseToolMockingPy />
+  </LanguageTabs.CodeTab>
+</LanguageTabs>
+
+### 2. API/Service Mocking (Level 2)
+
+Mock HTTP calls, database connections, and external services within your tools to test the interface between your agent system and external dependencies.
+
+<LanguageTabs>
+  <LanguageTabs.CodeTab language="typescript">
+    <ApiServiceMockingTS />
+  </LanguageTabs.CodeTab>
+  <LanguageTabs.CodeTab language="python">
+    <ApiServiceMockingPy />
+  </LanguageTabs.CodeTab>
+</LanguageTabs>
+
+:::tip
+**Network-Level Interception**
+
+For more advanced HTTP mocking, you can use network-level interception libraries like `nock` (Node.js), `msw` (Mock Service Worker), or `responses` (Python). These tools intercept HTTP calls at the network layer rather than mocking your HTTP client, which can be useful for testing third-party libraries or simulating network-level failures.
+:::
+
+### 3. Tool Failure Simulation (Level 1 & 2)
+
+Mock tool failures to test how your agent handles errors, timeouts, and edge cases. You can simulate failures at both the tool level and the service level.
+
+<LanguageTabs>
+  <LanguageTabs.CodeTab language="typescript">
+    <ToolFailureSimulationTS />
+  </LanguageTabs.CodeTab>
+  <LanguageTabs.CodeTab language="python">
+    <ToolFailureSimulationPy />
+  </LanguageTabs.CodeTab>
+</LanguageTabs>
+
+### 4. LLM Provider Mocking (Level 2)
+
+For testing agent flow without actual LLM calls, you can mock the model provider APIs. However, Scenario's [caching system](../basics/cache) is often a better solution for deterministic, cost-effective testing.
+
+<LanguageTabs>
+  <LanguageTabs.CodeTab language="typescript">
+    <LlmProviderMockingTS />
+  </LanguageTabs.CodeTab>
+  <LanguageTabs.CodeTab language="python">
+    <LlmProviderMockingPy />
+  </LanguageTabs.CodeTab>
+</LanguageTabs>
+
+:::tip
+**Consider Caching Instead**
+
+For most agent testing scenarios, Scenario's [caching system](../basics/cache) provides a better solution than mocking LLM calls. Caching gives you deterministic responses while still testing your actual LLM integration code.
+:::
+
+## Best Practices
+
+### 1. Mock Tools, Not Agent Logic
+
+Mock external dependencies through their tool interfaces, not your agent's core reasoning logic.
+
+:::code-group
+
+```typescript [typescript]
+// ✅ Good: Mock the tool function
+const mockWeatherTool = vi.fn().mockResolvedValue("Sunny, 75°F");
+
+const weatherTool = tool({
+  description: "Get weather data",
+  parameters: z.object({ city: z.string() }),
+  execute: mockWeatherTool,
+});
+
+// ❌ Bad: Mock the agent's reasoning
+const mockAgent = vi.fn().mockResolvedValue("It's sunny");
+```
+
+```python [python]
+# ✅ Good: Mock the tool function
+def get_weather(city: str) -> str:
+    return f"Weather in {city}"
+
+with patch("__main__.get_weather") as mock_weather:
+    mock_weather.return_value = "Sunny, 75°F"
+
+# ❌ Bad: Mock the agent itself
+mock_agent = Mock()
+```
+
+:::
+
+### 2. Use Realistic Tool Responses
+
+Make your tool mocks return data that matches real-world API responses and error conditions.
+
+:::code-group
+
+```typescript [typescript]
+// ✅ Good: Realistic API response structure
+mockApiTool.mockResolvedValue({
+  data: { temperature: 75, condition: "sunny", humidity: 65 },
+  status: "success",
+  timestamp: "2024-01-15T10:30:00Z",
+});
+
+// ❌ Bad: Oversimplified response
+mockApiTool.mockResolvedValue("sunny");
+```
+
+```python [python]
+# ✅ Good: Realistic API response structure
+mock_api_tool.return_value = {
+    "data": {"temperature": 75, "condition": "sunny", "humidity": 65},
+    "status": "success",
+    "timestamp": "2024-01-15T10:30:00Z"
+}
+
+# ❌ Bad: Oversimplified response
+mock_api_tool.return_value = "sunny"
+```
+
+:::
+
+### 3. Test Tool Failure Scenarios
+
+Agents must handle tool failures gracefully - test timeouts, rate limits, and error responses.
+
+:::code-group
+
+```typescript [typescript]
+// Test multiple failure scenarios
+it("should handle tool timeout", async () => {
+  mockTool.mockRejectedValue(new Error("Request timeout"));
+  // Test agent's timeout handling
+});
+
+it("should handle rate limits", async () => {
+  mockTool.mockRejectedValue(new Error("Rate limit exceeded"));
+  // Test agent's rate limit handling
+});
+```
+
+```python [python]
+# Test multiple failure scenarios
+@pytest.mark.asyncio
+async def test_tool_timeout():
+    mock_tool.side_effect = Exception("Request timeout")
+    # Test agent's timeout handling
+
+@pytest.mark.asyncio
+async def test_rate_limit():
+    mock_tool.side_effect = Exception("Rate limit exceeded")
+    # Test agent's rate limit handling
+```
+
+:::
+
+### General Testing Best Practices
+
+For broader testing practices like descriptive naming, test isolation, and mock cleanup, see:
+
+- **JavaScript/TypeScript**: [Vitest Best Practices](https://vitest.dev/guide/mocking.html) and [Jest Mocking Guide](https://jestjs.io/docs/manual-mocks)
+- **Python**: [pytest Best Practices](https://docs.pytest.org/en/stable/how.html#best-practices) and [unittest.mock Guide](https://docs.python.org/3/library/unittest.mock.html)
+- **General**: [Testing Best Practices](https://testing-library.com/docs/guiding-principles/) and [Test Doubles](https://martinfowler.com/bliki/TestDouble.html)
+
+## Related Topics
+
+- [Fixtures](./fixtures) – Static test assets for deterministic scenarios
+- [Tool Calling](./tool-calling) – Testing agent tool usage and responses
+- [Cache](../basics/cache) – Caching LLM calls for faster, deterministic runs
+
+---
+
+Next up: learn how to [cache](../basics/cache) LLM calls for even faster, deterministic runs.

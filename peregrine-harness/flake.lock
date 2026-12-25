@@ -1,0 +1,862 @@
+{
+  "nodes": {
+    "advisory-db": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1793979272,
+        "narHash": "sha256-oUcBtPbtS7PlEMuSrgTAN4wv49cXYbwKbQqhH2pah5w=",
+        "ref": "refs/heads/main",
+        "rev": "309392b18f6b17022f82c701f300433126901068",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/rustsec/advisory-db"
+      },
+      "original": {
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/rustsec/advisory-db"
+      }
+    },
+    "aim-db1826fc": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795305246,
+        "narHash": "sha256-dwff4nMyBpMxBS9rlJP3uO9ZLq+7nG7WO7+TQLv+mm8=",
+        "ref": "refs/heads/main",
+        "rev": "db1826fc0986f0f6f7dac582674ce631dcc3934b",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/aim"
+      },
+      "original": {
+        "rev": "db1826fc0986f0f6f7dac582674ce631dcc3934b",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/aim"
+      }
+    },
+    "apeiron-09aa02b0": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795354255,
+        "narHash": "sha256-OIRFzJo98h1n7OHE1yKZpxayQvzI25N7RU2wBsJ8d9w=",
+        "ref": "refs/heads/main",
+        "rev": "09aa02b05825899556988cc29a3ce291b38798d6",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/apeiron"
+      },
+      "original": {
+        "rev": "09aa02b05825899556988cc29a3ce291b38798d6",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/apeiron"
+      }
+    },
+    "apeiron-1c3d4a1d": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1794472249,
+        "narHash": "sha256-WRmj3EWhJ91yIIpd91Xr/x2ScsG+tbEh0H4nnsg6viE=",
+        "ref": "refs/heads/main",
+        "rev": "1c3d4a1da565cde409f6f3cb343086aa6853eb9c",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/apeiron"
+      },
+      "original": {
+        "rev": "1c3d4a1da565cde409f6f3cb343086aa6853eb9c",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/apeiron"
+      }
+    },
+    "apeiron-85b404b8": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1794553434,
+        "narHash": "sha256-y/yZcnI+zGw2ZYgiyrLYb8mP/IroD1w9gmjHjuyDbNU=",
+        "ref": "refs/heads/main",
+        "rev": "85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/apeiron"
+      },
+      "original": {
+        "rev": "85b404b8dc89903c5c588a2cd1d10bfa5b9e64bc",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/apeiron"
+      }
+    },
+    "apeiron-d0eda322": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1794031231,
+        "narHash": "sha256-+tTOZJtLYjS+EFp4cD9EDjhw+w9plIB5mqSmT7VG+sA=",
+        "ref": "refs/heads/main",
+        "rev": "d0eda3226193542949306f767d7280404921546f",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/apeiron"
+      },
+      "original": {
+        "rev": "d0eda3226193542949306f767d7280404921546f",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/apeiron"
+      }
+    },
+    "apeiron-e8dab3e1": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795885482,
+        "narHash": "sha256-BBnf65UuLOJwEEYNfCrip4K+XJTpoQCl63vXGk/0hUY=",
+        "ref": "refs/heads/main",
+        "rev": "e8dab3e1db6aa171c1981f75c59e46cfbc0e513a",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/apeiron"
+      },
+      "original": {
+        "rev": "e8dab3e1db6aa171c1981f75c59e46cfbc0e513a",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/apeiron"
+      }
+    },
+    "caretaker-761986e8": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795574771,
+        "narHash": "sha256-AEpdgZbGG8J8noIvAHq6f34aL+imlpwZu7PRrmnjVvk=",
+        "ref": "refs/heads/main",
+        "rev": "761986e8150ae2df4b3084c67b66fcd32cb3e705",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/caretaker"
+      },
+      "original": {
+        "rev": "761986e8150ae2df4b3084c67b66fcd32cb3e705",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/caretaker"
+      }
+    },
+    "crane": {
+      "locked": {
+        "lastModified": 1787326676,
+        "narHash": "sha256-lWhBbBvC05/xwivKBBiM2YNizpmgqCgyOIzomvRuwxs=",
+        "ref": "refs/tags/v0.24.0",
+        "rev": "32daa78aa882b7a43c508d1d5a5ad18a7968d731",
+        "revCount": 891,
+        "type": "git",
+        "url": "https://github.com/ipetkov/crane"
+      },
+      "original": {
+        "ref": "refs/tags/v0.24.0",
+        "type": "git",
+        "url": "https://github.com/ipetkov/crane"
+      }
+    },
+    "font-kit-94b0f281": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1776065506,
+        "narHash": "sha256-KXygi0olNQi5yM8eaJVykNDtbPMDjT+cWPBF8UrtXR4=",
+        "ref": "refs/heads/master",
+        "rev": "94b0f28166665e8fd2f53ff6d268a14955c82269",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/zed-industries/font-kit"
+      },
+      "original": {
+        "rev": "94b0f28166665e8fd2f53ff6d268a14955c82269",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/zed-industries/font-kit"
+      }
+    },
+    "gpui-component-103f13da": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1790275549,
+        "narHash": "sha256-1WWY36HvyWR4+3lXtxha1j6C5UWEVnFuA2okFERc6u4=",
+        "ref": "refs/heads/comet",
+        "rev": "103f13da91ff2c7c52941bdc2b1910f29716dc19",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/zeronsh/gpui-component"
+      },
+      "original": {
+        "rev": "103f13da91ff2c7c52941bdc2b1910f29716dc19",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/zeronsh/gpui-component"
+      }
+    },
+    "guardfold-1c40b98f": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1794707462,
+        "narHash": "sha256-9/6ppJwHEWgqK1WWs42hQjtfGh17IiUTyCXZmS9TK50=",
+        "ref": "refs/heads/master",
+        "rev": "1c40b98fd1cceae7b94696feb56eda70c29ee365",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/guardfold"
+      },
+      "original": {
+        "rev": "1c40b98fd1cceae7b94696feb56eda70c29ee365",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/guardfold"
+      }
+    },
+    "guardfold-22a20604": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795932648,
+        "narHash": "sha256-JCAFJwLclw7g/U2SjS0A0djcZ/SBj0/BeMB3XQ4B8oo=",
+        "ref": "refs/heads/master",
+        "rev": "22a206048dc7b76c0bec5b3bce9ebb343a61d624",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/guardfold"
+      },
+      "original": {
+        "rev": "22a206048dc7b76c0bec5b3bce9ebb343a61d624",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/guardfold"
+      }
+    },
+    "guardfold-9f23aeab": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1790398051,
+        "narHash": "sha256-EQk/CiTbQ0WYBrGTKwsIkadUCIxzS5BD8dboa+n7KPI=",
+        "ref": "refs/heads/master",
+        "rev": "9f23aeab50e909609b68a1167ad2544b69b1e38d",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/guardfold"
+      },
+      "original": {
+        "rev": "9f23aeab50e909609b68a1167ad2544b69b1e38d",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/guardfold"
+      }
+    },
+    "iotadb-a5392c15": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795940150,
+        "narHash": "sha256-aMdgz4NmKHwhxZuXtEpbFeocLb2HBRVNZ94iFueWgW4=",
+        "rev": "a5392c151af13e6dc3e8086d11ceab0440604987",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/iotadb"
+      },
+      "original": {
+        "rev": "a5392c151af13e6dc3e8086d11ceab0440604987",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/iotadb"
+      }
+    },
+    "iotadb-d3b82148": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795307782,
+        "narHash": "sha256-CZ6884GVzRjNknLeId1yxbjBuDT1jcfQPHaGgIEvyqM=",
+        "rev": "d3b8214895e55d2e802be27a9a1aabf293271fb7",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/iotadb"
+      },
+      "original": {
+        "rev": "d3b8214895e55d2e802be27a9a1aabf293271fb7",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/iotadb"
+      }
+    },
+    "modelfold-1c19cc8c": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1794707500,
+        "narHash": "sha256-Eg2tobs+gFehijtuE3AOaLcpOxsDPDr6YLJbm2sdLz4=",
+        "ref": "refs/heads/main",
+        "rev": "1c19cc8c98b48834e72b325c8a172543190d6ad6",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/modelfold"
+      },
+      "original": {
+        "rev": "1c19cc8c98b48834e72b325c8a172543190d6ad6",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/modelfold"
+      }
+    },
+    "modelfold-33f6da4f": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795599481,
+        "narHash": "sha256-cfBHT+38mgsk2BI4cosuEf2SEVZrURHW7EJkD/UWSXw=",
+        "ref": "refs/heads/main",
+        "rev": "33f6da4feb3f041aef1caed4f87711e453595c5f",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/modelfold"
+      },
+      "original": {
+        "rev": "33f6da4feb3f041aef1caed4f87711e453595c5f",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/modelfold"
+      }
+    },
+    "modelfold-88a8c7f2": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795947370,
+        "narHash": "sha256-us9oMmoUqT2Zowg0h2om0O/rA1HwRvk/5s5ihGNoqzw=",
+        "ref": "refs/heads/main",
+        "rev": "88a8c7f21f8f8d0e7034f0fdbb229ba597044900",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/modelfold"
+      },
+      "original": {
+        "rev": "88a8c7f21f8f8d0e7034f0fdbb229ba597044900",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/modelfold"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1793865203,
+        "narHash": "sha256-4D+5oPvxkOa6tTCWXi4jwRfmWhDXGRSrX4+eOTItLh0=",
+        "rev": "c56a87d8e41ce69bd2af57eb35dcc117a9dfca33",
+        "type": "tarball",
+        "url": "https://releases.nixos.org/nixos/26.05/nixos-26.05.13627.c56a87d8e41c/nixexprs.tar.xz"
+      },
+      "original": {
+        "type": "tarball",
+        "url": "https://channels.nixos.org/nixos-26.05/nixexprs.tar.xz"
+      }
+    },
+    "proptest-3dca198a": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1772797058,
+        "narHash": "sha256-p5NTcHhruI8QQvANACg8AMRVNmuvGxs2NLit+/8PaWo=",
+        "ref": "refs/heads/main",
+        "rev": "3dca198a8fef1b32e3a66f1e1897c955b4dc5b5b",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/proptest-rs/proptest"
+      },
+      "original": {
+        "rev": "3dca198a8fef1b32e3a66f1e1897c955b4dc5b5b",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/proptest-rs/proptest"
+      }
+    },
+    "relayfold-afed0355": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1794546536,
+        "narHash": "sha256-Q2dnAoFJQcfBxsC9fwTQYJlYtQW+p2oFWmuDkSL988c=",
+        "ref": "refs/heads/main",
+        "rev": "afed0355a5b51777b085473a29720d35ecdf671d",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/relayfold"
+      },
+      "original": {
+        "rev": "afed0355a5b51777b085473a29720d35ecdf671d",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/relayfold"
+      }
+    },
+    "root": {
+      "inputs": {
+        "aim-db1826fc": "aim-db1826fc",
+        "apeiron-09aa02b0": "apeiron-09aa02b0",
+        "apeiron-1c3d4a1d": "apeiron-1c3d4a1d",
+        "apeiron-85b404b8": "apeiron-85b404b8",
+        "apeiron-d0eda322": "apeiron-d0eda322",
+        "apeiron-e8dab3e1": "apeiron-e8dab3e1",
+        "caretaker-761986e8": "caretaker-761986e8",
+        "font-kit-94b0f281": "font-kit-94b0f281",
+        "gpui-component-103f13da": "gpui-component-103f13da",
+        "guardfold-1c40b98f": "guardfold-1c40b98f",
+        "guardfold-22a20604": "guardfold-22a20604",
+        "guardfold-9f23aeab": "guardfold-9f23aeab",
+        "iotadb-a5392c15": "iotadb-a5392c15",
+        "iotadb-d3b82148": "iotadb-d3b82148",
+        "modelfold-1c19cc8c": "modelfold-1c19cc8c",
+        "modelfold-33f6da4f": "modelfold-33f6da4f",
+        "modelfold-88a8c7f2": "modelfold-88a8c7f2",
+        "proptest-3dca198a": "proptest-3dca198a",
+        "relayfold-afed0355": "relayfold-afed0355",
+        "talon-05fec3b2": "talon-05fec3b2",
+        "scap-4afea48c": "scap-4afea48c",
+        "servelet-098a5942": "servelet-098a5942",
+        "talon-fad2caeb": "talon-fad2caeb",
+        "tas-nix": "tas-nix",
+        "telos-3911c213": "telos-3911c213",
+        "telos-3be0964f": "telos-3be0964f",
+        "telos-5cd081e3": "telos-5cd081e3",
+        "terredactal-b9ec6403": "terredactal-b9ec6403",
+        "tokenizer-51310524": "tokenizer-51310524",
+        "tokenizer-e54d20eb": "tokenizer-e54d20eb",
+        "transcode-86f18808": "transcode-86f18808",
+        "transcode-f855e421": "transcode-f855e421",
+        "transport-52d413a6": "transport-52d413a6",
+        "transport-74e3ce1b": "transport-74e3ce1b",
+        "verdict-e37dee48": "verdict-e37dee48",
+        "wirefold-28d87579": "wirefold-28d87579",
+        "wirefold-98df8bfb": "wirefold-98df8bfb",
+        "wirefold-ba9a7128": "wirefold-ba9a7128",
+        "wirefold-fdbad94b": "wirefold-fdbad94b",
+        "xim-rs-16f35a2c": "xim-rs-16f35a2c",
+        "zui-18a89af0": "zui-18a89af0"
+      }
+    },
+    "rust-overlay": {
+      "inputs": {
+        "nixpkgs": [
+          "tas-nix",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1794127728,
+        "narHash": "sha256-QhZ104DwHvvMxWxmI13zdppISE27UmdqhRI2VwBg/yU=",
+        "ref": "refs/heads/master",
+        "rev": "51c6dc40d18552701f7c5c62e3f7a5fc899f7132",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/oxalica/rust-overlay"
+      },
+      "original": {
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/oxalica/rust-overlay"
+      }
+    },
+    "talon-05fec3b2": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795080175,
+        "narHash": "sha256-8BaLXAIjGY6hNNdxVeuPi1A9eqY7sRmGORQicS+Lwss=",
+        "ref": "refs/heads/main",
+        "rev": "05fec3b239f228ff450f2a6ab43afd66511dbe5c",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/talon"
+      },
+      "original": {
+        "rev": "05fec3b239f228ff450f2a6ab43afd66511dbe5c",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/talon"
+      }
+    },
+    "scap-4afea48c": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1759650339,
+        "narHash": "sha256-BihiQHlal/eRsktyf0GI3aSWsUCW7WcICMsC2Xvb7kw=",
+        "ref": "refs/heads/zed-patches",
+        "rev": "4afea48c3b002197176fb19cd0f9b180dd36eaac",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/zed-industries/scap"
+      },
+      "original": {
+        "rev": "4afea48c3b002197176fb19cd0f9b180dd36eaac",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/zed-industries/scap"
+      }
+    },
+    "servelet-098a5942": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795766482,
+        "narHash": "sha256-XUA/ArpnJS/Z1IEpx3RfQ429QJUlyU0HxAPh01bYPCQ=",
+        "ref": "refs/heads/main",
+        "rev": "098a59421f3351866c1057a7e469cdd36076be8c",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/servelet"
+      },
+      "original": {
+        "rev": "098a59421f3351866c1057a7e469cdd36076be8c",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/servelet"
+      }
+    },
+    "talon-fad2caeb": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1794534128,
+        "narHash": "sha256-qZX0+TO0nGJILXNrDhDPwV+TIazQTU6uMiUIWCrz8hI=",
+        "ref": "refs/heads/main",
+        "rev": "fad2caebd1d0babc93ed4e301f82a58ac81a06aa",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/talon"
+      },
+      "original": {
+        "rev": "fad2caebd1d0babc93ed4e301f82a58ac81a06aa",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/talon"
+      }
+    },
+    "tas-nix": {
+      "inputs": {
+        "advisory-db": "advisory-db",
+        "crane": "crane",
+        "nixpkgs": "nixpkgs",
+        "rust-overlay": "rust-overlay"
+      },
+      "locked": {
+        "dir": "nix",
+        "lastModified": 1796765123,
+        "narHash": "sha256-89wJRIATM7698U0fDzSCOOWSNvjy9MY02m8iEt8RCbs=",
+        "ref": "refs/heads/main",
+        "rev": "e711c2087c614a3439c7a81d7f09a3b5b4b1c9d7",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/caretaker"
+      },
+      "original": {
+        "dir": "nix",
+        "rev": "e711c2087c614a3439c7a81d7f09a3b5b4b1c9d7",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/caretaker"
+      }
+    },
+    "telos-3911c213": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795953587,
+        "narHash": "sha256-tMV2Eco64at5dEPdUbxnCPN97FBo0OsB/SHnnhgW+do=",
+        "ref": "refs/heads/main",
+        "rev": "3911c213041367067af9d276fc867236f96d2e2a",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/telos"
+      },
+      "original": {
+        "rev": "3911c213041367067af9d276fc867236f96d2e2a",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/telos"
+      }
+    },
+    "telos-3be0964f": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796696325,
+        "narHash": "sha256-GurvFituKTsjlFEoEZg6hHp0Xc5XM1v1b/mXBY4K8sM=",
+        "ref": "refs/heads/main",
+        "rev": "3be0964f0a7f67e5ab3d32263f85756c09db122b",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/telos"
+      },
+      "original": {
+        "rev": "3be0964f0a7f67e5ab3d32263f85756c09db122b",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/telos"
+      }
+    },
+    "telos-5cd081e3": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796467460,
+        "narHash": "sha256-xvew/Rc/hSUimKL2094JbBCLFncD3CnPare1soLs31Q=",
+        "ref": "refs/heads/main",
+        "rev": "5cd081e3cfd2717899a9e54a8a0287425d3eaed7",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/telos"
+      },
+      "original": {
+        "rev": "5cd081e3cfd2717899a9e54a8a0287425d3eaed7",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/telos"
+      }
+    },
+    "terredactal-b9ec6403": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795310432,
+        "narHash": "sha256-dDWtM1oF/S/tXHhQTamYz824i4QyNrnpkm5F4DdUgeY=",
+        "ref": "refs/heads/main",
+        "rev": "b9ec6403f0b2a8a18a170f82af8bee12bfb35b55",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/terredactal"
+      },
+      "original": {
+        "rev": "b9ec6403f0b2a8a18a170f82af8bee12bfb35b55",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/terredactal"
+      }
+    },
+    "tokenizer-51310524": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795575678,
+        "narHash": "sha256-FBBzHyvYlyR08r+6NngfMdTdTlheBg5T4iOPLFEN5rs=",
+        "ref": "refs/heads/main",
+        "rev": "51310524325a057c933d532ffe77129558dfe5d0",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/tokenizer"
+      },
+      "original": {
+        "rev": "51310524325a057c933d532ffe77129558dfe5d0",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/tokenizer"
+      }
+    },
+    "tokenizer-e54d20eb": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795946099,
+        "narHash": "sha256-YmOwobNB3s3zOl4zsKf47ywEpwGeg4qjbxZiIxL/2M0=",
+        "ref": "refs/heads/main",
+        "rev": "e54d20eb33c23655da166ff2cc28331ed60ba43b",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/tokenizer"
+      },
+      "original": {
+        "rev": "e54d20eb33c23655da166ff2cc28331ed60ba43b",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/tokenizer"
+      }
+    },
+    "transcode-86f18808": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795938042,
+        "narHash": "sha256-w0bR/aYDo/B7Kvdc8eBC7SQOmf1oW4LjeTJz6OrDCWU=",
+        "ref": "refs/heads/main",
+        "rev": "86f18808c43789c8c43f87f7f01f040318146e06",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/transcode"
+      },
+      "original": {
+        "rev": "86f18808c43789c8c43f87f7f01f040318146e06",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/transcode"
+      }
+    },
+    "transcode-f855e421": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1789829410,
+        "narHash": "sha256-tozzY6Z+qnq4EhiKhqBBTw9JR3VjBrQ4+RYcGp5DWsQ=",
+        "ref": "refs/heads/main",
+        "rev": "f855e4217105863354f58c1d1c840685fff6e44b",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/transcode"
+      },
+      "original": {
+        "rev": "f855e4217105863354f58c1d1c840685fff6e44b",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/transcode"
+      }
+    },
+    "transport-52d413a6": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795347332,
+        "narHash": "sha256-z79lCZzJPciV3JNjmDFzJCZu/TTDjYgvSwcH5AY4K4w=",
+        "ref": "refs/heads/main",
+        "rev": "52d413a66305ca17d81061c67e8acb85e87df059",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/transport"
+      },
+      "original": {
+        "rev": "52d413a66305ca17d81061c67e8acb85e87df059",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/transport"
+      }
+    },
+    "transport-74e3ce1b": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1794617783,
+        "narHash": "sha256-FcXX1cJV+UC3xbGSsiKDGNHBvc9Ru0reAhoH4V9YLB4=",
+        "ref": "refs/heads/main",
+        "rev": "74e3ce1beb2988cb4ddf20c20a501e73e83bd9e4",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/transport"
+      },
+      "original": {
+        "rev": "74e3ce1beb2988cb4ddf20c20a501e73e83bd9e4",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/transport"
+      }
+    },
+    "verdict-e37dee48": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795348125,
+        "narHash": "sha256-oik7yCO5JXaUy5svZ1dPWLcVA18Jninl57iU18EXFjQ=",
+        "ref": "refs/heads/main",
+        "rev": "e37dee4843c4feebfbfb89712f6212b1b0bf5e5f",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/verdict"
+      },
+      "original": {
+        "rev": "e37dee4843c4feebfbfb89712f6212b1b0bf5e5f",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/verdict"
+      }
+    },
+    "wirefold-28d87579": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1794707136,
+        "narHash": "sha256-VC0ZheUQmzVFqN8RFAzjDilR+d7otdreLYl7PWdYSDg=",
+        "ref": "refs/heads/main",
+        "rev": "28d875794d4541eb952d23984be411348dc3f1c0",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/wirefold"
+      },
+      "original": {
+        "rev": "28d875794d4541eb952d23984be411348dc3f1c0",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/wirefold"
+      }
+    },
+    "wirefold-98df8bfb": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1794546295,
+        "narHash": "sha256-XPHJLlKGkFCh1jKiEZBu0fI8Z3HqVnYpf1BundwyKxU=",
+        "ref": "refs/heads/main",
+        "rev": "98df8bfb8051fb24ca43ce3ddc446641684ef8f9",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/wirefold"
+      },
+      "original": {
+        "rev": "98df8bfb8051fb24ca43ce3ddc446641684ef8f9",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/wirefold"
+      }
+    },
+    "wirefold-ba9a7128": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1794191273,
+        "narHash": "sha256-Q1mXXLYTzYttrVHmj73t6B3rtf4WCxTW956J1tpgsww=",
+        "ref": "refs/heads/main",
+        "rev": "ba9a71284844cd1a7f14ae3b7105ad972aaa9e07",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/wirefold"
+      },
+      "original": {
+        "rev": "ba9a71284844cd1a7f14ae3b7105ad972aaa9e07",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/wirefold"
+      }
+    },
+    "wirefold-fdbad94b": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795919911,
+        "narHash": "sha256-8kYkwn/+SwV8KiNOsX3HnGkCQ3Hp7njQxbKwJEeETVo=",
+        "ref": "refs/heads/main",
+        "rev": "fdbad94b2ae9fbd9a03e5ade29fbc83529f7609f",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/wirefold"
+      },
+      "original": {
+        "rev": "fdbad94b2ae9fbd9a03e5ade29fbc83529f7609f",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/webfold-ai/wirefold"
+      }
+    },
+    "xim-rs-16f35a2c": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1759652930,
+        "narHash": "sha256-pRT4Sz1JU9ros47/7pmIW9kosWOGMOItcnNd+VrvnpE=",
+        "ref": "refs/heads/main",
+        "rev": "16f35a2c881b815a2b6cdfd6687988e84f8447d8",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/zed-industries/xim-rs"
+      },
+      "original": {
+        "rev": "16f35a2c881b815a2b6cdfd6687988e84f8447d8",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/zed-industries/xim-rs"
+      }
+    },
+    "zui-18a89af0": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1790275329,
+        "narHash": "sha256-PcxPE6Mrn5AlzRrmJJctz7x4t7um1w5gqtBXzgq5PFk=",
+        "ref": "refs/heads/main",
+        "rev": "18a89af04cfe079d55275b111ac349d5640d9cda",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/zeronsh/zui"
+      },
+      "original": {
+        "rev": "18a89af04cfe079d55275b111ac349d5640d9cda",
+        "shallow": true,
+        "type": "git",
+        "url": "https://github.com/zeronsh/zui"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

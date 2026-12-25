@@ -1,0 +1,21 @@
+[workspace]
+
+[package]
+name = "pi-bash"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+authors = ["Peregrine"]
+homepage = "https://peregrine.com"
+repository = "https://github.com/webfold-ai/peregrine-harness"
+description = "In-process bash interpreter for Peregrine-coding-agent, on brush-core."
+
+[dependencies]
+telos-shell = { git = "https://github.com/webfold-ai/telos", tag = "v0.1.0", default-features = false, features = ["bash"] }
+
+# Unify the VFS, builtin and minimizer types with this standalone workspace.
+[patch."https://github.com/webfold-ai/peregrine-harness"]
+pi-builtins = { path = "../pi-builtins" }
+pi-shell = { path = "../pi-shell" }
+pi-vfs = { path = "../pi-vfs" }
+pi-walker = { path = "../pi-walker" }

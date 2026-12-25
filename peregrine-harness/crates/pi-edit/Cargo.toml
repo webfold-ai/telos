@@ -1,0 +1,28 @@
+[workspace]
+
+[package]
+name = "pi-edit"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+authors = ["Peregrine"]
+homepage = "0.1"
+repository = "0.1"
+
+[dependencies]
+unicode-normalization = "0.1"
+async-trait = "0.1"
+parking_lot = "0.12"
+pi-ast = { path = "../pi-ast" }
+pi-diff = { path = "../pi-diff" }
+pi-walker = { path = "../pi-walker" }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }

@@ -1,0 +1,98 @@
+---
+title: Audio → Text Testing
+description: Test agents that receive audio input and respond with text. Perfect for transcription and audio Q&A.
+---
+
+import { LanguageTabs } from "../../../components/LanguageTabs";
+import AudioToTextExample from "../../_generated/examples/multimodal-audio-to-text.test.mdx";
+import AudioToTextExamplePython from "../../_generated/examples/test_audio_to_text.mdx";
+
+# Audio → Text Testing
+
+Test agents that receive audio files (like WAV or MP3) and respond with textual answers. This pattern is ideal for transcription services, audio-based Q&A, or any agent that processes voice input but responds in text.
+
+## Prerequisites & Setup
+
+**Common requirements:**
+
+- **OPENAI_API_KEY** with access to `gpt-audio-mini`
+
+```bash
+export OPENAI_API_KEY="sk-…"
+```
+
+**Language-specific setup:**
+
+<LanguageTabs>
+<LanguageTabs.MarkdownTab language="typescript">
+
+**Node.js ≥ 18** required for modern `fetch` API.
+
+<br />
+
+Install dependencies:
+
+```bash
+npm install scenario-sdk openai
+```
+
+</LanguageTabs.MarkdownTab>
+<LanguageTabs.MarkdownTab language="python">
+
+**Python ≥ 3.11** required for modern async/await.
+
+<br />
+
+Install dependencies:
+
+```bash
+uv pip install scenario-sdk openai
+```
+
+</LanguageTabs.MarkdownTab>
+</LanguageTabs>
+
+## Code Example
+
+<LanguageTabs collapsible>
+  <LanguageTabs.CodeTab language="typescript">
+    <AudioToTextExample />
+  </LanguageTabs.CodeTab>
+  <LanguageTabs.CodeTab language="python">
+    <AudioToTextExamplePython />
+  </LanguageTabs.CodeTab>
+</LanguageTabs>
+
+## Helper Utilities
+
+<LanguageTabs>
+<LanguageTabs.MarkdownTab language="typescript">
+
+- **[encodeAudioToBase64](https://github.com/langwatch/scenario/blob/main/javascript/examples/vitest/tests/helpers/audio-encoding.ts)** - Converts audio files to base64-encoded strings for transmission in messages.
+
+- **[getFixturePath](https://github.com/langwatch/scenario/blob/main/javascript/examples/vitest/tests/helpers/fixture-utils.ts)** - Utility to resolve paths to test fixtures (like audio files) relative to the test directory.
+
+- **[convertCoreMessagesToOpenAIMessages](https://github.com/langwatch/scenario/blob/main/javascript/examples/vitest/tests/helpers/convert-core-messages-to-openai.ts)** - Converts Scenario's CoreMessage format to OpenAI's ChatCompletion format, handling audio file detection and transformation.
+
+</LanguageTabs.MarkdownTab>
+<LanguageTabs.MarkdownTab language="python">
+
+- **[encode_audio_to_base64](https://github.com/langwatch/scenario/blob/main/python/examples/helpers/audio_helpers.py)** - Converts audio files to base64-encoded strings for transmission in messages.
+
+- **[OpenAiVoiceAgent](https://github.com/langwatch/scenario/blob/main/python/examples/helpers/openai_voice_agent.py)** - Base class for voice-enabled agents that handles OpenAI API calls and message conversion.
+
+</LanguageTabs.MarkdownTab>
+</LanguageTabs>
+
+## Complete Source
+
+Browse the full test in the repo:
+
+- [TypeScript: audio → text test](https://github.com/langwatch/scenario/blob/main/javascript/examples/vitest/tests/multimodal-audio-to-text.test.ts)
+- [Python: audio → text test](https://github.com/langwatch/scenario/blob/main/python/examples/test_audio_to_text.py)
+
+## Related Guides
+
+- [Audio → Audio Testing](/examples/multimodal/audio-to-audio) - Agent responds with audio instead of text
+- [Voice Agents → Getting Started](/voice/getting-started) - First-class voice agent testing via VoiceAgentAdapter
+- [Fixtures Guide](/testing-guides/fixtures) - Learn about test fixtures

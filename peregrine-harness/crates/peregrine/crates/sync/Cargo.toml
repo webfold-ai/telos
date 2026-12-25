@@ -1,0 +1,61 @@
+[package]
+name = "peregrine-sync"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+peregrine-doc.workspace = true
+loro.workspace = true
+loro-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+futures.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+# Default storage backend (feature `storage-pg`): Postgres-wire SQL through
+# tokio-postgres, pointed at iotadb's PG face or any Postgres. Pure Rust — the
+# default build needs no system dev packages and bundles nothing.
+tokio-postgres = { workspace = true, optional = true }
+# Opt-in backend (feature `storage-sqlite`): the original implementation,
+# linking the SYSTEM libsqlite3 (workspace rusqlite has `bundled` removed).
+rusqlite = { workspace = true, optional = true }
+
+# NWPathMonitor bridge (net_path.rs) — the update handler is an ObjC block.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+
+[features]
+default = ["storage-pg"]
+# Postgres-wire backend (default). See root Cargo.toml's storage block.
+storage-pg = ["dep:tokio-postgres"]
+# System-libsqlite3 backend; requires libsqlite3-dev on the build host. The
+# opt-in takes precedence over `storage-pg` in `DocsStore::open`.
+storage-sqlite = ["dep:rusqlite"]
+# In-process registry server speaking the DO's JSON WS protocol — test
+# infrastructure for this crate's tests and peregrine-engine's integration tests.
+mock-server = []
+
+[[example]]
+name = "doc_surgery"
+# The one-off recovery tool reads the sqlite-era store layout directly.
+required-features = ["storage-sqlite"]
+
+[dev-dependencies]
+chrono.workspace = true
+# chat2_live example only (live checkpoint fetch against a deployed worker).
+reqwest.workspace = true
+peregrine-proto.workspace = true
+tempfile.workspace = true
+# `start_paused` virtual-clock tests (the 2026-07-30 sync-stall regressions).
+tokio = { workspace = true, features = ["test-util"] }
+# `tests/registry_client.rs` and `tests/transport_reliability.rs` import
+# `registry::mock_server`, which is gated `any(test, mock-server)` — but an
+# INTEGRATION test builds the lib without `cfg(test)`. This self
+# dev-dependency turns the feature on for test targets only.
+peregrine-sync = { path = ".", features = ["mock-server"] }

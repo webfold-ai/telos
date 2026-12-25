@@ -1,0 +1,21 @@
+# Per-repo runtime state (not source)
+.ptyktos/
+--repo/
+
+# Built napi addon — platform-specific, 140MB, exceeds GitHub's 100MB push limit.
+# Produced by: bun --cwd=packages/natives run build
+packages/natives/native/*.node
+# Any built napi addon (platform-specific build output).
+*.node
+
+# Dependency trees are installed from the lockfile (bun.lock / Cargo.lock), never committed.
+node_modules/
+*.node_modules/
+
+# publish-gate runtime traces
+.publish-gate-trace-*.log
+crates/publish-gate/target/
+
+# One shared cargo target dir at the repo root (workspace target-dir config);
+# tens of GB of build artifacts must never enter git.
+/target

@@ -1,0 +1,443 @@
+---
+title: Integrate Any AI Agent Framework
+description: Learn how to integrate your AI agent with Scenario's AgentAdapter interface. Framework-agnostic guide supporting LangGraph, CrewAI, Mastra, OpenAI, Pydantic AI, and custom agent implementations. Works with any LLM or agent architecture.
+---
+
+import { RefLink } from "../components/RefLink";
+
+# Agent Integration [Learn how to connect your existing AI agents to the Scenario testing framework]
+
+Scenario supports any agent architecture through simple adapter patterns, making it completely framework-agnostic.
+
+## Overview
+
+Scenario works with any agent implementation through the <RefLink link={{ python: "agent_adapter.html#scenario.agent_adapter.AgentAdapter", typescript: "classes/AgentAdapter.html" }} code={{ python: "AgentAdapter", typescript: "AgentAdapter" }} />
+interface. This adapter pattern allows you to:
+
+- **Integrate existing agents** without modifying their code
+- **Support multiple response formats** (strings, OpenAI messages, etc.)
+- **Handle both stateless and stateful agents**
+- **Work with any LLM or agent framework**
+
+## The AgentAdapter Interface
+
+The <RefLink link={{ python: "agent_adapter.html#scenario.agent_adapter.AgentAdapter", typescript: "classes/AgentAdapter.html" }} code={{ python: "AgentAdapter", typescript: "AgentAdapter" }} /> interface defines a contract for Scenario to work with any agent implementation. You only need to provide:
+
+- `name`: The name that LangWatch shows as the target of the run. The class name of the adapter is the default.
+- `role`: The agent’s role in the scenario (default to `AGENT`)
+- `call`: An async function that receives the full conversation history and returns the agent’s next response
+
+You can wrap any agent (OpenAI, AgentKit, Mastra, custom, etc.) as an AgentAdapter by implementing this interface. The AgentAdaptor receives an <RefLink link={{ python: "types.html#scenario.types.AgentInput", typescript: "interfaces/AgentInput.html" }} code={{ python: "AgentInput", typescript: "AgentInput" }} /> and returns <RefLink link={{ python: "types.html#scenario.types.AgentReturnTypes", typescript: "types/AgentReturnTypes.html" }} code={{ python: "AgentReturnTypes", typescript: "AgentReturnTypes" }} />.
+
+When writing a Scenario test, you pass your agents as AgentAdapter objects. Scenario will call your agent’s call function whenever it’s their turn in the conversation, passing in the latest state and message history.
+
+An agent [connected to LangWatch](https://langwatch.ai/docs/agent-testing/connect-your-agent) with `langwatch.connect_agent` (Python) or `connectAgent` (TypeScript) needs no adapter: pass the decorated function straight to `run`. Scenario wraps it and sends it the connected agent turn fields: in Python `messages`, `new_messages`, `thread_id`, `session`, `trace_id` and the run `parameters`; in TypeScript one object with `messages`, `newMessages`, `threadId`, `session`, `traceId` and `params`. The `session` the function returns comes back on the next turn of the same thread, and the run `parameters` you set on the scenario reach the function.
+
+:::code-group
+
+```python [python]
+result = await scenario.run(
+    name="support",
+    description="The user asks for a refund",
+    agents=[support_agent, scenario.UserSimulatorAgent(), scenario.JudgeAgent(criteria=[...])],
+    parameters={"model": "gpt-6-luna"},
+)
+```
+
+```typescript [typescript]
+const result = await scenario.run({
+  name: "support",
+  description: "The user asks for a refund",
+  agents: [supportAgent, scenario.userSimulatorAgent(), scenario.judgeAgent({ criteria: [...] })],
+  parameters: { model: "gpt-6-luna" },
+});
+```
+
+:::
+
+:::tip
+**Message Mocking Requirement**
+
+Agent `call` functions must receive the full chat history via `input.messages` to support message mocking in tests. Without this, Scenario cannot determine which messages belong to the agent, and mocking will fail.
+:::
+
+:::code-group
+
+```python [python]
+import scenario
+
+class MyAgent(scenario.AgentAdapter):
+    name = "MyAgent"
+
+    async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
+        # Your integration logic here
+        pass
+```
+
+```typescript [typescript]
+import scenario, { type AgentAdapter, AgentRole } from "@langwatch/scenario";
+
+// Object style
+const myAgent: AgentAdapter = {
+  name: "MyAgent",
+  role: AgentRole.AGENT,
+  async call(input) {
+    // Your integration logic here
+    return "Hello!";
+  },
+};
+
+// Or class style
+import type { AgentInput, AgentReturnTypes } from "@langwatch/scenario";
+import { AgentRole } from "@langwatch/scenario";
+
+class MyAgent implements AgentAdapter {
+  name = "MyAgent";
+  role = AgentRole.AGENT;
+  async call(input): Promise<AgentReturnTypes> {
+    // Your integration logic here
+    return "Hello!";
+  }
+}
+```
+
+:::
+
+Each run reports its agents to LangWatch. LangWatch shows the name of the agent as the
+target of the run. When you set no name, the framework uses the class name of the adapter.
+An adapter written as a plain object has no class name of its own, so set a name there to
+see the agent as the target of the run.
+
+### AgentInput
+
+:::code-group
+
+```python [python]
+class AgentInput:
+    thread_id: str                                  # Unique conversation ID
+    messages: List[ChatCompletionMessageParam]      # Full conversation history
+    new_messages: List[ChatCompletionMessageParam]  # New messages since last call
+    judgment_request: bool                          # Whether this is a judge request
+    scenario_state: ScenarioState                   # Current scenario state
+
+    # Convenience methods
+    def last_new_user_message(self) -> ChatCompletionUserMessageParam
+    def last_new_user_message_str(self) -> str
+```
+
+```typescript [typescript]
+import type { AgentInput } from "@langwatch/scenario";
+
+// interface AgentInput {
+//   threadId: string;                          // Unique conversation ID
+//   messages: CoreMessage[];                   // Full conversation history
+//   newMessages: CoreMessage[];                // New messages since last call
+//   requestedRole: AgentRole;                  // Role requested by the user
+//   judgmentRequest: boolean;                  // Whether this is a judge request
+//   scenarioState: ScenarioExecutionStateLike; // Current scenario state
+//   scenarioConfig: ScenarioConfig;            // Current scenario config
+// }
+
+// Example usage in an agent:
+const agent: AgentAdapter = {
+  role: AgentRole.AGENT,
+  async call(input) {
+    const lastUserMessage = input.messages
+      .filter((m) => m.role === "user")
+      .at(-1)?.content;
+    return `You said: ${lastUserMessage}`;
+  },
+};
+```
+
+:::
+
+### AgentReturnTypes
+
+:::code-group
+
+```python [python]
+AgentReturnTypes = Union[
+    str,                                   # Simple text response
+    ChatCompletionMessageParam,            # Single OpenAI message
+    List[ChatCompletionMessageParam],      # Multiple messages
+    ScenarioResult                         # Direct test result (for judges)
+]
+```
+
+```typescript [typescript]
+import type {
+  AgentReturnTypes,
+  CoreMessage,
+  ScenarioResult,
+} from "@langwatch/scenario";
+
+// AgentReturnTypes can be:
+// - string
+// - CoreMessage
+// - CoreMessage[]
+// - ScenarioResult
+
+// Example:
+const agent: AgentAdapter = {
+  role: AgentRole.AGENT,
+  async call(input) {
+    // Return a string
+    return "Hello!";
+    // Or return a CoreMessage
+    // return { role: "assistant", content: "Hello!" };
+    // Or return multiple messages
+    // return [
+    //   { role: "assistant", content: "Step 1..." },
+    //   { role: "assistant", content: "Step 2..." },
+    // ];
+    // Or return a ScenarioResult (for judge agents)
+    // return { success: true, reasoning: "All criteria met." };
+  },
+};
+```
+
+:::
+
+## Integration Patterns
+
+### 1. Simple String Agents
+
+:::code-group
+
+```python [python]
+def my_simple_agent(question: str) -> str:
+    """Your existing agent function"""
+    return f"Here's my response to: {question}"
+
+class SimpleAgent(scenario.AgentAdapter):
+    async def call(self, input: scenario.AgentInput) -> str:
+        user_message = input.last_new_user_message_str()
+        return my_simple_agent(user_message)
+```
+
+```typescript [typescript]
+const mySimpleAgent: AgentAdapter = {
+  role: AgentRole.AGENT,
+  async call(input) {
+    const lastUserMessage = input.messages
+      .filter((m) => m.role === "user")
+      .at(-1)?.content;
+    return `Here's my response to: ${lastUserMessage}`;
+  },
+};
+```
+
+:::
+
+### 2. OpenAI Message Agents
+
+:::code-group
+
+```python [python]
+import litellm
+
+class LiteLLMAgent(scenario.AgentAdapter):
+    def __init__(self, model: str = "openai/gpt-6-luna"):
+        self.model = model
+
+    async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
+        response = await litellm.acompletion(
+            model=self.model,
+            messages=input.messages
+        )
+        return response.choices[0].message
+```
+
+```typescript [typescript]
+import { openai } from "@ai-sdk/openai";
+import { generateText } from "ai";
+
+const openAIAgent: AgentAdapter = {
+  role: AgentRole.AGENT,
+  async call(input) {
+    const response = await generateText({
+      model: openai("gpt-6-luna"),
+      messages: input.messages,
+    });
+    return response.text;
+  },
+};
+```
+
+:::
+
+### 3. Stateful Agents
+
+:::code-group
+
+```python [python]
+class StatefulAgent(scenario.AgentAdapter):
+    def __init__(self):
+        self.agent = MyAgent()
+
+    async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
+        # We only send new_messages here because this agent keeps the history across calls
+        response = await self.agent.call(messages=input.new_messages, thread_id=input.thread_id)
+        return response
+```
+
+```typescript [typescript]
+// Example: Stateful agent using closure
+function createStatefulAgent(): AgentAdapter {
+  let state = {};
+  return {
+    role: AgentRole.AGENT,
+    async call(input) {
+      // Use or update state here
+      // For example, count turns:
+      state.turns = (state.turns || 0) + 1;
+      return `Turn number: ${state.turns}`;
+    },
+  };
+}
+```
+
+:::
+
+### 4. Multi-Step Responses
+
+:::code-group
+
+```python [python]
+class MultiStepAgent(scenario.AgentAdapter):
+    async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
+        user_request = input.last_new_user_message_str()
+
+        if "complex task" in user_request.lower():
+            return [
+                {"role": "assistant", "content": "I'll help you with that complex task."},
+                {"role": "assistant", "content": "Let me break this down into steps..."},
+                {"role": "assistant", "content": "Here's your complete solution:"}
+            ]
+
+        return await self.simple_response(user_request)
+```
+
+```typescript [typescript]
+const multiStepAgent: AgentAdapter = {
+  role: AgentRole.AGENT,
+  async call(input) {
+    const lastUserMessage =
+      input.messages.filter((m) => m.role === "user").at(-1)?.content || "";
+    if (lastUserMessage.toLowerCase().includes("complex task")) {
+      return [
+        { role: "assistant", content: "I'll help you with that complex task." },
+        { role: "assistant", content: "Let me break this down into steps..." },
+        { role: "assistant", content: "Here's your complete solution:" },
+      ];
+    }
+    return {
+      role: "assistant",
+      content: `Here's a simple response to: ${lastUserMessage}`,
+    };
+  },
+};
+```
+
+:::
+
+### 5. Error Handling Agents
+
+:::code-group
+
+```python [python]
+class ErrorAgent(scenario.AgentAdapter):
+    async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
+        raise Exception("Simulated agent failure")
+```
+
+```typescript [typescript]
+const errorAgent: AgentAdapter = {
+  role: AgentRole.AGENT,
+  async call(input) {
+    throw new Error("Simulated agent failure");
+  },
+};
+
+// In your test, check result.error and result.success
+```
+
+:::
+
+### 6. Tool-Using Agents
+
+:::code-group
+
+```python [python]
+# See OpenAI Message Agents above for Python tool usage (litellm)
+```
+
+```typescript [typescript]
+import { tool } from "ai";
+import { z } from "zod";
+
+const getCurrentWeather = tool({
+  description: "Get the current weather in a given city.",
+  parameters: z.object({
+    city: z.string().describe("The city to get the weather for."),
+  }),
+  execute: async ({ city }) => `The weather in ${city} is sunny!`,
+});
+
+const toolAgent: AgentAdapter = {
+  role: AgentRole.AGENT,
+  async call(input) {
+    // Use generateText with tools
+    const response = await generateText({
+      model: openai("gpt-6-luna"),
+      messages: input.messages,
+      tools: { get_current_weather: getCurrentWeather },
+      toolChoice: "auto",
+    });
+    return response.text;
+  },
+};
+```
+
+:::
+
+## Caching Integration
+
+:::code-group
+
+```python [python]
+class CachedAgent(scenario.AgentAdapter):
+    @scenario.cache()
+    async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
+        # This call will be cached for deterministic testing
+        return await self.expensive_llm_call(input.messages)
+```
+
+```typescript [typescript]
+// Caching is currently only available in Python.
+// For deterministic testing in TypeScript, use mock agents or stubbed responses.
+```
+
+:::
+
+## Framework Integrations
+
+Scenario provides specific integration guides for popular agent frameworks:
+
+- **[Agno Integration](./agent-integration/agno)** - Integrate Agno agents with proper state management
+- **[CrewAI Integration](./agent-integration/crewai)** - Integrate CrewAI crews with task-based workflows
+- **[Google ADK Integration](./agent-integration/google-adk)** - Integrate Google Agent Development Kit agents
+- **[LangGraph Integration](./agent-integration/langgraph)** - Integrate LangGraph agents with streaming support
+- **[LiteLLM Integration](./agent-integration/litellm)** - Integrate LiteLLM agents with unified LLM interface
+- **[OpenAI Integration](./agent-integration/openai)** - Integrate OpenAI agents with direct API calls
+- **[Pydantic AI Integration](./agent-integration/pydantic-ai)** - Integrate Pydantic AI agents with manual history management
+- **[Vercel AI SDK Integration](./agent-integration/vercel-ai)** - Integrate Vercel AI SDK agents with streaming and tool calling support
+- **[AgentKit Integration](./agent-integration/agentkit)** - Integrate AgentKit agents with proper state management
+
+## Next Steps
+
+Now that you understand agent integration, explore specific guides:
+
+- [Scenario Basics](./basics/concepts) - Master scenario creation and control
+- Check the <RefLink link={{ python: "agent_adapter.html#scenario.agent_adapter.AgentAdapter", typescript: "classes/AgentAdapter.html" }} code={{ python: "AgentAdapter", typescript: "AgentAdapter" }} /> API for detailed documentation

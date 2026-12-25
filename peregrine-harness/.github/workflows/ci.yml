@@ -1,0 +1,96 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    # `master` is this repository's default branch; without it the workspace
+    # test gate only ran on PRs and a broken test target could land unseen.
+    branches: [master, main, 'release/**']
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: cargo check (workspace)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --workspace --all-targets
+
+  test:
+    name: cargo test (workspace, no network)
+    runs-on: ubuntu-latest
+    # A workspace test build plus run is minutes, but a wedged test binary is
+    # not: cap the job instead of holding a runner for six hours.
+    timeout-minutes: 60
+    # The engine's integration tests assemble a synced profile, which opens the
+    # store at PEREGRINE_STORE_URL. Without it tests/local_import exits 101 at
+    # assemble, so this service is part of the gate, not an optional extra.
+    services:
+      postgres:
+        # Pinned by digest: `postgres:16` is a floating major tag. The digest is
+        # the manifest the build box already holds for postgres:16 (its config
+        # carries no minor version label, so the major tag is the readable part).
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+        env:
+          POSTGRES_USER: peregrine
+          POSTGRES_PASSWORD: peregrine
+          POSTGRES_DB: peregrine
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      PEREGRINE_STORE_URL: postgres://peregrine:peregrine@127.0.0.1:5432/peregrine
+      # The test gate reports warnings; it does not deny them. `-D warnings`
+      # stays on the check and clippy jobs, where lint is the subject: the
+      # engine's test build already carries pre-existing warnings (28 in the
+      # lib test target, measured on the build box), and denying them would make
+      # the test job fail on lint rot rather than on a test.
+      RUSTFLAGS: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # gpui's Linux X11 backend links -lxkbcommon-x11; the runner image ships
+      # the runtime library but not the -dev symlinks. The audit sandbox needs
+      # bwrap (bubblewrap) for its process-isolation tests.
+      - name: System libraries for the GUI and sandbox test targets
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-x11-dev libxkbcommon-dev libx11-xcb-dev libwayland-dev bubblewrap
+      - run: sh scripts/ci-workspace-tests.sh
+      # No network tests - the upstream TS repo is git-subtree'd locally
+      # for attribution only and is not exercised at runtime.
+
+  fmt:
+    name: cargo fmt --all
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # rustfmt.toml uses unstable options, so formatting is the pinned
+      # nightly's (rust-toolchain.toml) - stable would ignore them and check a
+      # different style than the one the repository is formatted to.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-08-12
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+
+  clippy:
+    name: cargo clippy (workspace)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets -- -D warnings

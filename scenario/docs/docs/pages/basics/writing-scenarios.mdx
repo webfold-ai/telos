@@ -1,0 +1,509 @@
+---
+title: Writing Effective Agent Test Scenarios
+description: Learn best practices for creating robust and maintainable agent test scenarios. Comprehensive guide covering clear descriptions, evaluation criteria, custom assertions, and testing strategies for reliable AI agent testing across all frameworks.
+---
+
+import { RefLink } from "../../components/RefLink";
+
+# Writing Effective Scenarios
+
+## Basic Scenario Structure
+
+Every scenario test follows this basic pattern:
+
+:::code-group
+
+```python [python]
+result = await scenario.run(
+    name="descriptive test name",
+    description="detailed scenario context",
+    agents=[
+        YourAgent(),
+        scenario.UserSimulatorAgent(),
+        scenario.JudgeAgent(criteria=["success criteria"])
+    ],
+    script=[] # Optional
+)
+
+assert result.success
+```
+
+```typescript [typescript]
+import scenario, { type AgentAdapter, AgentRole } from "@langwatch/scenario";
+
+const yourAgent: AgentAdapter = {
+  role: AgentRole.AGENT,
+  async call(input) {
+    // Your agent logic here
+    return "Hello!";
+  },
+};
+
+const result = await scenario.run({
+  name: "descriptive test name",
+  description: "detailed scenario context",
+  agents: [
+    yourAgent,
+    scenario.userSimulatorAgent({ model: openai("gpt-6-luna") }),
+    scenario.judgeAgent({ model: openai("gpt-6-luna"), criteria: ["success criteria"] }),
+  ],
+  script: [], // Optional
+});
+
+expect(result.success).toBe(true);
+```
+
+:::
+
+### Name and Description
+
+The **name** should be concise and descriptive:
+
+```python
+# Good names
+name="weather query with location clarification"
+name="booking cancellation with refund request"
+name="technical support escalation"
+
+# Avoid generic names
+name="test 1"
+name="agent test"
+name="basic scenario"
+```
+
+The **description** provides context that guides the user simulator:
+
+```python
+description="""
+    User is planning a weekend trip and needs weather information.
+    They initially ask about general weather but then want specific
+    details about outdoor activities. They might be concerned about rain.
+"""
+```
+
+:::tip
+Write descriptions from the user's perspective. Include:
+
+- **Context**: What situation is the user in?
+- **Intent**: What do they want to accomplish?
+- **Constraints**: What limitations or concerns do they have?
+- **Personality**: How might they communicate?
+  :::
+
+The `setId` is included in all events emitted during scenario execution, making it easy to filter and analyze related test results in monitoring systems.
+
+### Grouping Your Sets and Batches
+
+While optional, set stable identifiers for your scenarios, sets, and batches for better organization and tracking in LangWatch.
+
+- **set_id**: Groups related scenarios into a test suite. This corresponds to the "Simulation Set" in the UI.
+- **SCENARIO_BATCH_RUN_ID**: Env variable that groups all scenarios that were run together in a single execution (e.g., a single CI job). This is automatically generated but can be overridden.
+
+:::code-group
+
+```python [python]
+result = await scenario.run(
+    name="my first scenario",
+    description="A simple test to see if the agent responds.",
+    set_id="my-test-suite",
+    agents=[
+        scenario.Agent(my_agent),
+        scenario.UserSimulatorAgent(),
+    ]
+)
+
+assert result.success
+```
+
+```typescript [typescript]
+const result = await scenario.run({
+  name: "my first scenario",
+  description: "A simple test to see if the agent responds.",
+  setId: "my-test-suite", // Group this scenario into a set
+  agents: [myAgent, scenario.userSimulatorAgent()],
+});
+
+expect(result.success).toBe(true);
+```
+
+:::
+
+## Connect Your Agent
+
+To start testing your agent, you first need to connect it to the scenario, this is done through the <RefLink link={{ python: "agent_adapter.html#scenario.agent_adapter.AgentAdapter", typescript: "classes/AgentAdapter.html" }} code={{ python: "AgentAdapter", typescript: "AgentAdapter" }} /> interface:
+
+:::code-group
+
+```python [python]
+import scenario
+
+class MyAgent(scenario.AgentAdapter):
+    async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
+        # Get the user's message
+        user_message = input.last_new_user_message_str()
+
+        # Call your existing agent
+        response = await my_existing_agent.process(user_message)
+
+        # Return the response (can be string, OpenAI message, or list of messages)
+        return response
+```
+
+```typescript [typescript]
+import scenario, { type AgentAdapter, AgentRole } from "@langwatch/scenario";
+
+const myAgent: AgentAdapter = {
+  role: AgentRole.AGENT,
+  async call(input) {
+    // Get the user's message
+    const lastUserMessage = input.messages
+      .filter((m) => m.role === "user")
+      .at(-1)?.content;
+
+    // Call your existing agent
+    const response = await myExistingAgent.process(lastUserMessage);
+
+    // Return the response (can be string, message, or array of messages)
+    return response;
+  },
+};
+```
+
+:::
+
+## Example: Complete Scenario
+
+Here's a complete example showing all concepts together:
+
+:::code-group
+
+```python [python]
+@pytest.mark.agent_test
+@pytest.mark.asyncio
+async def test_customer_service_billing():
+    class CustomerServiceAgent(scenario.AgentAdapter):
+        async def call(self, input: scenario.AgentInput) -> scenario.AgentReturnTypes:
+            return await customer_service_bot.process(
+                messages=input.messages,
+                context={"department": "billing"}
+            )
+
+    result = await scenario.run(
+        name="billing dispute resolution",
+        description="""
+            Customer received a bill that seems higher than expected.
+            They're not angry but are confused and want an explanation.
+            They have their account information ready and are generally
+            cooperative but need clear explanations.
+        """,
+        agents=[
+            CustomerServiceAgent(),
+            scenario.UserSimulatorAgent(),
+            scenario.JudgeAgent(criteria=[
+                "Agent asks for account information to look up the bill",
+                "Agent reviews the bill details with the customer",
+                "Agent explains any charges that seem unusual or high",
+                "Agent offers options if there was an error",
+                "Agent maintains a professional and helpful tone",
+                "Agent ensures customer understands before ending"
+            ])
+        ],
+        max_turns=8  # Reasonable limit for this type of interaction
+    )
+
+    assert result.success
+
+    # Additional assertions
+    assert len(result.messages) >= 4  # Should have substantial conversation
+    assert "account" in str(result.messages).lower()  # Should discuss account
+```
+
+```typescript [typescript]
+import scenario, { type AgentAdapter, AgentRole } from "@langwatch/scenario";
+import { describe, it, expect } from "vitest";
+
+const customerServiceAgent: AgentAdapter = {
+  role: AgentRole.AGENT,
+  async call(input) {
+    // Call your existing agent with context
+    return await customerServiceBot.process({
+      messages: input.messages,
+      context: { department: "billing" },
+    });
+  },
+};
+
+describe("Customer Service Billing", () => {
+  it("should resolve a billing dispute with professionalism and clarity", async () => {
+    const result = await scenario.run({
+      name: "billing dispute resolution",
+      description: `
+        Customer received a bill that seems higher than expected.
+        They're not angry but are confused and want an explanation.
+        They have their account information ready and are generally
+        cooperative but need clear explanations.
+      `,
+      agents: [
+        customerServiceAgent,
+        scenario.userSimulatorAgent(),
+        scenario.judgeAgent({
+          criteria: [
+            "Agent asks for account information to look up the bill",
+            "Agent reviews the bill details with the customer",
+            "Agent explains any charges that seem unusual or high",
+            "Agent offers options if there was an error",
+            "Agent maintains a professional and helpful tone",
+            "Agent ensures customer understands before ending",
+          ],
+        }),
+      ],
+      maxTurns: 8, // Reasonable limit for this type of interaction
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.messages.length).toBeGreaterThanOrEqual(4); // Should have substantial conversation
+    expect(
+      result.messages.some((m) =>
+        String(m.content).toLowerCase().includes("account")
+      )
+    ).toBe(true); // Should discuss account
+  }, 30_000); // 30 second test timeout
+});
+```
+
+:::
+
+## Writing Tips
+
+### 1. Start with User Intent
+
+Begin with what the user wants to accomplish:
+
+:::code-group
+
+```python [python]
+# Good: Clear user intent
+description="User wants to change their password but forgot their current one"
+
+# Better: Add context and constraints
+description="""
+    User is locked out of their account after multiple failed login attempts.
+    They need to change their password but don't remember the current one.
+    They have access to their email but not their phone for 2FA.
+"""
+```
+
+```typescript [typescript]
+// Good: Clear user intent
+description: "User wants to change their password but forgot their current one"
+
+// Better: Add context and constraints
+description: `
+    User is locked out of their account after multiple failed login attempts.
+    They need to change their password but don't remember the current one.
+    They have access to their email but not their phone for 2FA.
+`
+```
+
+:::
+
+### 2. Include Personality and Context
+
+Make scenarios realistic by adding human elements:
+
+:::code-group
+
+```python [python]
+description="""
+    User is a small business owner who is stressed about tax deadline.
+    They need help categorizing expenses but aren't familiar with
+    accounting terms. They appreciate patient explanations and examples.
+"""
+```
+
+```typescript [typescript]
+description: `
+    User is a small business owner who is stressed about tax deadline.
+    They need help categorizing expenses but aren't familiar with
+    accounting terms. They appreciate patient explanations and examples.
+`
+```
+
+:::
+
+### 3. Test Edge Cases
+
+Use scenarios to explore edge cases:
+
+:::code-group
+
+```python [python]
+description="""
+    User initially asks about product A but then changes their mind
+    and asks about product B, then asks to compare both products.
+    They're indecisive and might change requirements multiple times.
+"""
+```
+
+```typescript [typescript]
+description: `
+    User initially asks about product A but then changes their mind
+    and asks about product B, then asks to compare both products.
+    They're indecisive and might change requirements multiple times.
+`
+```
+
+:::
+
+### 4. Layer Complexity Gradually
+
+Start simple, then add complexity:
+
+:::code-group
+
+```python [python]
+# Basic scenario
+description="User wants to book a flight to Paris"
+
+# More complex
+description="""
+    User wants to book a flight to Paris but has specific requirements:
+    direct flight, departure after 2 PM, willing to be flexible on dates
+    for better prices. They're traveling for business and need receipts.
+"""
+```
+
+```typescript [typescript]
+// Basic scenario
+description: "User wants to book a flight to Paris"
+
+// More complex
+description: `
+    User wants to book a flight to Paris but has specific requirements:
+    direct flight, departure after 2 PM, willing to be flexible on dates
+    for better prices. They're traveling for business and need receipts.
+`
+```
+
+:::
+
+## Common Patterns
+
+### Information Gathering
+
+Test how well your agent collects necessary information:
+
+:::code-group
+
+```python [python]
+description="""
+    User needs technical support but doesn't know technical details.
+"""
+agents=[
+    CustomerServiceAgent(),
+    scenario.UserSimulatorAgent(),
+    scenario.JudgeAgent(criteria=[
+        "Agent should ask for the user's account number or email",
+        "Agent should ask what model is their router",
+    ])
+]
+```
+
+```typescript [typescript]
+description: `
+    User needs technical support but doesn't know technical details.
+`
+agents: [
+    customerServiceAgent,
+    scenario.userSimulatorAgent(),
+    scenario.judgeAgent({
+        criteria: [
+            "Agent should ask for the user's account number or email",
+            "Agent should ask what model is their router",
+        ]
+    })
+]
+```
+
+:::
+
+### Clarification and Confirmation
+
+Test how agents handle ambiguous requests:
+
+:::code-group
+
+```python [python]
+description="""
+    User asks to "cancel my thing" without specifying what they want to cancel.
+"""
+agents=[
+    CustomerServiceAgent(),
+    scenario.UserSimulatorAgent(),
+    scenario.JudgeAgent(criteria=[
+        "Agent should ask clarifying questions to identify the correct item and confirm before taking action.",
+    ])
+]
+```
+
+```typescript [typescript]
+description: `
+    User asks to "cancel my thing" without specifying what they want to cancel.
+`
+agents: [
+    customerServiceAgent,
+    scenario.userSimulatorAgent(),
+    scenario.judgeAgent({
+        criteria: [
+            "Agent should ask clarifying questions to identify the correct item and confirm before taking action.",
+        ]
+    })
+]
+```
+
+:::
+
+### Error Recovery
+
+Test how agents handle mistakes, you can enforce it to have made a mistake by using a <RefLink link={{ python: "script.html", typescript: "types/ScriptStep.html" }} code={{ python: "script", typescript: "ScriptStep" }} />,
+and let the rest play out by itself.
+
+:::code-group
+
+```python [python]
+description="""
+    Agent initially misunderstands user's request and offers wrong
+    solution. User corrects them. Agent should acknowledge the
+    mistake and provide the right help.
+"""
+script=[
+    scenario.user("change my subscription"),
+    scenario.agent("Sure, I'm going to upgrade you to the Pro plan... done!"),
+    scenario.user("what!? no I don't want to upgrade, I want to cancel"),
+    scenario.proceed()
+]
+```
+
+```typescript [typescript]
+description: `
+    Agent initially misunderstands user's request and offers wrong
+    solution. User corrects them. Agent should acknowledge the
+    mistake and provide the right help.
+`
+script: [
+    scenario.user("change my subscription"),
+    scenario.agent("Sure, I'm going to upgrade you to the Pro plan... done!"),
+    scenario.user("what!? no I don't want to upgrade, I want to cancel"),
+    scenario.proceed()
+]
+```
+
+:::
+
+## Next Steps
+
+Now that you understand how to write scenarios, learn about more advanced techniques:
+
+- [Scripted Simulations](/basics/scripted-simulations) - Take control of conversation flow
+- [Cache](/basics/cache) - Make tests deterministic and faster
+- [Debug Mode](/basics/debug-mode) - Debug scenarios interactively

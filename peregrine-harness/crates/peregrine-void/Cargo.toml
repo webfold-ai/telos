@@ -1,0 +1,62 @@
+# peregrine-void — the Void infinite-canvas terminal, subsumed.
+#
+# Lifted whole from 190km/void (MIT) via syndesi's subsumption pass and made
+# Peregrine's own GUI shell: pi is a first-class provider. Upstream credit lives
+# in ATTRIBUTION (root).
+#
+# It is a LIBRARY, not a binary: `peregrine-desktop` is the one GUI executable and
+# `--frontend void|desktop` swaps which surface it shows. There is no second exe to
+# ship, sign, or launch — `peregrine_void::run()` is called in-process.
+[package]
+name = "peregrine-void"
+version = "1.3.0"
+edition = "2021"
+description = "Infinite canvas terminal emulator — GPU-accelerated, cross-platform (subsumed from 190km/void)"
+license = "MIT"
+readme = "README.md"
+keywords = ["terminal", "gpu", "canvas", "egui", "wgpu"]
+categories = ["command-line-utilities", "gui"]
+
+[lib]
+name = "peregrine_void"
+path = "src/lib.rs"
+
+[dependencies]
+# The surface switch: one canonical name for "void" across the CLI, the
+# environment and this surface.
+peregrine-frontend = { path = "../peregrine-frontend" }
+
+# GUI
+eframe = { version = "0.30", default-features = false, features = ["wgpu", "wayland", "x11"] }
+egui = "0.30"
+
+# Session inventory + discovery are read from the `telos-session` command
+# (src/sessions.rs), not from a crate dependency.
+
+# Terminal emulation
+alacritty_terminal = "0.25.1"
+portable-pty = "0.9"
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+
+# Image decoding (app icon, brand logo)
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+# Utilities
+anyhow = "1"
+log = "0.4"
+env_logger = "0.11"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+directories = "5"
+arboard = "3"
+rfd = "0.15"
+minreq = { version = "2", default-features = false, features = ["https-rustls"] }
+sha2 = "0.10"
+
+# Profiles are the workspace root's business (a member's [profile] section is
+# ignored by cargo); release tuning for the merged GUI binary lives in the root
+# manifest so both surfaces are optimised identically.

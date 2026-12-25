@@ -1,0 +1,19 @@
+# spbench (CodSpeed fork) configuration — peregrine-coding-agent
+#
+# spbench = Peregrine's fork of CodSpeed, with iotaDB-backed storage and
+# eBPF observation. Peregrine-coding-agent's bench suite lives under
+# evals/ and benchmarks/; spbench captures wall-time + memory-RSS for
+# the per-PR bench runs.
+#
+# Why this matters for compliance:
+# - Simulation mode gives <1% variance, so yesterday's bench and today's
+#   bench compare cleanly. §12 SLO monitoring needs this determinism.
+# - spbench's regression detection (>10% drift = CI fail) is the
+#   automated control that satisfies §12's "a regression above the SLO
+#   triggers an investigation" requirement.
+#
+# The benchmark runner is `cargo bench`. BenchResult events land in
+# ~/.sang-codspeed/db (iotaDB). Caretaker's evidence pipeline reads that
+# store and emits signed BenchResult events into the JSONL evidence stream.
+runner = "cargo bench"
+EOF

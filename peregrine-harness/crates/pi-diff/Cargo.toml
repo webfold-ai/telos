@@ -1,0 +1,11 @@
+[workspace]
+
+[package]
+name = "pi-diff"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+authors = ["Peregrine"]
+homepage = "0.1"
+repository = "0.1"
+

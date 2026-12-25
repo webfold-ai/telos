@@ -1,0 +1,60 @@
+import { generateText } from "ai";
+import { ModelConfig } from "../domain/core/schemas/model.schema";
+
+/**
+ * Parameters for LLM invocation.
+ * Derived from generateText parameters for now.
+ */
+export type InvokeLLMParams = Parameters<typeof generateText>[0];
+
+/**
+ * Result from LLM invocation.
+ * Derived from generateText return type for now.
+ */
+export type InvokeLLMResult = Pick<
+  Awaited<ReturnType<typeof generateText>>,
+  "text" | "content" | "toolCalls" | "toolResults" | "steps"
+>;
+
+/**
+ * General configuration for a testing agent.
+ */
+export interface TestingAgentConfig extends Partial<ModelConfig> {
+  /**
+   * The name of the agent.
+   */
+  name?: string;
+  /**
+   * System prompt to use for the agent.
+   *
+   * Useful in more complex scenarios where you want to set the system prompt
+   * for the agent directly. If left blank, this will be automatically generated
+   * from the scenario description.
+   */
+  systemPrompt?: string;
+}
+
+/**
+ * One criterion's answer in the judge's finish_test call.
+ */
+export interface FinishTestCriterionArgs {
+  /** The criterion restated as a positive requirement. */
+  requirement: string;
+  /** What the judge checked, written before the status. */
+  reasoning: string;
+  status: "passed" | "failed" | "inconclusive";
+}
+
+/**
+ * The arguments for finishing a test, used by the judge agent's tool.
+ */
+export interface FinishTestArgs {
+  /**
+   * One answer per criterion, keyed by the criterion's schema key.
+   */
+  criteria: Record<string, FinishTestCriterionArgs>;
+  /**
+   * A short summary of the verdict, written after every criterion.
+   */
+  reasoning: string;
+}

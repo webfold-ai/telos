@@ -1,0 +1,19 @@
+[package]
+name = "publish-gate"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "Apache-2.0"
+publish = false
+description = "Publication gate: secret scan (tree and history), hosted-service host gate, hygiene gate, offline run. Prints file/line/rule only, never the matched text."
+
+# Standalone on purpose: this crate has its own workspace so it builds from a clean clone
+# with only crates.io (regex), even when the main workspace does not resolve.
+[workspace]
+
+[dependencies]
+regex = "1"
+
+[[bin]]
+name = "publish-gate"
+path = "src/main.rs"

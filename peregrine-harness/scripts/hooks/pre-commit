@@ -1,0 +1,5 @@
+#!/bin/sh
+# Installed explicitly by scripts/install-worktree-gate.sh; never overrides pre-push/LFS.
+set -eu
+command -v peregrine >/dev/null 2>&1 || { echo 'pre-commit: install peregrine CLI or run peregrine ci pre-commit manually' >&2; exit 1; }
+exec peregrine ci pre-commit --repo "$(git rev-parse --show-toplevel)"

@@ -1,0 +1,34 @@
+[package]
+name = "peregrine-harness"
+version = "0.1.0"
+edition = "2021"
+
+# Relocated from twn-group/syndesi's harness/ (feat/harness-engine, commits
+# 0edc44c + df48c87) ahead of that repo's retirement. Its own workspace root,
+# so `cargo build` here never reaches up into peregrine-coding-agent's own
+# workspace dependency resolution. Paired with the
+# `exclude = ["crates/peregrine-agent-harness"]` entry in ../../Cargo.toml.
+[workspace]
+
+# The binary stays named `syndesi` — that's the name `~/.claude/hooks/harness-gate.sh`
+# and every other consumer (scripts/syndesi-gate, ~/.config/opencode/plugins/syndesi.js)
+# shells out to (`syndesi harness state --repo <cwd>`). This crate implements ONLY
+# the `harness` subcommand family; every other argv is a loud error, never exit 0.
+[[bin]]
+name = "syndesi"
+path = "src/main.rs"
+
+# No dependencies, deliberately. A JSON reader/writer small enough to own outright
+# is cheaper than a dep, and it keeps this tool buildable on its own — which is the
+# point: the gate that calls it must come up even when peregrine-coding-agent's own
+# dependency graph (private git path-deps to sibling repos) will not resolve. An
+# enforcement tool that can only be built when everything else already builds is
+# not enforcement.
+#
+# Hence this crate sits in the workspace `exclude` list rather than `members`: it
+# resolves and builds independently of the rest of peregrine-coding-agent. Promote
+# it to a member only if it ever grows a shared dependency.
+[dependencies]
+
+[profile.release]
+opt-level = 2

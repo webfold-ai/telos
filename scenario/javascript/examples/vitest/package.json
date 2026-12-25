@@ -1,0 +1,36 @@
+{
+  "name": "vitest-examples",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "test": "(cd ../.. && pnpm run buildpack) && pnpm exec vitest",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "eslint . --fix"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "@amiceli/vitest-cucumber": "^7.0.0",
+    "concurrently": "^10.0.5",
+    "dotenv": "^17.2.3",
+    "dotenv-cli": "^11.0.0",
+    "vitest-mock-extended": "5.1.1"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "3.0.41",
+    "@ai-sdk/xai": "3.0.50",
+    "@langwatch/scenario": "workspace:*",
+    "@openai/agents": "^0.16.0",
+    "@opentelemetry/exporter-trace-otlp-http": "0.301.1",
+    "ai": "^6.0.0",
+    "express": "^5.1.0",
+    "openai": "^6.9.1",
+    "vite": "^8.2.1",
+    "vitest": "^4.1.12",
+    "zod": "^4.1.13"
+  }
+}

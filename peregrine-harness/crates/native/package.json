@@ -1,0 +1,12 @@
+{
+  "name": "peregrine-napi",
+  "version": "0.1.0",
+  "main": "peregrine.node",
+  "description": "Peregrine FFI binding for Node.js — Peregrine substrate as a native module. pi loads this in-process.",
+  "napi": {
+    "binaryPath": "peregrine.node"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

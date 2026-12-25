@@ -1,0 +1,7 @@
+# name:path-prefix  reason
+old-org-name:src/ the per-repository state directory and the PTYKTOS_* variables are a functional on-disk and environment contract of the CLI; renaming them needs a migration (peregrine migrate) and a decision on the new directory name, tracked in docs/publish/CHECKLIST.md
+old-org-name:crates/native/src/ same contract as src/: the napi binding reads the same state directory and variables
+old-org-name:CHANGELOG.md historical release notes that name the state directory and variables as they were released
+old-org-name:.gitignore ignores the legacy state directory until the contract above is renamed
+private-ip:crates/pi-shell/src/minimizer/ example addresses inside the output-filter tests and fixtures for ssh, docker and cloud CLIs
+private-ip:crates/peregrine/crates/engine/src/agent_accounts/provider_tests.rs example endpoint address inside a provider test
