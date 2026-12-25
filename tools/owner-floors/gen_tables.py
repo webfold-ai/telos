@@ -376,12 +376,19 @@ write_tool_m_bad = [
 for w in write_tool_m_bad:
     add_m(2, "Write", json.dumps(w))
 
-# item 286: the live spellings, one row each
+# item 286: the live spellings, one row each - the successor the provider names for the
+# retired free route (named in its HTTP 410 ModelDeprecated answer of 2026-12-23) is the one
+# allowed route; the retired 1.4 entry is banned, so it is refused at every clock
+for c in [
+    "pi --model opencode-go/subq-savant-1.5",
+    "orca orchestration worker-start --spec s --model opencode-go/subq-savant-1.5",
+]:
+    add_m(0, "Bash", c)
 for c in [
     "pi --model opencode-go/subq-savant-1.4-free",
     "orca orchestration worker-start --spec s --model opencode-go/subq-savant-1.4-free",
 ]:
-    add_m(0, "Bash", c)
+    add_m(2, "Bash", c)
 for c in [
     "pi --model openai-codex/gpt-6.1-sol",
     "orca orchestration worker-start --spec s --model openai-codex/gpt-6.1-sol",
@@ -390,9 +397,10 @@ for c in [
     "pi --model zai/glm-9",
     "pi --model foo/bar",
     "pi --model someone/else",
-    # the opencode CLI's spelling of the free route: unlisted, so refused (the owner named one route)
+    # the opencode CLI's spelling of the two free routes: unlisted, so refused (the owner named one route)
     "pi --model opencode/subq-savant-1.4-free",
     "opencode run --model opencode/subq-savant-1.4-free",
+    "pi --model opencode/subq-savant-1.5",
     "pi --model openrouter/deepseek/deepseek-v4.1-flash:free",
 ]:
     add_m(2, "Bash", c)
@@ -514,9 +522,12 @@ for form in ["--model {m}", "--model={m}", "-m {m}", "--agent {m}"]:
         exh.append((2, "Bash", "pi " + form.format(m="openai-codex/gpt-6.1-sol"), when))
         exh.append((2, "Bash", "pi " + form.format(m="openai-codex/gpt-6.1"), when))
 
-# the free route inside the exhausted provider is allowed at every clock
-for when in ["2026-12-08T00:00:00Z", "2027-01-01T00:00:00Z"]:
-    exh.append((0, "Bash", "pi --model opencode-go/subq-savant-1.4-free", when))
+# the successor the provider names is allowed at every clock; the retired free route is
+# banned on the provider's 410 ModelDeprecated answer of 2026-12-23, so it is refused at
+# every clock (a ban has no until and no reset: it never lapses)
+for model, want in [("opencode-go/subq-savant-1.5", 0), ("opencode-go/subq-savant-1.4-free", 2)]:
+    for when in ["2026-12-08T00:00:00Z", "2027-01-01T00:00:00Z"]:
+        exh.append((want, "Bash", f"pi --model {model}", when))
 
 def write_tsv(path, rows, header, clock=False):
     with open(path, "w") as f:

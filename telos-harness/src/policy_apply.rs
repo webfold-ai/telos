@@ -446,9 +446,8 @@ impl Authority {
     /// The authority of this process. The confirmation is filled by the caller after the plan is
     /// known (it is derived from the tables' after hashes).
     pub fn from_process() -> Self {
-        use std::io::IsTerminal;
         Authority {
-            interactive: std::io::stdin().is_terminal() && std::io::stderr().is_terminal(),
+            interactive: interactive_terminal(),
             agent_session: AGENT_SESSION_VARS
                 .iter()
                 .find(|v| std::env::var(v).map(|s| !s.trim().is_empty()).unwrap_or(false))
@@ -456,6 +455,29 @@ impl Authority {
             confirmation: None,
         }
     }
+}
+
+/// Is this process on the owner's terminal? Production reads the process's own stdin and
+/// stderr. A test cannot hold a controlling tty, so `cfg(test)` lets one say it is; the read
+/// below is the path [`Authority::from_process`] runs in production.
+fn interactive_terminal() -> bool {
+    #[cfg(test)]
+    if let Some(forced) = TEST_INTERACTIVE.with(|cell| *cell.borrow()) {
+        return forced;
+    }
+    use std::io::IsTerminal;
+    std::io::stdin().is_terminal() && std::io::stderr().is_terminal()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The controlling-tty stand-in: `Some(true)`/`Some(false)` force the terminal read,
+    /// `None` lets the process's own stdin/stderr answer (not a tty, under `cargo test`).
+    static TEST_INTERACTIVE: std::cell::RefCell<Option<bool>> =
+        const { std::cell::RefCell::new(None) };
+    /// The line the owner typed, standing in for `/dev/tty`.
+    static TEST_TTY_LINE: std::cell::RefCell<Option<String>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// The phrase the owner types to confirm: the kind and the first 12 hex of each table's AFTER hash,
@@ -492,7 +514,19 @@ pub fn check_authority(phrase: &str, authority: &Authority) -> Result<(), String
 
 /// Ask the owner at the controlling terminal. Returns `None` when there is no terminal to ask at.
 pub fn read_tty_confirmation(phrase: &str) -> Option<String> {
+    let line = read_tty_line(phrase)?;
+    Some(line.trim().to_string())
+}
+
+/// Open the controlling terminal, show the prompt and read the owner's typed line. A test
+/// cannot open `/dev/tty`, so `cfg(test)` lets the typed line stand in; the prompt, the read
+/// and the trim stay in the real path.
+fn read_tty_line(phrase: &str) -> Option<String> {
     use std::io::{BufRead, BufReader, Write};
+    #[cfg(test)]
+    if let Some(line) = TEST_TTY_LINE.with(|cell| cell.borrow_mut().take()) {
+        return Some(line);
+    }
     let mut tty = fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -506,7 +540,7 @@ pub fn read_tty_confirmation(phrase: &str) -> Option<String> {
     tty.flush().ok()?;
     let mut line = String::new();
     BufReader::new(tty).read_line(&mut line).ok()?;
-    Some(line.trim().to_string())
+    Some(line)
 }
 
 /// A full-line unified diff (`---`/`+++` and `-`/`+`/space` lines), from an LCS so unchanged lines
@@ -1309,6 +1343,125 @@ mod tests {
             confirmation: Some("apply".to_string()),
         };
         assert!(check_authority(&phrase, &wrong).is_err());
+    }
+
+    #[test]
+    fn s4_the_owner_applies_and_the_lane_is_refused() {
+        // The same table, the same destination, two authorities. This is the reviewed path's own
+        // function (`policy apply` is the CLI over it), with the live path named so the apply is
+        // a LIVE one - the path the hook reads - while the write lands in a scratch directory.
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("live/placement-policy.json");
+        let source = write(dir.path(), "placement.src.json", PLACEMENT_NEW);
+        let mut input = PolicyInput::to(PolicyKind::Placement, source.clone(), dest.clone());
+        input.live = Some(PolicyKind::Placement.paths()[0].clone());
+        let inputs = [input];
+        let options = ApplyOptions {
+            allow_narrow: true,
+            ..ApplyOptions::default()
+        };
+        // The owner's shape: an interactive terminal, no agent-session variable, and the phrase
+        // that names the bytes, typed at that terminal (the closure stands for the tty).
+        let owner = Authority {
+            interactive: true,
+            agent_session: None,
+            confirmation: None,
+        };
+        let confirm = |phrase: &str| Some(phrase.to_string());
+        let receipt = apply_with(&inputs, &options, Fault::default(), &owner, &confirm)
+            .expect("the owner's reviewed apply succeeds");
+        assert!(receipt.applied);
+        assert_eq!(fs::read_to_string(&dest).unwrap(), PLACEMENT_NEW);
+        let installed = fs::read_to_string(&dest).unwrap();
+        let leaked: &'static str = Box::leak(installed.into_boxed_str());
+        assert!(Placement::parse(leaked, PolicySource::Private).is_ok(), "the change takes effect");
+
+        // The lane's shape: the same confirmation, but an agent session is set. Refused, and
+        // nothing is written.
+        let dest2 = dir.path().join("live/placement-policy-2.json");
+        let mut input2 = PolicyInput::to(PolicyKind::Placement, source, dest2.clone());
+        input2.live = Some(PolicyKind::Placement.paths()[0].clone());
+        let lane = Authority {
+            interactive: true,
+            agent_session: Some("PI_SESSION_ID".to_string()),
+            confirmation: None,
+        };
+        let err = apply_with(&[input2], &options, Fault::default(), &lane, &confirm).unwrap_err();
+        assert!(err.contains("agent session"), "{err}");
+        assert!(!dest2.exists(), "a lane's apply wrote the policy");
+    }
+
+    fn stand_in_tty(line: Option<String>) {
+        TEST_TTY_LINE.with(|cell| *cell.borrow_mut() = line);
+    }
+
+    fn stand_in_interactive(interactive: Option<bool>) {
+        TEST_INTERACTIVE.with(|cell| *cell.borrow_mut() = interactive);
+    }
+
+    fn a_live_input(dir: &Path, name: &str) -> (PolicyInput, PathBuf) {
+        let dest = dir.join(format!("live/{name}"));
+        let source = write(dir, &format!("{name}.src.json"), PLACEMENT_NEW);
+        let mut input = PolicyInput::to(PolicyKind::Placement, source, dest.clone());
+        input.live = Some(PolicyKind::Placement.paths()[0].clone());
+        (input, dest)
+    }
+
+    #[test]
+    fn s4_the_public_apply_is_the_reviewed_path_the_doc_names() {
+        // The reviewed path's own function, through the PUBLIC `apply`: `Authority::from_process`
+        // (the process's own agent-session scan and terminal read) and `read_tty_confirmation`
+        // (the ask at the terminal) are the code the doc names, not an injected closure. The one
+        // thing a test cannot hold is a controlling tty: the typed line stands in, padded, so
+        // the real trim and compare still run.
+        let dir = tempfile::tempdir().unwrap();
+        let options = ApplyOptions {
+            allow_narrow: true,
+            ..ApplyOptions::default()
+        };
+        let phrase =
+            confirmation_phrase(&[(PolicyKind::Placement, sha256(PLACEMENT_NEW.as_bytes()))]);
+
+        // The owner's shape: no agent-session variable in this process's environment (the scan
+        // runs and finds none), and the phrase typed at the terminal.
+        for var in AGENT_SESSION_VARS {
+            std::env::remove_var(var);
+        }
+        stand_in_interactive(Some(true));
+        let (input, dest) = a_live_input(dir.path(), "placement-policy.json");
+        stand_in_tty(Some(format!("  {phrase}  ")));
+        let receipt = apply(&[input], &options)
+            .expect("the owner's reviewed apply through the public path succeeds");
+        assert!(receipt.applied);
+        assert_eq!(fs::read_to_string(&dest).unwrap(), PLACEMENT_NEW);
+
+        // Anything else typed at the terminal is a refusal, and nothing is written.
+        let (input, dest) = a_live_input(dir.path(), "placement-policy-2.json");
+        stand_in_tty(Some("apply".to_string()));
+        let err = apply(&[input], &options).unwrap_err();
+        assert!(err.contains("the confirmation did not match"), "{err}");
+        assert!(!dest.exists(), "a wrong confirmation wrote the policy");
+
+        // An agent-session variable in the process is refused BEFORE the ask: the line at the
+        // terminal is never consumed.
+        let (input, dest) = a_live_input(dir.path(), "placement-policy-3.json");
+        std::env::set_var("PI_SESSION_ID", "s4-public-apply-lane");
+        stand_in_tty(Some(phrase.clone()));
+        let err = apply(&[input], &options).unwrap_err();
+        assert!(err.contains("agent session"), "{err}");
+        assert!(!dest.exists(), "an agent-shaped apply wrote the policy");
+        std::env::remove_var("PI_SESSION_ID");
+
+        // And with no terminal to ask at (the tool-call shape, the process's own read), the
+        // public apply refuses too - again before consuming the line.
+        let (input, dest) = a_live_input(dir.path(), "placement-policy-4.json");
+        stand_in_interactive(None);
+        stand_in_tty(Some(phrase));
+        let err = apply(&[input], &options).unwrap_err();
+        assert!(err.contains("no interactive terminal"), "{err}");
+        assert!(!dest.exists(), "a piped apply wrote the policy");
+
+        stand_in_tty(None);
     }
 
     #[cfg(unix)]

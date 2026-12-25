@@ -12,7 +12,7 @@ rule. A mechanical rule is rank 0 and cannot be waived by a harness, a task key 
 advisory rule is rank 1 and is delivered as text only.
 
 The full rule set is the `RULES` table in the source (R-A reporting, R-B no idle, R-C workstation, R-D decide, R-E
-CT/VM limits, R-F no memory stores, **R-P placement**, **R-M model pool**, **R-X bounded experiment loops**, **R-W lane waiting**); each rule's own text is what an agent
+CT/VM limits, R-F no memory stores, **R-P placement**, **R-M model pool**, **R-X bounded experiment loops**, **R-W lane waiting**, **R-I immutable scaffold**); each rule's own text is what an agent
 reads. R-C's spellings are listed in `telos-harness/tests/r_c_table.tsv`; this file documents the floors added
 with the owner floors work.
 
@@ -302,14 +302,14 @@ Bare `pi` with no model is allowed: the session's configured model governs.
 ### The policy file: `telos-harness/policy/pools.toml`
 
 ```toml
-version = 3
+version = 5
 
 [[pool]]
 name = "anthropic"
 state = "exhausted"
 until = "2026-12-11T13:00:00Z"
 
-# opencode-go has NO [[pool]] entry: the free route answers while the paid plan is exhausted
+# opencode-go has NO [[pool]] entry: the successor the provider names is allowed while the paid plan is exhausted
 [[model]]
 id = "opencode-go/subq-savant-1.4"
 state = "exhausted"
@@ -317,9 +317,20 @@ until = "2026-12-26T00:00:00Z"
 
 [[model]]
 id = "opencode-go/subq-savant-1.4-free"
+state = "banned"
+reason = "the provider retired this route: HTTP 410 ModelDeprecated, 2026-12-23, …"
+
+[[model]]
+id = "opencode-go/subq-savant-1.5"
 state = "allowed"
 lanes = 2
-reason = "free route inside the opencode-go provider; …"
+reason = "the successor the provider names; …"
+
+[[model]]
+id = "openrouter/subquadratic/subq-savant-1.5"
+state = "allowed"
+lanes = 2
+reason = "the paid route that answers; the store's other subq-savant-1.5 answers Model not found; …"
 ```
 
 R-M is **model-granular**: an entry refuses the model it names, and a provider's exhaustion does not refuse that
@@ -334,10 +345,13 @@ copy (`telos-harness/policy/pools.toml`, `include_str!`) is the bootstrap table,
 still no environment variable and no flag an agent could set - the artefact is verified by signature, the override
 would not be.
 
-Today's states (2026-12-08): `openai-codex/*` exhausted until the owner's reset (the policy sets no date), `anthropic/*`
+Today's states (2026-12-24): `openai-codex/*` exhausted until the owner's reset (the policy sets no date), `anthropic/*`
 until 2026-12-11T13:00:00Z, the named opencode-go paid models until 2026-12-26T00:00:00Z; allowed `minimax/MiniMax-M4`,
-`minimax/MiniMax-M3`, `zai/glm-5.4`, `zai/glm-5.3`, `zai/glm-5.3-flash` and **one** opencode-go route,
-`opencode-go/subq-savant-1.4-free` (lanes = 2).
+`minimax/MiniMax-M3`, `zai/glm-5.4`, `zai/glm-5.3`, `zai/glm-5.3-flash` and **two** subq-savant-1.5 routes -
+`opencode-go/subq-savant-1.5` (lanes = 2), the successor the provider named when it retired the free route
+`opencode-go/subq-savant-1.4-free` (banned: HTTP 410 ModelDeprecated, 2026-12-23) but which that provider answers
+Model not found for, and `openrouter/subquadratic/subq-savant-1.5` (lanes = 2), the paid openrouter route that answers
+and is the fleet's working route (Orca item 871).
 
 The rule text an agent reads in its harness does NOT restate these states: `constraints()` appends them, derived from
 the compiled policy (`pools_summary`), so the delivered text cannot promise a date the policy no longer carries
@@ -347,11 +361,12 @@ provider's real quota, the hold never lapses by clock, and its refusal says so. 
 since that incident: every entry of `--models a,b` on an agent launch, and `--provider P --model M` as `P/M` (the
 requested provider stays pinned to the operand).
 
-**What the unlisted rule refuses, named rather than hidden.** The owner named one route, so these are refused today
+**What the unlisted rule refuses, named rather than hidden.** The owner names one route, so these are refused today
 and the refusal prints the line that would allow each:
 
-* `opencode/subq-savant-1.4-free` — the same free route under the opencode CLI's provider id. It is not an allowance
-  the owner granted; if a lane needs that spelling, add the `[[model]]` line the refusal prints.
+* `opencode/subq-savant-1.4-free` and `opencode/subq-savant-1.5` — the two free routes under the opencode CLI's
+  provider id. They are not an allowance the owner granted; if a lane needs that spelling, add the `[[model]]` line
+  the refusal prints.
 * any opencode-go paid model the policy does not name (the paid plan's reset does not reach them: they are unlisted,
   not exhausted), and any other openrouter/`:free` route: a per-day quota (`reset = "daily"`, 50 requests/day, reason
   on the line). No free-route id is listed, so today they are refused by the unlisted rule — never silently allowed.
@@ -614,6 +629,18 @@ owner). An agent may run it only under R-P's placement rule: bytes from the priv
 derivation of them, the owner's written instruction on record, and a receipt - path, size, mode, sha256,
 the instruction - on the item in the same turn. Otherwise the agent stages the table and the exact
 command, and the owner runs it.
+
+## R-I - the immutable scaffold (Orca item 824 S4)
+
+**Tag** `[owner-floor R-I]`, and the policy files keep `[owner-floor R-C]`. The installed harness, the Pi adapter and
+the session binding record are the lane's to read, never to write. The floors' policy files - the placement policy,
+with the remote-build policy's existing protection - and the deployed harness policy with its key anchor are
+refused under R-C. A write/edit payload naming one, a shell command naming one with anything but a read-only tool,
+and a shell write candidate targeting one are all refused and recorded in the audit record (S2's shape). The
+binding record is also signed (HMAC-SHA256 over its canonical JSON) and keyed to the Orca session, so a stripped or
+re-pointed record is not a binding. The lane's own worktree is not a surface: it owns the checkout, only the
+installed artefacts are immutable at run time. The measurement per surface and the stated limits are
+[`harness-policy/immutable-scaffold.md`](harness-policy/immutable-scaffold.md).
 
 ## The tables and the controls
 

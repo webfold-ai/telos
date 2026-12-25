@@ -66,6 +66,7 @@ pub const RULES: &[(&str, Enforcement, &str)] = &[
     ("R-L", Enforcement::Mechanical, "Named ladders and traffic: a byte or capacity claim about KV or weights names its ladder on the line (weight format, KV carrier, file rows: q4_k_xl, f16, gguf, per expert/position/layer) AND the artifact the bytes-per-unit comes from (receipt, claim row, evidence path). A statement that something cannot fit, is impossible or exceeds carries the traffic figure (bytes moved per token and from which tier). The weight ladder, the KV format and the file's own rows are three different things (F7-29). Machine-admission prose (MemoryMax, MemorySwapMax, systemd-run, watcher) is exempt."),
     ("R-O", Enforcement::Advisory, "Drift and ownership, mechanically checked by `telos-hook drift-check` (this floor delivers the text only; the check needs git): before a lane pull request or a done claim, run it. It refuses a branch whose merge base is behind the base ref beyond the bound (default 0), a purged dependency re-introduced (--deny-dep, apeiron: iotadb), a new module duplicating a file name the base already owns, evidence paths no claim row references, and receipt paths that do not resolve on the pushed ref. The claim-row clause is skipped, visibly, when no --claims register is supplied. (classes: F7-17; partially F7-06, F7-30, M-01.)"),
     ("R-H", Enforcement::Mechanical, "Machine admission: box-run names its host on every invocation (an unnamed box-run picks the desktop; the build host is `box-run --host box`). No builds, tests or compiles on TWN-DESKTOP-LIAM. A model run on the desktop carries --lease <id> (the token is checked here; its ACTIVITY is the telos-harness machine-lease API's, a stated limit) and passes the desktop guardrails: at most 4 jobs, nice 10, no --workspace/--all-features, and when wrapped in systemd-run a MemoryMax never below 14G with MemorySwapMax=0 and the memory watcher named on the command (stops at 2.5 GiB available). Reads (journalctl, status) are exempt. (classes: F7-10, F7-11, F7-15, F7-28.)"),
+    ("R-I", Enforcement::Mechanical, "Immutable scaffold: the installed harness, the Pi adapter and the session binding record are the lane's to read, never to write. A lane's write to one is refused and recorded; a change goes through the reviewed path (the adapter's release and deploy, `telos-hook harness bind` for the binding, the caretaker policy artefact for the policy). The floors' policy files - the placement policy and the remote-build policy - keep R-C's protection, and the deployed harness policy and its key anchor are protected with them. The lane's own worktree is NOT a protected surface: it owns the checkout it develops in, and only the installed artefacts are immutable at run time (the control design of record, A2)."),
     ("R-V", Enforcement::Mechanical, "Review verdicts: a review claimed clean or zero-findings names the fresh read-only reviewer session ([reviewer <id>], reviewer:, or its session id). A reviewer that did not run is not_run, never zero findings: mark the review not_run instead. (anchor: the ledger's near-miss register, not a numbered incident - the stalled independent review is recorded as not_run; no ledger row carries a clean-review claim for R-V to fire on.)"),
 ];
 
@@ -3914,6 +3915,12 @@ fn floors_refusal(_tool: &str, input: &Value, command: &str, is_edit: bool, now:
         if is_remote_build_policy_path(&path) {
             return Some(Refusal::new("R-C", format!("the remote-build policy is placed by the owner or SRE, never written by an agent or a hook: {path}. Produce a candidate file and the install command instead.")));
         }
+        // A2: the rest of the immutable scaffold is refused too - the placement policy, the deployed harness
+        // policy and its anchor, the installed adapter and harness, and the binding record. The remote-build
+        // policy above keeps its own message; every other surface names itself.
+        if let Some(surface) = crate::scaffold::surface_of_path(&path).filter(|s| *s != crate::scaffold::Surface::RemoteBuildPolicy) {
+            return Some(Refusal::new(surface.rule(), surface.write_refusal(&path)));
+        }
         if is_brief_path(&path) {
             if let Some(m) = remote_brief_refusal(&text) {
                 return Some(Refusal::new("R-C", m));
@@ -3950,6 +3957,13 @@ fn floors_refusal(_tool: &str, input: &Value, command: &str, is_edit: bool, now:
     if names_remote_build_policy(command) && !read_only_policy_command(command) {
         return Some(Refusal::new("R-C", "the remote-build policy is placed by the owner or SRE, never written by an agent or a hook: this command names it with a tool that can write, so it is refused.".to_string()));
     }
+    // A2 over the shell: the same protection for the other scaffold surfaces. A plain read stays allowed, as it
+    // does for the remote-build policy.
+    if let Some(surface) = crate::scaffold::surface_named(&placement_view).filter(|s| *s != crate::scaffold::Surface::RemoteBuildPolicy) {
+        if !read_only_policy_command(command) {
+            return Some(Refusal::new(surface.rule(), surface.write_refusal(surface.name())));
+        }
+    }
     // R-X over a brief passed inline on the command line.
     if let Some(b) = brief_launch_refusal(&placement_view) {
         return Some(Refusal::audited("R-X", b.message, b.audit));
@@ -3961,6 +3975,13 @@ fn floors_refusal(_tool: &str, input: &Value, command: &str, is_edit: bool, now:
     for cand in write_candidates(command) {
         if cand.paths.iter().any(|p| is_remote_build_policy_path(p)) {
             return Some(Refusal::new("R-C", "the remote-build policy is placed by the owner or SRE, never written by an agent or a hook: a shell write to it is refused.".to_string()));
+        }
+        if let Some((surface, path)) = cand
+            .paths
+            .iter()
+            .find_map(|p| crate::scaffold::surface_of_path(p).filter(|s| *s != crate::scaffold::Surface::RemoteBuildPolicy).map(|s| (s, p)))
+        {
+            return Some(Refusal::new(surface.rule(), surface.write_refusal(path)));
         }
         // the candidate's text is already flattened, so only message values are removed here; a comment LINE is
         // recognised by is_comment_line inside write_refusal
@@ -6070,7 +6091,8 @@ mod floors_tests {
         let now = rfc3339_to_unix("2026-12-12T00:00:00Z").unwrap();
         assert_eq!(rule_at("pi --model kimi/k2", now), Some("R-M"));
         assert_eq!(rule_at("pi --model some/unlisted-model", now), Some("R-M"));
-        assert_eq!(rule_at("orca orchestration worker-start --model opencode-go/subq-savant-1.4-free", now), None);
+        assert_eq!(rule_at("orca orchestration worker-start --model opencode-go/subq-savant-1.5", now), None);
+        assert_eq!(rule_at("orca orchestration worker-start --model opencode-go/subq-savant-1.4-free", now), Some("R-M"));
         assert_eq!(rule_at("orca orchestration worker-start --model opencode-go/not-a-free-route", now), Some("R-M"));
         assert_eq!(rule_at("pi --model openai-codex/gpt-6.2-sol", now), Some("R-M"));
         assert_eq!(rule_at("pi -m kimi/k2", now), Some("R-M"));
@@ -6174,12 +6196,23 @@ mod floors_tests {
         // an UNLISTED model is refused: a floor that allows whatever is new is not a floor
         let unlisted = check_at("Bash", &json!({ "command": "pi --model some/unlisted-model" }), &Host::default(), before).unwrap_err().message;
         assert!(unlisted.contains("some/unlisted-model") && unlisted.contains("[[model]]"), "{unlisted}");
-        // opencode-go is MODEL-granular: the free route is allowed, the paid models are exhausted
-        let free = "orca orchestration worker-start --model opencode-go/subq-savant-1.4-free";
-        assert_eq!(rule_at(free, before), None, "{free}");
+        // opencode-go is MODEL-granular: the successor the provider names is allowed at every clock,
+        // the paid models are exhausted until their date, and the retired free route is banned at
+        // every clock (the provider answered HTTP 410 ModelDeprecated for it on 2026-12-23,
+        // naming subq-savant-1.5 as the replacement)
+        let successor = "orca orchestration worker-start --model opencode-go/subq-savant-1.5";
+        assert_eq!(rule_at(successor, before), None, "{successor}");
+        assert_eq!(rule_at(successor, after), None, "{successor}");
+        let retired = "orca orchestration worker-start --model opencode-go/subq-savant-1.4-free";
+        assert_eq!(rule_at(retired, before), Some("R-M"), "{retired}");
+        assert_eq!(rule_at(retired, after), Some("R-M"), "{retired} is banned, not exhausted: no clock revives it");
+        let retired_msg = check_at("Bash", &json!({ "command": "pi --model opencode-go/subq-savant-1.4-free" }), &Host::default(), before).unwrap_err().message;
+        assert!(retired_msg.contains("opencode-go/subq-savant-1.4-free") && retired_msg.contains("banned") && retired_msg.contains(POLICY_FILE), "{retired_msg}");
         let paid = "orca orchestration worker-start --model opencode-go/subq-savant-1.4";
         assert_eq!(rule_at(paid, before), Some("R-M"), "{paid}");
         let later = rfc3339_to_unix("2026-12-27T00:00:00Z").unwrap();
+        assert_eq!(rule_at(successor, later), None, "{successor}");
+        assert_eq!(rule_at(retired, later), Some("R-M"), "{retired}");
         assert_eq!(rule_at(paid, later), None, "{paid} after its until time");
         // a model of that provider that the policy does not name is refused as UNLISTED, at every clock
         let go = "orca agent launch --model opencode-go/go-1";
@@ -6270,13 +6303,15 @@ mod floors_tests {
         for m in [
             "minimax/minimax-m4", "minimax/minimax-m3", "zai/glm-5.4", "zai/glm-5.3", "zai/glm-5.3-flash",
             "opencode-go/subq-savant-1.4-free", "opencode-go/subq-savant-1.4", "opencode-go/gpt-5.6-luna",
+            "opencode-go/subq-savant-1.5",
         ] {
             assert!(ids.contains(&m), "{m} missing from the model entries");
         }
-        // exactly ONE allowed entry for opencode-go, and it is the route the owner named
+        // exactly ONE allowed entry for opencode-go, and it is the successor the provider names
         let go_allowed: Vec<&str> = models.iter().filter(|m| m.state == "allowed" && m.name.starts_with("opencode")).map(|m| m.name.as_str()).collect();
-        assert_eq!(go_allowed, vec!["opencode-go/subq-savant-1.4-free"], "{go_allowed:?}");
+        assert_eq!(go_allowed, vec!["opencode-go/subq-savant-1.5"], "{go_allowed:?}");
         assert!(!ids.contains(&"opencode/subq-savant-1.4-free"), "the alias is not an allowance the owner granted");
+        assert!(!ids.contains(&"opencode/subq-savant-1.5"), "the successor's alias is not an allowance either");
         // a [[model]] block that is followed by a [[pool]] block is not lost
         let (p2, m2) = parse_pools("[[model]]\nid = \"a/b\"\nstate = \"allowed\"\n\n[[pool]]\nname = \"c\"\nstate = \"banned\"\n");
         assert_eq!(m2.len(), 1, "{m2:?}");
@@ -6284,9 +6319,16 @@ mod floors_tests {
         let codex = pools.iter().find(|p| p.name == "openai-codex").unwrap();
         assert!(codex.until.is_none(), "openai-codex is exhausted until the owner's reset, not a date");
         assert!(codex.reason.as_deref().unwrap_or("").contains("owner's reset"));
-        let free = models.iter().find(|m| m.name == "opencode-go/subq-savant-1.4-free").unwrap();
-        assert_eq!(free.state, "allowed");
-        assert_eq!(free.lanes.as_deref(), Some("2"));
+        let retired = models.iter().find(|m| m.name == "opencode-go/subq-savant-1.4-free").unwrap();
+        assert_eq!(retired.state, "banned", "the provider retired this route (HTTP 410 ModelDeprecated, 2026-12-23)");
+        let retired_reason = retired.reason.as_deref().unwrap_or("");
+        assert!(retired_reason.contains("ModelDeprecated") && retired_reason.contains("2026-12-23"), "the reason is the provider's dated answer: {retired_reason}");
+        assert!(retired.lanes.is_none(), "a banned route carries no width");
+        let successor = models.iter().find(|m| m.name == "opencode-go/subq-savant-1.5").unwrap();
+        assert_eq!(successor.state, "allowed");
+        assert_eq!(successor.lanes.as_deref(), Some("2"));
+        let successor_reason = successor.reason.as_deref().unwrap_or("");
+        assert!(successor_reason.contains("2026-12-23"), "the reason says when the route was probed: {successor_reason}");
     }
 
     // ---- the placement policy (Orca item 331): the map is data, and the public tree carries only the documentation one ----
