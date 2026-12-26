@@ -23,7 +23,7 @@ telos-policy = { path = "../telos-policy" }
 telos-receipt = { path = "../telos-receipt" }
 telos-window = { path = "../telos-window" }
 # The keyed harness store: the vent sink is a sibling log of the harness log.
-telos-harness = { path = "../telos-harness" }
+telos-harness = { path = "../telos-harness", features = ["operately"] }
 toml = "0.9"
 # The one MCP client (stdio and Streamable HTTP transports), moved here from this crate. conduit-mcp serves the same
 # protocol core `telos-runtime-mcp` uses.
@@ -58,3 +58,6 @@ path = "src/bin/telos-session.rs"
 [[bin]]
 name = "telos-cost"
 path = "src/bin/telos-cost.rs"
+
+[dev-dependencies]
+tempfile = "3"

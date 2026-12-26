@@ -15,6 +15,7 @@
 //! - [`webfetch`] — one bounded HTTP GET; a non-2xx is a typed error carrying
 //!   its status, never an empty success.
 
+pub mod bind_task;
 pub mod edit;
 pub mod grep;
 pub mod hash;
@@ -106,6 +107,7 @@ pub struct VentCtx<'a> {
 #[derive(Debug)]
 pub enum Plan {
     Action(CodeAction),
+    BindTask(bind_task::BindTaskRequest),
     Read(read::ReadRequest),
     Edit(edit::EditRequest),
     Grep(grep::GrepRequest),
@@ -136,6 +138,7 @@ impl Plan {
             // A fetch resolves a URL, not a byte path in the work dir, so the
             // path jail has nothing to contain.
             Plan::Mcp(_)
+            | Plan::BindTask(_)
             | Plan::Spawn(_)
             | Plan::Schedule(_)
             | Plan::Memory(_)
@@ -186,6 +189,7 @@ pub(crate) fn execute_native(
     ctx: &ToolCtx,
 ) -> (ActionResult, Option<crate::types::EventKind>) {
     let result = match op {
+        Plan::BindTask(req) => bind_task::run(&req),
         Plan::Read(req) => read::run(&req, ctx.work_dir),
         Plan::Edit(req) => edit::run(&req, ctx.work_dir),
         Plan::Grep(req) => grep::run(&req, ctx.work_dir),

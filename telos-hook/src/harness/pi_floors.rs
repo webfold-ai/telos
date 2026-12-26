@@ -7,10 +7,10 @@
 //!
 //! The rules, and where each is applied in [`crate::harness::check_for_pi`]:
 //!
-//! * the read-only allowance an unbound session may use to orient itself;
+//! * the read-only allowance and task binding are the shared
+//!   `telos_harness::task_binding` floor, used by native Telos too;
 //! * the lane rule (never a server or watcher through the build lane);
 //! * the commit rule (a commit message names the bound Operately task);
-//! * the task binding (a mutating call is refused when the session is unbound);
 //! * the write boundary (the worktree, cache, state and agent directories; never the
 //!   system temp directories or the planning directory);
 //! * the completion-claim check (a `worker_done` carries a PR URL or sha, the task id, and
@@ -45,88 +45,14 @@ pub fn task_id_in(text: &str) -> Option<&str> {
 }
 
 // ---------------------------------------------------------------------------
-// The read-only allowance (an unbound session may orient itself)
+// The read-only allowance, shared with native Telos (item 996)
 // ---------------------------------------------------------------------------
 
-const READ_ONLY_HEADS: &[&str] = &[
-    "ls", "cat", "head", "tail", "less", "wc", "grep", "rg", "fd", "pwd", "echo", "printf", "jq",
-    "stat", "file", "du", "df", "free", "uptime", "date", "which", "type", "tree", "diff", "sort",
-    "uniq", "cut", "basename", "dirname", "realpath", "readlink",
-];
-const READ_ONLY_GIT: &[&str] = &[
-    "status",
-    "log",
-    "diff",
-    "show",
-    "branch",
-    "rev-parse",
-    "ls-tree",
-    "ls-files",
-    "remote",
-    "blame",
-    "describe",
-    "cat-file",
-    "grep",
-    "shortlog",
-    "merge-base",
-    "fetch",
-];
-
-static ASSIGNMENT_RE: OnceLock<Regex> = OnceLock::new();
-static REDIRECT_RE: OnceLock<Regex> = OnceLock::new();
-static FD_EXEC_RE: OnceLock<Regex> = OnceLock::new();
-static RG_PRE_RE: OnceLock<Regex> = OnceLock::new();
-static ORCA_READ_RE: OnceLock<Regex> = OnceLock::new();
-static HARNESS_READ_RE: OnceLock<Regex> = OnceLock::new();
-static COMMAND_QUERY_RE: OnceLock<Regex> = OnceLock::new();
-
-/// Is the whole command read-only? Every segment of a compound command must be, so
-/// `ls && rm -rf x` is judged on the `rm` (`rules.ts` `isReadOnlyBash`).
+/// Is the whole command read-only? Every segment must be read-only in the one
+/// shared table; the Pi hook keeps no second classifier.
+#[cfg(test)]
 pub fn is_read_only_bash(command: &str) -> bool {
-    let normalized = command.replace("&&", ";").replace("||", ";");
-    let segments: Vec<&str> = normalized
-        .split([';', '|'])
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .collect();
-    if segments.is_empty() {
-        return true;
-    }
-    // Redirection to a file writes, whatever the command's name.
-    if compiled(&REDIRECT_RE, r"[^<]>\s*[^&]|>>").is_match(command) {
-        return false;
-    }
-    segments.iter().all(|seg| segment_is_read_only(seg))
-}
-
-fn segment_is_read_only(seg: &str) -> bool {
-    let assignments = compiled(&ASSIGNMENT_RE, r"^[A-Z_][A-Z0-9_]*=");
-    let words: Vec<&str> = seg
-        .split_whitespace()
-        .filter(|w| !assignments.is_match(w))
-        .collect();
-    let head = words.first().copied().unwrap_or("");
-    match head {
-        "cd" | "export" => true,
-        "git" => READ_ONLY_GIT.contains(&words.get(1).copied().unwrap_or("")),
-        "find" => !seg.contains("-delete") && !seg.contains("-exec"),
-        // `env` and `command` run their arguments, so only their query forms are reads:
-        // bare `env` prints the environment, `command -v|-V NAME` looks a name up.
-        "env" => words.len() == 1,
-        "command" => compiled(&COMMAND_QUERY_RE, r"^-[vV]$").is_match(words.get(1).copied().unwrap_or("")),
-        // `fd -x/--exec/-X/--exec-batch` and `rg --pre CMD` execute a command per match.
-        "fd" => !compiled(&FD_EXEC_RE, r"(^|\s)(-x|-X|--exec|--exec-batch)\b").is_match(seg),
-        "rg" => !compiled(&RG_PRE_RE, r"--pre\b").is_match(seg),
-        "orca-ide" | "orca" => compiled(
-            &ORCA_READ_RE,
-            r"\b(terminal (list|read)|orchestration (check|task-list|dispatch-show|inbox)|status|worktree (list|ps)|skills get)\b",
-        )
-        .is_match(seg),
-        "syndesi" | "intent" | "peregrine" | "telos" => {
-            compiled(&HARNESS_READ_RE, r"\bharness (generate|verify|check)\b").is_match(seg)
-        }
-        _ => READ_ONLY_HEADS.contains(&head),
-    }
+    telos_harness::task_binding::is_read_only_command(command)
 }
 
 // ---------------------------------------------------------------------------

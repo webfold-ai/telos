@@ -22,9 +22,8 @@
 
 use crate::harness::pi_floors;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::path::PathBuf;
-use std::time::Duration;
 
 /// The persisted binding.
 ///
@@ -347,7 +346,12 @@ pub fn persist(record: &BindingRecord) -> std::io::Result<()> {
 /// mismatch is refused: the binding is the record of the `bind_task` call (the
 /// session-id -> task-id map), not something the model can assert in a tool input.
 pub fn bound_task(input: &Value, session: Option<&str>) -> Result<Option<String>, String> {
-    claim_check(input, load(session).map(|r| r.task_id))
+    let recorded = session
+        .filter(|session| !session.trim().is_empty())
+        .and_then(|session| load(Some(session)))
+        .filter(|record| record.verified)
+        .map(|record| record.task_id);
+    claim_check(input, recorded)
 }
 
 /// [`bound_task`] against an explicit home (the file-backed tests).
@@ -357,7 +361,12 @@ pub fn bound_task_from(
     input: &Value,
     session: Option<&str>,
 ) -> Result<Option<String>, String> {
-    claim_check(input, load_from(home, session).map(|r| r.task_id))
+    let recorded = session
+        .filter(|session| !session.trim().is_empty())
+        .and_then(|session| load_from(home, Some(session)))
+        .filter(|record| record.verified)
+        .map(|record| record.task_id);
+    claim_check(input, recorded)
 }
 
 fn claim_check(input: &Value, recorded: Option<String>) -> Result<Option<String>, String> {
@@ -369,8 +378,9 @@ fn claim_check(input: &Value, recorded: Option<String>) -> Result<Option<String>
     match (claimed, recorded) {
         (Some(claimed), Some(recorded)) if claimed == recorded => Ok(Some(recorded)),
         (Some(claimed), other) => Err(format!(
-            "the tool input claims binding `{claimed}` but the hook's record says `{}`; a tool argument never claims a binding.",
-            other.as_deref().unwrap_or("none")
+            "the tool input claims binding `{claimed}` but the hook's record says `{}`; a tool argument never claims a binding. {}",
+            other.as_deref().unwrap_or("none"),
+            telos_harness::task_binding::UNBOUND_REFUSAL
         )),
         (None, recorded) => Ok(recorded),
     }
@@ -380,7 +390,7 @@ fn claim_check(input: &Value, recorded: Option<String>) -> Result<Option<String>
 /// from Operately persisted for this binding. A fetch that fails is an error the caller
 /// refuses on - never an empty DoD that silently weakens the check.
 pub fn dod_for_claim(task: &str, session: Option<&str>) -> Result<String, String> {
-    if let Some(record) = load(session) {
+    if let Some(record) = load(session).filter(|record| record.verified) {
         if record.task_id == task {
             if let Some(dod) = record.dod {
                 return Ok(dod);
@@ -388,7 +398,7 @@ pub fn dod_for_claim(task: &str, session: Option<&str>) -> Result<String, String
         }
     }
     let dod = verify(task)?;
-    if let Some(mut record) = load(session) {
+    if let Some(mut record) = load(session).filter(|record| record.verified) {
         if record.task_id == task {
             record.dod = Some(dod.clone());
             let _ = persist(&record);
@@ -441,149 +451,34 @@ pub fn lane_identity(record: &BindingRecord, key: Option<&[u8; 32]>) -> Option<S
 }
 
 // ---------------------------------------------------------------------------
-// The Operately verification
+// The Operately verification, shared with native bind_task
 // ---------------------------------------------------------------------------
 
-/// The MCP endpoint the session was launched with. The TypeScript required it too; an
-// absent URL is a refusal, never a skip (an unverified bind is not a bind).
-fn endpoint() -> Result<String, String> {
-    match std::env::var("OPERATELY_URL") {
-        Ok(url) if !url.trim().is_empty() => Ok(url),
-        _ => Err(
-            "OPERATELY_URL is not set, so the task cannot be verified; start pi from a login shell."
-                .to_string(),
-        ),
-    }
-}
-
-fn api_key() -> Result<String, String> {
-    match std::env::var("OPERATELY_API_KEY") {
-        Ok(key) if !key.trim().is_empty() => Ok(key),
-        _ => Err(
-            "OPERATELY_API_KEY is not set, so the task cannot be verified; start pi from a login shell."
-                .to_string(),
-        ),
-    }
-}
-
-/// The answer body as JSON: an SSE stream is folded to its `data:` lines first, as the
-/// TypeScript did.
+#[cfg(test)]
 fn json_body(raw: &str) -> Result<Value, String> {
-    let text = if raw.starts_with("event:") || raw.starts_with("data:") {
-        raw.lines()
-            .filter_map(|line| line.strip_prefix("data:"))
-            .map(str::trim)
-            .collect::<Vec<_>>()
-            .join("")
-    } else {
-        raw.to_string()
-    };
-    if text.trim().is_empty() {
-        return Ok(Value::Null);
-    }
-    serde_json::from_str(&text)
-        .map_err(|e| format!("Operately answered something that is not JSON: {e}"))
+    telos_harness::operately::json_body(raw)
 }
 
-/// Read the task's description from an Operately MCP answer. `Err` is the TypeScript's
-/// "Operately has no task <id> (or it is not accessible)".
+#[cfg(test)]
 fn description_of(body: &Value) -> Result<String, String> {
-    if body.get("error").is_some_and(|e| !e.is_null())
-        || body
-            .pointer("/result/isError")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-    {
-        return Err("OPERATELY_TASK_NOT_FOUND".to_string());
-    }
-    Ok(body
-        .pointer("/result/structuredContent/task/description")
-        .and_then(Value::as_str)
-        .or_else(|| {
-            body.pointer("/result/task/description")
-                .and_then(Value::as_str)
-        })
-        .unwrap_or("")
-        .to_string())
+    telos_harness::operately::description_of(body)
 }
 
-fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(10))
-        .build()
-}
-
-/// Fetch one task's description through the Operately MCP endpoint: initialize, read the
-/// session id, then `tools/call get_task`. The tool takes `task_id`; `id` is rejected by
-/// the server with -32602 (the TypeScript's recorded defect).
+/// Fetch one task's description through the shared Operately MCP client.
 pub fn fetch_task(url: &str, key: &str, task_id: &str) -> Result<String, String> {
-    let unreachable = |e: &str| format!("Operately could not be reached to verify {task_id}: {e}");
-    let http = agent();
-    let init = http
-        .post(url)
-        .set("Authorization", &format!("Bearer {key}"))
-        .set("Content-Type", "application/json")
-        .set("Accept", "application/json, text/event-stream")
-        .set("MCP-Protocol-Version", "2025-11-25")
-        .send_json(json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {
-                "protocolVersion": "2025-11-25",
-                "capabilities": {},
-                "clientInfo": {"name": "telos-hook", "version": "1"}
-            }
-        }));
-    let init = match init {
-        Ok(response) => response,
-        Err(ureq::Error::Status(_, response)) => response,
-        Err(e) => return Err(unreachable(&e.to_string())),
-    };
-    let session = init.header("mcp-session-id").map(str::to_string);
-    let call = http
-        .post(url)
-        .set("Authorization", &format!("Bearer {key}"))
-        .set("Content-Type", "application/json")
-        .set("Accept", "application/json, text/event-stream")
-        .set("MCP-Protocol-Version", "2025-11-25");
-    let call = match &session {
-        Some(session) => call.set("Mcp-Session-Id", session),
-        None => call,
-    };
-    let response = call.send_json(json!({
-        "jsonrpc": "2.0",
-        "id": 2,
-        "method": "tools/call",
-        "params": {"name": "get_task", "arguments": {"task_id": task_id}}
-    }));
-    let raw = match response {
-        Ok(response) => response
-            .into_string()
-            .map_err(|e| unreachable(&e.to_string()))?,
-        Err(ureq::Error::Status(_, response)) => response.into_string().unwrap_or_default(),
-        Err(e) => return Err(unreachable(&e.to_string())),
-    };
-    let body = json_body(&raw)?;
-    match description_of(&body) {
-        Ok(description) => Ok(description),
-        Err(_) => Err(format!(
-            "Operately has no task {task_id} (or it is not accessible)."
-        )),
-    }
+    telos_harness::operately::fetch_task(url, key, task_id)
 }
 
 /// Verify one task against Operately and return its extracted definition of done.
 pub fn verify(task_id: &str) -> Result<String, String> {
-    let url = endpoint()?;
-    let key = api_key()?;
-    let description = fetch_task(&url, &key, task_id)?;
+    let description = telos_harness::operately::verify_task(task_id)?;
     Ok(pi_floors::extract_dod(&description))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn a_typescript_record_keeps_its_keys_and_unknown_fields() {

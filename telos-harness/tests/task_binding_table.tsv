@@ -1,0 +1,39 @@
+# Item 996 shared task-binding floor. Columns: unbound exit, bound exit, tool, JSON input.
+# The same classifier drives native Telos and the Pi hook; unknown calls are writes.
+0	0	read	{"path":"synthetic.txt"}
+0	0	grep	{"pattern":"synthetic"}
+2	0	write	{"path":"synthetic.txt","content":"x"}
+2	0	edit	{"path":"synthetic.txt","old_string":"a","new_string":"b"}
+2	0	patch	{"path":"synthetic.txt","edits":[]}
+0	0	shell	{"command":"ls -la"}
+0	0	shell	{"command":"find . -maxdepth 2 -type f"}
+0	0	shell	{"command":"git status --short"}
+0	0	shell	{"command":"git branch -vv"}
+2	0	shell	{"command":"git branch synthetic"}
+2	0	shell	{"command":"git fetch origin"}
+0	0	shell	{"command":"gh api repos/webfold-ai/telos"}
+2	0	shell	{"command":"gh api -X POST repos/webfold-ai/telos/issues"}
+0	0	shell	{"command":"orca-ide status"}
+0	0	shell	{"command":"orca-ide bot item show 996"}
+0	0	shell	{"command":"orca-ide orchestration check"}
+2	0	shell	{"command":"orca-ide bot item create synthetic"}
+2	0	shell	{"command":"FOO=bar telos-hook harness generate synthetic"}
+2	0	shell	{"command":"orca-ide orchestration task-update --note synthetic"}
+2	0	shell	{"command":"orca-ide orchestration send --type worker_done --body synthetic"}
+2	0	shell	{"command":"cp synthetic-a synthetic-b"}
+2	0	shell	{"command":"rm synthetic-a"}
+2	0	shell	{"command":"find . -delete"}
+2	0	shell	{"command":"mount -t tmpfs tmpfs /mnt/synthetic"}
+2	0	shell	{"command":"cargo remote -- test --target-dir /mnt/synthetic-target"}
+2	0	shell	{"command":"systemctl restart synthetic.service"}
+2	0	shell	{"command":"curl -X POST https://example.invalid/v1/mutate"}
+2	0	shell	{"command":"echo synthetic > synthetic.txt"}
+2	0	shell	{"command":"echo $(rm synthetic)"}
+2	0	shell	{"command":"echo `rm synthetic`"}
+2	0	shell	{"command":"rg --pre ./synthetic-helper synthetic"}
+0	0	shell	{"command":"telos-hook harness binding --session worker"}
+2	0	shell	{"command":"telos-hook harness generate synthetic"}
+2	0	shell	{"command":"tee synthetic.txt"}
+0	0	bind_task	{"task_id":"orchestrate-active-pi-11-FJNEflstpE6xKp7tB2o4OR"}
+2	0	get	{"id":"not-necessarily-a-read"}
+2	0	unknown_mutation	{}

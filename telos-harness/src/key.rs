@@ -78,6 +78,14 @@ impl HarnessKey {
             .join(self.repo_dir())
             .join(format!("{}.vents.log", self.task_file()))
     }
+
+    /// The binding-floor receipt log beside the harness and vent logs. The
+    /// `.binding` extension keeps it out of the harness-key listing.
+    pub fn binding_log_path(&self, store: &Path) -> PathBuf {
+        store
+            .join(self.repo_dir())
+            .join(format!("{}.binding", self.task_file()))
+    }
 }
 
 /// The file half of a key's path, from the task id alone. Exposed so a reader

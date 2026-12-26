@@ -33,6 +33,7 @@ const ORDER: &[&str] = &[
     "memory",
     "webfetch",
     "vent",
+    "bind_task",
 ];
 
 /// The companion toolset adds the scheduler surface (`docs/ARCHITECTURE.md` §3)
@@ -60,6 +61,7 @@ const COMPANION_ORDER: &[&str] = &[
     "memory",
     "schedule",
     "webfetch",
+    "bind_task",
 ];
 
 fn order_for(toolset: Toolset) -> &'static [&'static str] {
@@ -93,6 +95,7 @@ pub(crate) fn native_specs(toolset: Toolset) -> Vec<ToolSpec> {
     for name in order {
         let spec = match *name {
             "read" => read_spec(toolset),
+            "bind_task" => bind_task_spec(toolset),
             "edit" => edit_spec(toolset),
             "patch" => patch_spec(toolset),
             "shell" => shell_spec(toolset),
@@ -159,6 +162,22 @@ fn read_spec(toolset: Toolset) -> ToolSpec {
                 }
             },
             "required": ["paths"],
+        }),
+        toolset,
+    }
+}
+
+fn bind_task_spec(toolset: Toolset) -> ToolSpec {
+    ToolSpec {
+        name: "bind_task".into(),
+        description: "Verify and bind this worker seat to its Operately task. Required before any write or mutating command; reads remain allowed.".into(),
+        params: serde_json::json!({
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "string", "description": "Complete Operately task id from the worker brief"}
+            },
+            "required": ["task_id"],
+            "additionalProperties": false
         }),
         toolset,
     }
@@ -343,6 +362,7 @@ pub(crate) fn plan(call: &ToolCall, mcp: &super::mcp::McpCatalog) -> Result<Plan
     let name = canonical_name(&call.name);
     let args = &call.args;
     match name {
+        "bind_task" => Ok(Plan::BindTask(crate::tools::bind_task::BindTaskRequest::parse(args)?)),
         "read" => Ok(Plan::Read(crate::tools::read::ReadRequest::parse(args)?)),
         "write" => Ok(Plan::Action(CodeAction::Write {
             path: str_field(args, "path")?,
@@ -416,7 +436,8 @@ mod tests {
                 "notes",
                 "memory",
                 "webfetch",
-                "vent"
+                "vent",
+                "bind_task"
             ]
         );
     }
@@ -631,7 +652,8 @@ mod tests {
                 "notes",
                 "memory",
                 "schedule",
-                "webfetch"
+                "webfetch",
+                "bind_task"
             ],
             "the companion vocabulary is fixed"
         );
