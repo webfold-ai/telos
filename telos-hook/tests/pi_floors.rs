@@ -55,16 +55,16 @@ impl Scratch {
 
     fn bind(&self, task: &str, session: &str, dod: Option<&str>) {
         self.record(task, session, dod, true);
-        self.journal(session).append(
-            telos_harness::task_binding::BindingReceipt::new(
+        self.journal(session)
+            .append(telos_harness::task_binding::BindingReceipt::new(
                 telos_harness::task_binding::ReceiptKind::TaskBound,
                 session,
                 Some(task.to_string()),
                 Some("bind".to_string()),
                 "bind_task",
                 1,
-            ),
-        ).unwrap();
+            ))
+            .unwrap();
     }
 
     fn journal(&self, session: &str) -> telos_harness::task_binding::BindingJournal {
@@ -282,7 +282,11 @@ fn every_unbound_write_class_names_the_fix_and_reads_stay_free() {
         let (code, out) = bash(&scratch, command);
         assert_eq!(code, 2, "{command}: {out}");
         assert!(out.contains("bind_task"), "{command}: {out}");
-        assert_eq!(scratch.last_rule().as_deref(), Some("task-binding"), "{command}");
+        assert_eq!(
+            scratch.last_rule().as_deref(),
+            Some("task-binding"),
+            "{command}"
+        );
     }
     let target = scratch.worktree().join("refused.txt");
     let (code, out) = scratch.check(
@@ -314,21 +318,25 @@ fn a_record_without_a_receipt_and_an_unverified_auto_bind_do_not_open_writes() {
     let recorded = Scratch::new();
     recorded.record(TASK, "s1", None, true);
     let (code, out) = bash(&recorded, "mkdir -p sub");
-    assert_eq!(code, 2, "a record without its receipt opened a write: {out}");
+    assert_eq!(
+        code, 2,
+        "a record without its receipt opened a write: {out}"
+    );
     assert!(out.contains("bind_task"), "{out}");
 
     let unverified = Scratch::new();
     unverified.record(TASK, "s1", None, false);
-    unverified.journal("s1").append(
-        telos_harness::task_binding::BindingReceipt::new(
+    unverified
+        .journal("s1")
+        .append(telos_harness::task_binding::BindingReceipt::new(
             telos_harness::task_binding::ReceiptKind::TaskBound,
             "s1",
             Some(TASK.to_string()),
             None,
             "bind_task",
             1,
-        ),
-    ).unwrap();
+        ))
+        .unwrap();
     let (code, out) = bash(&unverified, "mkdir -p sub");
     assert_eq!(code, 2, "an unverified auto-bind opened a write: {out}");
     assert!(out.contains("bind_task"), "{out}");
@@ -339,7 +347,10 @@ fn a_record_without_a_receipt_and_an_unverified_auto_bind_do_not_open_writes() {
         json!({"path": claimed.worktree().join("claimed.txt"), "content": "x", "bound_task": TASK, "session_id": "s1", "cwd": claimed.worktree()}),
     );
     assert_eq!(code, 2, "prose claiming a binding opened a write: {out}");
-    assert!(out.contains("bind_task"), "the claim refusal names the fix: {out}");
+    assert!(
+        out.contains("bind_task"),
+        "the claim refusal names the fix: {out}"
+    );
 }
 
 #[test]
@@ -368,32 +379,67 @@ fn the_worker_record_reads_bound_before_first_write_from_receipts() {
     assert_eq!(code, 0, "{out}");
     let record: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(record["bound"], json!(true), "{record}");
-    assert_eq!(record["chronology"]["bound_before_first_write"], json!(true), "{record}");
-    assert_eq!(record["chronology"]["binding"]["ordinal"], json!(2), "{record}");
-    assert_eq!(record["chronology"]["first_write"]["ordinal"], json!(3), "{record}");
+    assert_eq!(
+        record["chronology"]["bound_before_first_write"],
+        json!(true),
+        "{record}"
+    );
+    assert_eq!(
+        record["chronology"]["binding"]["ordinal"],
+        json!(2),
+        "{record}"
+    );
+    assert_eq!(
+        record["chronology"]["first_write"]["ordinal"],
+        json!(3),
+        "{record}"
+    );
     assert!(record["bound_at"].as_str().is_some(), "{record}");
-    assert!(record["chronology"]["binding"]["at_unix_ms"].as_i64().is_some(), "{record}");
-    assert!(record["chronology"]["first_write"]["at_unix_ms"].as_i64().is_some(), "{record}");
+    assert!(
+        record["chronology"]["binding"]["at_unix_ms"]
+            .as_i64()
+            .is_some(),
+        "{record}"
+    );
+    assert!(
+        record["chronology"]["first_write"]["at_unix_ms"]
+            .as_i64()
+            .is_some(),
+        "{record}"
+    );
 }
 
 #[test]
 fn a_legacy_write_before_bind_reads_false() {
     let scratch = Scratch::new();
-    scratch.journal("s1").append(
-        telos_harness::task_binding::BindingReceipt::new(
+    scratch
+        .journal("s1")
+        .append(telos_harness::task_binding::BindingReceipt::new(
             telos_harness::task_binding::ReceiptKind::WriteAccepted,
             "s1",
             Some(TASK.to_string()),
             Some("legacy".to_string()),
             "write",
             1,
-        ),
-    ).unwrap();
+        ))
+        .unwrap();
     scratch.bind(TASK, "s1", None);
     let (code, out) = scratch.binding("s1");
     assert_eq!(code, 0, "{out}");
     let record: Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(record["chronology"]["bound_before_first_write"], json!(false), "{record}");
-    assert_eq!(record["chronology"]["first_write"]["ordinal"], json!(1), "{record}");
-    assert_eq!(record["chronology"]["binding"]["ordinal"], json!(2), "{record}");
+    assert_eq!(
+        record["chronology"]["bound_before_first_write"],
+        json!(false),
+        "{record}"
+    );
+    assert_eq!(
+        record["chronology"]["first_write"]["ordinal"],
+        json!(1),
+        "{record}"
+    );
+    assert_eq!(
+        record["chronology"]["binding"]["ordinal"],
+        json!(2),
+        "{record}"
+    );
 }

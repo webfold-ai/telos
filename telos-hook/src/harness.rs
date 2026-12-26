@@ -1193,8 +1193,13 @@ fn check_for_pi(args: &[String], policy: &Loaded) -> ExitCode {
 
 /// The receipt journal for one session and repository, in the same harness
 /// state root as the refusal audit. The launch identity never selects a task.
-fn binding_journal(cwd: &Path, session: Option<&str>) -> telos_harness::task_binding::BindingJournal {
-    let session_id = session.filter(|session| !session.trim().is_empty()).unwrap_or(UNKNOWN);
+fn binding_journal(
+    cwd: &Path,
+    session: Option<&str>,
+) -> telos_harness::task_binding::BindingJournal {
+    let session_id = session
+        .filter(|session| !session.trim().is_empty())
+        .unwrap_or(UNKNOWN);
     let key = HarnessKey::new(telos_harness::key::repo_identity(cwd), session_id);
     telos_harness::task_binding::BindingJournal::new(KeyedLogStore::new(audit_dir()), key)
 }
@@ -1231,8 +1236,10 @@ fn receipt_confirms(cwd: &Path, session: Option<&str>, task: &str) -> Result<boo
     let events = binding_journal(cwd, session)
         .events()
         .map_err(|error| error.to_string())?;
-    Ok(telos_harness::task_binding::bound_task(&events, session.unwrap_or("")).as_deref()
-        == Some(task))
+    Ok(
+        telos_harness::task_binding::bound_task(&events, session.unwrap_or("")).as_deref()
+            == Some(task),
+    )
 }
 
 fn receipt_call_id(input: &Value) -> Option<String> {
@@ -1298,7 +1305,8 @@ fn check_for_pi_with(args: &[String], policy: &Loaded, workflow: bool) -> ExitCo
                 Err(error) if class == telos_harness::task_binding::CallClass::Write => {
                     audit_harness("task-binding", "receipt-unavailable", &tool);
                     return deny(format!(
-                        "{} The binding chronology could not be read: {error}", telos_harness::task_binding::UNBOUND_REFUSAL
+                        "{} The binding chronology could not be read: {error}",
+                        telos_harness::task_binding::UNBOUND_REFUSAL
                     ));
                 }
                 Err(_) => None,
@@ -1319,7 +1327,9 @@ fn check_for_pi_with(args: &[String], policy: &Loaded, workflow: bool) -> ExitCo
                 &tool,
             ) {
                 audit_harness("task-binding", "receipt-unavailable", &tool);
-                return deny(format!("{reason} The refusal receipt could not be written: {error}"));
+                return deny(format!(
+                    "{reason} The refusal receipt could not be written: {error}"
+                ));
             }
             audit_harness("task-binding", "unbound-write", &tool);
             return deny(reason);
@@ -1462,7 +1472,9 @@ fn bind_command(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     }
     let Some(session) = session else {
-        eprintln!("NOT bound: a stable session id is required; call bind_task from the worker session.");
+        eprintln!(
+            "NOT bound: a stable session id is required; call bind_task from the worker session."
+        );
         return ExitCode::from(2);
     };
     if args.iter().any(|arg| arg == "--unverified") {

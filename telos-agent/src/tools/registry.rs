@@ -362,7 +362,9 @@ pub(crate) fn plan(call: &ToolCall, mcp: &super::mcp::McpCatalog) -> Result<Plan
     let name = canonical_name(&call.name);
     let args = &call.args;
     match name {
-        "bind_task" => Ok(Plan::BindTask(crate::tools::bind_task::BindTaskRequest::parse(args)?)),
+        "bind_task" => Ok(Plan::BindTask(
+            crate::tools::bind_task::BindTaskRequest::parse(args)?,
+        )),
         "read" => Ok(Plan::Read(crate::tools::read::ReadRequest::parse(args)?)),
         "write" => Ok(Plan::Action(CodeAction::Write {
             path: str_field(args, "path")?,

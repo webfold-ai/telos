@@ -253,18 +253,14 @@ pub struct SessionHost {
 fn is_worker_seat(work_dir: &Path) -> bool {
     let explicit = std::env::var("TELOS_WORKER_SEAT").is_ok_and(|value| value == "1");
     let pi_session = std::env::var("PI_SESSION_ID").ok();
-    let launched = telos_harness::launch::read(
-        &telos_harness::KeyedLogStore::default_dir(),
-        work_dir,
-    )
-    .is_some();
+    let launched =
+        telos_harness::launch::read(&telos_harness::KeyedLogStore::default_dir(), work_dir)
+            .is_some();
     worker_seat_signals(explicit, pi_session.as_deref(), launched)
 }
 
 fn worker_seat_signals(explicit: bool, pi_session: Option<&str>, launched: bool) -> bool {
-    explicit
-        || pi_session.is_some_and(|value| !value.trim().is_empty())
-        || launched
+    explicit || pi_session.is_some_and(|value| !value.trim().is_empty()) || launched
 }
 
 /// W03b T2 — the cloneable handle on one session's steer queue.
@@ -476,9 +472,10 @@ impl SessionHost {
             })
             .unwrap_or_default();
         let worker_seat = is_worker_seat(work_dir)
-            || log.events().iter().any(|event| {
-                matches!(&event.kind, crate::types::EventKind::BindingReceipt(_))
-            });
+            || log
+                .events()
+                .iter()
+                .any(|event| matches!(&event.kind, crate::types::EventKind::BindingReceipt(_)));
         Ok(Self {
             log,
             mode,
@@ -864,8 +861,7 @@ impl SessionHost {
 
 impl crate::types::Host for SessionHost {
     fn worker_seat(&self) -> bool {
-        self.worker_seat
-            || telos_harness::launch::read(&self.vent_dir, self.roots.cwd()).is_some()
+        self.worker_seat || telos_harness::launch::read(&self.vent_dir, self.roots.cwd()).is_some()
     }
 
     fn session_id(&self) -> &str {

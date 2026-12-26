@@ -708,8 +708,18 @@ fn segment_is_read_only(seg: &str) -> bool {
         "awk" | "gawk" | "mawk" => !rest.contains('>'),
         // `find` writes with these primaries; the plain read is a find.
         "find" | "fd" => ![
-            "-delete", "-exec", "-execdir", "--exec", "--exec-batch", "-ok", "-okdir",
-            "-fprint", "-fprintf", "-fls", "-x", "-X",
+            "-delete",
+            "-exec",
+            "-execdir",
+            "--exec",
+            "--exec-batch",
+            "-ok",
+            "-okdir",
+            "-fprint",
+            "-fprintf",
+            "-fls",
+            "-x",
+            "-X",
         ]
         .iter()
         .any(|flag| rest.split_whitespace().any(|w| w == *flag)),
@@ -735,8 +745,14 @@ fn git_branch_is_read_only(rest: &str) -> bool {
         || args.split_whitespace().all(|word| {
             matches!(
                 word,
-                "-a" | "-r" | "-vv" | "--list" | "--all" | "--remotes" | "--verbose"
-                    | "--show-current" | "--no-color"
+                "-a" | "-r"
+                    | "-vv"
+                    | "--list"
+                    | "--all"
+                    | "--remotes"
+                    | "--verbose"
+                    | "--show-current"
+                    | "--no-color"
             )
         })
 }
@@ -744,7 +760,10 @@ fn git_branch_is_read_only(rest: &str) -> bool {
 fn git_remote_is_read_only(rest: &str) -> bool {
     let args = rest.trim_start_matches("remote").trim();
     args.is_empty()
-        || matches!(args.split_whitespace().next(), Some("show" | "get-url" | "-v"))
+        || matches!(
+            args.split_whitespace().next(),
+            Some("show" | "get-url" | "-v")
+        )
 }
 
 fn orca_segment_is_read_only(rest: &str) -> bool {
@@ -759,8 +778,18 @@ fn orca_segment_is_read_only(rest: &str) -> bool {
         return !matches!(
             detail,
             Some(
-                "add" | "create" | "set" | "edit" | "update" | "delete" | "remove" | "done"
-                    | "cancel" | "link" | "reassign" | "comment"
+                "add"
+                    | "create"
+                    | "set"
+                    | "edit"
+                    | "update"
+                    | "delete"
+                    | "remove"
+                    | "done"
+                    | "cancel"
+                    | "link"
+                    | "reassign"
+                    | "comment"
             )
         );
     }
@@ -800,7 +829,11 @@ fn gh_segment_is_read_only(rest: &str) -> bool {
         let word = args[index];
         match word {
             "-X" | "--method" => {
-                if args.get(index + 1).map(|method| method.eq_ignore_ascii_case("GET")) != Some(true) {
+                if args
+                    .get(index + 1)
+                    .map(|method| method.eq_ignore_ascii_case("GET"))
+                    != Some(true)
+                {
                     return false;
                 }
                 index += 2;

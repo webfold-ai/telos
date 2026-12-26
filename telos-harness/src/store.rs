@@ -424,7 +424,12 @@ impl HarnessStore for KeyedLogStore {
 }
 
 impl KeyedLogStore {
-    pub(crate) fn append_at(&self, path: &Path, body: Body, at_unix: i64) -> Result<u64, StoreError> {
+    pub(crate) fn append_at(
+        &self,
+        path: &Path,
+        body: Body,
+        at_unix: i64,
+    ) -> Result<u64, StoreError> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| StoreError::Io(format!("{}: {e}", parent.display())))?;

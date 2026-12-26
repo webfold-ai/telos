@@ -53,9 +53,9 @@ pub mod drift;
 pub mod floor_f7;
 pub mod key;
 pub mod launch;
-pub mod owner_floor;
 #[cfg(feature = "operately")]
 pub mod operately;
+pub mod owner_floor;
 pub mod policy_apply;
 pub mod policy_tables;
 pub mod read_floor;
