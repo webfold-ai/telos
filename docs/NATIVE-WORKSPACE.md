@@ -5,7 +5,8 @@ current native follow-up `item-139-peregrine-edit-DuPhaudIEoyk3ZpOcw0Y5M` (Orca 
 
 ## Current-default reconciliation
 
-Source baseline: Telos `main` at `e397014c3250e963c73504506c9a59caf21c447f`.
+Source baseline for the current recovery integration: Telos `main` at
+`77f38f5f799ce24ed2057391f1bcb59544dd5d22` (merged PR #75).
 Native execution does not require Orca:
 
 | Workflow | Current entry point | Availability and boundary |
@@ -14,7 +15,8 @@ Native execution does not require Orca:
 | Furrow-inspired logical capture, fork, rewind and native persistence | `agentvfs/crates/agentvfs/src/history.rs`; `Workspace::{seal,fork_snapshot,rewind}` | Nested AgentVFS workspace, not part of the root build. `native-history` uses real iotaDB/Lorelake/codeface. Logical rewind is not full host checkout restore. |
 | Native history CLI and selected disk recovery | `agentvfs/crates/agentvfs-cli/src/main.rs::HistoryAction` | `managed-history` CLI profile; uses AgentVFS, not Orca. |
 | Governed Git worktree lifecycle | `telos-harness/src/worktrees.rs::Worktrunk`; Conduit delegates here | Opt-in `worktrunk-backend`; invokes Worktrunk's `wt` executable. This compatibility path is not an in-process snapshot backend. Managed symbol mode refuses uncoordinated ref transitions. |
-| Snapshot fence/dispatch/recovery | `Coordinator::{prepare_snapshot,dispatch_snapshot,recover_snapshot}` | Trusted `SnapshotBackend` interface remains. The concrete `native_receipt` module and its `agentvfs-history` feature were deliberately removed by `fe40e702` (consolidation PR #11). Do not build that deleted feature or infer a current integrated executor from the old receipt below. |
+| Snapshot fence/dispatch/recovery | `Coordinator::{prepare_snapshot,dispatch_snapshot,recover_snapshot}` | Trusted `SnapshotBackend` interface; the current selected-path executor below consumes it. The old `native_receipt` module and `agentvfs-history` feature were deliberately removed by `fe40e702` (consolidation PR #11). Do not build that deleted feature or infer current behavior from its old receipt. |
+| Telos-fenced selected-path disk recovery | `agentvfs-cli::governed_recovery`; `agentvfs history governed-recover` | Current in-tree `managed-history` CLI consumer. Telos keeps the pending fence; current AgentVFS owns actual disk writes, native preimage and durable outcome. Runtime qualification of this new integration is pending, not inherited from PR #75. |
 
 Historical receipts retain their original revision and scope: item 139 event
 `e2759` records the original native-workspace PR #60 (merged `64eafadf`), whose
@@ -33,6 +35,82 @@ native API/CLI using durable request IDs. It does not restore the removed
 bridge, claim full Furrow/Grit parity, enroll managed consumers, or depend on a
 Desktop ACP build. Current authenticated cross-client/multi-ref lifecycle and
 full workspace recovery remain separate acceptance gaps.
+
+## Current selected-path recovery consumer
+
+The old bridge was removed by `fe40e702` because the consolidation consumer
+audit found **no enabled consumer**, not because the generic fence protocol was
+retired. It was a receipt-only wrapper around old pinned snapshot commits; it
+did not drive today's selected-path disk overlay. The replacement lives with
+its actual CLI consumer, under the existing `managed-history` profile, and uses
+the current in-repository `telos-harness` and AgentVFS APIs. It adds neither the
+retired root feature nor a second history store. There is no Orca/Desktop call.
+
+`agentvfs history governed-recover` takes the same native target version,
+snapshot ID, expected current snapshot ID, operation ID and selected relative
+paths as ordinary disk recovery, plus an exact configured disk mount and
+host-owned Telos directory/scope/actor. The CLI derives the physical root from
+its existing trusted mount configuration. The scope/actor strings do **not**
+create credentials or a mount grant. This remains a local-owner CLI, not a new
+remote endpoint; existing `recover`, `seal` and `run` authority is unchanged.
+A managed host must authorize the caller, keep **one selected scope/root and
+shared coordination directory**, quiesce uncooperative filesystem writers, and
+not expose the unfenced owner CLI as an agent bypass.
+
+Before AgentVFS can touch workspace bytes, Telos serializes
+`SnapshotOperation::RecoverPaths` with target version, snapshot ID and exact
+ordered path list; `expected_ref` binds the expected preimage ID. The mount
+identity also binds configured VFS mount, canonical root/device/inode, lake
+and coordination directory. The native operation key binds that **complete**
+request, including scope, actor, operation ID and fencing revision. Both state
+directories must already exist and be disjoint from the captured disk root
+and each other. All lock paths take Telos before AgentVFS.
+
+- Apply/resume is explicit. Only this idempotent selected-path overlay is
+  replayed; AgentVFS rechecks its root, principal/boundaries, expected preimage
+  and every selected path before resuming writes. This is not replay of merge.
+- `--receipt-only` invokes Telos recovery lookup. A completed native outcome
+  acknowledges the pending fence without replaying bytes; unknown/partial
+  outcomes leave it fenced. It never creates a fresh intent.
+- Death after a rename or after the native completed outcome but before Telos
+  acknowledgement leaves durable pending state. No destructor or expiry drops
+  the fence. New symbol claims remain refused until recovery succeeds.
+- Successful acknowledgement records the native disk receipt in the existing
+  opaque `committed_ref` outcome field and invalidates the old symbol index.
+  Completed retries return the historical receipt without overwriting later
+  edits. Changed actor/mount/expected ID/paths/target refuse.
+- A stale/error result remains fenced; there is deliberately no automatic
+  cancel or unsafe "clear pending" command. Unknown outcomes need an explicit
+  host recovery/repair decision. Older readers that do not know `recover_paths`
+  refuse its enum variant, rather than silently accepting an unfenced image.
+
+Example for an already-authorized local owner (substitute real native IDs;
+`/owned/state`, `/owned/lake`, `/owned/repo` are separate existing directories):
+
+```sh
+agentvfs --mount /work=disk:/owned/repo history --store /owned/lake governed-recover \
+  --coordination-dir /owned/state --tenant authorized --repo selected-repo \
+  --task authorized-task --agent authorized-session --mount /work \
+  --version TARGET_VERSION --snapshot-id TARGET_SNAPSHOT_ID \
+  --expected-current-id PREIMAGE_ID --operation-id restore-1 --path /src/lib.rs
+# Add --receipt-only to resolve a completed native outcome without disk writes.
+```
+
+The synchronous trusted-host library uses a small Tokio runtime; async hosts
+call it through a blocking executor, as this CLI does. No runtime or IO is added
+to the generic Telos trait. This is a selected logical-byte overlay only: extra
+paths, host metadata, Git index and full-tree deletion/rewind are not covered.
+
+New fixtures (`agentvfs-cli/tests/governed_recovery.rs`) specify actual SIGKILL
+after a durable first-file rename and after a durable native completed outcome,
+cold recovery through the ordinary CLI, denied live claims/actor/mount/inputs,
+stale preimages, and conflicting post-crash bytes. These fixtures have **not yet
+been executed**. Approved remote qualification must first reconcile the nested
+lock and then test the exact committed candidate; no local build is authorized.
+
+PR #75's existing **21 passed / 0 failed** receipt remains attributed exclusively
+to `62b67e86e6043bf1a0be912a4a8732320bd6bb57`. There is no merged-main claim-replay
+runtime receipt at `77f38f5f`; it is not reused as this integration's gate.
 
 ## Active path
 

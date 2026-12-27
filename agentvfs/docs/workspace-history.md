@@ -45,6 +45,21 @@ and exact eligible mountpoint. Telos's `SnapshotBackend` adapter must bind the c
 including its authorized mount identity, into its durable operation key. A snapshot is not an
 access token: a destination must have the matching subject/tenant, mount eligibility and boundary.
 
+## Telos-governed selected-path consumer
+
+The current `managed-history` CLI profile also provides `history governed-recover`
+through `agentvfs-cli::governed_recovery`, consuming this workspace's current
+AgentVFS plus in-tree Telos Coordinator. Telos owns durable pending fencing and
+result/recovery decisions; this API owns bytes, checked preimage and durable
+native outcomes. See `../../docs/NATIVE-WORKSPACE.md` for the exact input/authority
+contract, receipt-only recovery, invocation and limits. This does not resurrect
+the removed `agentvfs-history` root feature or depend on Desktop/Orca. It keeps
+existing local CLI mount authority; scope/actor strings are not authentication.
+
+The new governed recovery fixtures are source-only until an admitted operator
+records the exact candidate's nested lock and runtime results; old native history
+receipts below are not relabelled as evidence of this integration.
+
 ## Ordinary CLI
 
 Build the supported native profile (default builds remain lightweight):
