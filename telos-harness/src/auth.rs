@@ -587,10 +587,13 @@ const GIT_READ_ONLY: &[&str] = &[
     "show",
     "rev-parse",
     "ls-files",
+    "ls-tree",
     "describe",
     "blame",
     "cat-file",
-    "remote",
+    "grep",
+    "shortlog",
+    "merge-base",
 ];
 
 /// The `orca` (the agent-orchestrator IDE CLI) subcommands that cannot write, as
@@ -682,15 +685,18 @@ fn segment_is_read_only(seg: &str) -> bool {
     }
     if name == "git" {
         let sub = rest.split_whitespace().next().unwrap_or("");
-        return GIT_READ_ONLY.contains(&sub) && !rest.contains("--output");
+        return match sub {
+            "branch" => git_branch_is_read_only(rest),
+            "remote" => git_remote_is_read_only(rest),
+            "worktree" => rest.trim_start_matches("worktree").trim() == "list",
+            _ => GIT_READ_ONLY.contains(&sub) && !rest.contains("--output"),
+        };
     }
-    if name == "orca" {
-        let mut words = rest.split_whitespace();
-        let group = words.next().unwrap_or("");
-        let action = words.next().unwrap_or("");
-        return ORCA_READ_ONLY
-            .iter()
-            .any(|(g, acts)| *g == group && acts.contains(&action));
+    if matches!(name, "orca" | "orca-ide") {
+        return orca_segment_is_read_only(rest);
+    }
+    if name == "gh" {
+        return gh_segment_is_read_only(rest);
     }
     if !READ_ONLY_COMMANDS.contains(&name) {
         return false;
@@ -702,10 +708,23 @@ fn segment_is_read_only(seg: &str) -> bool {
         "awk" | "gawk" | "mawk" => !rest.contains('>'),
         // `find` writes with these primaries; the plain read is a find.
         "find" | "fd" => ![
-            "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf", "-fls", "-x",
+            "-delete",
+            "-exec",
+            "-execdir",
+            "--exec",
+            "--exec-batch",
+            "-ok",
+            "-okdir",
+            "-fprint",
+            "-fprintf",
+            "-fls",
+            "-x",
+            "-X",
         ]
         .iter()
         .any(|flag| rest.split_whitespace().any(|w| w == *flag)),
+        // `rg --pre COMMAND` executes a command for every match.
+        "rg" => !rest.split_whitespace().any(|word| word == "--pre"),
         // `tar` writes with `-c`/`-x`, `unzip` writes by existing.
         "tar" => {
             let flags = rest.trim_start_matches('-');
@@ -718,6 +737,124 @@ fn segment_is_read_only(seg: &str) -> bool {
             .unwrap_or(false),
         _ => true,
     }
+}
+
+fn git_branch_is_read_only(rest: &str) -> bool {
+    let args = rest.trim_start_matches("branch").trim();
+    args.is_empty()
+        || args.split_whitespace().all(|word| {
+            matches!(
+                word,
+                "-a" | "-r"
+                    | "-vv"
+                    | "--list"
+                    | "--all"
+                    | "--remotes"
+                    | "--verbose"
+                    | "--show-current"
+                    | "--no-color"
+            )
+        })
+}
+
+fn git_remote_is_read_only(rest: &str) -> bool {
+    let args = rest.trim_start_matches("remote").trim();
+    args.is_empty()
+        || matches!(
+            args.split_whitespace().next(),
+            Some("show" | "get-url" | "-v")
+        )
+}
+
+fn orca_segment_is_read_only(rest: &str) -> bool {
+    let mut words = rest.split_whitespace();
+    let group = words.next().unwrap_or("");
+    let action = words.next().unwrap_or("");
+    let detail = words.next();
+    if group == "status" {
+        return action.is_empty();
+    }
+    if group == "bot" && action == "item" {
+        return !matches!(
+            detail,
+            Some(
+                "add"
+                    | "create"
+                    | "set"
+                    | "edit"
+                    | "update"
+                    | "delete"
+                    | "remove"
+                    | "done"
+                    | "cancel"
+                    | "link"
+                    | "reassign"
+                    | "comment"
+            )
+        );
+    }
+    if group == "orchestration" {
+        return matches!(
+            action,
+            "check" | "inbox" | "task-list" | "dispatch-show" | "worker-show" | "worker-read"
+        );
+    }
+    if group == "agent" {
+        return action == "read";
+    }
+    if group == "skills" {
+        return action == "get";
+    }
+    ORCA_READ_ONLY
+        .iter()
+        .any(|(g, acts)| *g == group && acts.contains(&action))
+}
+
+fn gh_segment_is_read_only(rest: &str) -> bool {
+    let mut words = rest.split_whitespace();
+    let group = words.next().unwrap_or("");
+    let action = words.next().unwrap_or("");
+    if group != "api" {
+        return matches!(
+            (group, action),
+            ("pr", "view" | "checks" | "diff" | "list")
+                | ("repo", "view" | "list")
+                | ("run", "list" | "view")
+                | ("release", "view" | "list")
+        );
+    }
+    let args: Vec<&str> = rest.split_whitespace().skip(1).collect();
+    let mut index = 0;
+    while index < args.len() {
+        let word = args[index];
+        match word {
+            "-X" | "--method" => {
+                if args
+                    .get(index + 1)
+                    .map(|method| method.eq_ignore_ascii_case("GET"))
+                    != Some(true)
+                {
+                    return false;
+                }
+                index += 2;
+                continue;
+            }
+            "--input" | "-f" | "--field" | "-F" | "--raw-field" => return false,
+            _ => {
+                if let Some(method) = word.strip_prefix("--method=") {
+                    if !method.eq_ignore_ascii_case("GET") {
+                        return false;
+                    }
+                } else if let Some(method) = word.strip_prefix("-X") {
+                    if !method.is_empty() && !method.eq_ignore_ascii_case("GET") {
+                        return false;
+                    }
+                }
+            }
+        }
+        index += 1;
+    }
+    true
 }
 
 fn strip_assignment(s: &str) -> Option<&str> {

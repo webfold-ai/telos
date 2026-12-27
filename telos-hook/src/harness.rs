@@ -61,10 +61,10 @@ telos-hook harness <command> — the per-task harness, keyed by (task, repo), st
   pi-floor --tool T --input JSON
         the Pi adapter's pre-tool phase: check plus the workflow floors (binding, write
         boundary, lane, commit, completion claim, read-only allowance)
-  bind --task <id> [--session <s>] [--cwd <dir>] [--unverified]
-        bind this session to an Operately task (verified against the Operately API)
-  binding [--session <s>]
-        the binding this session carries, as JSON
+  bind --task <id> --session <s> [--cwd <dir>] [--call-id <id>]
+        verify and bind this session, with a durable task_bound receipt
+  binding [--session <s>] [--cwd <dir>]
+        the confirmed binding and bound-before-first-write chronology, as JSON
   verdict --text \"<verdict>\" --rounds <n>
         parse one critic verdict (accept / refine with rounds left / discard); exit 2 if malformed,
         and an exhausted round budget is written to the audit log
@@ -1191,9 +1191,68 @@ fn check_for_pi(args: &[String], policy: &Loaded) -> ExitCode {
     check_for_pi_with(args, policy, false)
 }
 
+/// The receipt journal for one session and repository, in the same harness
+/// state root as the refusal audit. The launch identity never selects a task.
+fn binding_journal(
+    cwd: &Path,
+    session: Option<&str>,
+) -> telos_harness::task_binding::BindingJournal {
+    let session_id = session
+        .filter(|session| !session.trim().is_empty())
+        .unwrap_or(UNKNOWN);
+    let key = HarnessKey::new(telos_harness::key::repo_identity(cwd), session_id);
+    telos_harness::task_binding::BindingJournal::new(KeyedLogStore::new(audit_dir()), key)
+}
+
+/// Append a binding-floor receipt or return the error that must refuse the
+/// operation. Receipts are required evidence, not best-effort audit lines.
+fn record_binding_receipt(
+    cwd: &Path,
+    session: Option<&str>,
+    kind: telos_harness::task_binding::ReceiptKind,
+    task_id: Option<String>,
+    call_id: Option<String>,
+    tool: &str,
+) -> Result<(), String> {
+    use telos_harness::task_binding::{now_unix_ms, BindingReceipt};
+    let at_unix_ms = now_unix_ms().map_err(|error| error.to_string())?;
+    let receipt = BindingReceipt::new(
+        kind,
+        session.unwrap_or(""),
+        task_id,
+        call_id,
+        tool,
+        at_unix_ms,
+    );
+    binding_journal(cwd, session)
+        .append(receipt)
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+/// Does the durable journal confirm this exact session and task? A verified
+/// record without its `task_bound` receipt is not enough to admit a write.
+fn receipt_confirms(cwd: &Path, session: Option<&str>, task: &str) -> Result<bool, String> {
+    let events = binding_journal(cwd, session)
+        .events()
+        .map_err(|error| error.to_string())?;
+    Ok(
+        telos_harness::task_binding::bound_task(&events, session.unwrap_or("")).as_deref()
+            == Some(task),
+    )
+}
+
+fn receipt_call_id(input: &Value) -> Option<String> {
+    input
+        .get("call_id")
+        .or_else(|| input.get("tool_call_id"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
 /// `telos-hook harness pi-floor ...` - the Pi adapter's pre-tool phase: [`check_for_pi`] plus
-/// the adapter's workflow floors (pi_floors: the task binding, the write boundary, the lane,
-/// commit and completion rules, the read-only allowance). The adapter calls this one command;
+/// the adapter's workflow floors (the shared task binding and read allowance, plus the write
+/// boundary, lane, commit and completion rules). The adapter calls this one command;
 /// `check` stays the policy seam alone, which is what the floor tables drive.
 fn pi_floor(args: &[String], policy: &Loaded) -> ExitCode {
     check_for_pi_with(args, policy, true)
@@ -1223,12 +1282,65 @@ fn check_for_pi_with(args: &[String], policy: &Loaded, workflow: bool) -> ExitCo
         audit_read_floor(&r, &tool);
         return deny(r.message());
     }
-    // 2. The policy in force.
+    // 2. The shared worker-binding floor (item 996). It runs before every
+    // mutating floor so an unbound write always names the one repair. Reads
+    // and the bind_task call itself stay free.
+    let session = input
+        .get("session_id")
+        .and_then(Value::as_str)
+        .filter(|session| !session.trim().is_empty());
+    let class = telos_harness::task_binding::classify_call(&tool, &input);
+    let bound = if workflow {
+        let recorded = match binding::bound_task(&input, session) {
+            Ok(bound) => bound,
+            Err(reason) => {
+                audit_harness("task-binding", "claimed-not-recorded", &tool);
+                return deny(reason);
+            }
+        };
+        match recorded {
+            Some(task) => match receipt_confirms(&cwd, session, &task) {
+                Ok(true) => Some(task),
+                Ok(false) => None,
+                Err(error) if class == telos_harness::task_binding::CallClass::Write => {
+                    audit_harness("task-binding", "receipt-unavailable", &tool);
+                    return deny(format!(
+                        "{} The binding chronology could not be read: {error}",
+                        telos_harness::task_binding::UNBOUND_REFUSAL
+                    ));
+                }
+                Err(_) => None,
+            },
+            None => None,
+        }
+    } else {
+        None
+    };
+    if workflow {
+        if let Some(reason) = telos_harness::task_binding::refusal(class, bound.as_deref()) {
+            if let Err(error) = record_binding_receipt(
+                &cwd,
+                session,
+                telos_harness::task_binding::ReceiptKind::WriteRefused,
+                None,
+                receipt_call_id(&input),
+                &tool,
+            ) {
+                audit_harness("task-binding", "receipt-unavailable", &tool);
+                return deny(format!(
+                    "{reason} The refusal receipt could not be written: {error}"
+                ));
+            }
+            audit_harness("task-binding", "unbound-write", &tool);
+            return deny(reason);
+        }
+    }
+    // 3. The policy in force.
     if let Some(reason) = closed_refusal(policy, &tool, &input) {
         audit_harness("policy", "closed", &tool);
         return deny(reason);
     }
-    // 3. The Rust destructive half: the command position of each segment, never the raw text (the Pi adapter's
+    // 4. The Rust destructive half: the command position of each segment, never the raw text (the Pi adapter's
     //    own regular expression over the whole command is the copy that refused a status body for the word it
     //    treated as a power command and a file read for a file name; this half exempts both by construction).
     //    Where the gate runs it: before the owner floor, so both seams refuse the same call by the same rule.
@@ -1241,7 +1353,7 @@ fn check_for_pi_with(args: &[String], policy: &Loaded, workflow: bool) -> ExitCo
             ));
         }
     }
-    // 4. The owner floor.
+    // 5. The owner floor.
     if let Err(r) = telos_harness::owner_floor::check_payload(
         &json!({"tool_name": tool, "tool_input": input}),
         &telos_harness::owner_floor::Host::from_env(),
@@ -1252,7 +1364,7 @@ fn check_for_pi_with(args: &[String], policy: &Loaded, workflow: bool) -> ExitCo
     for advisory in telos_harness::owner_floor::advisories() {
         eprintln!("{advisory}");
     }
-    // 5. The preflights and the edit target.
+    // 6. The preflights and the edit target.
     if let Err(reason) = workspace_preflight(&tool, &input) {
         audit_harness("workspace", "preflight", &tool);
         return deny(reason);
@@ -1268,17 +1380,9 @@ fn check_for_pi_with(args: &[String], policy: &Loaded, workflow: bool) -> ExitCo
         }
     }
     if workflow {
-        // 6. The Pi workflow floors, ported from the adapter's TypeScript (pi_floors): the lane
-        //    rule, the completion-claim check, the commit rule, the task binding and the write
-        //    boundary. The model-pool operand check is R-M above, one classifier, not two.
-        let session = input.get("session_id").and_then(Value::as_str);
-        let bound = match binding::bound_task(&input, session) {
-            Ok(bound) => bound,
-            Err(reason) => {
-                audit_harness("task-binding", "claimed-not-recorded", &tool);
-                return deny(reason);
-            }
-        };
+        // 7. The remaining Pi workflow floors: the lane rule, completion
+        //    claims, commits and the write boundary. Task binding and its
+        //    chronology are the shared floor in step 2, not a Pi-only copy.
         if let Some(command) = telos_harness::owner_floor::command_in(&input, &tool) {
             if let Some(reason) = pi_floors::download_into_shell_refusal(&command) {
                 audit_harness("destructive-command", "download-into-shell", &tool);
@@ -1313,16 +1417,8 @@ fn check_for_pi_with(args: &[String], policy: &Loaded, workflow: bool) -> ExitCo
                 audit_harness("task-binding", "commit-without-task", &tool);
                 return deny(reason);
             }
-            if bound.is_none() && !pi_floors::is_read_only_bash(&command) {
-                audit_harness("task-binding", "unbound-mutation", &tool);
-                return deny(UNBOUND_BASH.to_string());
-            }
         }
         if matches!(tool.to_ascii_lowercase().as_str(), "write" | "edit") {
-            if bound.is_none() {
-                audit_harness("task-binding", "unbound-write", &tool);
-                return deny(UNBOUND_WRITE.to_string());
-            }
             if let Some(path) = input
                 .get("path")
                 .or_else(|| input.get("file_path"))
@@ -1339,47 +1435,61 @@ fn check_for_pi_with(args: &[String], policy: &Loaded, workflow: bool) -> ExitCo
             }
         }
     }
+    if workflow && class == telos_harness::task_binding::CallClass::Write {
+        if let Err(error) = record_binding_receipt(
+            &cwd,
+            session,
+            telos_harness::task_binding::ReceiptKind::WriteAccepted,
+            bound.clone(),
+            receipt_call_id(&input),
+            &tool,
+        ) {
+            audit_harness("task-binding", "receipt-unavailable", &tool);
+            return deny(format!(
+                "write refused: the binding chronology could not be recorded: {error}"
+            ));
+        }
+    }
     println!("{}", json!({"decision": "allow"}));
     ExitCode::SUCCESS
 }
 
-/// The refusal an unbound session gets for a mutating call: the adapter's text, kept, so
-/// the agent reads the same instruction it did before the port.
-const UNBOUND_BASH: &str = "this session is not bound to an Operately task. Call bind_task with the task id from your brief (or claim a ready task in your space via operately_call list_tasks), then retry.";
-const UNBOUND_WRITE: &str =
-    "bind your Operately task (bind_task) before writing or editing files.";
-
-/// `telos-hook harness bind --task <id> [--session <s>] [--cwd <dir>] [--unverified]`:
-/// verify the task against Operately and persist the session's binding. The Pi
-/// `bind_task` tool execs this; the record is the one `harness check` reads.
+/// `telos-hook harness bind --task <id> --session <s> [--cwd <dir>]`:
+/// verify the task against Operately, persist the session's signed record and
+/// append its `task_bound` receipt. Unverified brief auto-binds are refused.
 fn bind_command(args: &[String]) -> ExitCode {
     let task = flag(args, "--task").unwrap_or_default();
-    let session = flag(args, "--session");
+    let session = flag(args, "--session")
+        .filter(|session| !session.trim().is_empty())
+        .or_else(current_session);
     let cwd = flag(args, "--cwd").unwrap_or_else(|| {
         std::env::current_dir()
             .map(|p| p.display().to_string())
             .unwrap_or_default()
     });
-    if pi_floors::task_id_in(&task).is_none() {
+    if !telos_harness::task_binding::valid_task_id(&task) {
         eprintln!("telos-hook harness bind: not an Operately task id: {task}");
         return ExitCode::from(2);
     }
-    let unverified = args.iter().any(|a| a == "--unverified");
-    let dod = if unverified {
-        None
-    } else {
-        match binding::verify(&task) {
-            Ok(dod) => Some(dod),
-            Err(problem) => {
-                eprintln!("NOT bound: {problem}");
-                return ExitCode::from(2);
-            }
+    let Some(session) = session else {
+        eprintln!(
+            "NOT bound: a stable session id is required; call bind_task from the worker session."
+        );
+        return ExitCode::from(2);
+    };
+    if args.iter().any(|arg| arg == "--unverified") {
+        eprintln!("NOT bound: an unverified brief auto-bind is not a bind; call bind_task with the task id from your brief.");
+        return ExitCode::from(2);
+    }
+    let dod = match binding::verify(&task) {
+        Ok(dod) => Some(dod),
+        Err(problem) => {
+            eprintln!("NOT bound: {problem}");
+            return ExitCode::from(2);
         }
     };
     let record = {
-        let mut record = binding::record(&task, session.as_deref(), &cwd, !unverified, dod);
-        // The Orca session when the launcher exports it; the design's key. The Pi session stays
-        // the fallback key, and both are recorded so a reader can see which one matched.
+        let mut record = binding::record(&task, Some(&session), &cwd, true, dod);
         record.orca_session = flag(args, "--orca-session").or_else(|| {
             std::env::var("ORCA_SESSION_ID")
                 .ok()
@@ -1388,37 +1498,76 @@ fn bind_command(args: &[String]) -> ExitCode {
         });
         record
     };
-    if let Err(e) = binding::persist(&record) {
+    if let Err(error) = binding::persist(&record) {
         eprintln!(
-            "NOT bound: the binding could not be persisted to {}: {e}",
+            "NOT bound: the binding could not be persisted to {}: {error}",
             binding::binding_path().display()
         );
         return ExitCode::from(2);
     }
+    if let Err(error) = record_binding_receipt(
+        Path::new(&cwd),
+        Some(&session),
+        telos_harness::task_binding::ReceiptKind::TaskBound,
+        Some(task.clone()),
+        flag(args, "--call-id"),
+        "bind_task",
+    ) {
+        eprintln!("NOT bound: the task_bound receipt could not be written: {error}");
+        return ExitCode::from(2);
+    }
     println!(
         "{}",
-        json!({"bound": true, "task": task, "verified": !unverified, "dod": record.dod.is_some()})
+        json!({"bound": true, "task": task, "verified": true, "dod": record.dod.is_some(), "bound_at": record.at})
     );
     ExitCode::SUCCESS
 }
 
-/// `telos-hook harness binding [--session <s>]`: the binding this session carries, as
-/// JSON. The adapter asks this for the prompt's bound-task line instead of keeping a
-/// second copy of the record in TypeScript.
+/// `telos-hook harness binding [--session <s>] [--cwd <dir>]`: the confirmed
+/// binding and its coordinator-readable chronology, as JSON.
 fn binding_command(args: &[String]) -> ExitCode {
-    let session = flag(args, "--session");
-    match binding::load(session.as_deref()) {
-        Some(record) => println!(
-            "{}",
-            json!({
-                "bound": true,
-                "task": record.task_id,
-                "verified": record.verified,
-                "dod": record.dod.is_some(),
-                "session_id": record.session_id,
-                "cwd": record.cwd,
-            })
-        ),
+    let session = flag(args, "--session").filter(|session| !session.trim().is_empty());
+    let cwd = flag(args, "--cwd").unwrap_or_else(|| {
+        std::env::current_dir()
+            .map(|path| path.display().to_string())
+            .unwrap_or_default()
+    });
+    let record = session
+        .as_deref()
+        .and_then(|session| binding::load(Some(session)))
+        .filter(|record| record.verified);
+    match record {
+        Some(record) => {
+            let confirmed = receipt_confirms(Path::new(&cwd), session.as_deref(), &record.task_id);
+            let chronology = binding_journal(Path::new(&cwd), session.as_deref())
+                .chronology(session.as_deref().unwrap_or(""))
+                .map_err(|error| error.to_string());
+            match (confirmed, chronology) {
+                (Ok(true), Ok(chronology)) => println!(
+                    "{}",
+                    json!({
+                        "bound": true,
+                        "task": record.task_id,
+                        "verified": true,
+                        "dod": record.dod.is_some(),
+                        "session_id": record.session_id,
+                        "cwd": record.cwd,
+                        "bound_at": record.at,
+                        "chronology": chronology,
+                    })
+                ),
+                (confirmed, chronology) => println!(
+                    "{}",
+                    json!({
+                        "bound": false,
+                        "task": record.task_id,
+                        "verified": true,
+                        "confirmation_error": confirmed.err(),
+                        "chronology_error": chronology.err(),
+                    })
+                ),
+            }
+        }
         None => println!("{}", json!({"bound": false})),
     }
     ExitCode::SUCCESS

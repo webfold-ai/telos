@@ -34,6 +34,7 @@ use crate::types::{
     AgentError, ApprovalDenied, AuthorityCause, Event, EventKind, GuardTripEvent, Host,
     PlanProposedEvent, ToolCall, ToolResult, ToolResultAppended,
 };
+use telos_harness::task_binding::{self, BindingReceipt, CallClass, ReceiptKind};
 
 /// Dispatch one tool call through the boundary. `turn` labels the events.
 ///
@@ -138,6 +139,13 @@ fn dispatch_core<H: Host, O: Operator>(
     // never enter the wire array; resolve before the toolset check.
     let canonical = crate::tools::canonical_name(&call.name);
     let known = host.tool_specs().iter().any(|spec| spec.name == canonical);
+    let class = task_binding::classify_call(canonical, &call.args);
+    let bound = bound_task(host);
+    let binding_refusal = if host.worker_seat() {
+        task_binding::refusal(class, bound.as_deref())
+    } else {
+        None
+    };
     let result = if !known {
         ToolResult::denied(
             &call.call_id,
@@ -158,11 +166,17 @@ fn dispatch_core<H: Host, O: Operator>(
             &refusal.reason(),
             Some(cause_of(&refusal)),
         )?
+    } else if let Some(reason) = binding_refusal {
+        // Item 996 — the shared worker-binding floor runs after deployment
+        // authority and before every approval or execution arm. The refusal
+        // receipt is durable before the model-visible denial is appended.
+        record_receipt(host, call, ReceiptKind::WriteRefused, None)?;
+        deny(host, call, turn, &reason, None)?
     } else {
         // Stage 3 — policy at the boundary that executes.
         match approvals::decide(host.approval_mode(), &call.name) {
             // Stages 4-5 (sandbox, execute) happen inside the executor.
-            Decision::Allow => host.execute(call),
+            Decision::Allow => execute_admitted(host, call, class, bound.as_deref())?,
             Decision::Deny(reason) => deny(host, call, turn, &reason, None)?,
             // Plan mode (G2-T4): nothing executes, and the record is a proposal
             // rather than a refusal — the operator is asked to approve a plan,
@@ -204,7 +218,7 @@ fn dispatch_core<H: Host, O: Operator>(
                 // target: run it. Read before the cut-in, because a call that
                 // was not blocked and not asked must not raise a question.
                 if operator.standing_grant(&request).is_some() {
-                    host.execute(call)
+                    execute_admitted(host, call, class, bound.as_deref())?
                 } else {
                     host.append(EventKind::GuardTrip(GuardTripEvent {
                         rule: request.rule.clone(),
@@ -230,7 +244,7 @@ fn dispatch_core<H: Host, O: Operator>(
                                     grant_window: Some(window.label()),
                                 }))?;
                             }
-                            host.execute(call)
+                            execute_admitted(host, call, class, bound.as_deref())?
                         }
                         Verdict::Deny(reason) => deny(host, call, turn, &reason, None)?,
                     }
@@ -246,6 +260,87 @@ fn dispatch_core<H: Host, O: Operator>(
         output: result.output.clone(),
         error: result.error.clone(),
     }))?;
+    Ok(result)
+}
+
+/// The binding established by durable receipts, never by launch identity,
+/// brief prose or a tool argument. An empty session identity establishes none.
+fn bound_task<H: Host>(host: &H) -> Option<String> {
+    if !host.worker_seat() || host.session_id().trim().is_empty() {
+        return None;
+    }
+    let receipts: Vec<BindingReceipt> = host
+        .events()
+        .iter()
+        .filter_map(|event| match &event.kind {
+            EventKind::BindingReceipt(receipt) => Some((**receipt).clone()),
+            _ => None,
+        })
+        .collect();
+    task_binding::bound_task(&receipts, host.session_id())
+}
+
+/// Append one shared receipt through the host's durable event log.
+fn record_receipt<H: Host>(
+    host: &mut H,
+    call: &ToolCall,
+    kind: ReceiptKind,
+    task_id: Option<String>,
+) -> Result<(), AgentError> {
+    let session_id = host.session_id();
+    if kind != ReceiptKind::WriteRefused && session_id.trim().is_empty() {
+        return Err(AgentError::Log(
+            "a binding receipt requires a stable session identity".into(),
+        ));
+    }
+    let at_unix_ms = task_binding::now_unix_ms()
+        .map_err(|error| AgentError::Log(format!("binding receipt clock: {error}")))?;
+    let receipt = BindingReceipt::new(
+        kind,
+        session_id,
+        task_id,
+        Some(call.call_id.clone()),
+        &call.name,
+        at_unix_ms,
+    );
+    host.append(EventKind::BindingReceipt(Box::new(receipt)))?;
+    Ok(())
+}
+
+/// The single execution arm after every policy answer. A write is journalled
+/// before it can execute; a bind is journalled only after its verified tool
+/// returns success. A receipt failure stops the operation fail-closed.
+fn execute_admitted<H: Host>(
+    host: &mut H,
+    call: &ToolCall,
+    class: CallClass,
+    bound: Option<&str>,
+) -> Result<ToolResult, AgentError> {
+    if host.worker_seat() && class == CallClass::Write {
+        record_receipt(
+            host,
+            call,
+            ReceiptKind::WriteAccepted,
+            bound.map(str::to_string),
+        )?;
+    }
+    let result = host.execute(call);
+    if host.worker_seat() && class == CallClass::Bind && result.ok {
+        let task_id = call
+            .args
+            .get("task_id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|task| task_binding::valid_task_id(task))
+            .map(str::to_string);
+        let Some(task_id) = task_id else {
+            return Ok(ToolResult::denied(
+                &call.call_id,
+                "bind_task returned success without a valid task id; no binding was recorded",
+            ));
+        };
+        record_receipt(host, call, ReceiptKind::TaskBound, Some(task_id))?;
+    }
     Ok(result)
 }
 

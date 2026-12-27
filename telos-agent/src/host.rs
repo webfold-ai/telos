@@ -241,6 +241,26 @@ pub struct SessionHost {
     /// environment. It is the key the coordinator's status pass reads, so the
     /// vent tool files under it; `None` falls back to the session id.
     task_id: Option<String>,
+    /// Whether the shared task-binding floor applies to this session. A launch
+    /// record marks a worker; it never counts as an Operately binding.
+    worker_seat: bool,
+}
+
+/// The launch facts that make a session a worker seat. `TELOS_WORKER_SEAT=1`
+/// is the explicit embedding route, the keyed launch record is the fleet route,
+/// and `PI_SESSION_ID` covers a directly dispatched Pi runtime with no launch
+/// record. This matches the Pi hook, which also judges every Pi session.
+fn is_worker_seat(work_dir: &Path) -> bool {
+    let explicit = std::env::var("TELOS_WORKER_SEAT").is_ok_and(|value| value == "1");
+    let pi_session = std::env::var("PI_SESSION_ID").ok();
+    let launched =
+        telos_harness::launch::read(&telos_harness::KeyedLogStore::default_dir(), work_dir)
+            .is_some();
+    worker_seat_signals(explicit, pi_session.as_deref(), launched)
+}
+
+fn worker_seat_signals(explicit: bool, pi_session: Option<&str>, launched: bool) -> bool {
+    explicit || pi_session.is_some_and(|value| !value.trim().is_empty()) || launched
 }
 
 /// W03b T2 — the cloneable handle on one session's steer queue.
@@ -420,6 +440,7 @@ impl SessionHost {
             log_path: log_path.to_path_buf(),
             vent_dir: telos_harness::KeyedLogStore::default_dir(),
             task_id: telos_harness::key::task_from_env(),
+            worker_seat: is_worker_seat(work_dir),
         })
     }
 
@@ -450,6 +471,11 @@ impl SessionHost {
                 _ => None,
             })
             .unwrap_or_default();
+        let worker_seat = is_worker_seat(work_dir)
+            || log
+                .events()
+                .iter()
+                .any(|event| matches!(&event.kind, crate::types::EventKind::BindingReceipt(_)));
         Ok(Self {
             log,
             mode,
@@ -470,6 +496,7 @@ impl SessionHost {
             log_path: log_path.to_path_buf(),
             vent_dir: telos_harness::KeyedLogStore::default_dir(),
             task_id: telos_harness::key::task_from_env(),
+            worker_seat,
         })
     }
 
@@ -477,6 +504,12 @@ impl SessionHost {
     /// this in production; a test or an embedding runtime sets it directly).
     pub fn set_vent_task(&mut self, task: Option<String>) {
         self.task_id = task;
+    }
+
+    /// Explicitly mark or clear the worker seat for an embedding runtime.
+    /// This changes no binding state; only a successful `bind_task` receipt does.
+    pub fn set_worker_seat(&mut self, worker: bool) {
+        self.worker_seat = worker;
     }
 
     /// Point the vent sink at a store directory (a test or an embedding
@@ -827,6 +860,14 @@ impl SessionHost {
 }
 
 impl crate::types::Host for SessionHost {
+    fn worker_seat(&self) -> bool {
+        self.worker_seat || telos_harness::launch::read(&self.vent_dir, self.roots.cwd()).is_some()
+    }
+
+    fn session_id(&self) -> &str {
+        &self.session_id
+    }
+
     fn approval_mode(&self) -> crate::types::ApprovalMode {
         self.mode
     }
@@ -1522,6 +1563,15 @@ mod session_tests {
     }
 
     #[test]
+    fn direct_pi_and_launch_records_mark_workers_but_not_binding() {
+        assert!(worker_seat_signals(false, Some("pi-direct"), false));
+        assert!(worker_seat_signals(false, None, true));
+        assert!(worker_seat_signals(true, None, false));
+        assert!(!worker_seat_signals(false, Some("  "), false));
+        assert!(!worker_seat_signals(false, None, false));
+    }
+
+    #[test]
     fn tool_specs_cover_the_coding_vocabulary() {
         let specs = default_tool_specs(Toolset::Coding);
         let names: Vec<&str> = specs.iter().map(|s| s.name.as_str()).collect();
@@ -1541,7 +1591,8 @@ mod session_tests {
                 "notes",
                 "memory",
                 "webfetch",
-                "vent"
+                "vent",
+                "bind_task"
             ]
         );
         for spec in &specs {

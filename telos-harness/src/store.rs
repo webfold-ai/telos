@@ -53,6 +53,9 @@ pub enum Body {
     /// A friction report from a worker lane. Advisory only: it lives in the
     /// key's sibling vent log and is never folded into the harness state.
     Vent(Box<Vent>),
+    /// A task-binding or write-decision receipt. It lives in the key's
+    /// sibling `.binding` log and never changes harness freshness or phase.
+    Binding(Box<crate::task_binding::BindingReceipt>),
 }
 
 /// The bound on one vent field: four named fields, 500 characters each, no
@@ -285,9 +288,9 @@ pub fn fold(key: &HarnessKey, records: Vec<Stored>) -> Option<HarnessState> {
             }
             Body::Phase { phase: p } => phase = Some(p.clone()),
             Body::Receipt(x) => receipts.push((**x).clone()),
-            // A vent is advisory output for the status pass; it is not harness
-            // state and never moves the phase or a receipt.
-            Body::Vent(_) => {}
+            // Vents and binding receipts are sibling-log output, not harness
+            // state; neither moves the phase, freshness or verification receipts.
+            Body::Vent(_) | Body::Binding(_) => {}
         }
     }
     let mut harness = harness?;
@@ -421,7 +424,12 @@ impl HarnessStore for KeyedLogStore {
 }
 
 impl KeyedLogStore {
-    fn append_at(&self, path: &Path, body: Body, at_unix: i64) -> Result<u64, StoreError> {
+    pub(crate) fn append_at(
+        &self,
+        path: &Path,
+        body: Body,
+        at_unix: i64,
+    ) -> Result<u64, StoreError> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| StoreError::Io(format!("{}: {e}", parent.display())))?;
@@ -485,7 +493,7 @@ impl KeyedLogStore {
     }
     /// Every record in one log file. The path is taken as given, because `keys()`
     /// has a file path and not a key.
-    fn records_at(&self, path: &Path) -> Result<Vec<Stored>, StoreError> {
+    pub(crate) fn records_at(&self, path: &Path) -> Result<Vec<Stored>, StoreError> {
         if !path.is_file() {
             return Ok(Vec::new());
         }

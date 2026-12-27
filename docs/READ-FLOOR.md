@@ -78,8 +78,9 @@ The read floor runs **first** in `telos-hook gate`: before the repository, task-
    either way.
 5. Pi: peregrine-governance calls `telos-hook harness pi-floor --tool T --input JSON` for every tool, and expects
    `{"decision","reason"}`. `pi-floor` is this check plus the adapter's workflow floors, which are Rust now (item
-   653: the task binding, the write boundary, the lane, commit and completion-claim rules, the read-only allowance
-   - `telos-hook/src/harness/pi_floors.rs` and `binding.rs`; `rules.ts` is deleted). Set `TELOS_HOOK_BIN` (or put
+   653: the write boundary, the lane, commit and completion-claim rules) and the shared task-binding and
+   read-only floor in `telos-harness/src/task_binding.rs` (item 996, used by native Telos too);
+   `telos-hook/src/harness/pi_floors.rs` and `binding.rs`; `rules.ts` is deleted). Set `TELOS_HOOK_BIN` (or put
    `telos-hook` on `PATH`). Since T4 the Pi seam runs the floors in the gate's order - the read floor first, then
    the policy in force, the owner floor, and the Rust destructive half on the command position. Note for that lane:
    `policySeam` returns `null` (= allow) when the binary is absent or errors, so a missing binary silently disables
@@ -87,6 +88,43 @@ The read floor runs **first** in `telos-hook gate`: before the repository, task-
    post-tool half - the `tool_result` handler that passes every result through `telos-hook post-tool` - is
    [`OUTPUT-REDACTION.md`](OUTPUT-REDACTION.md)'s Pi row; the reference handler is
    `telos-hook/tests/fixtures/pi-profile/extensions/telos-post-tool-seam/index.ts`.
+
+## Worker task binding and the pre-bind read allowance (item 996)
+
+A dispatched worker seat may read before it calls `bind_task`, but every write-class call is refused with the
+same repair: `Call bind_task with the task id from your brief, then retry`. Brief prose, coordinator mail, a
+launch record and a tool argument claiming a task do not count. The floor is shared by Pi and native Telos;
+unknown tools and commands are writes. A verified record without its durable `task_bound` receipt does not open
+writes, and an unverified brief auto-bind is refused.
+
+The explicit pre-bind read surface is the closed table in `telos-harness/src/auth.rs` and the native read tools
+`read`, `grep`, `glob`, `lsp_diagnostics`, `think` and `webfetch`. It includes:
+
+- filesystem inspection such as `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `pwd`, `stat`, `file`, `du`,
+  `df`, `free`, `date`, `which`, `type`, `diff`, `sort`, `jq`, `sha256sum` and `cmp`; `find`/`fd` without
+  delete or exec primaries, `sed` without `-i`, `awk` without a redirect, `tar -t`, and `unzip -l`/`-t`;
+- git `status`, `log`, `diff`, `show`, `rev-parse`, `ls-files`, `ls-tree`, `describe`, `blame`, `cat-file`,
+  `grep`, `shortlog` and `merge-base`, plus read-only `branch`/`remote` forms and `worktree list` (`fetch`,
+  branch creation and remote mutation are writes);
+- `gh api` GET without fields or input, `gh pr view|checks|diff|list`, `gh repo view|list`, `gh run list|view`
+  and `gh release view|list`;
+- Orca `status`, bot and terminal reads, `worktree ps|list`, `repo list`, `agent read`, `skills get`, and
+  `orchestration check|inbox|task-list|dispatch-show|worker-show|worker-read`. Orchestration `send`, `ask`,
+  `reply`, `task-update` and worker-lifecycle mutations are writes;
+- harness `binding`, `state`, `verify`, `check` and `keys`, plus the actual `bind` route that repairs the seat.
+
+Every redirection is a write, and a command not in these tables is a write. The secret floor still runs first,
+so a read allowance never authorizes reading a credential.
+
+The binding call and each write decision are journalled in the keyed harness store. Native receipts are
+`binding_receipt` events in the session log; Pi uses the sibling `.binding` log and `telos-hook harness binding`
+prints `bound_at`, `chronology.binding.at_unix_ms`, `chronology.first_write.at_unix_ms` and
+`chronology.bound_before_first_write` from append order. A write accepted
+before its matching bind reads false. Receipt append failure refuses the operation. Deployment is only the
+signed route: a reviewed caretaker policy PR, `caretakerctl policy sign`, `policy apply` with its receipt, then
+the item 929 meshd/Galvanize distribution and `telos-hook policy status` verification. No hand-run hook install
+is part of this change; until that route deploys it, the coordinator transcript check and immediate fencing of
+an unbound seat remain the containment, including for the adapter fail-open noted above.
 
 ## Gate-off and exit codes
 

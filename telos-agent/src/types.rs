@@ -705,6 +705,9 @@ pub enum EventKind {
     AssistantMessage(AssistantMessage),
     ToolCallRequested(ToolCallRequested),
     ToolResultAppended(ToolResultAppended),
+    /// Item 996: the shared binding floor's durable decision receipt. This is
+    /// an additive v1 kind; older logs replay without it unchanged.
+    BindingReceipt(Box<telos_harness::task_binding::BindingReceipt>),
     ApprovalDenied(ApprovalDenied),
     StreamRetry(StreamRetry),
     TurnFinished(TurnFinished),
@@ -834,6 +837,7 @@ impl EventKind {
             EventKind::AssistantMessage(_) => "assistant_message",
             EventKind::ToolCallRequested(_) => "tool_call_requested",
             EventKind::ToolResultAppended(_) => "tool_result_appended",
+            EventKind::BindingReceipt(_) => "binding_receipt",
             EventKind::ApprovalDenied(_) => "approval_denied",
             EventKind::StreamRetry(_) => "stream_retry",
             EventKind::TurnFinished(_) => "turn_finished",
@@ -1002,6 +1006,20 @@ pub enum AgentError {
 /// call it; the single-dispatch gate confines every `ToolRunner` call to the one
 /// private funnel `run_tool_once` in `host.rs` (counted, not file-whitelisted).
 pub trait Host {
+    /// Whether this is a dispatched worker seat. Ordinary lead and fixture
+    /// hosts default to false; a worker host opts in explicitly, through its
+    /// launch record, or through the direct Pi runtime session. The binding
+    /// floor applies only to worker seats.
+    fn worker_seat(&self) -> bool {
+        false
+    }
+
+    /// The stable session identity stamped on binding receipts. Hosts without
+    /// a session identity return the empty string and cannot establish a bind.
+    fn session_id(&self) -> &str {
+        ""
+    }
+
     /// The approval mode in force; asserted at the execution boundary.
     fn approval_mode(&self) -> ApprovalMode;
     /// The tool profile this session exposes.

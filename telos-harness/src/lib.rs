@@ -53,6 +53,8 @@ pub mod drift;
 pub mod floor_f7;
 pub mod key;
 pub mod launch;
+#[cfg(feature = "operately")]
+pub mod operately;
 pub mod owner_floor;
 pub mod policy_apply;
 pub mod policy_tables;
@@ -61,6 +63,7 @@ pub mod record;
 pub mod scaffold;
 pub mod session_io;
 pub mod store;
+pub mod task_binding;
 pub mod worktree_policy;
 #[cfg(feature = "worktrunk-backend")]
 pub mod worktrees;
