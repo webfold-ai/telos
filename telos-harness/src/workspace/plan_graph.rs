@@ -336,6 +336,8 @@ mod templates;
 pub use adaptations::Adaptation;
 pub use templates::PlanTemplate;
 mod projection;
+mod compatibility;
+pub use compatibility::{PlanJournalSchemaReport, PEREGRINE_PINNED_READER_MAX_SCHEMA};
 pub mod projects;
 pub mod promotion;
 mod promotion_definition;
