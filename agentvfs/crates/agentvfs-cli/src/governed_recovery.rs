@@ -8,13 +8,13 @@
 
 use agentvfs::{
     history::native::{
-        recovery::{DiskRecoveryReceipt, DiskRecoveryRequest},
+        recovery::{DiskRecoveryDestination, DiskRecoveryReceipt, DiskRecoveryRequest},
         DurableHistory,
     },
     VPath, Workspace,
 };
 use anyhow::{ensure, Context, Result};
-use std::{os::unix::fs::MetadataExt, path::PathBuf};
+use std::path::PathBuf;
 use telos_harness::workspace::{
     index::digest, Actor, Coordinator, Scope, SnapshotBackend, SnapshotOperation, SnapshotRequest,
 };
@@ -48,11 +48,9 @@ pub enum RecoveryMode {
     ReceiptOnly,
 }
 
-fn binding(host: &RecoveryHost<'_>) -> Result<String> {
-    let root = host
-        .disk_root
-        .canonicalize()
-        .context("authorized disk root")?;
+fn binding(host: &RecoveryHost<'_>) -> Result<(String, DiskRecoveryDestination)> {
+    let destination = DiskRecoveryDestination::bind(host.workspace, &host.mount, &host.disk_root)?;
+    let (mount, root, device, inode) = destination.identity();
     let lake = host
         .history_dir
         .canonicalize()
@@ -61,25 +59,20 @@ fn binding(host: &RecoveryHost<'_>) -> Result<String> {
         .coordination_dir
         .canonicalize()
         .context("existing coordination directory")?;
-    for (a, b) in [(&root, &lake), (&root, &state), (&lake, &state)] {
+    for (a, b) in [
+        (root, lake.as_path()),
+        (root, state.as_path()),
+        (lake.as_path(), state.as_path()),
+    ] {
         ensure!(
             !a.starts_with(b) && !b.starts_with(a),
             "disk, history and coordination directories must be disjoint"
         );
     }
-    let metadata = std::fs::metadata(&root)?;
-    ensure!(metadata.is_dir(), "disk root must be a directory");
-    // Bind physical mount identity and both native authorities, not merely a
-    // caller-selected logical name. AgentVFS independently rechecks its root.
-    let bytes = serde_json::to_string(&(
-        host.mount.as_str(),
-        root,
-        metadata.dev(),
-        metadata.ino(),
-        lake,
-        state,
-    ))?;
-    Ok(format!("agentvfs-disk/{}", digest(&bytes)))
+    // Hash the SAME captured root identity native apply/lookup will validate,
+    // not independently restatted metadata or merely a caller-selected name.
+    let bytes = serde_json::to_string(&(mount.as_str(), root, device, inode, lake, state))?;
+    Ok((format!("agentvfs-disk/{}", digest(&bytes)), destination))
 }
 
 fn validate_binding(
@@ -154,7 +147,7 @@ pub fn execute_observed(
     mode: RecoveryMode,
     observer: impl FnMut(RecoveryProgress) -> Result<()>,
 ) -> Result<DiskRecoveryReceipt> {
-    let mount_id = binding(host)?;
+    let (mount_id, destination) = binding(host)?;
     let coordinator = Coordinator::new(&host.coordination_dir, host.scope.clone())?;
     let now = telos_harness::store::now_unix();
     let operation = SnapshotOperation::RecoverPaths {
@@ -184,6 +177,7 @@ pub fn execute_observed(
     let native = native_request(&request, input)?;
     let mut backend = DiskBackend {
         host,
+        destination,
         request: &request,
         input: &native,
         observer,
@@ -203,6 +197,7 @@ pub fn execute_observed(
 
 struct DiskBackend<'a, 'b, F> {
     host: &'a RecoveryHost<'b>,
+    destination: DiskRecoveryDestination,
     request: &'a SnapshotRequest,
     input: &'a DiskRecoveryRequest,
     observer: F,
@@ -236,8 +231,9 @@ impl<F: FnMut(RecoveryProgress) -> Result<()>> SnapshotBackend for DiskBackend<'
             // Coordinator holds its writer lock across this call. All adapter
             // paths acquire the AgentVFS lock AFTER the Telos lock, never before.
             let mut history = DurableHistory::open(&self.host.history_dir)?;
-            let receipt = self.runtime.block_on(history.recover_disk_observed(
+            let receipt = self.runtime.block_on(history.recover_disk_at_observed(
                 self.host.workspace,
+                &self.destination,
                 self.input,
                 |files| (self.observer)(RecoveryProgress::FileDurable(files)),
             ))?;
@@ -254,9 +250,9 @@ impl<F: FnMut(RecoveryProgress) -> Result<()>> SnapshotBackend for DiskBackend<'
         self.validate(request)?;
         let outcome = (|| -> Result<Option<String>> {
             let history = DurableHistory::open(&self.host.history_dir)?;
-            let status = self.runtime.block_on(history.disk_recovery_status(
+            let status = self.runtime.block_on(history.disk_recovery_status_at(
                 self.host.workspace,
-                &self.host.mount,
+                &self.destination,
                 &self.input.operation_id,
             ))?;
             match status {

@@ -232,3 +232,65 @@ async fn disk_recovery_child() {
     )
     .unwrap();
 }
+
+#[tokio::test]
+async fn selected_destination_rechecks_captured_root_generation_before_writes() {
+    use agentvfs::history::native::recovery::DiskRecoveryDestination;
+    use std::os::unix::fs::MetadataExt as _;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/destination-fixtures")
+        .join(std::process::id().to_string());
+    std::fs::create_dir_all(root.join("source")).unwrap();
+    std::fs::write(root.join("source/a"), b"saved").unwrap();
+    let ws = Workspace::new().mount("/work", Arc::new(DiskResource::new(root.join("source"))));
+    let mount = VPath::new("/work");
+    let saved = ws.seal(&mount, &CapturePolicy::default()).await.unwrap();
+    let mut history = DurableHistory::open(&root.join("lake")).unwrap();
+    let receipt = history
+        .commit("destination/main", None, "target", &saved)
+        .unwrap();
+    std::fs::write(root.join("source/a"), b"current").unwrap();
+    let current = ws.seal(&mount, &CapturePolicy::default()).await.unwrap();
+    let input = DiskRecoveryRequest {
+        operation_id: "selected-destination".into(),
+        target_version: receipt.version,
+        snapshot_id: receipt.snapshot_id,
+        expected_current_id: current.id().into(),
+        paths: vec![VPath::new("/a")],
+    };
+    let destination = DiskRecoveryDestination::bind(&ws, &mount, &root.join("source")).unwrap();
+    // Controlled fixture replacement after capture: same canonical path and
+    // same logical preimage, but a DIFFERENT directory inode. No hostile race.
+    std::fs::rename(root.join("source"), root.join("retired")).unwrap();
+    std::fs::create_dir(root.join("source")).unwrap();
+    std::fs::write(root.join("source/a"), b"current").unwrap();
+    assert_ne!(
+        destination.identity().3,
+        std::fs::metadata(root.join("source")).unwrap().ino()
+    );
+    let mut writes = 0;
+    let denied = history
+        .recover_disk_at_observed(&ws, &destination, &input, |_| {
+            writes += 1;
+            Ok(())
+        })
+        .await
+        .unwrap_err();
+    assert!(denied.to_string().contains("destination identity changed"));
+    assert_eq!(writes, 0);
+    assert!(history
+        .disk_recovery_status_at(&ws, &destination, &input.operation_id)
+        .await
+        .is_err());
+    assert_eq!(std::fs::read(root.join("source/a")).unwrap(), b"current");
+    assert_eq!(std::fs::read(root.join("retired/a")).unwrap(), b"current");
+    // A fresh, explicitly authorized destination can still use the native API.
+    let authorized = DiskRecoveryDestination::bind(&ws, &mount, &root.join("source")).unwrap();
+    let outcome = history
+        .recover_disk_at_observed(&ws, &authorized, &input, |_| Ok(()))
+        .await
+        .unwrap();
+    assert_eq!(outcome.preimage_id, input.expected_current_id);
+    assert_eq!(std::fs::read(root.join("source/a")).unwrap(), b"saved");
+    assert_eq!(std::fs::read(root.join("retired/a")).unwrap(), b"current");
+}

@@ -98,38 +98,49 @@ fn fixture(label: &str) -> (PathBuf, DiskRecoveryRequest) {
     (root, input)
 }
 fn cli(root: &Path, input: &DiskRecoveryRequest, task: &str, receipt_only: bool) -> Output {
+    cli_with_other(root, input, task, receipt_only, None)
+}
+fn cli_with_other(
+    root: &Path,
+    input: &DiskRecoveryRequest,
+    task: &str,
+    receipt_only: bool,
+    other: Option<&Path>,
+) -> Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_agentvfs"));
     cmd.args([
         "--mount",
         &format!("/work=disk:{}", root.join("source").display()),
-        "history",
-        "--store",
-    ])
-    .arg(root.join("lake"))
-    .arg("governed-recover")
-    .arg("--coordination-dir")
-    .arg(root.join("coordination"))
-    .args([
-        "--mount",
-        "/work",
-        "--tenant",
-        "fixture",
-        "--repo",
-        "native/recovery",
-        "--task",
-        task,
-        "--agent",
-        "native-host",
-        "--operation-id",
-        &input.operation_id,
-        "--version",
-        &input.target_version,
-        "--snapshot-id",
-        &input.snapshot_id,
-        "--expected-current-id",
-        &input.expected_current_id,
-    ])
-    .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT");
+    ]);
+    if let Some(other) = other {
+        cmd.args(["--mount", &format!("/other=disk:{}", other.display())]);
+    }
+    cmd.args(["history", "--store"])
+        .arg(root.join("lake"))
+        .arg("governed-recover")
+        .arg("--coordination-dir")
+        .arg(root.join("coordination"))
+        .args([
+            "--mount",
+            "/work",
+            "--tenant",
+            "fixture",
+            "--repo",
+            "native/recovery",
+            "--task",
+            task,
+            "--agent",
+            "native-host",
+            "--operation-id",
+            &input.operation_id,
+            "--version",
+            &input.target_version,
+            "--snapshot-id",
+            &input.snapshot_id,
+            "--expected-current-id",
+            &input.expected_current_id,
+        ])
+        .env_remove("OTEL_EXPORTER_OTLP_ENDPOINT");
     for path in &input.paths {
         cmd.args(["--path", path.as_str()]);
     }
@@ -286,6 +297,81 @@ fn governed_live_claim_and_stale_preimage_refuse_without_writes() {
     assert!(execute(&host(&root, &ws), &input, RecoveryMode::ReceiptOnly).is_err());
     assert!(c.status(now()).unwrap().pending.is_some());
     unchanged(&root, b"current-a", b"current-b");
+}
+
+#[test]
+fn governed_fresh_multi_mount_target_mismatch_refuses_without_writes() {
+    let (root, mut input) = fixture("multi-mount");
+    let other = root.join("other");
+    std::fs::create_dir(&other).unwrap();
+    std::fs::write(other.join("a"), b"other-saved-a").unwrap();
+    std::fs::write(other.join("b"), b"other-saved-b").unwrap();
+    let ws = workspace(&root).mount("/other", Arc::new(DiskResource::new(&other)));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let saved = runtime
+        .block_on(ws.seal(&VPath::new("/other"), &CapturePolicy::default()))
+        .unwrap();
+    let receipt = DurableHistory::open(&root.join("lake"))
+        .unwrap()
+        .commit("fixture/other", None, "other-target", &saved)
+        .unwrap();
+    std::fs::write(other.join("a"), b"other-current-a").unwrap();
+    std::fs::write(other.join("b"), b"other-current-b").unwrap();
+    let current = runtime
+        .block_on(ws.seal(&VPath::new("/other"), &CapturePolicy::default()))
+        .unwrap();
+    input.target_version = receipt.version;
+    input.snapshot_id = receipt.snapshot_id;
+    input.expected_current_id = current.id().into();
+    // Fresh admission: BOTH mounts are configured but only /work is selected
+    // and fenced. The target must not choose the other resource for this call.
+    assert!(coordinator(&root).status(now()).unwrap().pending.is_none());
+    let denied = cli_with_other(&root, &input, "item-139", false, Some(&other));
+    assert!(!denied.status.success());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("target snapshot mount differs"));
+    unchanged(&root, b"current-a", b"current-b");
+    assert_eq!(std::fs::read(other.join("a")).unwrap(), b"other-current-a");
+    assert_eq!(std::fs::read(other.join("b")).unwrap(), b"other-current-b");
+    let state = coordinator(&root).status(now()).unwrap();
+    assert!(state.pending.is_some());
+    assert!(state.completed.is_empty());
+    // Lookup must not acknowledge the mismatched operation or clear the fence.
+    assert!(
+        !cli_with_other(&root, &input, "item-139", true, Some(&other))
+            .status
+            .success()
+    );
+    assert!(coordinator(&root).status(now()).unwrap().pending.is_some());
+    unchanged(&root, b"current-a", b"current-b");
+    assert_eq!(std::fs::read(other.join("a")).unwrap(), b"other-current-a");
+    assert_eq!(std::fs::read(other.join("b")).unwrap(), b"other-current-b");
+}
+
+#[test]
+fn governed_fresh_resource_root_mismatch_refuses_before_prepare() {
+    let (root, input) = fixture("root-mismatch");
+    let other = root.join("other");
+    std::fs::create_dir(&other).unwrap();
+    std::fs::write(other.join("a"), b"other-current").unwrap();
+    let ws = workspace(&root);
+    let mut selected = host(&root, &ws);
+    selected.disk_root = other.clone();
+    let mut events = 0;
+    let denied = execute_observed(&selected, &input, RecoveryMode::Apply, |_| {
+        events += 1;
+        Ok(())
+    })
+    .unwrap_err();
+    assert!(denied
+        .to_string()
+        .contains("selected disk root does not match"));
+    assert_eq!(events, 0);
+    assert!(coordinator(&root).status(now()).unwrap().pending.is_none());
+    unchanged(&root, b"current-a", b"current-b");
+    assert_eq!(std::fs::read(other.join("a")).unwrap(), b"other-current");
 }
 
 #[test]
