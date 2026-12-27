@@ -75,6 +75,98 @@ fn durable_same_symbol_queue_and_restart_release() {
     .unwrap();
 }
 #[test]
+fn claim_request_replay_survives_restart_without_renewing_or_reacquiring() {
+    let (d, c) = fixture();
+    // Schema 1 records without claim_requests remain readable.
+    assert_eq!(c.status(100).unwrap().schema, 1);
+    let a = c
+        .claim_with_request(actor("a"), &ids("alpha"), &[], 60, Some("claim-1"), 100)
+        .unwrap();
+    let c = Coordinator::new(d.path().join("state"), c.status(100).unwrap().scope).unwrap();
+    let before = c.status(101).unwrap();
+    assert_eq!(before.schema, 2);
+    assert_eq!(before.claim_requests.len(), 1);
+    assert_eq!(
+        c.claim_with_request(actor("a"), &ids("alpha"), &[], 60, Some("claim-1"), 101)
+            .unwrap(),
+        a
+    );
+    assert_eq!(c.status(101).unwrap().revision, before.revision);
+    c.heartbeat(&actor("a"), a.id, 30, 101).unwrap();
+    let renewed = c
+        .claim_with_request(actor("a"), &ids("alpha"), &[], 60, Some("claim-1"), 102)
+        .unwrap();
+    assert_eq!(renewed.expires, 131);
+    assert_eq!(renewed.ttl, 30);
+    c.release(&actor("a"), a.id, 103).unwrap();
+    assert_eq!(
+        c.claim_with_request(actor("a"), &ids("alpha"), &[], 60, Some("claim-1"), 104)
+            .unwrap()
+            .admission,
+        Admission::Released
+    );
+    let fresh = c
+        .claim_with_request(actor("a"), &ids("alpha"), &[], 60, Some("claim-2"), 104)
+        .unwrap();
+    assert_ne!(fresh.id, a.id);
+    assert_eq!(fresh.admission, Admission::Active);
+    let expired = c
+        .claim_with_request(actor("a"), &ids("alpha"), &[], 60, Some("claim-2"), 165)
+        .unwrap();
+    assert_eq!(expired.id, fresh.id);
+    assert_eq!(expired.admission, Admission::Expired);
+    assert_eq!(c.status(165).unwrap().tickets.len(), 2);
+}
+#[test]
+fn claim_request_binds_actor_scope_and_exact_inputs() {
+    let (d, c) = fixture();
+    let a = c
+        .claim_with_request(actor("a"), &ids("alpha"), &[], 60, Some("request"), 100)
+        .unwrap();
+    for (writes, reads, ttl) in [
+        (ids("beta"), vec![], 60),
+        (ids("alpha"), ids("beta"), 60),
+        (ids("alpha"), vec![], 61),
+    ] {
+        assert!(c
+            .claim_with_request(actor("a"), &writes, &reads, ttl, Some("request"), 100)
+            .is_err());
+    }
+    for id in ["", " "] {
+        assert!(c
+            .claim_with_request(actor("a"), &ids("alpha"), &[], 60, Some(id), 100)
+            .is_err());
+    }
+    let b = c
+        .claim_with_request(actor("b"), &ids("alpha"), &[], 60, Some("request"), 100)
+        .unwrap();
+    assert_ne!(b.id, a.id);
+    assert_eq!(b.admission, Admission::Queued { position: 1 });
+    let mut same_task = actor("a");
+    same_task.agent = "another-agent".into();
+    let other = c
+        .claim_with_request(same_task, &ids("beta"), &[], 60, Some("request"), 100)
+        .unwrap();
+    assert_ne!(other.id, a.id);
+    let scope = Scope {
+        tenant: "another-tenant".into(),
+        repo: "fixture/repo".into(),
+    };
+    let isolated = Coordinator::new(d.path().join("state"), scope).unwrap();
+    isolated.index_rust(d.path(), "lib.rs", 100).unwrap();
+    assert_eq!(
+        isolated
+            .claim_with_request(actor("a"), &ids("alpha"), &[], 60, Some("request"), 100)
+            .unwrap()
+            .admission,
+        Admission::Active
+    );
+    // Legacy callers deliberately still create distinct tickets.
+    let legacy = c.claim(actor("a"), &ids("alpha"), &[], 60, 100).unwrap();
+    assert_ne!(legacy.id, a.id);
+    assert_eq!(c.status(100).unwrap().claim_requests.len(), 3);
+}
+#[test]
 fn disjoint_writes_and_shared_dependency_reads_succeed() {
     let (d, c) = fixture();
     let a = c.claim(actor("a"), &ids("alpha"), &[], 60, 100).unwrap();
@@ -437,6 +529,70 @@ fn two_os_processes_arbitrate_and_normal_json_edit_honors_authority() {
     );
     let next = serde_json::json!({"command":"edit","ticket":tickets[loser]["id"],"path":"lib.rs","old":"shared() + 9","new":"shared() + 8"});
     assert_eq!(cli(request(&d, names[loser], next))["ok"], true);
+}
+#[test]
+fn claim_request_two_process_retry_promotes_one_ticket_and_edits_without_orca() {
+    let (d, c) = fixture();
+    let command = serde_json::json!({"command":"claim","writes":["lib.rs::alpha"],
+        "reads":[],"ttl":60,"request_id":"lost-response"});
+    // Two independent clients retry the SAME actor/request concurrently.
+    let children: Vec<_> = (0..2)
+        .map(|_| start_cli(request(&d, "a", command.clone())))
+        .collect();
+    let tickets: Vec<serde_json::Value> = children
+        .into_iter()
+        .map(|child| {
+            let output = child.wait_with_output().unwrap();
+            assert!(output.status.success());
+            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()["result"].clone()
+        })
+        .collect();
+    assert_eq!(tickets[0], tickets[1]);
+    assert_eq!(c.status(100).unwrap().tickets.len(), 1);
+    let waiter = cli(request(&d, "b", command.clone()));
+    assert_eq!(waiter["result"]["admission"]["state"], "queued");
+    let before = std::fs::read(d.path().join("lib.rs")).unwrap();
+    let edit = |ticket: &serde_json::Value, old: &str, new: &str| serde_json::json!({"command":"edit","ticket":ticket["id"],"path":"lib.rs","old":old,"new":new});
+    assert_eq!(
+        cli(request(
+            &d,
+            "b",
+            edit(&waiter["result"], "shared() + 2", "shared() + 9")
+        ))["ok"],
+        false
+    );
+    assert_eq!(std::fs::read(d.path().join("lib.rs")).unwrap(), before);
+    assert_eq!(
+        cli(request(
+            &d,
+            "a",
+            edit(&tickets[0], "shared() + 2", "shared() + 9")
+        ))["ok"],
+        true
+    );
+    assert_eq!(
+        cli(request(
+            &d,
+            "a",
+            serde_json::json!({"command":"release","ticket":tickets[0]["id"]})
+        ))["ok"],
+        true
+    );
+    let promoted = cli(request(&d, "b", command.clone()));
+    assert_eq!(promoted["result"]["id"], waiter["result"]["id"]);
+    assert_eq!(promoted["result"]["admission"]["state"], "active");
+    assert_eq!(
+        cli(request(
+            &d,
+            "b",
+            edit(&promoted["result"], "shared() + 9", "shared() + 8")
+        ))["ok"],
+        true
+    );
+    assert_eq!(c.status(100).unwrap().tickets.len(), 2);
+    assert!(std::fs::read_to_string(d.path().join("lib.rs"))
+        .unwrap()
+        .contains("shared() + 8"));
 }
 #[test]
 fn interrupted_edit_is_fenced_and_recovers_old_or_committed_bytes() {

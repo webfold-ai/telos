@@ -37,6 +37,8 @@ enum Command {
         writes: Vec<String>,
         reads: Vec<String>,
         ttl: i64,
+        #[serde(default)]
+        request_id: Option<String>,
     },
     Heartbeat {
         ticket: u64,
@@ -98,9 +100,19 @@ fn run() -> std::result::Result<serde_json::Value, Box<dyn std::error::Error>> {
         }
         Command::Index { path } => serde_json::to_value(c.index_rust(root()?, &path, now)?)?,
         Command::Plan { writes, reads } => serde_json::to_value(c.plan(&writes, &reads, now)?)?,
-        Command::Claim { writes, reads, ttl } => {
-            serde_json::to_value(c.claim(r.actor, &writes, &reads, ttl, now)?)?
-        }
+        Command::Claim {
+            writes,
+            reads,
+            ttl,
+            request_id,
+        } => serde_json::to_value(c.claim_with_request(
+            r.actor,
+            &writes,
+            &reads,
+            ttl,
+            request_id.as_deref(),
+            now,
+        )?)?,
         Command::Heartbeat { ticket, ttl } => {
             serde_json::to_value(c.heartbeat(&r.actor, ticket, ttl, now)?)?
         }

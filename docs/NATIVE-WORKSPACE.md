@@ -1,6 +1,38 @@
 # Native governed workspace: delivery slice and integration contract
 
-Operately: `item-139-telos-native-and-HXFpvbmqVZEuoqUEdBe0fT` (Orca item 139).
+Operately: original delivery `item-139-telos-native-and-HXFpvbmqVZEuoqUEdBe0fT`;
+current native follow-up `item-139-peregrine-edit-DuPhaudIEoyk3ZpOcw0Y5M` (Orca item 139).
+
+## Current-default reconciliation
+
+Source baseline: Telos `main` at `e397014c3250e963c73504506c9a59caf21c447f`.
+Native execution does not require Orca:
+
+| Workflow | Current entry point | Availability and boundary |
+|---|---|---|
+| Grit-derived indexing, planning, claims, queue, leases and guarded edits | `telos-harness/src/workspace.rs::Coordinator`; `telos-harness/src/bin/telos-workspace.rs` | Opt-in `native-workspace`; iotaDB log and native filesystem locks. The JSON adapter trusts its local directory owner, not agent-supplied service authority. |
+| Furrow-inspired logical capture, fork, rewind and native persistence | `agentvfs/crates/agentvfs/src/history.rs`; `Workspace::{seal,fork_snapshot,rewind}` | Nested AgentVFS workspace, not part of the root build. `native-history` uses real iotaDB/Lorelake/codeface. Logical rewind is not full host checkout restore. |
+| Native history CLI and selected disk recovery | `agentvfs/crates/agentvfs-cli/src/main.rs::HistoryAction` | `managed-history` CLI profile; uses AgentVFS, not Orca. |
+| Governed Git worktree lifecycle | `telos-harness/src/worktrees.rs::Worktrunk`; Conduit delegates here | Opt-in `worktrunk-backend`; invokes Worktrunk's `wt` executable. This compatibility path is not an in-process snapshot backend. Managed symbol mode refuses uncoordinated ref transitions. |
+| Snapshot fence/dispatch/recovery | `Coordinator::{prepare_snapshot,dispatch_snapshot,recover_snapshot}` | Trusted `SnapshotBackend` interface remains. The concrete `native_receipt` module and its `agentvfs-history` feature were deliberately removed by `fe40e702` (consolidation PR #11). Do not build that deleted feature or infer a current integrated executor from the old receipt below. |
+
+Historical receipts retain their original revision and scope: item 139 event
+`e2759` records the original native-workspace PR #60 (merged `64eafadf`), whose
+exact published/tested head `1602d795642e1854a1b3c1a9391f2bc0ff7f3b48` passed
+129 two-package cases including concrete native receipt recovery. Event `e2880`
+records lifecycle/Worktrunk PR #62 at `8f9a697`, 111 package cases. Those PR
+numbers belong to that historical lineage, not later PRs reusing the numbers.
+AgentVFS events `e3634`, `e3673` and `e3718` separately attribute the CLI fixture
+to `3e60ff7`, managed-history CLI/lint to `0a0c2c3f`, and standalone
+native-history strict lint to `3457d463dd43005de9b9cf4f1c8bf271d5a3070d`.
+These are reused historical evidence, not fresh current-default test results.
+The retained provenance sections below describe those deliveries.
+
+The focused follow-up closes lost-claim-response recovery in the existing
+native API/CLI using durable request IDs. It does not restore the removed
+bridge, claim full Furrow/Grit parity, enroll managed consumers, or depend on a
+Desktop ACP build. Current authenticated cross-client/multi-ref lifecycle and
+full workspace recovery remain separate acceptance gaps.
 
 ## Active path
 
@@ -57,13 +89,28 @@ JSON request example (stdin to `telos-workspace`):
 {"state_dir":"/authorized/service/state","scope":{"tenant":"synthetic","repo":"fixture/repo"},"actor":{"task":"task-a","agent":"session-a"},"root":"/authorized/fixture","command":"claim","writes":["lib.rs::alpha"],"reads":[],"ttl":60}
 ```
 
-Commands: `index {path}`, `plan/claim {writes,reads[,ttl]}`,
+Commands: `index {path}`, `plan/claim {writes,reads[,ttl,request_id]}`,
 `heartbeat {ticket,ttl}`, `release {ticket}`, `read {ticket,symbol}`,
 `edit {ticket,path,old,new}`, `recover_edit`, `status`, `watch {after}`, `gc`.
 Responses are `{ok:true,result:...}` or `{ok:false,error:...}` (exit 2).
 The adapter supplies current time; callers cannot provide a JSON lease clock.
 Snapshot operations deliberately remain a **trusted native adapter interface**,
 not an unauthenticated JSON mount mutation command.
+
+For a retryable claim, use `Coordinator::claim_with_request` or add a nonempty
+`request_id` to the JSON `claim` command. The ID is scoped to tenant/repo and
+exact task/agent. Its ordered write/read lists and original TTL are bound in
+the same journal frame as the ticket. Repeating the same request returns that
+ticket's **current** admission/lease state across independent processes, restart,
+queue promotion, heartbeat, release and expiry. It does not renew or reacquire
+anything; changed inputs refuse. Use heartbeat to renew or a new ID for a new
+claim. Without an ID, the existing `claim` behavior is unchanged: each call
+creates another ticket, even for the same actor.
+
+Schema 1 journals still reopen. The first ID-bound claim upgrades coordination
+records to schema 2 so older readers refuse instead of silently forgetting
+idempotency bindings. Request bindings are retained with ticket history; bounded
+compaction remains future work.
 
 ## Promote a workflow between workspaces
 
@@ -162,6 +209,12 @@ writes rather than silently bypassing arbitration. Unknown specialized mutation
 tools must also be routed/disabled by the owning managed tool registry.
 
 ## AgentVFS boundary (bytes remain with AgentVFS)
+
+**Historical concrete adapter receipt:** the `agentvfs-history` feature described
+in this section was removed by `fe40e702`. Only the generic snapshot boundary
+remains in the current root package; AgentVFS's own native history remains in
+its nested workspace. The commands and counts below are historical, not
+current build instructions.
 
 Native shared types:
 
@@ -285,7 +338,9 @@ streaming watch; automatic worker assignment beyond queue promotion; bounded log
 compaction; actual merge/rebase/conflict policies and task acceptance checks;
 end-to-end session lifecycle and host-checkout recovery. A caller losing a claim
 response must recover its existing actor ticket through status rather than
-blindly issuing a new claim; claim-request idempotency keys are not yet exposed. This slice does not touch
+blindly issuing a new unkeyed claim. The current follow-up exposes durable
+claim-request IDs as described above; legacy callers must still recover through
+status. This slice does not touch
 sandbox defaults (29), shell execution ownership (136), or live deployment.
 
 ## Nested plan tasks

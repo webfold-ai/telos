@@ -80,6 +80,19 @@ pub struct Snapshot {
     pub pending: Option<SnapshotRequest>,
     pub pending_edit: Option<EditIntent>,
     pub completed: BTreeMap<String, SnapshotResult>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub claim_requests: Vec<ClaimRequest>,
+}
+/// Durable input binding for an actor's idempotent claim request. A replay
+/// returns the ticket's current state, never a new lease or a second ticket.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaimRequest {
+    pub actor: Actor,
+    pub request_id: String,
+    pub writes: Vec<String>,
+    pub reads: Vec<String>,
+    pub ttl: i64,
+    pub ticket: u64,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EditIntent {
@@ -211,11 +224,15 @@ impl Coordinator {
             pending: None,
             pending_edit: None,
             completed: BTreeMap::new(),
+            claim_requests: vec![],
         };
         for record in log.read_from(0) {
             let record = record.map_err(|e| err(format!("corrupt coordination log: {e:?}")))?;
             let next: Snapshot = serde_json::from_slice(&record.payload).map_err(err)?;
-            if next.schema != 1 || next.scope != self.scope || next.revision != state.revision + 1 {
+            if !(1..=2).contains(&next.schema)
+                || next.scope != self.scope
+                || next.revision != state.revision + 1
+            {
                 return Err(err("coordination scope/revision mismatch"));
             }
             state = next;
@@ -277,9 +294,44 @@ impl Coordinator {
         ttl: i64,
         now: i64,
     ) -> Result<Ticket> {
+        self.claim_with_request(actor, writes, reads, ttl, None, now)
+    }
+    /// A nonempty request ID binds the exact ordered input lists and TTL within
+    /// this scope/actor. Retries survive restart, promotion, expiry and release;
+    /// they do not renew the lease. Use heartbeat to renew, or a NEW request ID
+    /// to request new work. Omitting the ID preserves independent-ticket behavior.
+    pub fn claim_with_request(
+        &self,
+        actor: Actor,
+        writes: &[String],
+        reads: &[String],
+        ttl: i64,
+        request_id: Option<&str>,
+        now: i64,
+    ) -> Result<Ticket> {
         validate_actor(&actor)?;
         validate_ttl(ttl)?;
+        if request_id.is_some_and(|id| id.trim().is_empty()) {
+            return Err(err("empty claim request id"));
+        }
         let mut tx = self.transaction(now)?;
+        if let Some(request) = request_id.and_then(|id| {
+            tx.state
+                .claim_requests
+                .iter()
+                .find(|r| r.actor == actor && r.request_id == id)
+        }) {
+            if request.writes != writes || request.reads != reads || request.ttl != ttl {
+                return Err(err("claim request id reused with different input"));
+            }
+            return tx
+                .state
+                .tickets
+                .iter()
+                .find(|t| t.id == request.ticket && t.actor == actor)
+                .cloned()
+                .ok_or_else(|| err("claim request ticket missing"));
+        }
         if tx.state.pending.is_some() {
             return Err(err("snapshot operation pending"));
         }
@@ -305,6 +357,19 @@ impl Coordinator {
             expires,
             ttl,
         });
+        if let Some(request_id) = request_id {
+            let actor = tx.state.tickets.last().unwrap().actor.clone();
+            tx.state.claim_requests.push(ClaimRequest {
+                actor,
+                request_id: request_id.into(),
+                writes: writes.to_vec(),
+                reads: reads.to_vec(),
+                ttl,
+                ticket: id,
+            });
+            // Older readers must refuse rather than silently discard replay bindings.
+            tx.state.schema = 2;
+        }
         schedule(&mut tx.state);
         tx.save()?;
         Ok(tx.state.tickets.last().unwrap().clone())
