@@ -85,6 +85,9 @@ enum Cmd {
 #[cfg(feature = "managed-history")]
 #[derive(Subcommand)]
 enum HistoryAction {
+    /// Selected-path disk recovery under a Telos pending fence (trusted local host only).
+    #[cfg(unix)]
+    GovernedRecover(GovernedRecoveryArgs),
     /// Durably recover selected paths into the authorized disk mount, preserving other files.
     /// Unix logical-byte overlay only, not full-tree or metadata rewind; resumes exact requests.
     #[cfg(unix)]
@@ -131,6 +134,38 @@ enum HistoryAction {
         operation_id: Option<String>,
         cmdline: String,
     },
+}
+
+#[cfg(all(feature = "managed-history", unix))]
+#[derive(clap::Args)]
+struct GovernedRecoveryArgs {
+    /// Exact configured disk mount; its existing CLI authority is unchanged.
+    #[arg(long)]
+    mount: String,
+    /// Existing host-owned directory outside every captured disk root and lake.
+    #[arg(long)]
+    coordination_dir: std::path::PathBuf,
+    #[arg(long)]
+    tenant: String,
+    #[arg(long)]
+    repo: String,
+    #[arg(long)]
+    task: String,
+    #[arg(long)]
+    agent: String,
+    #[arg(long)]
+    version: String,
+    #[arg(long)]
+    snapshot_id: String,
+    #[arg(long)]
+    expected_current_id: String,
+    #[arg(long)]
+    operation_id: String,
+    #[arg(long = "path", required = true)]
+    paths: Vec<String>,
+    /// Query a completed native receipt only. Unknown/partial work stays fenced.
+    #[arg(long)]
+    receipt_only: bool,
 }
 
 #[tokio::main]
@@ -207,8 +242,42 @@ async fn run(cli: Cli) -> Result<()> {
                     anyhow::ensure!(!existing.starts_with(&root), "history store must be outside disk capture roots");
                 }
             }
-            let mut history = DurableHistory::open(&store)?;
             match action {
+                #[cfg(unix)]
+                HistoryAction::GovernedRecover(args) => {
+                    use agentvfs_cli::governed_recovery::{execute, RecoveryHost, RecoveryMode};
+                    use agentvfs::history::native::recovery::DiskRecoveryRequest;
+                    use telos_harness::workspace::{Actor, Scope};
+                    let state = args.coordination_dir.canonicalize()?;
+                    for spec in mounts.values() {
+                        if let Some(root) = spec.strip_prefix("disk:") {
+                            let root = std::fs::canonicalize(root)?;
+                            anyhow::ensure!(!state.starts_with(&root) && !root.starts_with(&state),
+                                "coordination directory must be disjoint from every disk mount");
+                        }
+                    }
+                    // Resolve from the SAME trusted mount configuration; no recovery
+                    // request can nominate another filesystem root.
+                    let disk_root = std::path::PathBuf::from(mounts.get(&args.mount)
+                        .and_then(|spec| spec.strip_prefix("disk:"))
+                        .context("governed recovery requires an exact configured disk mount")?);
+                    let result = tokio::task::spawn_blocking(move || -> Result<String> {
+                        let request = DiskRecoveryRequest {
+                            operation_id: args.operation_id, target_version: args.version,
+                            snapshot_id: args.snapshot_id, expected_current_id: args.expected_current_id,
+                            paths: args.paths.iter().map(|p| VPath::new(p)).collect(),
+                        };
+                        let host = RecoveryHost {
+                            workspace: &ws, mount: VPath::new(&args.mount), disk_root,
+                            history_dir: store, coordination_dir: args.coordination_dir,
+                            scope: Scope { tenant: args.tenant, repo: args.repo },
+                            actor: Actor { task: args.task, agent: args.agent },
+                        };
+                        let mode = if args.receipt_only { RecoveryMode::ReceiptOnly } else { RecoveryMode::Apply };
+                        Ok(serde_json::to_string(&execute(&host, &request, mode)?)?)
+                    }).await??;
+                    writeln!(std::io::stdout(), "{result}")?;
+                }
                 #[cfg(unix)]
                 HistoryAction::Recover {
                     version,
@@ -218,6 +287,7 @@ async fn run(cli: Cli) -> Result<()> {
                     paths,
                     dry_run,
                 } => {
+                    let mut history = DurableHistory::open(&store)?;
                     use agentvfs::history::native::recovery::DiskRecoveryRequest;
                     let request = DiskRecoveryRequest {
                         operation_id,
@@ -234,12 +304,14 @@ async fn run(cli: Cli) -> Result<()> {
                     writeln!(std::io::stdout(), "{result}")?;
                 }
                 HistoryAction::Seal { mount, ref_name, expected_ref, operation_id, exclude, require_host_metadata } => {
+                    let mut history = DurableHistory::open(&store)?;
                     let policy = CapturePolicy { exclude: exclude.iter().map(|p| VPath::new(p)).collect(), require_host_metadata };
                     let snapshot = ws.seal(&VPath::new(&mount), &policy).await?;
                     let receipt = history.commit(&ref_name, expected_ref.as_deref(), &operation_id, &snapshot)?;
                     writeln!(std::io::stdout(), "{}", serde_json::to_string(&receipt)?)?;
                 }
                 HistoryAction::Run { version, snapshot_id, save_as, operation_id, cmdline } => {
+                    let mut history = DurableHistory::open(&store)?;
                     anyhow::ensure!(save_as.is_some() == operation_id.is_some(), "save-as and operation-id must be supplied together");
                     let snapshot = history.load(&version, &snapshot_id)?;
                     let fork = ws.fork_snapshot(&snapshot).await?;

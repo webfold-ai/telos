@@ -27,6 +27,8 @@ axum = "0.7"
 serde = { workspace = true }
 serde_json = { workspace = true }
 bytes = { workspace = true }
+# Current in-repository authority owner; no dependency on the retired bridge/repository.
+telos-harness = { path = "../../../telos-harness", features = ["native-workspace"], optional = true }
 
 [features]
 # These mirror the `agentvfs` lib backends. They must be declared *here* (not just enabled on the
@@ -35,7 +37,7 @@ bytes = { workspace = true }
 default = ["disk", "config", "s3", "github", "lakehouse", "ferrousgate", "mem"]
 disk = ["agentvfs/disk"]
 # Supported native history profile; explicitly selected to keep ordinary builds lightweight.
-managed-history = ["disk", "config", "agentvfs/native-history"]
+managed-history = ["disk", "config", "agentvfs/native-history", "dep:telos-harness"]
 local_sessions = ["agentvfs/local_sessions"]
 artifacts = ["agentvfs/artifacts"]
 config = ["agentvfs/config"]

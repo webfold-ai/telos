@@ -119,14 +119,29 @@ pub struct SnapshotRequest {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SnapshotResult {
     pub request: SnapshotRequest,
+    /// Opaque durable backend outcome: a version/ref, or the native receipt
+    /// envelope for RecoverPaths. Coordinator never interprets workspace bytes.
     pub committed_ref: String,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SnapshotOperation {
-    Fork { name: String },
-    Merge { source_ref: String },
-    Rewind { target_ref: String },
+    Fork {
+        name: String,
+    },
+    Merge {
+        source_ref: String,
+    },
+    Rewind {
+        target_ref: String,
+    },
+    /// Selected-path AgentVFS disk overlay, not a full-tree logical rewind.
+    /// expected_ref is the expected current snapshot ID for this operation.
+    RecoverPaths {
+        target_version: String,
+        snapshot_id: String,
+        paths: Vec<String>,
+    },
 }
 
 /// Trusted adapter: enforce tenant/task/mount eligibility and expected_ref CAS
