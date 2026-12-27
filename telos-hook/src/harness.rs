@@ -1191,6 +1191,13 @@ fn check_for_pi(args: &[String], policy: &Loaded) -> ExitCode {
     check_for_pi_with(args, policy, false)
 }
 
+/// The repository a binding journal is keyed by: the worktree or repository
+/// toplevel of `cwd`, so a session that `cd`s into a package keeps the journal
+/// it bound under. A directory outside every repository is its own identity.
+fn journal_repo_dir(cwd: &Path) -> PathBuf {
+    telos_harness::key::toplevel(cwd).unwrap_or_else(|| cwd.to_path_buf())
+}
+
 /// The receipt journal for one session and repository, in the same harness
 /// state root as the refusal audit. The launch identity never selects a task.
 fn binding_journal(
@@ -1200,7 +1207,10 @@ fn binding_journal(
     let session_id = session
         .filter(|session| !session.trim().is_empty())
         .unwrap_or(UNKNOWN);
-    let key = HarnessKey::new(telos_harness::key::repo_identity(cwd), session_id);
+    let key = HarnessKey::new(
+        telos_harness::key::repo_identity(&journal_repo_dir(cwd)),
+        session_id,
+    );
     telos_harness::task_binding::BindingJournal::new(KeyedLogStore::new(audit_dir()), key)
 }
 
@@ -1686,6 +1696,40 @@ fn bash_root(command: &str, cwd: Option<&Path>) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_journal_identity_follows_the_repository_not_the_subdirectory() {
+        // `repo_identity` reads `.git` only under the directory it is given, so
+        // a session that bound at the root and then `cd`s into a package must
+        // be keyed by the toplevel, or its later receipts cannot find the bind.
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join(".git")).unwrap();
+        let package = root.path().join("crates/thing/src");
+        std::fs::create_dir_all(&package).unwrap();
+        let from_root = journal_repo_dir(root.path());
+        let from_package = journal_repo_dir(&package);
+        assert_eq!(from_root, from_package);
+        assert_eq!(
+            telos_harness::key::repo_identity(&from_package),
+            telos_harness::key::repo_identity(root.path())
+        );
+        // Outside every repository the directory itself is the identity. The
+        // sandbox's TMPDIR may sit under a repository (a home directory that is
+        // one), so the loose directory is made where no ancestor holds `.git`.
+        let loose = tempfile::tempdir_in("/tmp").unwrap();
+        assert_eq!(
+            journal_repo_dir(loose.path()).canonicalize().unwrap(),
+            loose.path().canonicalize().unwrap()
+        );
+        // A directory under a repository that is not itself a worktree root is
+        // keyed by that repository, as a session that starts in a plain folder
+        // under the home repository expects.
+        let under_home = tempfile::tempdir().unwrap();
+        assert_eq!(
+            journal_repo_dir(under_home.path()),
+            telos_harness::key::toplevel(under_home.path()).unwrap()
+        );
+    }
 
     #[test]
     fn a_leading_cd_moves_the_repository_the_command_is_judged_in() {

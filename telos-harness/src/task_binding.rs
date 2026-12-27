@@ -90,12 +90,19 @@ pub fn classify_call(tool: &str, input: &Value) -> CallClass {
     if READ_ONLY_TOOLS.contains(&name.as_str()) {
         return CallClass::Read;
     }
-    if let Some(command) = crate::owner_floor::command_in(input, &name) {
-        return if is_read_only_command(&command) {
-            CallClass::Read
-        } else {
-            CallClass::Write
-        };
+    // Only a shell-like tool's execution contract is the supplied command. A
+    // known mutating tool, and an unknown one, stays a write whatever else its
+    // input carries: the native write path takes its path and content from the
+    // same input and rejects no extra field, so an incidental `command` field
+    // must not turn a file write into a read.
+    if crate::owner_floor::is_shell_like(&name) {
+        if let Some(command) = crate::owner_floor::command_in(input, &name) {
+            return if is_read_only_command(&command) {
+                CallClass::Read
+            } else {
+                CallClass::Write
+            };
+        }
     }
     CallClass::Write
 }
@@ -134,9 +141,34 @@ pub fn is_read_only_command(command: &str) -> bool {
                 "bind" | "binding" | "state" | "verify" | "check" | "keys"
             ) && !segment.contains('>');
         }
+        // A harness-family executable outside its `harness` verbs is not
+        // covered by `auth`'s bootstrap exemption here: `telos-hook commit-msg`
+        // rewrites the message file. Only the verbs that print and touch
+        // nothing are reads.
+        if let Some(command) = crate::auth::executable_and_args(segment) {
+            if matches!(command.name, "telos-hook" | "syndesi") {
+                let verb = command.rest.split_whitespace().next().unwrap_or("");
+                return HOOK_READ_ONLY_VERBS.contains(&verb) && !segment.contains('>');
+            }
+        }
         crate::auth::is_read_only(segment)
     })
 }
+
+/// The `telos-hook` / `syndesi` verbs outside the `harness` family that only
+/// print: the version, the help, and the context-line, compaction and rules
+/// renderers. Every other verb (`commit-msg`, `post-tool`, `policy`, `gate`,
+/// `drift-check`, `harness-mcp`) can change state and is a write here.
+const HOOK_READ_ONLY_VERBS: &[&str] = &[
+    "version",
+    "--version",
+    "-h",
+    "--help",
+    "context-line",
+    "compaction-threshold",
+    "compaction-due",
+    "rules",
+];
 
 /// The harness verb in command position, if this segment is a harness call.
 /// `auth` keeps its bootstrap exception for other gates; this floor allows only
@@ -393,6 +425,91 @@ mod tests {
             classify_call("bind_task", &json!({"task_id": TASK})),
             CallClass::Bind
         );
+    }
+
+    #[test]
+    fn an_incidental_command_field_does_not_turn_a_write_into_a_read() {
+        // The native write path takes path and content from the same input and
+        // rejects no extra field, so a read-looking `command` beside them must
+        // not admit the call as a read.
+        for (tool, input) in [
+            (
+                "write",
+                json!({"path": "x", "content": "y", "command": "ls"}),
+            ),
+            (
+                "edit",
+                json!({"path": "x", "old": "a", "new": "b", "cmd": "cat x"}),
+            ),
+            ("mcp__thing__run", json!({"command": "ls"})),
+            ("unknown_tool", json!({"command": "ls"})),
+            (
+                "write",
+                json!({"path": "x", "content": "y", "script": "ls"}),
+            ),
+            // A hook executable outside its harness verbs is judged by that
+            // verb, not by the bootstrap exemption `auth` gives the family.
+            (
+                "shell",
+                json!({"command": "telos-hook commit-msg .git/COMMIT_EDITMSG"}),
+            ),
+        ] {
+            let class = classify_call(tool, &input);
+            assert_eq!(class, CallClass::Write, "{tool} {input}");
+            assert_eq!(refusal(class, None).as_deref(), Some(UNBOUND_REFUSAL));
+        }
+        for (tool, input) in [
+            ("shell", json!({"command": "ls"})),
+            ("bash", json!({"command": "ls"})),
+            ("run_command", json!({"command": "ls"})),
+            ("exec_command", json!({"cmd": "ls"})),
+            ("terminal", json!({"command": "ls"})),
+        ] {
+            assert_eq!(
+                classify_call(tool, &input),
+                CallClass::Read,
+                "{tool} {input}"
+            );
+        }
+        assert_eq!(
+            classify_call("exec_command", &json!({"cmd": "rm -rf x"})),
+            CallClass::Write
+        );
+    }
+
+    #[test]
+    fn a_hook_executable_is_judged_by_its_verb_not_the_bootstrap_exemption() {
+        for command in [
+            "telos-hook commit-msg .git/COMMIT_EDITMSG",
+            "TELOS_SESSION=s telos-hook commit-msg .git/COMMIT_EDITMSG",
+            "env telos-hook commit-msg .git/COMMIT_EDITMSG",
+            "/home/u/.local/bin/telos-hook commit-msg .git/COMMIT_EDITMSG",
+            "syndesi commit-msg .git/COMMIT_EDITMSG",
+            "telos-hook post-tool",
+            "telos-hook policy set x",
+            "telos-hook harness-mcp",
+            "telos-hook drift-check",
+            "telos-hook gate",
+            "telos-hook unknown-verb",
+            "telos-hook version > v.txt",
+            "ls && telos-hook commit-msg .git/COMMIT_EDITMSG",
+        ] {
+            assert!(!is_read_only_command(command), "{command}");
+        }
+        for command in [
+            "telos-hook version",
+            "telos-hook --version",
+            "telos-hook --help",
+            "telos-hook context-line --tokens 10 --window 1000",
+            "telos-hook compaction-threshold --window 1000",
+            "telos-hook compaction-due --tokens 10 --window 1000",
+            "telos-hook rules",
+            "telos-hook rules --bound-task t",
+            "telos-hook harness state",
+            "cd /repo && telos-hook harness verify",
+        ] {
+            assert!(is_read_only_command(command), "{command}");
+        }
     }
 
     #[test]

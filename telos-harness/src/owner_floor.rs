@@ -5567,6 +5567,13 @@ pub fn command_in(input: &Value, tool: &str) -> Option<String> {
     find_command(input, 0, shellish(&name))
 }
 
+/// Whether a tool's execution contract IS a supplied shell command (the name
+/// says so: bash, shell, exec, terminal, run_command). Only such a tool is
+/// judged by its command; every other tool's command-like field is incidental.
+pub fn is_shell_like(tool: &str) -> bool {
+    shellish(&tool.to_ascii_lowercase())
+}
+
 const COMMAND_KEYS: &[&str] = &["command", "cmd", "script", "shell_command", "command_line", "commandLine"];
 const EXPLICIT_COMMAND_KEYS: &[&str] = &["command", "cmd", "shell_command", "command_line", "commandLine"];
 const INPUT_KEYS: &[&str] = &["tool_input", "toolInput", "input", "arguments", "args", "parameters", "params"];

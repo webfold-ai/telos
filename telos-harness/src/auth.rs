@@ -612,6 +612,51 @@ const ORCA_READ_ONLY: &[(&str, &[&str])] = &[
 
 /// Is the whole command read-only? Every segment of a compound command must be,
 /// so `ls && rm -rf x` is judged on the `rm`.
+/// One command segment split into its executable and arguments.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Command<'a> {
+    /// The executable's basename.
+    pub name: &'a str,
+    /// Everything after the executable.
+    pub rest: &'a str,
+    /// The segment after the wrappers were stripped, lowercased.
+    pub lower: String,
+}
+
+/// The executable and arguments of one command segment, after leading
+/// `VAR=value` assignments and the `env` / `command` / `nice` / `timeout`
+/// wrappers. `None` for an empty segment. The binding floor uses it to judge a
+/// harness-family executable by its own subcommand instead of inheriting the
+/// bootstrap exemption `segment_is_read_only` gives that family.
+pub(crate) fn executable_and_args(seg: &str) -> Option<Command<'_>> {
+    let mut seg = seg.trim();
+    loop {
+        let before = seg;
+        seg = seg.trim_start();
+        if let Some(rest) = strip_assignment(seg) {
+            seg = rest;
+            continue;
+        }
+        for wrapper in ["env", "command", "nice", "timeout"] {
+            if let Some(rest) = strip_wrapper(seg, wrapper) {
+                seg = rest;
+                break;
+            }
+        }
+        if seg == before {
+            break;
+        }
+    }
+    let word = seg.split_whitespace().next()?;
+    let name = word.rsplit('/').next().unwrap_or(word);
+    let rest = seg[word.len().min(seg.len())..].trim();
+    Some(Command {
+        name,
+        rest,
+        lower: seg.to_ascii_lowercase(),
+    })
+}
+
 pub fn is_read_only(command: &str) -> bool {
     let segments = segments(command);
     if segments.is_empty() {
@@ -655,29 +700,14 @@ fn writes_via_redirect(seg: &str) -> bool {
 }
 
 fn segment_is_read_only(seg: &str) -> bool {
-    let mut seg = seg.trim();
-    // Leading `VAR=value` assignments, and the `env` / `command` wrappers.
-    loop {
-        let before = seg;
-        seg = seg.trim_start();
-        if let Some(rest) = strip_assignment(seg) {
-            seg = rest;
-            continue;
-        }
-        for wrapper in ["env", "command", "nice", "timeout"] {
-            if let Some(rest) = strip_wrapper(seg, wrapper) {
-                seg = rest;
-                break;
-            }
-        }
-        if seg == before {
-            break;
-        }
-    }
-    let word = seg.split_whitespace().next().unwrap_or("");
-    let name = word.rsplit('/').next().unwrap_or(word);
-    let rest = seg[word.len().min(seg.len())..].trim();
-    let lower = seg.to_ascii_lowercase();
+    let Some(command) = executable_and_args(seg) else {
+        return false;
+    };
+    let Command {
+        name,
+        rest,
+        ref lower,
+    } = command;
 
     // The harness CLI itself: gating it deadlocks the HARNESS rung.
     if matches!(name, "telos-hook" | "syndesi") {
@@ -823,36 +853,83 @@ fn gh_segment_is_read_only(rest: &str) -> bool {
                 | ("release", "view" | "list")
         );
     }
+    gh_api_args_are_read_only(rest)
+}
+
+/// The arguments of `gh api`, judged in every option form gh accepts. gh
+/// switches the request to POST as soon as one body parameter is present
+/// (`--field`, `--raw-field`, `--input`; long or short, `--flag=value`,
+/// `-fvalue` or `-f value`), so each of them is a write whatever the method
+/// says. A method other than GET is a write. Every other flag is known and
+/// read-safe or the call is a write: an unrecognised option never earns the
+/// read allowance. The value of a flag is skipped, so a value that merely
+/// looks like an option is never judged.
+fn gh_api_args_are_read_only(rest: &str) -> bool {
     let args: Vec<&str> = rest.split_whitespace().skip(1).collect();
     let mut index = 0;
     while index < args.len() {
         let word = args[index];
-        match word {
-            "-X" | "--method" => {
-                if args
-                    .get(index + 1)
-                    .map(|method| method.eq_ignore_ascii_case("GET"))
-                    != Some(true)
-                {
-                    return false;
+        index += 1;
+        if word == "--" {
+            return true;
+        }
+        if let Some(long) = word.strip_prefix("--") {
+            let (name, attached) = match long.split_once('=') {
+                Some((name, value)) => (name, Some(value)),
+                None => (long, None),
+            };
+            match name {
+                "field" | "raw-field" | "input" => return false,
+                "method" => {
+                    let method = attached.or_else(|| args.get(index).copied());
+                    if !method.is_some_and(|method| method.eq_ignore_ascii_case("GET")) {
+                        return false;
+                    }
+                    if attached.is_none() {
+                        index += 1;
+                    }
                 }
-                index += 2;
-                continue;
+                "hostname" | "cache" | "header" | "jq" | "template" => {
+                    if attached.is_none() {
+                        index += 1;
+                    }
+                }
+                "include" | "silent" | "verbose" | "paginate" | "slurp" | "help" => {}
+                _ => return false,
             }
-            "--input" | "-f" | "--field" | "-F" | "--raw-field" => return false,
-            _ => {
-                if let Some(method) = word.strip_prefix("--method=") {
-                    if !method.eq_ignore_ascii_case("GET") {
-                        return false;
+            continue;
+        }
+        if word.len() > 1 && word.starts_with('-') {
+            let letters: Vec<char> = word[1..].chars().collect();
+            let mut position = 0;
+            while position < letters.len() {
+                let letter = letters[position];
+                position += 1;
+                let attached = (position < letters.len())
+                    .then(|| letters[position..].iter().collect::<String>());
+                match letter {
+                    'f' | 'F' => return false,
+                    'X' => {
+                        let method = attached.as_deref().or_else(|| args.get(index).copied());
+                        if !method.is_some_and(|method| method.eq_ignore_ascii_case("GET")) {
+                            return false;
+                        }
+                        if attached.is_none() {
+                            index += 1;
+                        }
+                        break;
                     }
-                } else if let Some(method) = word.strip_prefix("-X") {
-                    if !method.is_empty() && !method.eq_ignore_ascii_case("GET") {
-                        return false;
+                    'H' | 'q' | 't' => {
+                        if attached.is_none() {
+                            index += 1;
+                        }
+                        break;
                     }
+                    'i' | 's' | 'v' | 'h' => {}
+                    _ => return false,
                 }
             }
         }
-        index += 1;
     }
     true
 }
@@ -1275,5 +1352,68 @@ mod tests {
     fn an_unknown_command_is_mutating_and_not_guessed_at() {
         assert!(!is_read_only("frobnicate --all"));
         assert!(!is_read_only(""));
+    }
+
+    #[test]
+    fn gh_api_is_a_read_only_without_a_body_or_a_method() {
+        for rest in [
+            "api /repos/o/r",
+            "api /repos/o/r --jq .name",
+            "api /repos/o/r --jq '.[] | .name'",
+            "api /repos/o/r -H 'Accept: application/vnd.github+json'",
+            "api /repos/o/r --header 'Accept: application/vnd.github+json'",
+            "api /repos/o/r --hostname github.com --cache 1h",
+            "api --paginate --slurp /repos/o/r/issues",
+            "api -X GET /repos/o/r",
+            "api -XGET /repos/o/r",
+            "api --method GET /repos/o/r",
+            "api --method=GET /repos/o/r",
+            "api /repos/o/r -i -s -v",
+            "api /repos/o/r --template '{{.name}}'",
+            "api /repos/o/r -t '{{.name}}'",
+            "api /repos/o/r -- -f",
+        ] {
+            assert!(is_read_only(&format!("gh {rest}")), "gh {rest}");
+        }
+    }
+
+    #[test]
+    fn gh_api_with_a_body_or_a_method_is_a_write_in_every_option_form() {
+        for rest in [
+            "api /repos/o/r -f title=x",
+            "api /repos/o/r -ftitle=x",
+            "api /repos/o/r -F body=@f",
+            "api /repos/o/r -Fbody=@f",
+            "api /repos/o/r --field title=x",
+            "api /repos/o/r --field=title=x",
+            "api /repos/o/r --raw-field title=x",
+            "api /repos/o/r --raw-field=title=x",
+            "api /repos/o/r --input body.json",
+            "api /repos/o/r --input=body.json",
+            "api /repos/o/r --slurp --input body.json",
+            "api /repos/o/r --method GET --field title=x",
+            "api -X POST /repos/o/r",
+            "api -XPOST /repos/o/r",
+            "api --method POST /repos/o/r",
+            "api --method=POST /repos/o/r",
+            "api --method DELETE /repos/o/r",
+            "api /repos/o/r --unknown-flag",
+            "api /repos/o/r -z",
+            "api /repos/o/r --unknown-flag=value",
+        ] {
+            assert!(!is_read_only(&format!("gh {rest}")), "gh {rest}");
+        }
+    }
+
+    #[test]
+    fn the_executable_is_found_behind_assignments_and_wrappers() {
+        let command = executable_and_args("FOO=bar env /usr/bin/telos-hook commit-msg f").unwrap();
+        assert_eq!(command.name, "telos-hook");
+        assert_eq!(command.rest, "commit-msg f");
+        assert_eq!(
+            executable_and_args("  \t "),
+            None,
+            "an empty segment has no executable"
+        );
     }
 }
