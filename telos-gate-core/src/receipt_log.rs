@@ -6,9 +6,14 @@
 //! The receipt body is stored verbatim (the `telos-gate` binary stores a
 //! `telos_receipt::DecisionReceipt`), so this crate needs no receipt type.
 
+#[cfg(feature = "native")]
 use std::fs::{File, OpenOptions};
-use std::io::{self, Write};
+use std::io;
+#[cfg(feature = "native")]
+use std::io::Write;
+#[cfg(feature = "native")]
 use std::path::Path;
+#[cfg(feature = "native")]
 use std::sync::Mutex;
 
 use serde_json::Value;
@@ -20,10 +25,12 @@ pub trait ReceiptStore: Send + Sync {
 }
 
 /// The fsynced JSON-lines file.
+#[cfg(feature = "native")]
 pub struct FileReceiptLog {
     file: Mutex<File>,
 }
 
+#[cfg(feature = "native")]
 impl FileReceiptLog {
     /// Open (creating) `path` for append. The parent directory must exist.
     pub fn open(path: &Path) -> io::Result<FileReceiptLog> {
@@ -39,6 +46,7 @@ impl FileReceiptLog {
     }
 }
 
+#[cfg(feature = "native")]
 impl ReceiptStore for FileReceiptLog {
     fn append(&self, receipt: &Value) -> io::Result<()> {
         let mut line = serde_json::to_vec(receipt)
@@ -50,7 +58,7 @@ impl ReceiptStore for FileReceiptLog {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
     use serde_json::json;

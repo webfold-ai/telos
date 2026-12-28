@@ -42,6 +42,18 @@ task bus/outbox. It is a nested workspace member excluded from the root build
 
 ## Build
 
+### Portable gate
+
+[`telos-gate-worker`](telos-gate-worker/README.md) runs the canonical gate validation
+and receipt boundary as Rust WebAssembly on workerd, with an OpenCompute-compatible
+module build. It uses `telos-gate-core` without native features and persists receipts
+in Durable Objects. The existing native Cedar/GoRules ZEN `PolicyEngine` remains the
+authority through an authenticated service binding; this does not make the entire
+native Telos workspace a Wasm target. Each gate deployment has one configured tenant.
+See the component README for build commands, binding contracts and verification limits.
+
+### Native workspace
+
 ```sh
 cargo build --release          # workspace members only
 ```

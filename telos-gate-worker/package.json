@@ -1,0 +1,24 @@
+{
+  "name": "@webfold/telos-gate-worker",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "build:wasm": "sh scripts/build.sh",
+    "dev": "npm run build:wasm && cf dev",
+    "typecheck": "cf workers types --mode production && tsc --noEmit",
+    "build": "npm run build:wasm && npm run typecheck && cf build --mode production",
+    "test:runtime": "python3 tests/workerd_smoke.py"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "2.2.3",
+    "@types/node": "26.6.12",
+    "cf": "1.4.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "workerd": "1.20261217.1"
+  }
+}

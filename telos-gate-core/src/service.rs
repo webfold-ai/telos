@@ -4,12 +4,17 @@
 //! is on disk **before** the answer is returned; any internal failure is a generic `500` (the
 //! caller treats every non-200 as a denial, so nothing fails open and nothing internal leaks).
 
+#[cfg(feature = "native")]
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+#[cfg(feature = "native")]
 use crate::receipt_log::ReceiptStore;
-use crate::util::{constant_time_eq, now_rfc3339, random_hex};
+use crate::util::constant_time_eq;
+#[cfg(feature = "native")]
+use crate::util::{now_rfc3339, random_hex};
 use crate::wire::{GateRequest, GateResponse, ReceiptRef};
 
 /// Longest `reason` returned to the caller (it reaches a model).
@@ -18,7 +23,8 @@ pub const MAX_REASON_CHARS: usize = 300;
 pub const MIN_TOKEN_CHARS: usize = 16;
 
 /// What the policy engine decided.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EngineDecision {
     /// Whether every layer permits.
     pub allowed: bool,
@@ -45,20 +51,20 @@ pub trait Decider: Send + Sync {
 }
 
 /// An HTTP-agnostic reply: status and a JSON body.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reply {
     pub status: u16,
     pub body: String,
 }
 
-fn error(status: u16, kind: &str) -> Reply {
+pub fn error(status: u16, kind: &str) -> Reply {
     Reply {
         status,
         body: json!({ "error": kind }).to_string(),
     }
 }
 
-fn clean(s: &str) -> String {
+pub fn clean(s: &str) -> String {
     let cleaned: String = s
         .chars()
         .filter(|c| {
@@ -75,13 +81,80 @@ fn clean(s: &str) -> String {
     }
 }
 
+pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
+
+pub fn valid_token(token: &str) -> bool {
+    token.chars().count() >= MIN_TOKEN_CHARS
+        && !token.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+pub fn authorized(header: Option<&str>, token: &str) -> bool {
+    let Some(presented) = header.and_then(|v| v.strip_prefix("Bearer ")) else {
+        return false;
+    };
+    valid_token(token) && constant_time_eq(presented.trim().as_bytes(), token.as_bytes())
+}
+
+/// Authentication precedes parsing, in both native and Worker transports.
+pub fn check_head(
+    method: &str,
+    path: &str,
+    authorization: Option<&str>,
+    token: &str,
+) -> Result<(), Reply> {
+    match path {
+        "/healthz" if method == "GET" => Err(Reply {
+            status: 200,
+            body: r#"{"status":"ok"}"#.into(),
+        }),
+        "/healthz" => Err(error(405, "method_not_allowed")),
+        "/v1/gate" if method != "POST" => Err(error(405, "method_not_allowed")),
+        "/v1/gate" if !authorized(authorization, token) => Err(error(401, "unauthorized")),
+        "/v1/gate" => Ok(()),
+        _ => Err(error(404, "not_found")),
+    }
+}
+
+pub fn parse_request(body: &[u8]) -> Result<GateRequest, Reply> {
+    if body.len() > MAX_REQUEST_BYTES {
+        return Err(error(413, "payload_too_large"));
+    }
+    let req: GateRequest = serde_json::from_slice(body).map_err(|_| error(400, "bad_request"))?;
+    req.validate().map_err(|field| Reply {
+        status: 400,
+        body: json!({"error":"bad_request","detail":field}).to_string(),
+    })?;
+    Ok(req)
+}
+
+/// Call only after the receipt store has acknowledged the exact receipt.
+pub fn decision_reply(decision: &EngineDecision, id: String, hash: Option<String>) -> Reply {
+    let response = GateResponse {
+        decision: if decision.allowed { "allow" } else { "deny" }.into(),
+        reason: if decision.allowed {
+            None
+        } else {
+            Some(clean(&decision.reason))
+        },
+        ticket: None,
+        receipt: Some(ReceiptRef { id, hash }),
+    };
+    match serde_json::to_string(&response) {
+        Ok(body) => Reply { status: 200, body },
+        Err(_) => error(500, "internal"),
+    }
+}
+
 /// The service.
+#[cfg(feature = "native")]
 pub struct GateService {
     decider: Arc<dyn Decider>,
     store: Arc<dyn ReceiptStore>,
     token: String,
+    policy_binding: Option<(String, String)>,
 }
 
+#[cfg(feature = "native")]
 impl GateService {
     /// `token` is the bearer token callers must present (at least [`MIN_TOKEN_CHARS`]).
     pub fn new(
@@ -89,24 +162,28 @@ impl GateService {
         store: Arc<dyn ReceiptStore>,
         token: &str,
     ) -> Result<GateService, &'static str> {
-        if token.chars().count() < MIN_TOKEN_CHARS
-            || token.chars().any(|c| c.is_control() || c.is_whitespace())
-        {
+        if !valid_token(token) {
             return Err("the token must be at least 16 characters with no whitespace");
         }
         Ok(GateService {
             decider,
             store,
             token: token.to_string(),
+            policy_binding: None,
         })
     }
 
-    fn authorized(&self, header: Option<&str>) -> bool {
-        let Some(v) = header else { return false };
-        let Some(presented) = v.strip_prefix("Bearer ") else {
-            return false;
-        };
-        constant_time_eq(presented.trim().as_bytes(), self.token.as_bytes())
+    /// Enable the authenticated internal policy binding with a distinct credential.
+    /// The caller must supply explicit policy sources and a non-nil tenant.
+    pub fn with_policy_binding(mut self, token: &str, tenant: &str) -> Result<Self, &'static str> {
+        if !valid_token(token) || constant_time_eq(token.as_bytes(), self.token.as_bytes()) {
+            return Err("the policy binding needs a distinct strong token");
+        }
+        if !crate::policy_binding::valid_tenant(tenant) {
+            return Err("the policy binding needs a canonical non-nil tenant UUID");
+        }
+        self.policy_binding = Some((token.into(), tenant.into()));
+        Ok(self)
     }
 
     /// Route one request.
@@ -117,41 +194,72 @@ impl GateService {
         authorization: Option<&str>,
         body: &[u8],
     ) -> Reply {
-        match path {
-            "/healthz" => {
-                if method == "GET" {
-                    Reply {
-                        status: 200,
-                        body: r#"{"status":"ok"}"#.into(),
-                    }
-                } else {
-                    error(405, "method_not_allowed")
-                }
+        if path == crate::policy_binding::PATH {
+            let Some((token, tenant)) = &self.policy_binding else {
+                return error(404, "not_found");
+            };
+            if method != "POST" {
+                return error(405, "method_not_allowed");
             }
-            "/v1/gate" => {
-                if method != "POST" {
-                    return error(405, "method_not_allowed");
-                }
-                if !self.authorized(authorization) {
-                    return error(401, "unauthorized");
-                }
-                self.gate(body)
+            if !authorized(authorization, token) {
+                return error(401, "unauthorized");
             }
-            _ => error(404, "not_found"),
+            return self.evaluate_binding(body, tenant);
+        }
+        match check_head(method, path, authorization, &self.token) {
+            Ok(()) => self.gate(body),
+            Err(reply) => reply,
+        }
+    }
+
+    fn evaluate_binding(&self, body: &[u8], tenant: &str) -> Reply {
+        use crate::policy_binding::{EvaluationRequest, EvaluationResponse};
+        if body.len() > crate::policy_binding::MAX_POLICY_BYTES {
+            return error(413, "payload_too_large");
+        }
+        let request: EvaluationRequest = match serde_json::from_slice(body) {
+            Ok(request) => request,
+            Err(_) => return error(400, "bad_request"),
+        };
+        if request.validate().is_err() || request.tenant != tenant {
+            return error(400, "bad_request");
+        }
+        let Ok(decision) = self.decider.decide(&request.request) else {
+            return error(500, "internal");
+        };
+        let Ok((document, hash)) = self.decider.receipt(
+            &request.request,
+            &decision,
+            &request.receipt_id,
+            &request.emitted_at(),
+        ) else {
+            return error(500, "internal");
+        };
+        let evaluated = EvaluationResponse {
+            version: 1,
+            request,
+            decision,
+            document,
+            hash,
+        };
+        if evaluated.validate_for(&evaluated.request).is_err() {
+            return error(500, "internal");
+        }
+        // The internal endpoint does not weaken the native receipt-before-answer contract.
+        if self.store.append(&evaluated.document).is_err() {
+            return error(500, "internal");
+        }
+        match serde_json::to_string(&evaluated) {
+            Ok(body) => Reply { status: 200, body },
+            Err(_) => error(500, "internal"),
         }
     }
 
     fn gate(&self, body: &[u8]) -> Reply {
-        let req: GateRequest = match serde_json::from_slice(body) {
-            Ok(r) => r,
-            Err(_) => return error(400, "bad_request"),
+        let req = match parse_request(body) {
+            Ok(req) => req,
+            Err(reply) => return reply,
         };
-        if let Err(field) = req.validate() {
-            return Reply {
-                status: 400,
-                body: json!({"error": "bad_request", "detail": field}).to_string(),
-            };
-        }
         let Ok(decision) = self.decider.decide(&req) else {
             return error(500, "internal");
         };
@@ -169,27 +277,11 @@ impl GateService {
         if self.store.append(&document).is_err() {
             return error(500, "internal");
         }
-        let response = GateResponse {
-            decision: if decision.allowed { "allow" } else { "deny" }.to_string(),
-            reason: if decision.allowed {
-                None
-            } else {
-                Some(clean(&decision.reason))
-            },
-            ticket: None,
-            receipt: Some(ReceiptRef {
-                id: receipt_id,
-                hash,
-            }),
-        };
-        match serde_json::to_string(&response) {
-            Ok(body) => Reply { status: 200, body },
-            Err(_) => error(500, "internal"),
-        }
+        decision_reply(&decision, receipt_id, hash)
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 pub(crate) mod tests {
     use super::*;
     use crate::wire::tests_support::FIXTURE_REQUEST;
@@ -440,6 +532,33 @@ pub(crate) mod tests {
                 "{t:?}"
             );
         }
+    }
+
+    #[test]
+    fn policy_binding_is_disabled_by_default_and_uses_a_distinct_token() {
+        let decider = TestDecider::new();
+        let store = Arc::new(MemStore::default());
+        let svc = service(decider.clone(), store.clone());
+        assert_eq!(
+            svc.handle("POST", crate::policy_binding::PATH, Some(&auth()), b"{}")
+                .status,
+            404
+        );
+        assert!(service(decider.clone(), store.clone())
+            .with_policy_binding(TOKEN, "123e4567-e89b-12d3-a456-426614174000")
+            .is_err());
+        let svc = service(decider.clone(), store)
+            .with_policy_binding(
+                "different-policy-token-0123456789",
+                "123e4567-e89b-12d3-a456-426614174000",
+            )
+            .unwrap();
+        assert_eq!(
+            svc.handle("POST", crate::policy_binding::PATH, Some(&auth()), b"{")
+                .status,
+            401
+        );
+        assert!(decider.seen.lock().unwrap().is_empty());
     }
 
     #[test]

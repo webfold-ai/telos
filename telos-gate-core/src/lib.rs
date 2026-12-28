@@ -12,8 +12,11 @@
 //! Consumer: `sre-core`'s `TelosHttpGate` (wachd-rust, `sre/src/gate.rs`). The wire fixtures in
 //! `wire::tests` are copied verbatim into that crate's tests; change both together.
 
+#[cfg(feature = "native")]
 pub mod cli;
+#[cfg(feature = "native")]
 pub mod http;
+pub mod policy_binding;
 pub mod receipt_log;
 pub mod service;
 pub mod util;

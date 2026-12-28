@@ -163,7 +163,15 @@ fn run() -> Result<(), String> {
             e.kind()
         )
     })?);
-    let service = Arc::new(GateService::new(decider, log, token.trim()).map_err(str::to_string)?);
+    let mut service = GateService::new(decider, log, token.trim()).map_err(str::to_string)?;
+    if let Some(path) = &cfg.policy_token_file {
+        let policy_token = std::fs::read_to_string(path)
+            .map_err(|e| format!("cannot read policy binding token ({})", e.kind()))?;
+        service = service
+            .with_policy_binding(policy_token.trim(), &cfg.tenant)
+            .map_err(str::to_string)?;
+    }
+    let service = Arc::new(service);
     let listener = TcpListener::bind(cfg.listen)
         .map_err(|e| format!("cannot listen on {} ({})", cfg.listen, e.kind()))?;
     let server = start(

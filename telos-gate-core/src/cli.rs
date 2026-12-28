@@ -4,6 +4,7 @@
 //! ```text
 //! telos-gate --token-file PATH --receipts PATH [--listen 127.0.0.1:8099]
 //!            [--cedar PATH --zen PATH] [--tenant UUID] [--max-connections N] [--behind-tls-proxy]
+//!            [--policy-token-file PATH]
 //! ```
 //!
 //! The service speaks plain HTTP, so a non-loopback `--listen` is refused unless
@@ -21,13 +22,15 @@ pub const USAGE: &str = "usage: telos-gate --token-file <path> --receipts <path>
   --receipts     durable receipt log (JSON lines, fsynced, mode 0600); its directory must exist\n\
   --listen       default 127.0.0.1:8099; a non-loopback address needs --behind-tls-proxy\n\
   --cedar/--zen  policy sources; without them the bundled permit-by-default bundle is used (loudly)\n\
-  --tenant       tenant UUID recorded in receipts (default: the nil UUID)\n";
+  --tenant       tenant UUID recorded in receipts (default: the nil UUID)\n\
+  --policy-token-file  enable the internal Worker policy binding with a distinct secret file; requires explicit policy and tenant\n";
 
 /// Parsed settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub listen: SocketAddr,
     pub token_file: PathBuf,
+    pub policy_token_file: Option<PathBuf>,
     pub receipts: PathBuf,
     pub cedar: Option<PathBuf>,
     pub zen: Option<PathBuf>,
@@ -42,6 +45,7 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Option<Confi
     let (mut listen, mut token_file, mut receipts, mut cedar, mut zen) =
         (None, None, None, None, None);
     let mut tenant = "00000000-0000-0000-0000-000000000000".to_string();
+    let mut policy_token_file = None;
     let (mut max_connections, mut behind) = (64usize, false);
     while let Some(a) = it.next() {
         let mut value = |name: &str| it.next().ok_or_else(|| format!("{name} needs a value"));
@@ -49,6 +53,9 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Option<Confi
             "-h" | "--help" => return Ok(None),
             "--listen" => listen = Some(value("--listen")?),
             "--token-file" => token_file = Some(PathBuf::from(value("--token-file")?)),
+            "--policy-token-file" => {
+                policy_token_file = Some(PathBuf::from(value("--policy-token-file")?))
+            }
             "--receipts" => receipts = Some(PathBuf::from(value("--receipts")?)),
             "--cedar" => cedar = Some(PathBuf::from(value("--cedar")?)),
             "--zen" => zen = Some(PathBuf::from(value("--zen")?)),
@@ -78,9 +85,18 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Option<Confi
     if tenant.len() != 36 || !tenant.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
         return Err("--tenant must be a UUID".into());
     }
+    if policy_token_file.is_some()
+        && (cedar.is_none() || zen.is_none() || !crate::policy_binding::valid_tenant(&tenant))
+    {
+        return Err(
+            "--policy-token-file requires explicit --cedar, --zen and a canonical non-nil --tenant"
+                .into(),
+        );
+    }
     Ok(Some(Config {
         listen,
         token_file: token_file.ok_or("--token-file is required")?,
+        policy_token_file,
         receipts: receipts.ok_or("--receipts is required")?,
         cedar,
         zen,
@@ -151,5 +167,31 @@ mod tests {
         assert!(with(&["--max-connections", "x"]).is_err());
         assert!(with(&["--tenant", "not-a-uuid"]).is_err());
         assert!(with(&["--tenant", "123e4567-e89b-12d3-a456-426614174000"]).is_ok());
+    }
+
+    #[test]
+    fn policy_binding_requires_explicit_policy_and_tenant() {
+        let base = [
+            "--token-file",
+            "t",
+            "--receipts",
+            "r",
+            "--policy-token-file",
+            "p",
+        ];
+        let with = |extra: &[&str]| p(&[&base[..], extra].concat());
+        assert!(with(&[]).is_err());
+        assert!(with(&["--cedar", "c", "--zen", "z"]).is_err());
+        let config = with(&[
+            "--cedar",
+            "c",
+            "--zen",
+            "z",
+            "--tenant",
+            "123e4567-e89b-12d3-a456-426614174000",
+        ])
+        .unwrap()
+        .unwrap();
+        assert_eq!(config.policy_token_file, Some(PathBuf::from("p")));
     }
 }

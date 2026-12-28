@@ -11,6 +11,16 @@ description = "The tool-call gate's wire types, durable receipt log and a small 
 # binary crate (a workspace member) supplies the PolicyEngine-backed decider.
 [workspace]
 
+[features]
+# Existing native callers retain the Unix server and durable file log.
+# Workers consume the same wire/validation modules without OS dependencies.
+default = ["native"]
+native = []
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[[example]]
+name = "policy_fixture"
+required-features = ["native"]

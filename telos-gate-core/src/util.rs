@@ -1,6 +1,8 @@
 //! Small std-only helpers: constant-time compare, random hex, RFC 3339 time.
 
+#[cfg(feature = "native")]
 use std::io::Read;
+#[cfg(feature = "native")]
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Compare without stopping at the first difference (length differences are not hidden).
@@ -13,6 +15,7 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 
 /// `n` random bytes from the OS as lowercase hex. `None` when the OS source fails: callers
 /// treat that as an error (a receipt id must not be guessable or repeat).
+#[cfg(feature = "native")]
 pub fn random_hex(n: usize) -> Option<String> {
     let mut buf = vec![0u8; n];
     std::fs::File::open("/dev/urandom")
@@ -49,6 +52,7 @@ pub fn rfc3339_from_unix(secs: i64) -> String {
 }
 
 /// Now, as RFC 3339 UTC.
+#[cfg(feature = "native")]
 pub fn now_rfc3339() -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -79,6 +83,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "native")]
     fn random_hex_is_the_right_length_and_differs() {
         let a = random_hex(12).unwrap();
         let b = random_hex(12).unwrap();
