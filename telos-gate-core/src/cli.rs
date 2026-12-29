@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! telos-gate --token-file PATH --receipts PATH [--listen 127.0.0.1:8099]
-//!            [--cedar PATH --zen PATH] [--tenant UUID] [--max-connections N] [--behind-tls-proxy]
+//!            --cedar PATH --zen PATH [--tenant UUID] [--max-connections N] [--behind-tls-proxy]
 //! ```
 //!
 //! The service speaks plain HTTP, so a non-loopback `--listen` is refused unless
@@ -15,12 +15,12 @@ use std::path::PathBuf;
 
 /// The usage text.
 pub const USAGE: &str = "usage: telos-gate --token-file <path> --receipts <path> [--listen <ip:port>]\n\
-  [--cedar <path> --zen <path>] [--tenant <uuid>] [--max-connections <n>] [--behind-tls-proxy]\n\
+  --cedar <path> --zen <path> [--tenant <uuid>] [--max-connections <n>] [--behind-tls-proxy]\n\
 \n\
   --token-file   bearer token callers must present (>= 16 characters)\n\
   --receipts     durable receipt log (JSON lines, fsynced, mode 0600); its directory must exist\n\
   --listen       default 127.0.0.1:8099; a non-loopback address needs --behind-tls-proxy\n\
-  --cedar/--zen  policy sources; without them the bundled permit-by-default bundle is used (loudly)\n\
+  --cedar/--zen  required explicit reviewed policy sources\n\
   --tenant       tenant UUID recorded in receipts (default: the nil UUID)\n";
 
 /// Parsed settings.
@@ -69,8 +69,8 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Option<Confi
     if !listen.ip().is_loopback() && !behind {
         return Err("--listen is not a loopback address: this service speaks plain HTTP; terminate TLS in front of it and pass --behind-tls-proxy".into());
     }
-    if cedar.is_some() != zen.is_some() {
-        return Err("--cedar and --zen go together".into());
+    if cedar.is_none() || zen.is_none() {
+        return Err("--cedar and --zen are both required; no permit-by-default policy".into());
     }
     if !(1..=10_000).contains(&max_connections) {
         return Err("--max-connections must be between 1 and 10000".into());
@@ -100,18 +100,19 @@ mod tests {
 
     #[test]
     fn a_minimal_command_line_gets_safe_defaults() {
-        let c = p(&["--token-file", "/run/t", "--receipts", "/var/r.jsonl"])
+        let c = p(&["--token-file", "/run/t", "--receipts", "/var/r.jsonl", "--cedar", "c", "--zen", "z"])
             .unwrap()
             .unwrap();
         assert_eq!(c.listen, "127.0.0.1:8099".parse().unwrap());
         assert_eq!(c.max_connections, 64);
-        assert!(c.cedar.is_none() && !c.behind_tls_proxy);
+        assert!(c.cedar.is_some() && c.zen.is_some() && !c.behind_tls_proxy);
     }
 
     #[test]
     fn required_flags_and_pairs() {
         assert!(p(&["--receipts", "r"]).is_err());
         assert!(p(&["--token-file", "t"]).is_err());
+        assert!(p(&["--token-file", "t", "--receipts", "r"]).is_err());
         assert!(p(&["--token-file", "t", "--receipts", "r", "--cedar", "c"]).is_err());
         assert!(p(&[
             "--token-file",
@@ -134,7 +135,7 @@ mod tests {
 
     #[test]
     fn non_loopback_needs_the_tls_proxy_acknowledgement() {
-        let base = ["--token-file", "t", "--receipts", "r"];
+        let base = ["--token-file", "t", "--receipts", "r", "--cedar", "c", "--zen", "z"];
         let with = |extra: &[&str]| p(&[&base[..], extra].concat());
         assert!(with(&["--listen", "0.0.0.0:8099"]).is_err());
         assert!(with(&["--listen", "192.0.2.5:8099"]).is_err());
@@ -145,7 +146,7 @@ mod tests {
 
     #[test]
     fn numbers_and_tenant_are_checked() {
-        let base = ["--token-file", "t", "--receipts", "r"];
+        let base = ["--token-file", "t", "--receipts", "r", "--cedar", "c", "--zen", "z"];
         let with = |extra: &[&str]| p(&[&base[..], extra].concat());
         assert!(with(&["--max-connections", "0"]).is_err());
         assert!(with(&["--max-connections", "x"]).is_err());

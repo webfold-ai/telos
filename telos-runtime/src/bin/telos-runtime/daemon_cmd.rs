@@ -227,7 +227,7 @@ fn build_provider(opts: &Options, work: &std::path::Path) -> anyhow::Result<Prov
     let model_arg = opts
         .model
         .clone()
-        .unwrap_or_else(|| "deepseek/deepseek-chat".into());
+        .ok_or_else(|| anyhow::anyhow!("--model is required for real provider dispatch"))?;
     let model = ModelRef::parse(&model_arg)?;
     let endpoint_ctx = telos_agent::providers::EndpointCtx {
         google_project: std::env::var("GOOGLE_CLOUD_PROJECT").ok(),
@@ -287,6 +287,10 @@ fn run_cmd(args: &[String]) -> i32 {
             return exit::USAGE;
         }
     };
+    if opts.mock.is_none() && opts.model.is_none() {
+        eprintln!("telos-runtime: --model is required for real provider dispatch");
+        return exit::USAGE;
+    }
     let model = match opts.model.as_deref() {
         Some(m) => match ModelRef::parse(m) {
             Ok(m) => m,

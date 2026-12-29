@@ -18,8 +18,7 @@ use telos_gate_core::receipt_log::FileReceiptLog;
 use telos_gate_core::service::{Decider, EngineDecision, GateService};
 use telos_gate_core::wire::{side_effect_tags, GateRequest};
 use telos_policy::{
-    ActionProposal, AgentContext, Capability, Dec, PolicyEngine, DEFAULT_PERMIT_CEDAR,
-    UNLIMITED_JDM,
+    ActionProposal, AgentContext, Capability, Dec, PolicyEngine,
 };
 use telos_receipt::{
     canonical_hash_of, content_address, CedarDecisionView, DecisionReceipt, Forecast, ToolInvoked,
@@ -142,10 +141,7 @@ fn run() -> Result<(), String> {
                 .map_err(|e| format!("cannot read {} ({})", z.display(), e.kind()))?;
             PolicyEngine::from_sources(&cedar, &zen)?
         }
-        _ => {
-            eprintln!("telos-gate: WARNING no --cedar/--zen: using the bundled permit-by-default policy; every tool call will be allowed (and receipted)");
-            PolicyEngine::from_sources(DEFAULT_PERMIT_CEDAR, UNLIMITED_JDM)?
-        }
+        _ => return Err("explicit Cedar and ZEN policies are required".into()),
     };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(1)

@@ -33,8 +33,7 @@ telos-gate --token-file /run/secrets/telos-gate-token --receipts /var/lib/telos/
            --cedar policy.cedar --zen policy.jdm.json            # --listen 127.0.0.1:8099 by default
 ```
 
-Without `--cedar`/`--zen` the bundled permit-by-default policy is used and every call is allowed
-(and receipted): it prints a warning. The service speaks plain HTTP: bind loopback, or terminate
+Both `--cedar` and `--zen` are required. The server refuses to start rather than choosing a permit-by-default policy. The service speaks plain HTTP: bind loopback, or terminate
 TLS in front and pass `--behind-tls-proxy`.
 
 ## Layout and status
