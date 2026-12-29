@@ -134,7 +134,8 @@ async function project(name, source, bindings = {}) {
   const directory = join(temporary, name);
   await mkdir(directory, { recursive: true });
   await symlink(join(edge, "node_modules"), join(directory, "node_modules"), "dir");
-  await writeFile(join(directory, "package.json"), JSON.stringify({ name, private: true, type: "module" }));
+  const { devDependencies } = JSON.parse(await readFile(join(edge, "package.json"), "utf8"));
+  await writeFile(join(directory, "package.json"), JSON.stringify({ name, private: true, type: "module", devDependencies }));
   await cp(join(edge, "vite.config.ts"), join(directory, "vite.config.ts"));
   await writeFile(join(directory, "worker.mjs"), source);
   const env = Object.entries(bindings).map(([key, worker]) => `${JSON.stringify(key)}: bindings.worker({worker:${JSON.stringify(worker)}})`).join(",");
