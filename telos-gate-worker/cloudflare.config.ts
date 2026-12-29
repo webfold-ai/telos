@@ -8,7 +8,9 @@ export default defineConfig({
     compatibilityDate: "2026-12-15",
     workersDev: false,
     previewUrls: false,
-    observability: { enabled: true, redactQueryString: true, traces: { enabled: true } },
+    // Common profile: explicit application logs, without automatic request URLs.
+    // OpenCompute 0.5.0 rejects query-redaction metadata and persisted traces.
+    observability: { enabled: true, logs: { enabled: true, persist: true, invocationLogs: false } },
     exports: { ReceiptLog: exports.durableObject({ storage: "sqlite" }) },
     env: {
       TELOS_GATE_TOKEN: bindings.secret(),

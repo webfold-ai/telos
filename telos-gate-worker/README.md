@@ -133,7 +133,38 @@ ocd cf --target TARGET deploy --prebuilt --mode production
 Those deployment commands are operator steps, not actions performed by the build.
 Set the two secret bindings outside source control and configure the policy
 authority first. The source config deliberately has no default tenant or secret.
-The compatibility date is pinned to the workerd baseline used by the test suite.
+The shared compatibility date is **2026-12-15**, which OpenCompute 0.5.0
+advertises as its maximum. The pinned raw workerd release is 1.20261217.1 and
+runs the same date. The common observability profile persists explicit
+application logs with automatic invocation logging disabled. OpenCompute 0.5.0
+rejects the newer query-redaction metadata field and enabled trace persistence;
+runtime-specific telemetry profiles require their own admission test.
+
+## Isolated OpenCompute acceptance
+
+After building the Worker and the native `policy_fixture` example:
+
+```sh
+OCD_BIN=/absolute/path/to/verified/ocd npm run test:opencompute
+```
+
+The test starts a fresh portable instance on `127.0.0.1:0`, checks its reported
+compatibility-date ceiling, and deploys the actual Rust/Wasm gate. All fixtures
+use `workersDev: false` and `previewUrls: false`. OpenCompute supplies local Worker
+origins independently; the test discovers the actual client origin, validates its
+account/Worker/port, and connects through the loopback listener with that Host.
+It rediscovers the origin after restart and never creates a Cloudflare domain.
+
+The test exercises service bindings, authorization, native policy decisions,
+source and Worker receipt persistence, failure handling, concurrent requests,
+process restart and ephemeral credential cleanup. Its native GateService uses a
+synthetic test Decider and receipt hash; this is not a Cedar/Zen policy proof.
+`EVIDENCE_DIR` retains redacted diagnostics and a structured result. CI verifies
+OpenCompute 0.5.0's release checksum before running this test.
+
+Every live Worker in OpenCompute 0.5.0 has a local origin. Service-binding users
+still require credential checks; `workersDev: false` does not remove that local
+origin. This test binds the entire disposable instance to loopback.
 
 ## Verification and limits
 

@@ -11,7 +11,8 @@
     "dev": "npm run build:wasm && cf dev",
     "typecheck": "cf workers types --mode production && tsc --noEmit",
     "build": "npm run build:wasm && npm run typecheck && cf build --mode production",
-    "test:runtime": "python3 tests/workerd_smoke.py"
+    "test:runtime": "python3 tests/workerd_smoke.py",
+    "test:opencompute": "node tests/opencompute.mjs"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.2.3",
