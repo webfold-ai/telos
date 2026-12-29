@@ -30,11 +30,13 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+pub mod qa;
 mod research;
 mod tool_audit;
 pub use research::ResearchIntake;
 pub use tool_audit::{
-    AuditCoverage, ToolAuditAssessment, ToolAuditCapture, ToolAuditEvent, ToolOutcome, MAX_AUDIT_CALLS,
+    AuditCoverage, ToolAuditAssessment, ToolAuditCapture, ToolAuditEvent, ToolOutcome,
+    MAX_AUDIT_CALLS,
 };
 
 // ---------------------------------------------------------------------------
