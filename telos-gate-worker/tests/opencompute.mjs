@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { access, cp, mkdir, mkdtemp, readFile, rm, statfs, symlink, writeFile } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -179,17 +180,44 @@ async function discoverClientHost() {
 }
 
 async function appRequest(path, { method, body, token = gateToken, headers = {} } = {}) {
-  const response = await fetch(`${ready.origin}${path}`, {
-    method: method ?? (body === undefined ? "GET" : "POST"),
-    headers: { host: await discoverClientHost(),
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-      "content-type": "application/json", ...headers },
-    body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(12000),
+  const host = await discoverClientHost();
+  // Node fetch may replace a custom Host with the destination IP. Keep TCP on
+  // the validated loopback origin and send OCD's discovered virtual host.
+  return new Promise((accept, reject) => {
+    const request = httpRequest(`${ready.origin}${path}`, {
+      method: method ?? (body === undefined ? "GET" : "POST"),
+      headers: { ...(token ? { authorization: `Bearer ${token}` } : {}),
+        "content-type": "application/json", ...headers, host },
+      signal: AbortSignal.timeout(12000),
+    }, (response) => {
+      const chunks = [];
+      let length = 0;
+      response.on("error", reject);
+      response.on("aborted", () => reject(new Error("OpenCompute response aborted")));
+      response.on("data", (chunk) => {
+        length += chunk.length;
+        if (length > 1024 * 1024) {
+          request.destroy(new Error("OpenCompute test response exceeds 1 MiB"));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      response.on("end", () => {
+        const raw = Buffer.concat(chunks).toString("utf8");
+        let value;
+        try { value = JSON.parse(raw); } catch { value = raw; }
+        const responseHeaders = new Headers();
+        for (const [name, values] of Object.entries(response.headers)) {
+          for (const value of Array.isArray(values) ? values : [values]) {
+            if (value !== undefined) responseHeaders.append(name, value);
+          }
+        }
+        accept({ status: response.statusCode, value, headers: responseHeaders });
+      });
+    });
+    request.on("error", reject);
+    request.end(body === undefined ? undefined : JSON.stringify(body));
   });
-  const raw = await response.text();
-  let value;
-  try { value = JSON.parse(raw); } catch { value = raw; }
-  return { status: response.status, value, headers: response.headers };
 }
 
 async function check(name, callback) {
@@ -255,7 +283,8 @@ try {
   const client = await project("telos-fixture-client", `export default {fetch(request, env) {return env.GATE.fetch(request);}};\n`, { GATE: "telos-gate" });
   await deploy(client, "telos-fixture-client");
   await check("Rust gate is reached through an OpenCompute service binding", async () => {
-    assert.equal((await appRequest("/healthz", { token: null })).status, 200);
+    const health = await appRequest("/healthz", { token: null });
+    assert.equal(health.status, 200, JSON.stringify(health.value));
     const response = await appRequest("/v1/gate", { body: gateCase });
     assert.equal(response.status, 200, JSON.stringify(response.value));
     assert.equal(response.value.decision, "allow");
