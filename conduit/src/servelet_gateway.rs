@@ -20,7 +20,7 @@
 //! deployment does not offer, an upstream that failed. A 200 is never returned
 //! for a call that was not both permitted and recorded.
 
-use crate::gateway::{plan, settle, ChatRequest, GatewayError, ModelRow, RequestTerms};
+use crate::gateway::{plan, settle, ChatRequest, Dispatch, GatewayError, ModelRow, RequestTerms};
 use crate::meter::{KeySource, Ledger, MeterError, RateCard, Recorded, UsageEvent};
 use crate::scope::{authorize, Decision, RequestAttrs, Rule, Scope};
 use servelet_core::{HeaderName, HeaderValue, Method, Request, Response, StatusCode};
@@ -45,8 +45,7 @@ pub struct Completion {
 pub trait Upstream: Send + Sync {
     fn complete<'a>(
         &'a self,
-        model: &'a str,
-        keys: KeySource,
+        dispatch: &'a Dispatch,
         body: Vec<u8>,
     ) -> Pin<Box<dyn Future<Output = Result<Completion, GatewayError>> + Send + 'a>>;
 }
@@ -279,10 +278,7 @@ impl Gateway {
             },
             _ => &self.upstream,
         };
-        let completion = match upstream
-            .complete(&dispatch.model, dispatch.keys, req.body.clone())
-            .await
-        {
+        let completion = match upstream.complete(&dispatch, req.body.clone()).await {
             Ok(c) => c,
             Err(e) => return refuse(e),
         };
@@ -447,13 +443,12 @@ mod tests {
     impl Upstream for FakeUpstream {
         fn complete<'a>(
             &'a self,
-            _model: &'a str,
-            keys: KeySource,
+            dispatch: &'a Dispatch,
             _body: Vec<u8>,
         ) -> Pin<Box<dyn Future<Output = Result<Completion, GatewayError>> + Send + 'a>> {
             Box::pin(async move {
                 *self.calls.lock().unwrap() += 1;
-                self.last_keys.lock().unwrap().push(keys);
+                self.last_keys.lock().unwrap().push(dispatch.keys);
                 if self.fail {
                     return Err(GatewayError::Meter(MeterError::Unattributable));
                 }
@@ -572,7 +567,11 @@ mod tests {
         let second = g.handle(chat_req(&[])).await;
         assert_eq!(first.status, StatusCode::OK);
         assert_eq!(second.status, StatusCode::OK);
-        assert_eq!(up.calls(), 2, "the provider is called twice; that is the retry");
+        assert_eq!(
+            up.calls(),
+            2,
+            "the provider is called twice; that is the retry"
+        );
         let store = g.store.lock().unwrap();
         assert_eq!(store.recorded_rows(), 1, "but the ledger holds one row");
         assert_eq!(store.for_tenant("acme").calls, 1);
@@ -736,7 +735,10 @@ mod tests {
         for headers in [
             vec![("x-request-id", "req-1"), ("authorization", "Bearer wrong")],
             vec![("x-request-id", "req-1")],
-            vec![("x-request-id", "req-1"), ("authorization", "Basic dXNlcjpwYXNz")],
+            vec![
+                ("x-request-id", "req-1"),
+                ("authorization", "Basic dXNlcjpwYXNz"),
+            ],
         ] {
             let resp = g
                 .handle(post(
@@ -927,7 +929,11 @@ mod tests {
             body_json(&resp)["error"]["code"],
             "local_inference_not_configured"
         );
-        assert_eq!(remote.calls(), 0, "it must not fall back to a paid provider");
+        assert_eq!(
+            remote.calls(),
+            0,
+            "it must not fall back to a paid provider"
+        );
         assert_eq!(g.store.lock().unwrap().recorded_rows(), 0);
     }
 
@@ -947,7 +953,9 @@ mod tests {
         assert_eq!(resp.status, StatusCode::OK);
         assert_eq!(body_json(&resp)["usage"]["calls"], 1);
         // An unknown path falls through to the router's own 404.
-        let resp = router.handle(Request::new(Method::GET, "/nope".parse::<Uri>().unwrap())).await;
+        let resp = router
+            .handle(Request::new(Method::GET, "/nope".parse::<Uri>().unwrap()))
+            .await;
         assert_eq!(resp.status, StatusCode::NOT_FOUND);
     }
 }
