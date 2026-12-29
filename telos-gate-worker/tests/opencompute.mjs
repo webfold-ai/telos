@@ -28,6 +28,7 @@ let runtimeDiagnostics = "";
 const compatibilityDate = "2026-12-15";
 let native;
 let ready;
+let clientHost;
 let localToken;
 let policyPort;
 let capacityAdjusted = false;
@@ -122,6 +123,7 @@ async function startPortable() {
   }
   await log("opencompute-runtime-start", errors);
   ready = event;
+  clientHost = undefined;
   runtime = child;
 }
 
@@ -143,7 +145,7 @@ async function project(name, source, bindings = {}) {
   await writeFile(join(directory, "worker.mjs"), source);
   const env = Object.entries(bindings).map(([key, worker]) => `${JSON.stringify(key)}: bindings.worker({worker:${JSON.stringify(worker)}})`).join(",");
   await writeFile(join(directory, "cloudflare.config.ts"), `import {bindings,defineConfig} from "cf/config";
-export default defineConfig({worker:{name:${JSON.stringify(name)},entrypoint:"worker.mjs",compatibilityDate:"2026-12-15",workersDev:true,previewUrls:false,env:{${env}}}});\n`);
+export default defineConfig({worker:{name:${JSON.stringify(name)},entrypoint:"worker.mjs",compatibilityDate:"2026-12-15",workersDev:false,previewUrls:false,env:{${env}}}});\n`);
   await log(`${name}-build`, await run(cf, ["build", "--mode", "production"], directory));
   return directory;
 }
@@ -154,10 +156,32 @@ async function deploy(directory, name, secretFile) {
   await log(`${name}-deploy`, await run(cf, args, directory, deploymentEnvironment()));
 }
 
+async function discoverClientHost() {
+  if (clientHost) return clientHost;
+  const response = await fetch(`${ready.apiBaseUrl}/accounts/${ready.instanceId}/open-compute/workers/telos-fixture-client/endpoints`, {
+    headers: { authorization: `Bearer ${localToken}` }, signal: AbortSignal.timeout(5000),
+  });
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.success, true);
+  assert.ok(Array.isArray(payload.result));
+  const local = payload.result.filter((endpoint) => endpoint.kind === "local_origin"
+    && endpoint.transport === "local_http" && endpoint.scope === "local_machine");
+  assert.equal(local.length, 1);
+  const endpoint = new URL(local[0].url);
+  assert.equal(endpoint.protocol, "http:");
+  assert.equal(endpoint.hostname, `telos-fixture-client.${ready.instanceId}.localhost`);
+  assert.equal(endpoint.port, new URL(ready.origin).port);
+  assert.equal(endpoint.pathname, "/");
+  assert.equal(endpoint.username + endpoint.password + endpoint.search + endpoint.hash, "");
+  clientHost = endpoint.host;
+  return clientHost;
+}
+
 async function appRequest(path, { method, body, token = gateToken, headers = {} } = {}) {
   const response = await fetch(`${ready.origin}${path}`, {
     method: method ?? (body === undefined ? "GET" : "POST"),
-    headers: { host: `telos-fixture-client.${ready.instanceId}.localhost`,
+    headers: { host: await discoverClientHost(),
       ...(token ? { authorization: `Bearer ${token}` } : {}),
       "content-type": "application/json", ...headers },
     body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(12000),
