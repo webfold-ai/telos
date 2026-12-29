@@ -113,7 +113,7 @@ def config(path, state, ports, policy_port):
         if name != "missing-policy":
             bindings.append('(name = "POLICY", service = "policy")')
         workers.append(
-            f'(name = {q(name)}, worker = (compatibilityDate = "2026-12-17", '
+            f'(name = {q(name)}, worker = (compatibilityDate = "2026-12-15", '
             f'modules = [{", ".join(modules)}], bindings = [{", ".join(bindings)}], '
             f'durableObjectNamespaces = [(className = {q(cls)}, '
             f'uniqueKey = {q("telos-test-" + name)}, enableSql = true)], '

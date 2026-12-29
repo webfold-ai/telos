@@ -5,7 +5,7 @@ export default defineConfig({
     name: "telos-gate",
     entrypoint: "worker.mjs",
     // Shared, tested baseline for Cloudflare, raw workerd and OpenCompute.
-    compatibilityDate: "2026-12-17",
+    compatibilityDate: "2026-12-15",
     workersDev: false,
     previewUrls: false,
     observability: { enabled: true, redactQueryString: true, traces: { enabled: true } },

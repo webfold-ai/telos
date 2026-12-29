@@ -24,6 +24,8 @@ const tenant = "123e4567-e89b-12d3-a456-426614174000";
 const gateToken = "test-worker-gate-token-0123456789";
 const policyToken = "test-policy-token-0123456789";
 let runtime;
+let runtimeDiagnostics = "";
+const compatibilityDate = "2026-12-15";
 let native;
 let ready;
 let localToken;
@@ -72,7 +74,8 @@ async function startPortable() {
   { stdio: ["ignore", "pipe", "pipe"] });
   runtime = child;
   let errors = "";
-  child.stderr.on("data", (data) => { errors = (errors + data).slice(-128000); });
+  child.stderr.on("data", (data) => { errors = (errors + data).slice(-128000); runtimeDiagnostics = (runtimeDiagnostics + data).slice(-128000); });
+  child.stdout.on("data", (data) => { runtimeDiagnostics = (runtimeDiagnostics + data).slice(-128000); });
   const lines = createInterface({ input: child.stdout });
   let event;
   try { event = await new Promise((accept, reject) => {
@@ -140,7 +143,7 @@ async function project(name, source, bindings = {}) {
   await writeFile(join(directory, "worker.mjs"), source);
   const env = Object.entries(bindings).map(([key, worker]) => `${JSON.stringify(key)}: bindings.worker({worker:${JSON.stringify(worker)}})`).join(",");
   await writeFile(join(directory, "cloudflare.config.ts"), `import {bindings,defineConfig} from "cf/config";
-export default defineConfig({worker:{name:${JSON.stringify(name)},entrypoint:"worker.mjs",compatibilityDate:"2026-12-17",workersDev:true,previewUrls:false,env:{${env}}}});\n`);
+export default defineConfig({worker:{name:${JSON.stringify(name)},entrypoint:"worker.mjs",compatibilityDate:"2026-12-15",workersDev:true,previewUrls:false,env:{${env}}}});\n`);
   await log(`${name}-build`, await run(cf, ["build", "--mode", "production"], directory));
   return directory;
 }
@@ -206,6 +209,9 @@ try {
     assert.equal(response.status, 200);
     const capabilities = await response.json();
     assert.equal(capabilities.success, true);
+    const maximum = capabilities.result.compatibility.binary_maximum_date;
+    assert.match(maximum, /^\d{4}-\d{2}-\d{2}$/);
+    assert.ok(compatibilityDate <= maximum, `Artifact compatibility date ${compatibilityDate} exceeds OpenCompute maximum ${maximum}`);
     await log("opencompute-capabilities", JSON.stringify(capabilities, null, 2));
   });
   await nativePolicy();
@@ -286,6 +292,7 @@ try {
   console.log(JSON.stringify(report, null, 2));
 } catch (error) {
   await log("opencompute-failure", String(error));
+  await log("opencompute-runtime-diagnostics", runtimeDiagnostics);
   throw error;
 } finally {
   await stop(runtime);
