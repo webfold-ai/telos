@@ -369,15 +369,13 @@ impl Session {
     }
 }
 
-/// The id `session_open` mints: `s-<epoch seconds>-<pid>`, T1's `mint_id`
-/// (`session_cmd.rs:247`) unchanged, so an id minted here and an id minted
-/// there are the same shape.
+/// The id `session_open` mints: the runtime's one canonical mint,
+/// [`telos_runtime::session_endpoint::mint_session_id`]. The old local shape
+/// (`s-<epoch seconds>-<pid>`) collided inside one process inside one second,
+/// so a long-lived server that opened two sessions in the same second refused
+/// its own second session as `already_open`.
 fn mint_id() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_secs())
-        .unwrap_or(0);
-    format!("s-{secs}-{}", std::process::id())
+    telos_runtime::session_endpoint::mint_session_id()
 }
 
 /// Wall-clock milliseconds for a receipt, T1's `now_ms`.

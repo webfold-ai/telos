@@ -272,13 +272,12 @@ fn session_dir(work: &Path, id: &str) -> Result<PathBuf, Refused> {
     }
     Ok(work.join("sessions").join(id))
 }
-/// The id `session open` mints: `telos-runtime agent`'s `s-<epoch seconds>` shape plus this
+/// The id `session open` mints: the runtime's one canonical mint,
+/// `telos_runtime::session_endpoint::mint_session_id`. The old local shape
+/// (`s-<epoch seconds>-<pid>`) collided inside one process inside one second,
+/// so it is the canonical mint now and every surface issues the same shape.
 fn mint_id() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    format!("s-{secs}-{}", std::process::id())
+    telos_runtime::session_endpoint::mint_session_id()
 }
 /// Wall-clock milliseconds for a receipt. `0` when the clock cannot be read: a receipt
 fn now_ms() -> i64 {

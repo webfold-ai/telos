@@ -749,6 +749,20 @@ impl SessionHost {
             .map_err(|e| anyhow::anyhow!("{e}"))
     }
 
+    /// The write-ahead claim under a caller-chosen identity — the managed
+    /// session's `input_id` is the caller's own idempotency key, and the
+    /// ordinal-derived id of [`SessionHost::claim`] cannot be one. Same row,
+    /// same chain, same idempotence.
+    pub fn claim_with_id(
+        &mut self,
+        claim_id: &str,
+        input: &crate::types::TurnInput,
+    ) -> anyhow::Result<crate::eventlog::ClaimOutcome> {
+        self.log
+            .claim_with_id(claim_id, input)
+            .map_err(|e| anyhow::anyhow!("{e}"))
+    }
+
     pub fn events(&self) -> &[crate::types::Event] {
         self.log.events()
     }
