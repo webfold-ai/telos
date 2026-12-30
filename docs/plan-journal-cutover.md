@@ -1,0 +1,9 @@
+# Plan journal rollback boundary
+
+Peregrine service's Telos pin `9e8f96daa4085027971b42d6a593965fe3194a61` accepts schema 1–7 in `telos-harness/src/workspace/plan_graph.rs` and writes 7. This version writes task/context schema 8, promotion schema 9. A route switch is not journal rollback.
+
+Use `Coordinator::inspect_plan_journal_schema()` on a trusted immutable **disposable copy** of the coordinator state, with its existing writer.lock retained. It acquires a shared lock and reuses the existing read-only CRC/frame decoder and plan replay. It neither initializes a scope, sweeps due work, opens a writer nor repairs a tail. It reports physical bytes, max schema, count, and first frame beyond 7. A positive result proves only the current decoded graph's *schema ceiling* fits the pinned reader; it does not certify complete old-binary semantics, separate legacy context, execution journal, or compatibility after a future write. Missing graph is not a pass. Snapshot corruption/incomplete bytes fail with an error.
+
+Run `cargo test --locked -p telos-harness --features plan-graph --lib compatibility::tests -- --test-threads=1`. New native fixtures assert schema7 replay preserves active owner, generation, approval, context, and idempotent request receipt; ordinary native progress writes 8; native template promotion writes 9; original bytes remain unchanged by inspection; corruption and missing lock never repair or pass. No old executable is run by these tests: the ceiling is pinned source behavior. For release, run an actual old binary on an isolated copy, new binary on another, compare output and receipts, then prove old reader refuses a new frame. An old untouched copy can be restored only before any new work/receipt is accepted or with separately reconciled replay; never strip or downgrade schema tags.
+
+No production journal read, rollback, dependency pin change, or deployment performed here.

@@ -398,7 +398,18 @@ impl Coordinator {
     pub(super) fn read_plan_locked(
         &self,
         context: bool,
+        on_promotion: impl FnMut(super::promotion::Record),
+    ) -> Result<(Tasks, BTreeMap<String, super::context::ContextEntry>)> {
+        self.read_plan_locked_observing(context, on_promotion, |_, _, _| {})
+    }
+
+    // One decoder and replay path for normal read projections and migration
+    // inspection. The observer only receives verified frame metadata.
+    pub(super) fn read_plan_locked_observing(
+        &self,
+        context: bool,
         mut on_promotion: impl FnMut(super::promotion::Record),
+        mut on_frame: impl FnMut(u32, u64, u64),
     ) -> Result<(Tasks, BTreeMap<String, super::context::ContextEntry>)> {
         let dir = self.scope_directory()?;
         let mut tasks = Tasks::new();
@@ -420,6 +431,7 @@ impl Coordinator {
             let mut change: Change =
                 wirefold::serde_bridge::from_msgpack(&row.payload).map_err(err)?;
             self.apply_plan_frame(&mut tasks, &mut change)?;
+            on_frame(change.schema, row.offset, row.payload.len() as u64);
             if let Some(record) = change.promotion {
                 on_promotion(record);
             }
