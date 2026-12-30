@@ -1,0 +1,88 @@
+name: Bounded Lean checks
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'verify/**'
+      - 'proof/**'
+      - '.github/workflows/bounded-lean.yml'
+  push:
+    branches: [main, master]
+    paths:
+      - 'verify/**'
+      - 'proof/**'
+      - '.github/workflows/bounded-lean.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bounded-lean-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lean:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    env:
+      LEAN_NUM_THREADS: "1"
+      CARGO_BUILD_JOBS: "1"
+      MALLOC_ARENA_MAX: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: webfold-ai/apeiron
+          ref: 0433be3344cea7cc35be818131e580d44019d16e
+          path: .ci-apeiron
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cache/apeiron
+            ~/.cache/mathlib
+          key: lean-linux-v1-intent-${{ hashFiles('**/lean-toolchain', '**/lake-manifest.json', '.github/workflows/bounded-lean.yml') }}
+      - name: Install verified elan
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/leanprover/elan/releases/download/v4.2.3/elan-x86_64-unknown-linux-gnu.tar.gz -o elan.tgz
+          echo "df0b2b3a439961ffcbb3985214365ffe40f49bc871df04dff268c7d8e21ca8b2  elan.tgz" | sha256sum -c -
+          tar -xzf elan.tgz
+          ./elan-init -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: AeneasVerif/aeneas
+          ref: 557f7a15f3b75e18ddae224fc65db0807b70acdf
+          path: .ci-aeneas
+          persist-credentials: false
+      - name: Check proof inputs sequentially
+        shell: bash
+        run: |
+          set -euo pipefail
+          export APEIRON_HOME="$GITHUB_WORKSPACE/.ci-apeiron"
+          phase() {
+            local label=$1
+            shift
+            PROOF_PHASE="$label" "$APEIRON_HOME/tools/ci-memory.sh" /usr/bin/time -v "$@"
+          }
+          (
+          cd verify
+          phase models "$APEIRON_HOME/tools/cloud-proof/core" --install bash -euc '
+            export LEAN_PATH="$RUNNER_TEMP/olean"
+            for module in TelosVerify/Foundation TelosVerify/Numscript TelosVerify/PolicyCombinators TelosVerify; do
+              mkdir -p "$LEAN_PATH/$(dirname "$module")"
+              lean -j1 -DwarningAsError=true -Dlinter.unusedVariables=false -Dlinter.unnecessarySimpa=false -o "$LEAN_PATH/$module.olean" "$module.lean"
+            done
+          '
+          )
+          mkdir -p "$RUNNER_TEMP/intent"
+          cp -R proof "$RUNNER_TEMP/intent/"
+          ln -s "$GITHUB_WORKSPACE/.ci-aeneas" "$RUNNER_TEMP/aeneas"
+          cd "$RUNNER_TEMP/intent/proof"
+          phase mathlib lake exe cache get
+          phase intent lake build
+          cd evaluation
+          phase evaluation lake build
