@@ -74,7 +74,7 @@ jobs:
             export LEAN_PATH="$RUNNER_TEMP/olean"
             for module in TelosVerify/Foundation TelosVerify/Numscript TelosVerify/PolicyCombinators TelosVerify; do
               mkdir -p "$LEAN_PATH/$(dirname "$module")"
-              lean -j1 -o "$LEAN_PATH/$module.olean" "$module.lean"
+              lean -j1 -DwarningAsError=true -Dlinter.unusedVariables=false -Dlinter.unnecessarySimpa=false -o "$LEAN_PATH/$module.olean" "$module.lean"
             done
           '
           )
