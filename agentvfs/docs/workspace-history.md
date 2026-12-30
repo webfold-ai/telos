@@ -51,14 +51,23 @@ The current `managed-history` CLI profile also provides `history governed-recove
 through `agentvfs-cli::governed_recovery`, consuming this workspace's current
 AgentVFS plus in-tree Telos Coordinator. Telos owns durable pending fencing and
 result/recovery decisions; this API owns bytes, checked preimage and durable
-native outcomes. See `../../docs/NATIVE-WORKSPACE.md` for the exact input/authority
+native outcomes. Fenced hosts now pass a captured `DiskRecoveryDestination` to
+`recover_disk_at_observed` / `disk_recovery_status_at`: the target snapshot mount
+must equal the selected mount and its resource must still match the captured
+canonical root/device/inode before restore writes or completed lookup. Capture
+also rejects a separately supplied root that is not that configured resource.
+The existing local-owner API/CLI retains its authority; these checks connect
+one already-authorized fenced operation, not a new grant from path strings.
+See `../../docs/NATIVE-WORKSPACE.md` for the exact input/authority
 contract, receipt-only recovery, invocation and limits. This does not resurrect
 the removed `agentvfs-history` root feature or depend on Desktop/Orca. It keeps
 existing local CLI mount authority; scope/actor strings are not authentication.
 
 The new governed recovery fixtures are source-only until an admitted operator
-records the exact candidate's nested lock and runtime results; old native history
-receipts below are not relabelled as evidence of this integration.
+records the exact fix-forward candidate's nested lock and runtime results;
+reviewed head `49b476e595faec5807b4172c1f6d9ed90192fe03` is excluded from acceptance
+for its selected-destination defect. Old native history receipts below are not
+relabelled as evidence of this integration.
 
 ## Ordinary CLI
 

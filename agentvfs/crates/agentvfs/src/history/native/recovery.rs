@@ -57,6 +57,39 @@ struct RootIdentity {
     inode: u64,
 }
 
+/// Captured selected destination, not a grant. The host must already authorize
+/// the mount/root and keep writers quiescent. Apply/lookup revalidate this exact
+/// path/device/inode under the owner's fence; a new root at the same path refuses.
+#[derive(Debug, Clone)]
+pub struct DiskRecoveryDestination {
+    mount: VPath,
+    root: RootIdentity,
+}
+
+impl DiskRecoveryDestination {
+    pub fn bind(workspace: &Workspace, mount: &VPath, expected_root: &Path) -> Result<Self> {
+        let root = identity(expected_root)?;
+        anyhow::ensure!(
+            recovery_root(workspace, mount)? == root,
+            "selected disk root does not match configured recovery resource"
+        );
+        Ok(Self {
+            mount: mount.clone(),
+            root,
+        })
+    }
+
+    /// Coherent captured identity, also used in the external durable fence key.
+    pub fn identity(&self) -> (&VPath, &Path, u64, u64) {
+        (
+            &self.mount,
+            &self.root.path,
+            self.root.device,
+            self.root.inode,
+        )
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Plan {
     format: String,
@@ -90,6 +123,19 @@ fn identity(root: &Path) -> Result<RootIdentity> {
         device: metadata.dev(),
         inode: metadata.ino(),
     })
+}
+
+fn recovery_root(workspace: &Workspace, mount: &VPath) -> Result<RootIdentity> {
+    let resource = workspace
+        .mounts
+        .get(mount)
+        .ok_or_else(|| anyhow::anyhow!("exact recovery mount required"))?;
+    anyhow::ensure!(resource.snapshotable(), "mount is outside recovery policy");
+    identity(
+        resource
+            .disk_recovery_root()
+            .ok_or_else(|| anyhow::anyhow!("disk recovery unavailable"))?,
+    )
 }
 
 fn selected(snapshot: &SealedSnapshot, paths: &[VPath]) -> Result<LogicalTree> {
@@ -288,16 +334,40 @@ impl DurableHistory {
         mount: &VPath,
         operation_id: &str,
     ) -> Result<Option<DiskRecoveryStatus>> {
-        let resource = workspace
-            .mounts
-            .get(mount)
-            .ok_or_else(|| anyhow::anyhow!("exact recovery mount required"))?;
-        anyhow::ensure!(resource.snapshotable(), "mount is outside recovery policy");
-        let root = identity(
-            resource
-                .disk_recovery_root()
-                .ok_or_else(|| anyhow::anyhow!("disk recovery unavailable"))?,
-        )?;
+        self.disk_recovery_status_impl(workspace, mount, operation_id, None)
+            .await
+    }
+
+    /// Query only the captured selected destination; never follow another root.
+    pub async fn disk_recovery_status_at(
+        &self,
+        workspace: &Workspace,
+        destination: &DiskRecoveryDestination,
+        operation_id: &str,
+    ) -> Result<Option<DiskRecoveryStatus>> {
+        self.disk_recovery_status_impl(
+            workspace,
+            &destination.mount,
+            operation_id,
+            Some(&destination.root),
+        )
+        .await
+    }
+
+    async fn disk_recovery_status_impl(
+        &self,
+        workspace: &Workspace,
+        mount: &VPath,
+        operation_id: &str,
+        expected_root: Option<&RootIdentity>,
+    ) -> Result<Option<DiskRecoveryStatus>> {
+        let root = recovery_root(workspace, mount)?;
+        if let Some(expected) = expected_root {
+            anyhow::ensure!(
+                &root == expected,
+                "selected recovery destination identity changed"
+            );
+        }
         let key = blake3::hash(&serde_json::to_vec(&(&root, operation_id))?)
             .to_hex()
             .to_string();
@@ -327,21 +397,26 @@ impl DurableHistory {
         &self,
         workspace: &Workspace,
         request: &DiskRecoveryRequest,
+        destination: Option<&DiskRecoveryDestination>,
     ) -> Result<CheckedSelection> {
         anyhow::ensure!(
             !request.operation_id.is_empty(),
             "empty recovery operation id"
         );
         let snapshot = self.load(&request.target_version, &request.snapshot_id)?;
-        let resource = workspace
-            .mounts
-            .get(snapshot.mount())
-            .ok_or_else(|| anyhow::anyhow!("recovery requires an exact authorized mount"))?;
-        anyhow::ensure!(resource.snapshotable(), "mount is outside recovery policy");
-        let root =
-            identity(resource.disk_recovery_root().ok_or_else(|| {
-                anyhow::anyhow!("mount does not support persistent disk recovery")
-            })?)?;
+        if let Some(destination) = destination {
+            anyhow::ensure!(
+                snapshot.mount() == &destination.mount,
+                "target snapshot mount differs from selected recovery destination"
+            );
+        }
+        let root = recovery_root(workspace, snapshot.mount())?;
+        if let Some(destination) = destination {
+            anyhow::ensure!(
+                root == destination.root,
+                "selected recovery destination identity changed"
+            );
+        }
         let lake = fs::canonicalize(&self.dir)?;
         anyhow::ensure!(
             !lake.starts_with(&root.path) && !root.path.starts_with(&lake),
@@ -382,7 +457,7 @@ impl DurableHistory {
             name,
             tree,
             current,
-        } = self.check_selection(workspace, request).await?;
+        } = self.check_selection(workspace, request, None).await?;
         anyhow::ensure!(
             self.recovery_plan(&name)?.is_none(),
             "recovery already prepared or completed; query its status"
@@ -427,6 +502,31 @@ impl DurableHistory {
         &mut self,
         workspace: &Workspace,
         request: &DiskRecoveryRequest,
+        observer: impl FnMut(usize) -> Result<()>,
+    ) -> Result<DiskRecoveryReceipt> {
+        self.recover_disk_impl(workspace, request, None, observer)
+            .await
+    }
+
+    /// Fenced-host entry point. The target snapshot must select the captured
+    /// mount AND physical root before any preimage/plan or restore write, on
+    /// initial apply as well as partial/completed replay. Strings are not grants.
+    pub async fn recover_disk_at_observed(
+        &mut self,
+        workspace: &Workspace,
+        destination: &DiskRecoveryDestination,
+        request: &DiskRecoveryRequest,
+        observer: impl FnMut(usize) -> Result<()>,
+    ) -> Result<DiskRecoveryReceipt> {
+        self.recover_disk_impl(workspace, request, Some(destination), observer)
+            .await
+    }
+
+    async fn recover_disk_impl(
+        &mut self,
+        workspace: &Workspace,
+        request: &DiskRecoveryRequest,
+        destination: Option<&DiskRecoveryDestination>,
         mut observer: impl FnMut(usize) -> Result<()>,
     ) -> Result<DiskRecoveryReceipt> {
         let CheckedSelection {
@@ -435,7 +535,9 @@ impl DurableHistory {
             name,
             tree,
             current,
-        } = self.check_selection(workspace, request).await?;
+        } = self
+            .check_selection(workspace, request, destination)
+            .await?;
         let mut plan = if let Some(plan) = self.recovery_plan(&name)? {
             anyhow::ensure!(
                 plan.request == *request && plan.root == root,

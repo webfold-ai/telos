@@ -6,7 +6,7 @@ current native follow-up `item-139-peregrine-edit-DuPhaudIEoyk3ZpOcw0Y5M` (Orca 
 ## Current-default reconciliation
 
 Source baseline for the current recovery integration: Telos `main` at
-`77f38f5f799ce24ed2057391f1bcb59544dd5d22` (merged PR #75).
+`2f3fc87c7c9d2570ac53c6488c01fb6583eaa6ad` (after merged PR #77/#76).
 Native execution does not require Orca:
 
 | Workflow | Current entry point | Availability and boundary |
@@ -62,8 +62,25 @@ Before AgentVFS can touch workspace bytes, Telos serializes
 ordered path list; `expected_ref` binds the expected preimage ID. The mount
 identity also binds configured VFS mount, canonical root/device/inode, lake
 and coordination directory. The native operation key binds that **complete**
-request, including scope, actor, operation ID and fencing revision. Both state
-directories must already exist and be disjoint from the captured disk root
+request, including scope, actor, operation ID and fencing revision.
+
+The independent P1 source review of PR #77 head
+`49b476e595faec5807b4172c1f6d9ed90192fe03` found that hashing a selected root did
+not bind it to the resource actually chosen by the target snapshot. That
+candidate is **excluded from acceptance**; merging it did not supply a runtime
+receipt or dispose the defect. The fix-forward path uses native
+`DiskRecoveryDestination::bind` to capture the exact configured mount and
+canonical path/device/inode as one destination, and hashes that same identity
+into the Telos request. `recover_disk_at_observed` checks the target snapshot's
+mount equals the selected mount AND the actual resource still has that captured
+root before preimage/plan preparation or restore writes. These checks execute
+under the established Telos-then-history locks on initial apply and every resume,
+including completed native replay. `disk_recovery_status_at` rechecks the same
+captured root on lookup. Another configured mount is not an alternate authorized
+destination; a different inode at the same path refuses. Constructor checking
+alone is not used as a substitute for the under-fence native recheck.
+
+Both state directories must already exist and be disjoint from the captured disk root
 and each other. All lock paths take Telos before AgentVFS.
 
 - Apply/resume is explicit. Only this idempotent selected-path overlay is
@@ -104,8 +121,12 @@ paths, host metadata, Git index and full-tree deletion/rewind are not covered.
 New fixtures (`agentvfs-cli/tests/governed_recovery.rs`) specify actual SIGKILL
 after a durable first-file rename and after a durable native completed outcome,
 cold recovery through the ordinary CLI, denied live claims/actor/mount/inputs,
-stale preimages, and conflicting post-crash bytes. These fixtures have **not yet
-been executed**. Approved remote qualification must first reconcile the nested
+stale preimages, and conflicting post-crash bytes. Added fix-forward fixtures
+cover fresh multi-mount target mismatch (both roots unchanged), a separately
+mismatched selected/configured root before pending admission, and captured root
+replacement at the same path before native apply/lookup. The original authorized
+cold-recovery fixtures remain in the required regression gate. These fixtures
+have **not yet been executed**. Approved remote qualification must first reconcile the nested
 lock and then test the exact committed candidate; no local build is authorized.
 
 PR #75's existing **21 passed / 0 failed** receipt remains attributed exclusively
