@@ -3,6 +3,8 @@ Cargo.lock
 # Reproduce the binary workspaces; dependency/vendor lockfiles stay ignored.
 !/Cargo.lock
 !/headroom/Cargo.lock
+!/telos-workorder/Cargo.lock
+/telos-workorder/target/
 # conduit/redact is its own workspace (and its wasm/ reference binding another),
 # so a build there does not land in the root target/.
 /conduit/redact/target/

@@ -1,18 +1,21 @@
+[workspace]
+resolver = "2"
+
 [package]
 publish = false
 name = "telos-workorder"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-description = "P0: WorkOrder compiler, context-read gate, blocker classifier, evidence ledger. Moved verbatim from margin's crates/workorder — no margin-specific coupling found in the source (the margin-ledger path dependency was unused by any visible logic and is dropped here)."
+version = "0.3.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Telos compatibility facade for the canonical workfold WorkOrder, research admission and tool audit contracts."
+
+[features]
+default = ["native"]
+native = ["workfold/native"]
 
 [dependencies]
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-uuid = { version = "1", features = ["v4", "serde"] }
-sha2 = "0.10"
-thiserror = "1"
-chrono = { version = "0.4", features = ["serde"] }
+workfold = { git = "https://github.com/webfold-ai/workorder-types", tag = "v0.2.0", default-features = false, features = ["workorder"] }
 
 [dev-dependencies]
+serde_json = "1"
 tempfile = "3"

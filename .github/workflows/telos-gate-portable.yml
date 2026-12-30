@@ -1,0 +1,72 @@
+name: Telos portable gate
+on:
+  pull_request:
+    paths:
+      - "telos-gate-core/**"
+      - "telos-gate-worker/**"
+      - "telos-gate/**"
+      - ".github/workflows/telos-gate-portable.yml"
+  push:
+    branches: [main]
+    paths:
+      - "telos-gate-core/**"
+      - "telos-gate-worker/**"
+      - "telos-gate/**"
+      - ".github/workflows/telos-gate-portable.yml"
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: ubuntu-latest
+    env:
+      CF_SEND_TELEMETRY: "false"
+      DO_NOT_TRACK: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.101.0"
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.19"
+          cache: npm
+          cache-dependency-path: telos-gate-worker/package-lock.json
+      - name: Native and portable gate checks
+        run: |
+          cargo fmt --manifest-path telos-gate-core/Cargo.toml --check
+          cargo fmt --manifest-path telos-gate-worker/Cargo.toml --check
+          cargo test --manifest-path telos-gate-core/Cargo.toml --locked
+          cargo test --manifest-path telos-gate-core/Cargo.toml --no-default-features --locked
+          cargo clippy --manifest-path telos-gate-core/Cargo.toml --workspace --all-targets --locked -- -D warnings
+          cargo check --manifest-path telos-gate-core/Cargo.toml --no-default-features --target wasm32-unknown-unknown --locked
+      - name: Build Wasm and official module output
+        working-directory: telos-gate-worker
+        run: |
+          cargo install wasm-bindgen-cli --version 0.2.131 --locked
+          npm ci
+          npm run build
+      - name: Real workerd state and failure checks
+        working-directory: telos-gate-worker
+        run: npm run test:runtime
+      - name: Verify pinned OpenCompute executable
+        run: |
+          curl --fail --location --retry 3 --connect-timeout 10 --max-time 180 \
+            --output "$RUNNER_TEMP/ocd" \
+            https://github.com/elliothux/open-compute/releases/download/v0.5.0/ocd-v0.5.0-linux-x64
+          printf '%s  %s\n' '80efcf40edb2c23ce9eb2f669398eff094b32645fcf59e13a21cba75c4bb0cc7' "$RUNNER_TEMP/ocd" | sha256sum --check --strict
+          chmod 0755 "$RUNNER_TEMP/ocd"
+      - name: Admit real artifact and test OpenCompute persistence
+        working-directory: telos-gate-worker
+        env:
+          OCD_BIN: ${{ runner.temp }}/ocd
+          EVIDENCE_DIR: ${{ runner.temp }}/opencompute-evidence
+        run: node tests/opencompute.mjs
+      - name: Preserve OpenCompute evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: telos-opencompute-evidence
+          path: ${{ runner.temp }}/opencompute-evidence
+          if-no-files-found: ignore

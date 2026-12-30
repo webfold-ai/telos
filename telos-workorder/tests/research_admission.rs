@@ -1,3 +1,5 @@
+#![cfg(feature = "native")]
+
 use telos_workorder::{OutcomeClass, ResearchIntake, SourceManifest, WorkOrder, WorkerReport};
 
 fn research_order() -> WorkOrder {
