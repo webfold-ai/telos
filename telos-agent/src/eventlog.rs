@@ -318,20 +318,49 @@ impl EventLog {
         let value = serde_json::to_value(input)
             .map_err(|e| AgentError::Log(format!("serialize claim input: {e}")))?;
         let claim_id = telos_core::store::claim_id(ordinal, &value);
-        if self.claimed.contains(&claim_id) {
+        self.claim_with_id(&claim_id, input)
+    }
+
+    /// The same write-ahead claim under a **caller-chosen** identity, and the
+    /// same idempotence: a redelivery under an id this log already carries
+    /// returns [`ClaimOutcome::AlreadyClaimed`] (the claim is still owed) or
+    /// [`ClaimOutcome::AlreadyAcked`] (the turn consumed it) and appends
+    /// nothing.
+    ///
+    /// The derived id of [`EventLog::claim`] is a function of the ordinal and
+    /// the input, so it can only be replayed by a caller that knows both. A
+    /// managed-session contract's `input_id` is the caller's own idempotency
+    /// key — the id a redelivery carries — so the claim has to be writable
+    /// under an id the caller chose. The row written is the same
+    /// [`EventKind::InboxClaimed`] row, the same chain, the same digest: this
+    /// is the one claim, not a second one.
+    ///
+    /// The id is bounded by the caller, not here: an empty id is refused by the
+    /// caller that owns the contract, because an id nobody can name is not an
+    /// idempotency key.
+    pub fn claim_with_id(
+        &mut self,
+        claim_id: &str,
+        input: &TurnInput,
+    ) -> Result<ClaimOutcome, AgentError> {
+        if self.claimed.contains(claim_id) {
             let pending = pending_claims(&self.events);
             let outcome = if pending.iter().any(|c| c.claim_id == claim_id) {
-                ClaimOutcome::AlreadyClaimed { claim_id }
+                ClaimOutcome::AlreadyClaimed {
+                    claim_id: claim_id.to_string(),
+                }
             } else {
-                ClaimOutcome::AlreadyAcked { claim_id }
+                ClaimOutcome::AlreadyAcked {
+                    claim_id: claim_id.to_string(),
+                }
             };
             return Ok(outcome);
         }
         let event = self.append(EventKind::InboxClaimed(InboxClaimed {
-            claim_id: claim_id.clone(),
+            claim_id: claim_id.to_string(),
             input: input.clone(),
         }))?;
-        self.claimed.insert(claim_id);
+        self.claimed.insert(claim_id.to_string());
         Ok(ClaimOutcome::Claimed(Box::new(event)))
     }
 }

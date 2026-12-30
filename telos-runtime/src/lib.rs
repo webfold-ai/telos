@@ -27,6 +27,11 @@
 //!   integration are `EventLog` rows.
 //! - [`opencode`] — the fleet supervisor's OpenCode dispatch: the §8 routes over
 //!   HTTP Basic (`docs/SWARM.md` §8).
+//! - [`session_endpoint`] — the managed-session contract core: the canonical
+//!   session id the server issues, the status and event cursor a client reads,
+//!   the idempotent mutations it makes and the generation that fences a writer
+//!   whose session was re-opened under it. It binds no socket: a transport is a
+//!   caller.
 
 pub mod budget;
 pub mod budget_view;
@@ -41,6 +46,7 @@ pub mod opencode;
 pub mod orca;
 pub mod profile;
 pub mod scheduler;
+pub mod session_endpoint;
 pub mod wake;
 
 pub use daemon::{
