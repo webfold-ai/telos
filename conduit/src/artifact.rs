@@ -284,6 +284,22 @@ fn json_ref(meta: &Kvlog, blobs: &Kvlog, reference: &str) -> Option<Value> {
     serde_json::from_slice(&bytes).ok()
 }
 
+/// Verify staged bytes before publishing a reference, and avoid appending
+/// identical immutable data to the existing durable kvlog. Comparing the
+/// actual encoded bytes also permits a replay to repair a damaged value.
+fn put_verified_blob(blobs: &mut Kvlog, expected: &str, bytes: &[u8]) -> Result<bool, String> {
+    if sha256_hex(bytes) != expected {
+        return Err("artifact content digest mismatch".into());
+    }
+    let key = format!("blob:{expected}");
+    let encoded = base64_encode(bytes);
+    if blobs.get(&key) == Some(encoded.as_str()) {
+        return Ok(false);
+    }
+    blobs.set(&key, &encoded).map_err(|e| format!("blob write: {e}"))?;
+    Ok(true)
+}
+
 fn put_json(
     meta: &mut Kvlog,
     blobs: &mut Kvlog,
@@ -293,9 +309,7 @@ fn put_json(
     let bytes =
         serde_json::to_vec(value).map_err(|error| format!("serialize {reference}: {error}"))?;
     let sha256 = sha256_hex(&bytes);
-    blobs
-        .set(&format!("blob:{}", sha256), &base64_encode(&bytes))
-        .map_err(|e| format!("blob write: {e}"))?;
+    put_verified_blob(blobs, &sha256, &bytes)?;
     let now = now();
     let entry = json!({
         "sha256": sha256,
@@ -887,10 +901,10 @@ fn commit_upload_inner(args: &str, upload_override: Option<&str>) -> Result<Stri
             let bytes = std::fs::read(&file.staging_path)
                 .map_err(|error| format!("read staged {}: {error}", file.path))?;
             let content_ref = format!("artifact/content/{}/{version_id}/{index}", artifact.id);
-            store
-                .blobs
-                .set(&format!("blob:{}", file.sha256), &base64_encode(&bytes))
-                .map_err(|e| format!("blob write: {e}"))?;
+            if bytes.len() as u64 != file.size {
+                return Err("artifact staged size changed".into());
+            }
+            put_verified_blob(&mut store.blobs, &file.sha256, &bytes)?;
             files.push(ArtifactFile {
                 path: file.path.clone(),
                 media_type: file.media_type.clone(),
@@ -1374,6 +1388,9 @@ pub fn content_for(
             .get(&format!("blob:{}", file.sha256))
             .ok_or("artifact content missing")?;
         let bytes = base64_decode(b64).ok_or("artifact content decode failed")?;
+        if bytes.len() as u64 != file.size || sha256_hex(&bytes) != file.sha256 {
+            return Err("artifact content integrity check failed".into());
+        }
         Ok((bytes, file.media_type.clone()))
     })
 }
@@ -1490,6 +1507,31 @@ mod tests {
     fn with_env_lock<R>(f: impl FnOnce() -> R) -> R {
         let _guard = ENV_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         f()
+    }
+
+    #[test]
+    fn identical_verified_blob_replays_do_not_grow_the_journal() {
+        let root = std::env::temp_dir().join(format!("artifact-replay-{}-{}", std::process::id(), millis()));
+        fs::create_dir_all(&root).unwrap();
+        let body = b"immutable artifact";
+        let digest = sha256_hex(body);
+        let log = root.join("blobs.kvlog");
+        {
+            let mut blobs = Kvlog::open(&root, "blobs").unwrap();
+            assert!(put_verified_blob(&mut blobs, &digest, body).unwrap());
+            let size = fs::metadata(&log).unwrap().len();
+            for _ in 0..32 {
+                assert!(!put_verified_blob(&mut blobs, &digest, body).unwrap());
+            }
+            assert_eq!(fs::metadata(&log).unwrap().len(), size);
+            assert!(put_verified_blob(&mut blobs, &digest, b"wrong").is_err());
+            blobs.set(&format!("blob:{digest}"), "corrupt").unwrap();
+            assert!(put_verified_blob(&mut blobs, &digest, body).unwrap());
+        }
+        let mut blobs = Kvlog::open(&root, "blobs").unwrap();
+        assert!(!put_verified_blob(&mut blobs, &digest, body).unwrap());
+        drop(blobs);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
