@@ -333,3 +333,125 @@ fn meta_reaches_the_server_on_tools_call_and_only_when_given() {
     assert!(calls[0].body["params"].get("_meta").is_none(), "no _meta unless the caller supplied one");
     assert_eq!(calls[1].body["params"]["_meta"], json!({"sre-core/caller": "alice"}));
 }
+
+fn documents(req: &Seen) -> Reply {
+    let id = &req.body["id"];
+    match req.body["method"].as_str() {
+        Some("initialize") => Reply::json(rpc_result(id, json!({
+            "protocolVersion":"2025-03-26", "capabilities":{"tools":{}},
+            "serverInfo":{"name":"webfold-documents","version":"1"}
+        }))),
+        Some("tools/list") => Reply::json(rpc_result(id, json!({"tools":[{
+            "name":"convert_document","inputSchema":{"type":"object","properties":{}},
+            "_meta":{"webfold/idempotency":{"required":true,"callMetaKey":"webfold/idempotency-key"}}
+        }]}))),
+        Some("tools/call") => Reply::json(rpc_result(id, json!({"content":[], "isError":false}))),
+        _ => good(None)(req),
+    }
+}
+
+#[test]
+fn document_metadata_is_per_operation_and_recovery_is_explicit() {
+    use conduit_mcp::client::document::{DocumentKey, KEY, TOOL};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let calls = AtomicUsize::new(0);
+    let f = serve(move |req| {
+        if req.body["method"] == "tools/call" {
+            match calls.fetch_add(1, Ordering::SeqCst) {
+                0 => return Reply::status(503, "document_usage_pending"),
+                2 => return Reply::status(409, "document_idempotency_conflict"),
+                3 => return Reply::status(403, "revoked"),
+                _ => (),
+            }
+        }
+        documents(req)
+    });
+    let mut config = spec(&f.url, Some("fixture"), 5000);
+    config.headers.insert("X-Webfold-Workspace".into(), "org_123".into());
+    let mut s = HttpSession::connect(&config).unwrap();
+    s.initialize().unwrap();
+    s.list_tools().unwrap();
+    let args = json!({"content_base64":"YQ=="});
+    let error = s.call_tool(TOOL, &args).unwrap_err();
+    assert!(error.contains("503"));
+    let key = {
+        let log = f.seen.lock().unwrap();
+        assert_eq!(log.len(), 4);
+        assert!(log[..3].iter().all(|v| v.body["params"].get("_meta").is_none()));
+        log[3].body["params"]["_meta"][KEY].as_str().unwrap().to_owned()
+    };
+    assert!(error.contains(&key));
+    let mut meta = DocumentKey::recover(&key).unwrap().metadata();
+    meta["progressToken"] = json!(7);
+    s.call_tool_with_meta(TOOL, &args, Some(&meta)).unwrap();
+    for (input, code) in [(json!({"content_base64":"Yg=="}), "409"), (args.clone(), "403")] {
+        let err = s.call_tool_with_meta(TOOL, &input, Some(&meta)).unwrap_err();
+        assert!(err.contains(code) && err.contains(&key));
+    }
+    s.call_tool(TOOL, &args).unwrap();
+    s.call_tool("unrelated", &args).unwrap();
+    let log = f.seen.lock().unwrap();
+    assert_eq!(log.len(), 9);
+    assert!(log.iter().all(|r| !r.headers.contains_key("idempotency-key")
+        && r.headers["x-webfold-workspace"] == "org_123"));
+    assert_eq!(log[3].body["params"]["arguments"], args);
+    assert_eq!(log[4].body["params"]["arguments"], args);
+    assert_ne!(log[3].body["id"], log[4].body["id"]);
+    assert!(log[4..7].iter().all(|r| r.body["params"]["_meta"] == meta));
+    assert_ne!(log[7].body["params"]["_meta"][KEY].as_str().unwrap(), key);
+    assert!(log[8].body["params"].get("_meta").is_none());
+}
+
+#[test]
+fn malformed_document_metadata_never_falls_back_or_leaves_the_client() {
+    use conduit_mcp::client::document::{KEY, TOOL};
+    let f = serve(documents);
+    let mut config = spec(&f.url, None, 5000);
+    config.headers.insert("iDeMPotency-KEY".into(), "static".into());
+    let mut fixed = HttpSession::connect(&config).unwrap();
+    fixed.initialize().unwrap();
+    assert!(fixed.call_tool(TOOL, &json!({})).unwrap_err().contains("persistent"));
+    let mut s = session(&f, None, 5000);
+    s.initialize().unwrap();
+    for bad in [Value::Null, json!([]), json!({(KEY):false}), json!({(KEY):null}),
+                json!({(KEY):""}), json!({(KEY):"x".repeat(129)}), json!({(KEY):"a b"})] {
+        assert!(s.call_tool_with_meta(TOOL, &json!({}), Some(&bad)).is_err());
+    }
+    assert_eq!(f.seen.lock().unwrap().len(), 4);
+    let other = serve(good(None));
+    let mut s = session(&other, None, 5000);
+    s.initialize().unwrap();
+    s.call_tool(TOOL, &json!({"s":"same name"})).unwrap();
+    assert!(other.seen.lock().unwrap()[2].body["params"].get("_meta").is_none());
+}
+
+#[test]
+fn dropped_reply_recovers_with_the_host_key_on_a_new_connection() {
+    use conduit_mcp::client::document::{DocumentKey, KEY, TOOL};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let first = AtomicBool::new(true);
+    let f = serve(move |req| {
+        let mut response = documents(req);
+        if req.body["method"] == "tools/call" && first.swap(false, Ordering::SeqCst) {
+            response.stall = Some(Duration::ZERO);
+        }
+        response
+    });
+    let args = json!({"content_base64":"YQ=="});
+    let key = DocumentKey::fresh().unwrap();
+    let mut s = session(&f, None, 5000);
+    s.initialize().unwrap();
+    let failure = s.call_tool_with_meta(TOOL, &args, Some(&key.metadata())).unwrap_err();
+    assert!(failure.contains(key.as_str()));
+    drop(s);
+    let recovered = DocumentKey::recover(key.as_str()).unwrap();
+    let mut s = session(&f, None, 5000);
+    s.initialize().unwrap();
+    s.call_tool_with_meta(TOOL, &args, Some(&recovered.metadata())).unwrap();
+    let log = f.seen.lock().unwrap();
+    let calls: Vec<_> = log.iter().filter(|r| r.body["method"] == "tools/call").collect();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0].body["params"], calls[1].body["params"]);
+    assert_eq!(calls[1].body["params"]["_meta"][KEY], key.as_str());
+}

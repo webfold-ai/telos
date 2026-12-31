@@ -29,7 +29,8 @@
 //! deadlines, the server's stderr — and [`http`]: a remote server bound by `url`
 //! in the same `[mcp_servers.<name>]` table, one POST per JSON-RPC message.
 
-use std::collections::HashMap;
+use conduit_mcp::client::document::{self, DocumentKey};
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -39,8 +40,8 @@ use crate::types::{ToolCall, ToolSpec, Toolset};
 // crate keeps what is its own: the catalog, the path jail a stdio server's `cwd` must stay inside, and reading
 // `[mcp_servers.<name>]` out of its TOML config.
 pub use conduit_mcp::client::{
-    http, stdio, ClientIdentity, Content, HttpSession, McpTransport, RemoteTool, ServerInfo, StdioSession, StdioSpec,
-    ToolOutcome,
+    http, stdio, ClientIdentity, Content, HttpSession, McpTransport, RemoteTool, ServerInfo,
+    StdioSession, StdioSpec, ToolOutcome,
 };
 
 mod spec;
@@ -78,6 +79,28 @@ pub struct McpCall {
     /// The session captured at plan time. `None` for a catalog-only
     /// registration, which executes as the v0 acknowledgement.
     session: Option<Session>,
+    // Clones of an approved plan are retries of one operation. An entropy
+    // failure stays a failed plan, never an unkeyed network request.
+    document_key: Option<Result<DocumentKey, String>>,
+}
+
+impl McpCall {
+    /// The host can retain this before submission, including across reconnects.
+    pub fn document_key(&self) -> Result<Option<&str>, &str> {
+        self.document_key
+            .as_ref()
+            .map(|r| r.as_ref().map(DocumentKey::as_str).map_err(String::as_str))
+            .transpose()
+    }
+
+    /// Explicitly recover a previous operation with its original input and authority.
+    pub fn recover_document(mut self, key: &str) -> Result<Self, String> {
+        if self.document_key.is_none() {
+            return Err("this plan is not a Webfold document conversion".into());
+        }
+        self.document_key = Some(Ok(DocumentKey::recover(key)?));
+        Ok(self)
+    }
 }
 
 impl std::fmt::Debug for McpCall {
@@ -99,6 +122,7 @@ impl std::fmt::Debug for McpCall {
 pub struct McpCatalog {
     tools: Vec<McpTool>,
     sessions: HashMap<String, Session>,
+    document_servers: HashSet<String>,
 }
 
 impl std::fmt::Debug for McpCatalog {
@@ -244,6 +268,11 @@ impl McpCatalog {
             });
             names.push(name);
         }
+        if info.name == document::SERVER {
+            self.document_servers.insert(spec.name.clone());
+        } else {
+            self.document_servers.remove(&spec.name);
+        }
         self.sessions
             .insert(spec.name.clone(), Arc::new(std::sync::Mutex::new(session)));
         Ok(ConnectReport {
@@ -264,6 +293,9 @@ impl McpCatalog {
             tool: registered.tool.clone(),
             args: call.args.clone(),
             session: self.sessions.get(&registered.server).cloned(),
+            document_key: (registered.tool == document::TOOL
+                && self.document_servers.contains(&registered.server))
+            .then(DocumentKey::fresh),
         })
     }
 
@@ -321,7 +353,12 @@ pub(crate) fn execute(call: &McpCall) -> agent_loop::action::ActionResult {
             }
         }
     };
-    match session.call_tool(&call.tool, &call.args) {
+    let result = match &call.document_key {
+        Some(Ok(key)) => session.call_tool_with_meta(&call.tool, &call.args, Some(&key.metadata())),
+        Some(Err(reason)) => Err(reason.clone()),
+        None => session.call_tool(&call.tool, &call.args),
+    };
+    match result {
         Ok(outcome) if outcome.is_error => agent_loop::action::ActionResult {
             ok: false,
             data: String::new(),
@@ -335,6 +372,11 @@ pub(crate) fn execute(call: &McpCall) -> agent_loop::action::ActionResult {
             ok: true,
             data: format!("mcp {}: {}", call.name, outcome.render()),
             error: None,
+        },
+        Err(reason) if call.document_key.is_some() => agent_loop::action::ActionResult {
+            ok: false,
+            data: String::new(),
+            error: Some(format!("mcp {}: {reason}", call.name)),
         },
         Err(reason) => agent_loop::action::ActionResult {
             ok: false,
@@ -415,6 +457,32 @@ mod tests {
         assert_eq!(planned.server, "github");
         assert_eq!(planned.tool, "create-issue");
         assert!(catalog.plan(&call("other_tool")).is_none());
+    }
+
+    #[test]
+    fn only_clones_and_explicit_recovery_reuse_document_keys() {
+        let mut catalog = McpCatalog::new();
+        let name = catalog
+            .register("docs", document::TOOL, "d", schema())
+            .unwrap();
+        assert_eq!(catalog.plan(&call(&name)).unwrap().document_key(), Ok(None));
+        catalog.document_servers.insert("docs".into());
+        let a = catalog.plan(&call(&name)).unwrap();
+        let b = catalog.plan(&call(&name)).unwrap();
+        let key = a.document_key().unwrap().unwrap();
+        assert_eq!(a.clone().document_key(), Ok(Some(key)));
+        assert_ne!(b.document_key(), Ok(Some(key)));
+        assert!(b.clone().recover_document("bad key").is_err());
+        assert_eq!(
+            b.recover_document(key).unwrap().document_key(),
+            Ok(Some(key))
+        );
+        let other = catalog.register("docs", "ping", "d", schema()).unwrap();
+        assert!(catalog
+            .plan(&call(&other))
+            .unwrap()
+            .recover_document(key)
+            .is_err());
     }
 
     #[test]

@@ -11,6 +11,7 @@
 //! It is synchronous on purpose, so a blocking caller uses it as it is and an async caller wraps a call in
 //! `spawn_blocking`. Enable with the `client` cargo feature.
 
+pub mod document;
 pub mod http;
 pub mod stdio;
 
