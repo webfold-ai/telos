@@ -294,6 +294,8 @@ fn put_verified_blob(blobs: &mut Kvlog, expected: &str, bytes: &[u8]) -> Result<
     let key = format!("blob:{expected}");
     let encoded = base64_encode(bytes);
     if blobs.get(&key) == Some(encoded.as_str()) {
+        // An empty apply checks the existing kvlog poison gate without appending.
+        blobs.apply(&[]).map_err(|e| format!("blob log health: {e}"))?;
         return Ok(false);
     }
     blobs.set(&key, &encoded).map_err(|e| format!("blob write: {e}"))?;
