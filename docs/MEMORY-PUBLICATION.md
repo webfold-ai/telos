@@ -41,3 +41,29 @@ HF_HUB_DISABLE_XET=1 python tools/test-export-memory-dataset.py \
 This passed using a real native iotaDB destination with a synthetic Telos
 memory log, including no-op replay and mandatory history consent. The test
 does not execute the Telos runtime or publish to the public Hugging Face Hub.
+
+
+## Continuous append-only CDC
+
+For an explicitly approved source and future changes, use a **new** dedicated
+private dataset. This is not the same layout as the reviewed snapshot export.
+
+```sh
+python tools/sync-memory-dataset.py \
+  --publisher /path/to/iotadb/scripts/memory-cdc.py \
+  --hub-origin "$HF_ENDPOINT" --dataset org/telos-cdc --source-id project-a \
+  --memory-file /path/to/.intent/memory.jsonl --include-history \
+  --approve-continuous-export --interval 30
+```
+
+HUB_TOKEN is the scoped destination credential. Approval includes historical
+and future supersessions/retractions. Stop the process to stop publication.
+No source discovery or default background upload. Interval 0 is a single
+scheduled cycle. The shared publisher commits an append cursor and immutable
+JSONL segments atomically; the reader checks the source prefix on each scan
+to detect rewrites and only uploads complete new records. Replay writes nothing,
+torn tails are deferred, and restart resumes from the destination cursor.
+Local reads still scan the prefix; no claim of O(delta) source reads.
+The synthetic source test against durable native iotaDB passed one 130-byte
+append after a 294,546-byte initial log and zero payload on replay.
+See [iotaDB #71](https://github.com/webfold-ai/iotadb/pull/71).
