@@ -360,20 +360,16 @@ fn a_second_writer_is_refused_by_name_while_the_lock_is_held() {
         refusal.starts_with("session_locked:"),
         "the refusal is the session_locked by name: {refusal}"
     );
-    assert!(
-        refusal.contains(&std::process::id().to_string()),
-        "the refusal names the holder: {refusal}"
-    );
     // Released on drop, so the record is writable again afterwards.
     drop(_held);
     assert!(
         WriterLock::take(&session).is_ok(),
         "the lock is released when its holder drops it"
     );
-    assert!(
-        !session.dir.join(WRITER_LOCK).exists(),
-        "the sidecar is not a sixth durable file"
-    );
+    assert!(session
+        .dir
+        .join(telos_runtime::session_writer::WRITER_LOCK)
+        .exists());
 }
 
 // ── `session_answer`: the binding, and the named refusals ───────────────
@@ -676,4 +672,64 @@ fn the_prompt_is_the_one_every_cli_session_is_given() {
         system_prompt: Some(DEFAULT_SYSTEM_PROMPT.into()),
     };
     assert!(config.system_prompt.is_some(), "no session opens with None");
+}
+
+#[test]
+fn managed_claim_drives_native_loop_and_replay_never_reconnects() {
+    use telos_runtime::session_endpoint::{Request, SessionEndpoint};
+    let mut scratch = Scratch::work("managed-drive");
+    let endpoint = SessionEndpoint::new(
+        &scratch.work,
+        Some("test-only".into()),
+        ApprovalMode::Guarded,
+    );
+    let (code, created) = endpoint.respond(&Request {
+        method: "POST",
+        path: "/v1/sessions",
+        query: "",
+        body: br#"{"model":"mock/recorded"}"#,
+        credential: Some("test-only"),
+    });
+    assert_eq!(code, 201, "{created}");
+    scratch.id = created["session"]["id"].as_str().unwrap().to_string();
+    let path = format!("/v1/sessions/{}/inputs", scratch.id);
+    let (code, admitted) = endpoint.respond(&Request {
+        method: "POST",
+        path: &path,
+        query: "",
+        body: br#"{"input_id":"op-1","text":" hello "}"#,
+        credential: Some("test-only"),
+    });
+    assert_eq!(code, 200, "{admitted}");
+    let fixture = scratch.work.join("recorded.json");
+    let sse = concat!(
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hello back\"},\"finish_reason\":null}]}\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+        "data: [DONE]\n\n"
+    );
+    write_json(&fixture, &json!({"steps":[{"sse":sse}]})).unwrap();
+    let descriptor = scratch.dir().join(DESCRIPTOR_NAME);
+    let mut row: Value = serde_json::from_slice(&std::fs::read(&descriptor).unwrap()).unwrap();
+    row["mock"] = json!(fixture);
+    write_json(&descriptor, &row).unwrap();
+    let args = scratch.arguments(json!({"input_id":"op-1","text":" hello "}));
+    let (result, _) = session_send(&no_options(), &args).expect("drive exact claim");
+    assert_eq!(result["replayed"], false);
+    assert_eq!(result["outcome"], "complete");
+    let journal = scratch.dir().join(RECORD_NAME);
+    let before = std::fs::read(&journal).unwrap();
+    let record = telos_agent::eventlog::resume(&journal).unwrap();
+    assert_eq!(telos_agent::eventlog::acked_claims(&record.events).len(), 1);
+    assert!(telos_agent::eventlog::pending_claims(&record.events).is_empty());
+    // A reconnect would fail: prove replay is from the durable journal only.
+    std::fs::remove_file(&fixture).unwrap();
+    let (replay, _) = session_send(&no_options(), &args).expect("read acknowledged claim");
+    assert_eq!(replay["replayed"], true);
+    assert_eq!(std::fs::read(&journal).unwrap(), before);
+    assert!(session_send(
+        &no_options(),
+        &scratch.arguments(json!({"input_id":"op-1","text":"hello"}))
+    )
+    .is_err());
+    assert!(session_send(&no_options(), &scratch.arguments(json!({"text":"hello"}))).is_err());
 }

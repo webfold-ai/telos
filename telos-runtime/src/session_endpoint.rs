@@ -133,136 +133,9 @@ pub const MAX_EVENT_WINDOW: usize = 1000;
 /// resolve.
 pub const DEFAULT_MODEL_REF: &str = "deepseek/deepseek-chat";
 
-/// The closed refusal set. Every arm is one named cause a caller can match on
-/// and a test can assert on: no free-form string to pattern-match, and no
-/// refusal is an empty success.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Refusal {
-    /// The path is not one this endpoint answers.
-    NotFound,
-    /// The method is not the one this path answers.
-    MethodNotAllowed,
-    /// The body is over [`MAX_BODY_BYTES`].
-    BodyTooLarge,
-    /// The body is not one this build reads: not JSON, an unknown field, a
-    /// missing field, or a field of the wrong type. The message names the
-    /// field or the parse error by path.
-    Malformed(String),
-    /// The session id is not one directory name, so it cannot name a session.
-    SessionIdShape(String),
-    /// No session with that id is in this work directory.
-    UnknownSession(String),
-    /// A session with that id already exists here, so the id is not canonical.
-    SessionExists(String),
-    /// The record names a different session than the one the caller presented.
-    SessionMismatch { presented: String, recorded: String },
-    /// The record could not be read, or its digest chain did not verify.
-    Record(String),
-    /// The caller named a generation the record has passed.
-    StaleGeneration { stated: u64, current: u64 },
-    /// The caller named a generation the record has not reached.
-    UnknownGeneration { stated: u64, current: u64 },
-    /// This `input_id` already carries a different body.
-    InputIdConflict { input_id: String },
-    /// The cursor is past the record's end, so it names nothing.
-    UnknownCursor { after: u64, last: u64 },
-    /// The decision this endpoint's own decision seam refused, by its own name.
-    Decision(String),
-    /// The record could not be written.
-    Io(String),
-}
-
-impl Refusal {
-    /// The cause's stable name: the string a caller matches on, the `error`
-    /// field of the JSON outcome, and the name a control reddens on.
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::NotFound => "not_found",
-            Self::MethodNotAllowed => "method_not_allowed",
-            Self::BodyTooLarge => "body_too_large",
-            Self::Malformed(_) => "malformed",
-            Self::SessionIdShape(_) => "session_id_shape",
-            Self::UnknownSession(_) => "unknown_session",
-            Self::SessionExists(_) => "session_exists",
-            Self::SessionMismatch { .. } => "session_mismatch",
-            Self::Record(_) => "record",
-            Self::StaleGeneration { .. } => "stale_generation",
-            Self::UnknownGeneration { .. } => "unknown_generation",
-            Self::InputIdConflict { .. } => "input_id_conflict",
-            Self::UnknownCursor { .. } => "unknown_cursor",
-            Self::Decision(_) => "decision",
-            Self::Io(_) => "io",
-        }
-    }
-
-    /// The HTTP status this cause answers with. The mapping is total and lives
-    /// here so no caller invents one: a malformed body is the caller's `400`,
-    /// a body over the bound is `413`, a session that is not there is `404`, a
-    /// conflict with the record is `409`, and a record or a write that failed
-    /// is `500`.
-    pub fn status(&self) -> u16 {
-        match self {
-            Self::NotFound => 404,
-            Self::MethodNotAllowed => 405,
-            Self::BodyTooLarge => 413,
-            Self::Malformed(_) => 400,
-            Self::SessionIdShape(_) => 400,
-            Self::UnknownSession(_) => 404,
-            Self::SessionExists(_) => 409,
-            Self::SessionMismatch { .. } => 409,
-            Self::Record(_) => 500,
-            Self::StaleGeneration { .. } | Self::UnknownGeneration { .. } => 409,
-            Self::InputIdConflict { .. } => 409,
-            Self::UnknownCursor { .. } => 400,
-            Self::Decision(_) => 409,
-            Self::Io(_) => 500,
-        }
-    }
-
-    /// The name the answer carries. It is [`Refusal::as_str`] for every arm but
-    /// the decision one, which carries the **native** decision seam's own name
-    /// (`no_pending_question`, `decision_id_conflict`, …): the managed route
-    /// adds no vocabulary of its own for a decision it did not make.
-    pub fn error_name(&self) -> String {
-        match self {
-            Self::Decision(name) => name.clone(),
-            other => other.as_str().to_string(),
-        }
-    }
-
-    /// The human-readable half of the refusal, beside [`Refusal::as_str`]. It
-    /// is a diagnostic: a caller branches on the name, never on this text.
-    pub fn message(&self) -> String {
-        match self {
-            Self::Malformed(detail) | Self::Record(detail) | Self::Io(detail) => detail.clone(),
-            Self::SessionIdShape(id) => {
-                format!("`{id}` must be one directory name under sessions/")
-            }
-            Self::UnknownSession(id) => format!("no session `{id}` in this work directory"),
-            Self::SessionExists(id) => format!("a session `{id}` already exists here"),
-            Self::SessionMismatch {
-                presented,
-                recorded,
-            } => {
-                format!("the record names session {recorded}, not {presented}")
-            }
-            Self::StaleGeneration { stated, current } => {
-                format!("generation {stated} is behind the record's generation {current}")
-            }
-            Self::UnknownGeneration { stated, current } => {
-                format!("generation {stated} is ahead of the record's generation {current}")
-            }
-            Self::InputIdConflict { input_id } => {
-                format!("input id {input_id} already carries a different body")
-            }
-            Self::UnknownCursor { after, last } => {
-                format!("cursor {after} is past the record's last revision {last}")
-            }
-            Self::Decision(detail) => detail.clone(),
-            other => other.as_str().to_string(),
-        }
-    }
-}
+#[path = "session_refusal.rs"]
+mod session_refusal;
+pub use session_refusal::Refusal;
 
 /// One request, as a transport hands it over. The credential is a transport
 /// concern (a header, a bearer), so it is a field here rather than a key in
@@ -285,7 +158,7 @@ pub struct Request<'a> {
 ///
 /// Constructed with the posture this invocation runs under — the approval mode
 /// that decides what the session may do — and the credential an authorised
-/// caller presents. `credential: None` configures an endpoint that decides
+/// caller presents. `credential: None` configures an endpoint that serves
 /// nothing, which is the honest reading of a service nobody configured.
 pub struct SessionEndpoint {
     work: PathBuf,
@@ -321,6 +194,20 @@ impl SessionEndpoint {
     /// request to the wrong path costs no parse, and the body is bounded before
     /// it is parsed.
     pub fn respond(&self, request: &Request<'_>) -> (u16, Value) {
+        // This core is used by managed transports: all routes, not only
+        // decisions, must be bound to the configured authority.
+        let authorized = self.credential.as_deref().is_some_and(|configured| {
+            !configured.is_empty()
+                && request.credential.is_some_and(|presented| {
+                    crate::decision_endpoint::credential_matches(presented, configured)
+                })
+        });
+        if !authorized {
+            return (
+                401,
+                json!({"error": "unauthorized", "message": "session authority required"}),
+            );
+        }
         let segments: Vec<&str> = request
             .path
             .split('/')
@@ -383,7 +270,7 @@ impl SessionEndpoint {
         let wire: NewSession = serde_json::from_slice(request.body)
             .map_err(|error| Refusal::Malformed(format!("body: {error}")))?;
         let mode = match wire.mode.as_deref() {
-            None => ApprovalMode::default(),
+            None => self.posture,
             Some("sovereign") => ApprovalMode::Sovereign,
             Some("guarded") => ApprovalMode::Guarded,
             Some("plan") => ApprovalMode::Plan,
@@ -393,6 +280,10 @@ impl SessionEndpoint {
                 )))
             }
         };
+        // The caller cannot broaden the operator's configured posture.
+        if mode != self.posture {
+            return Err(Refusal::Forbidden);
+        }
         if let Some(title) = wire.title.as_deref() {
             if title.chars().count() > MAX_TITLE_CHARS {
                 return Err(Refusal::Malformed(format!(
@@ -418,9 +309,12 @@ impl SessionEndpoint {
         // The native session, opened exactly as the CLI and the MCP surface
         // open it: the record is created and the `session_started` row names
         // this id, this model reference and this mode.
+        let work = dir.join("work");
+        std::fs::create_dir(&work)
+            .map_err(|error| Refusal::Io(format!("create session work: {error}")))?;
         let host = SessionHost::open_titled(
             &record,
-            &dir,
+            &work,
             &model_ref,
             telos_agent::approvals::NamedMode::new(Some(mode)),
             Toolset::Coding,
@@ -554,14 +448,23 @@ impl SessionEndpoint {
         let wire: NewInput = serde_json::from_slice(request.body)
             .map_err(|error| Refusal::Malformed(format!("body: {error}")))?;
         let input_id = bounded_id("input_id", &wire.input_id)?;
+        if wire.text.trim().is_empty() {
+            return Err(Refusal::Malformed("text: must not be blank".into()));
+        }
         if wire.text.len() > MAX_TEXT_BYTES {
             return Err(Refusal::Malformed(format!(
                 "text: over the {MAX_TEXT_BYTES}-byte bound"
             )));
         }
+        check_id_shape(id)?;
+        let dir = self.sessions().join(id);
+        if !dir.join(RECORD_NAME).is_file() {
+            return Err(Refusal::UnknownSession(id.to_string()));
+        }
+        let _writer =
+            crate::session_writer::SessionWriter::take(&dir).map_err(|_| Refusal::Locked)?;
         let (record, events) = self.read_record(id)?;
         let status = Status::of(&events);
-        self.check_generation(&status, wire.generation.as_ref())?;
 
         // The replay check comes first: a redelivery is answered from the
         // record and never opens the record for append, so a redelivery does
@@ -581,6 +484,18 @@ impl SessionEndpoint {
                     "last_rev": status.last_rev,
                 }),
             ));
+        }
+
+        self.check_generation(&status, wire.generation.as_ref())?;
+        if dir.join("closed.json").exists() {
+            return Err(Refusal::Forbidden);
+        }
+        // Do not admit a second unresolved input: a native TurnStarted acks
+        // claims by input, in FIFO order. An interrupted turn needs recovery,
+        // not another claim that might repeat side effects.
+        if status.open_turn.is_some() || !telos_agent::eventlog::pending_claims(&events).is_empty()
+        {
+            return Err(Refusal::InputPending);
         }
 
         // The write: the record is opened for append and the claim is written
@@ -867,6 +782,7 @@ struct Status {
     claims: Vec<(String, Claim)>,
     /// The newest asked call the record still owes a decision on.
     pending: Option<Asked>,
+    unstarted_input: bool,
     /// The record's last revision.
     last_rev: u64,
     /// When the session opened, in the record's own clock.
@@ -910,6 +826,7 @@ impl Status {
                     }
                 }
                 EventKind::TurnStarted(turn) => {
+                    status.finished = None;
                     status.turns = status.turns.max(turn.turn);
                     status.open_turn = Some((turn.turn, event.seq));
                 }
@@ -957,6 +874,7 @@ impl Status {
             }
         }
         status.pending = asked.filter(|_| !settled);
+        status.unstarted_input = !telos_agent::eventlog::pending_claims(events).is_empty();
         status
     }
 
@@ -981,6 +899,12 @@ impl Status {
     /// liveness the record cannot support. It becomes knowable when the next
     /// run opens the record, which is what advances the generation.
     fn state(&self) -> &'static str {
+        if self.unstarted_input {
+            return "queued";
+        }
+        if self.pending.is_some() && self.open_turn.is_none() {
+            return "needs_approval";
+        }
         if let Some(outcome) = self.finished {
             return match outcome {
                 SessionOutcome::Complete => "ready",

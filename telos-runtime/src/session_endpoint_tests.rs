@@ -370,3 +370,63 @@ fn the_session_list_names_the_sessions_this_work_directory_holds() {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0], id);
 }
+
+#[test]
+fn managed_authority_and_posture_are_required() {
+    let dir = workdir("managed-auth");
+    let endpoint = endpoint(&dir);
+    let mut request = post("/v1/sessions", "{}");
+    request.credential = None;
+    assert_eq!(endpoint.respond(&request).0, 401);
+    assert_eq!(
+        endpoint
+            .respond(&post("/v1/sessions", r#"{"mode":"sovereign"}"#))
+            .0,
+        403
+    );
+    assert!(!endpoint.sessions().exists());
+    let id = create(&endpoint);
+    let path = session_path(&id);
+    let mut request = get(&path);
+    request.credential = Some("wrong");
+    assert_eq!(endpoint.respond(&request).0, 401);
+}
+
+#[test]
+fn replay_precedes_generation_fence_but_new_input_cannot_overtake() {
+    let dir = workdir("managed-replay");
+    let endpoint = endpoint(&dir);
+    let id = create(&endpoint);
+    let path = inputs_path(&id);
+    let body = r#"{"input_id":"first","text":"hello","generation":1}"#;
+    assert_eq!(endpoint.respond(&post(&path, body)).0, 200);
+    let (code, replay) = endpoint.respond(&post(&path, body));
+    assert_eq!(code, 200);
+    assert_eq!(replay["replayed"], true);
+    let (code, refused) = endpoint.respond(&post(
+        &path,
+        r#"{"input_id":"second","text":"hello","generation":2}"#,
+    ));
+    assert_eq!(code, 409);
+    assert_eq!(refused["error"], "input_pending");
+    assert_eq!(
+        telos_agent::eventlog::pending_claims(&record_events(&dir, &id)).len(),
+        1
+    );
+}
+
+#[test]
+fn admission_uses_the_same_writer_exclusion_as_execution() {
+    let dir = workdir("managed-lock");
+    let endpoint = endpoint(&dir);
+    let id = create(&endpoint);
+    let session = endpoint.sessions().join(&id);
+    let guard = crate::session_writer::SessionWriter::take(&session).unwrap();
+    let path = inputs_path(&id);
+    let body = r#"{"input_id":"first","text":"hello"}"#;
+    let (code, refused) = endpoint.respond(&post(&path, body));
+    assert_eq!(code, 409);
+    assert_eq!(refused["error"], "session_locked");
+    drop(guard);
+    assert_eq!(endpoint.respond(&post(&path, body)).0, 200);
+}

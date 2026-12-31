@@ -69,11 +69,11 @@ use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
+use serde_json::{json, Value};
 use telos_agent::host::OperatorVerdict;
 use telos_agent::seam::{target_of, GrantWindow};
 use telos_agent::types::{ApprovalMode, Event, EventKind};
 use telos_agent::SessionHost;
-use serde_json::{json, Value};
 
 /// The one route this endpoint answers. Any other path is [`Refusal::NotFound`].
 pub const DECISION_PATH: &str = "/decision";
@@ -371,7 +371,7 @@ fn posture_admits(posture: ApprovalMode, choice: &Choice) -> Result<(), Refusal>
 ///
 /// It is still **Named trust**: the credential's secrecy, its entropy and every
 /// path that reaches this endpoint are outside this function. O(bytes).
-fn credential_matches(presented: &str, configured: &str) -> bool {
+pub(crate) fn credential_matches(presented: &str, configured: &str) -> bool {
     let (presented, configured) = (presented.as_bytes(), configured.as_bytes());
     if presented.len() != configured.len() {
         return false;

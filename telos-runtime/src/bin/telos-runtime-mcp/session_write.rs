@@ -16,10 +16,10 @@ use super::*;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use serde_json::{json, Value};
 use telos_agent::host::SessionHost;
 use telos_agent::types::{SessionOutcome, TurnInput};
 use telos_agent::{model_loop, providers};
-use serde_json::{json, Value};
 
 use crate::options::Options;
 
@@ -116,8 +116,23 @@ pub(crate) fn session_send(
     arguments: &Value,
 ) -> Result<(Value, String), String> {
     closed_set("session_send", arguments, &SEND_ARGUMENTS)?;
-    let text = required_text("session_send", arguments, "text")?;
-    let until = match optional_text("session_send", arguments, "until")?.as_deref() {
+    let input_id = match arguments.get("input_id") {
+        None => None,
+        Some(value) => Some(
+            value
+                .as_str()
+                .filter(|s| {
+                    !s.is_empty() && s.len() <= 128 && s.bytes().all(|b| b.is_ascii_graphic())
+                })
+                .ok_or("session_send: invalid input_id")?,
+        ),
+    };
+    let mut text = required_text("session_send", arguments, "text")?;
+    if input_id.is_some() {
+        // Managed admission retains whitespace; match the exact admitted body.
+        text = arguments["text"].as_str().unwrap().to_string();
+    }
+    let mut until = match optional_text("session_send", arguments, "until")?.as_deref() {
         None | Some("settle") => Until::Settle,
         Some("approval") => Until::Approval,
         Some(other) => {
@@ -127,8 +142,64 @@ pub(crate) fn session_send(
             ))
         }
     };
-    let (session, resumed) = Session::resolved("session_send", arguments)?;
+    let work = work_of("session_send", arguments)?;
+    let id = required_text("session_send", arguments, "session_id")?;
+    let session = Session::locate(&work, &id)?;
+    if !session.events().is_file() {
+        return Err("unknown_session: record absent".into());
+    }
+    let _writer = WriterLock::take(&session)?;
+    let resumed = session.identified()?;
     session.require_open()?;
+    let pending = telos_agent::eventlog::pending_claims(&resumed.events);
+    if session.is_managed() && input_id.is_none() {
+        return Err("session_send: managed session requires an admitted input_id".into());
+    }
+    let mut existing_claim = false;
+    if let Some(input_id) = input_id {
+        if text.len() > telos_runtime::session_endpoint::MAX_TEXT_BYTES {
+            return Err("session_send: text exceeds managed input bound".into());
+        }
+        let claim = resumed.events.iter().find_map(|event| match &event.kind {
+            EventKind::InboxClaimed(claim) if claim.claim_id == input_id => Some(claim),
+            _ => None,
+        });
+        if let Some(claim) = claim {
+            existing_claim = true;
+            if claim.input != (TurnInput::User { text: text.clone() }) {
+                return Err("session_send: input_id_conflict".into());
+            }
+            // TurnStarted is a durable ack, NOT a completion receipt. Never
+            // re-execute an acknowledged input, even after an ambiguous crash.
+            if !pending.iter().any(|claim| claim.claim_id == input_id) {
+                let fold = Fold::of(&resumed.events);
+                let cursor = fold.events.saturating_sub(1);
+                return Ok((
+                    json!({
+                        "session_id": session.id, "input_id": input_id, "replayed": true,
+                        "input_state": "acknowledged", "event_cursor": cursor,
+                        "state": if fold.open_turn.is_some() { "outcome_unknown" } else { "recorded" },
+                    }),
+                    format!("acknowledged input; read session_events through cursor {cursor}"),
+                ));
+            }
+        } else if session.is_managed() {
+            return Err(
+                "session_send: unknown_input_id; admit it through the managed contract first"
+                    .into(),
+            );
+        }
+        // Local sessions may use a new stable key; managed sessions consume
+        // an existing claim. Neither may jump ahead of an unresolved input.
+        if pending.len() != usize::from(existing_claim)
+            || Fold::of(&resumed.events).open_turn.is_some()
+        {
+            return Err("session_send: unresolved input or turn requires recovery".into());
+        }
+        until = Until::Approval;
+    } else if !pending.is_empty() {
+        return Err("session_send: pending admitted input requires its input_id".into());
+    }
     let Some(started) = resumed.events.iter().find_map(|event| match &event.kind {
         EventKind::SessionStarted(started) => Some(started),
         _ => None,
@@ -143,7 +214,6 @@ pub(crate) fn session_send(
 
     // One writer over this record for the whole drive: the append seam and the
     // operator channel belong to the host this call re-opens.
-    let _writer = WriterLock::take(&session)?;
     let mut host = reopen(&session, mode)?;
     // W47/T2R: the channel is ARMED, exactly as T1 arms it in `send`
     // (`session_cmd.rs:632-636`), and the arming is what makes an answer a
@@ -178,8 +248,17 @@ pub(crate) fn session_send(
         let input = TurnInput::User { text: text.clone() };
         // The write-ahead claim, before the loop: a crash between the claim and
         // the ack leaves recoverable pending work rather than a lost input (W04 T2).
-        host.claim(ordinal, &input)
-            .map_err(|error| format!("session_send: claim turn {ordinal}: {error}"))?;
+        match input_id {
+            Some(id) if !existing_claim => {
+                host.claim_with_id(id, &input)
+                    .map_err(|error| format!("session_send: claim input {id}: {error}"))?;
+            }
+            Some(_) => {} // The managed admission wrote the one claim.
+            None => {
+                host.claim(ordinal, &input)
+                    .map_err(|error| format!("session_send: claim turn {ordinal}: {error}"))?;
+            }
+        }
         let run = drive(&mut host, &model, input, &prior, &mut provider);
         let (outcome, final_message, _run_turns) = match run {
             Ok(run) => run,
@@ -228,6 +307,8 @@ pub(crate) fn session_send(
     );
     let answer = json!({
         "session_id": session.id,
+        "input_id": input_id,
+        "replayed": false,
         "record_path": session.events().display().to_string(),
         "state": state,
         "settled": settled,
