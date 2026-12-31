@@ -47,17 +47,18 @@ pub mod orca;
 pub mod profile;
 pub mod scheduler;
 pub mod session_endpoint;
+pub mod session_writer;
 pub mod wake;
 
 pub use daemon::{
     read_jobs, read_status, Daemon, DaemonStatus, PendingResume, TickOutcome,
     COMPANION_SYSTEM_PROMPT, RECOVERED_CLAIM_REASON,
 };
-pub use telos_agent::jobs::{JobClass, JobRecord, JobState};
 pub use profile::{ContextPolicy, Mode, ModeProfile, Surface};
 pub use scheduler::{
     job_priority, schedule_due, ScheduleError, SchedulePlan, SchedulerCaps, SchedulerView, MAX_DUE,
 };
+pub use telos_agent::jobs::{JobClass, JobRecord, JobState};
 pub use wake::{
     FileChange, RealSleeper, Sleeper, WakeReason, WAKE_POLL_INTERVAL_MS, WAKE_TIMEOUT_MS,
 };

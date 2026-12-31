@@ -364,6 +364,10 @@ pub(crate) fn catalog() -> Vec<Value> {
                         "description": "The turn's text. Required and non-blank: a turn with no \
                                         text is a session with nothing to do."
                     },
+                    "input_id": {
+                        "type": "string",
+                        "description": "Stable operation identity. For a managed session it must already be admitted to its native journal; a local session may supply a new id. Acknowledged input replays a receipt without another provider call. Keyed inputs stop at approval."
+                    },
                     "until": {
                         "type": "string",
                         "enum": ["settle", "approval"],

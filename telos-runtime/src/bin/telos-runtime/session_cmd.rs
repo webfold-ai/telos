@@ -29,6 +29,9 @@
 //! the first process is holding, and a restart reads the same durable row: the RECORD
 //! (`events.jsonl`) is authoritative, so a row the record no longer corroborates is not a
 //! suspension.
+#[path = "session_cmd_close.rs"]
+mod close;
+use close::close_verb;
 #[path = "session_cmd_awaiting.rs"]
 mod awaiting;
 #[path = "session_cmd_census.rs"]
@@ -44,10 +47,10 @@ use awaiting::{
     answer_for, answer_row, answer_source, append_answer, awaiting_decision, clear_awaiting,
     pending_call, read_awaiting, submit_answer, PendingCall,
 };
-use telos_agent::types::{exit, Event, EventKind, SessionOutcome, Toolset};
-use telos_agent::{model_loop, providers, SessionHost};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use telos_agent::types::{exit, Event, EventKind, SessionOutcome, Toolset};
+use telos_agent::{model_loop, providers, SessionHost};
 /// A typed refusal: the named reason a verb exits [`EXIT_REFUSED`] (3) on.
 #[derive(Debug, PartialEq, Eq)]
 struct Refused(String);
@@ -598,9 +601,27 @@ fn send_verb(args: &[String]) -> i32 {
         Ok(s) => s,
         Err(r) => return refusal(r),
     };
+    let managed = std::fs::read_to_string(&session.descriptor)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .is_some_and(|row| {
+            row.get("surface").and_then(serde_json::Value::as_str) == Some("telos-session-endpoint")
+        });
+    if managed {
+        return refusal(Refused::new(
+            "managed session: use session_send with the admitted input_id".to_string(),
+        ));
+    }
     if let Some(path) = flags.value("--events") {
         session.events = PathBuf::from(path);
     }
+    let Some(dir) = session.events.parent() else {
+        return refusal(Refused::new("session record has no parent".to_string()));
+    };
+    let _writer = match telos_runtime::session_writer::SessionWriter::take(dir) {
+        Ok(writer) => writer,
+        Err(error) => return refusal(Refused::new(error)),
+    };
     if let Err(r) = session.require_open() {
         return refusal(r);
     }
@@ -998,57 +1019,6 @@ fn status_verb(args: &[String]) -> i32 {
             field("cwd"),
         );
     }
-    exit::OK
-}
-/// `session close ID` — end the conversation: the record is verified, its fold hash
-fn close_verb(args: &[String]) -> i32 {
-    let flags = match Flags::parse(args, &["--work"], &["--json"]) {
-        Ok(f) => f,
-        Err(message) => return usage(message),
-    };
-    let id = match flags.id() {
-        Ok(id) => id,
-        Err(message) => return usage(message),
-    };
-    let (session, events) = match Session::resolved(flags.value("--work").unwrap_or("."), &id) {
-        Ok(pair) => pair,
-        Err(r) => return refusal(r),
-    };
-    if session.closed.is_file() {
-        return refusal(Refused::new(format!(
-            "session {} is already closed",
-            session.id
-        )));
-    }
-    let fold = session.identified().map(|(resumed, _)| resumed.recovered);
-    let fold = match fold {
-        Ok(fold) => fold,
-        Err(r) => return refusal(r),
-    };
-    let row = json!({
-        "session": session.id,
-        "closed_ms": now_ms(),
-        "events": events.len(),
-        "inputs": fold.fold.acked.len(),
-        "pending_claims": fold.fold.pending.len(),
-        "fold": fold.fold_hash,
-        "events_path": session.events.display().to_string(),
-    });
-    if let Err(e) = write_json(&session.closed, &row) {
-        eprintln!("telos-runtime: write {}: {e}", session.closed.display());
-        return exit::FAILURE;
-    }
-    if flags.is_set("--json") {
-        return print_json(&row);
-    }
-    println!(
-        "closed: session={} events={} inputs={} pending={} fold={}",
-        session.id,
-        events.len(),
-        fold.fold.acked.len(),
-        fold.fold.pending.len(),
-        fold.fold_hash,
-    );
     exit::OK
 }
 #[cfg(test)]

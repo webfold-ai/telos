@@ -84,10 +84,10 @@ use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
+use serde_json::{json, Value};
 use telos_agent::eventlog::Resumed;
 use telos_agent::host::SessionHost;
 use telos_agent::types::{ApprovalMode, Event, EventKind, Toolset};
-use serde_json::{json, Value};
 
 use crate::options::Options;
 
@@ -104,11 +104,6 @@ const ANSWERS_NAME: &str = "answers.jsonl";
 const STATE_NAME: &str = "state.json";
 /// T1's `Session::closed`: the close marker `session close` writes.
 const CLOSED_NAME: &str = "closed.json";
-
-/// The sidecar that serialises this surface's appends over one record. Not one
-/// of the five durable files: it exists only while a writer holds it, and it is
-/// removed on release.
-const WRITER_LOCK: &str = ".writer.lock";
 
 /// The bound a `session_send` turn runs under, in milliseconds. Stated in the
 /// catalog row and in the answer (`waited_ms`, `wait_bound_ms`), because a bound
@@ -145,7 +140,7 @@ const DEFAULT_SYSTEM_PROMPT: &str = concat!(
 /// `session_open`'s closed argument set.
 const OPEN_ARGUMENTS: [&str; 4] = ["title", "agent", "mode", "work"];
 /// `session_send`'s closed argument set.
-const SEND_ARGUMENTS: [&str; 4] = ["session_id", "work", "text", "until"];
+const SEND_ARGUMENTS: [&str; 5] = ["session_id", "work", "text", "until", "input_id"];
 /// `session_events`' closed argument set.
 const EVENTS_ARGUMENTS: [&str; 3] = ["session_id", "work", "after"];
 /// `session_answer`'s closed argument set.
@@ -346,6 +341,17 @@ impl Session {
         Ok((session, resumed))
     }
 
+    /// Managed sessions must consume their already-admitted input, not mint
+    /// a new ordinal claim through the legacy local MCP send.
+    fn is_managed(&self) -> bool {
+        std::fs::read_to_string(self.descriptor())
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .is_some_and(|row| {
+                row.get("surface").and_then(Value::as_str) == Some("telos-session-endpoint")
+            })
+    }
+
     /// The mock fixture the session was opened with, if any — read out of the
     /// descriptor T1's `open` wrote, so a session opened over the CLI with
     /// `--mock` is driven over MCP by the same recorded turns. T1's
@@ -417,53 +423,17 @@ fn write_state(session: &Session, state: &str, call: Option<&str>) {
 // One writer per record
 // ---------------------------------------------------------------------------
 
-/// The sidecar that serialises this surface's appends over one record. Taken
-/// with `create_new`, so acquisition is atomic across processes and a second
-/// writer is *refused* rather than made to wait: a server that blocked on a
-/// lock would refuse every other session tool instead of this one.
+/// The same process-owned writer exclusion as managed admission.
 #[derive(Debug)]
 struct WriterLock {
-    path: PathBuf,
+    _guard: telos_runtime::session_writer::SessionWriter,
 }
 
 impl WriterLock {
     fn take(session: &Session) -> Result<Self, String> {
-        let path = session.dir.join(WRITER_LOCK);
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(|_error| {
-                let holder = std::fs::read_to_string(&path)
-                    .ok()
-                    .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-                    .map(|row| {
-                        match (row.get("pid").and_then(Value::as_u64), row.get("since_ms")) {
-                            (Some(pid), Some(since)) => {
-                                format!("held by pid {pid} since {since}ms")
-                            }
-                            _ => "held by an unnamed writer".to_string(),
-                        }
-                    })
-                    .unwrap_or_else(|| "held by a writer this build cannot identify".to_string());
-                format!(
-                    "session_locked: another writer holds {} for session {} ({holder}); a record \
-                     takes one writer at a time",
-                    path.display(),
-                    session.id
-                )
-            })?;
-        let row = json!({"pid": std::process::id(), "since_ms": now_ms()});
-        // A lock whose holder could not write its own name is still a lock.
-        let _ = file.write_all(serde_json::to_string(&row).unwrap_or_default().as_bytes());
-        let _ = file.flush();
-        Ok(WriterLock { path })
-    }
-}
-
-impl Drop for WriterLock {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
+        Ok(Self {
+            _guard: telos_runtime::session_writer::SessionWriter::take(&session.dir)?,
+        })
     }
 }
 
@@ -551,6 +521,7 @@ impl Fold {
                     }
                 }
                 EventKind::TurnStarted(turn) => {
+                    fold.finished = false;
                     fold.turns = fold.turns.max(turn.turn);
                     fold.open_turn = Some(turn.turn);
                 }
@@ -938,9 +909,17 @@ fn append_answer(session: &Session, row: &Value) -> std::io::Result<()> {
 /// with the deployment authority every production route installs. T1's
 /// `reopen` (`session_cmd.rs:620`).
 fn reopen(session: &Session, mode: ApprovalMode) -> Result<SessionHost, String> {
+    let work = if session.is_managed() {
+        // Keep model-editable files separate from the journal and its sidecars.
+        let work = session.dir.join("work");
+        std::fs::create_dir_all(&work).map_err(|error| format!("session work: {error}"))?;
+        work
+    } else {
+        session.work.clone()
+    };
     let mut host = SessionHost::reopen(
         &session.events(),
-        &session.work,
+        &work,
         telos_agent::approvals::NamedMode::new(Some(mode)),
         Toolset::Coding,
         Box::new(telos_core::clock::OsClock::new()),
