@@ -37,6 +37,7 @@ use std::io::Read;
 
 use serde_json::{json, Value};
 
+use super::document;
 use super::stdio::{
     call_params, ClientIdentity,
     initialize_params, json_type, parse_call_result, parse_server_info, parse_tool_list, preview,
@@ -77,6 +78,7 @@ pub struct HttpSession {
     token: Option<String>,
     agent: ureq::Agent,
     next_id: u64,
+    webfold_documents: bool,
 }
 
 impl std::fmt::Debug for HttpSession {
@@ -136,6 +138,7 @@ impl HttpSession {
             token,
             agent: ureq::AgentBuilder::new().timeout(spec.timeout()).build(),
             next_id: 1,
+            webfold_documents: false,
         })
     }
 
@@ -149,6 +152,7 @@ impl HttpSession {
     fn initialize(&mut self) -> Result<ServerInfo, String> {
         let result = self.request("initialize", initialize_params(&self.identity))?;
         let info = parse_server_info(&result)?;
+        self.webfold_documents = info.name == document::SERVER;
         self.protocol_version = Some(info.protocol_version.clone());
         self.notify("notifications/initialized", json!({}))?;
         Ok(info)
@@ -168,6 +172,15 @@ impl HttpSession {
                 "the arguments for {tool:?} must be a JSON object, got {}",
                 json_type(args)
             ));
+        }
+        if self.webfold_documents && tool == document::TOOL {
+            if self.spec.headers.keys().any(|h| h.eq_ignore_ascii_case("idempotency-key")) {
+                return Err("remove the persistent Idempotency-Key header and use per-call Webfold metadata".into());
+            }
+            let (key, fields) = document::prepare(meta)?;
+            return self.request("tools/call", call_params(tool, args, Some(&fields)))
+                .and_then(|result| parse_call_result(&result))
+                .map_err(|reason| format!("{reason}; Webfold operation key {} (recover only with the same key and input)", key.as_str()));
         }
         let result = self.request("tools/call", call_params(tool, args, meta))?;
         parse_call_result(&result)

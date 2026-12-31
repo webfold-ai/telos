@@ -26,3 +26,22 @@ tested in `telos-agent`; it lives here so there is one implementation. An async 
 ```toml
 conduit-mcp = { git = "https://github.com/webfold-ai/conduit", package = "conduit-mcp", features = ["client"] }
 ```
+
+### Recovering a Webfold document conversion
+
+After the server identifies itself as `webfold-documents`, the HTTP client gives
+each new `convert_document` call its own operation key. The agent creates the
+key when it plans the call. Clones keep the same key. A persistent
+`Idempotency-Key` header blocks conversion because it would bind unrelated
+operations to the same key.
+
+For explicit recovery, save `DocumentKey::fresh()?.as_str()` as an owned string
+before dispatch. Pass the key's `metadata()` to `call_tool_with_meta`. Restore
+with `DocumentKey::recover` and replay the original arguments under the same
+actor and workspace. An agent host can use `McpCall::document_key` and
+`recover_document` for the same purpose. Persist only the key in trusted
+operation state. Keep credentials and documents out of diagnostic logs.
+
+The client uses `params._meta["webfold/idempotency-key"]` and preserves other
+host metadata. It never retries automatically. A pending response needs the
+same operation key. A conflict requires checking the original input.
