@@ -1,0 +1,18 @@
+[package]
+name = "telos-memory-worker"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Isolate the pre-release Wirefold pin from the agent's tagged dependencies.
+[workspace]
+
+[dependencies]
+telos-agent = { path = "../telos-agent" }
+telos-core = { path = "../telos-core" }
+wirefold = { git = "https://github.com/webfold-ai/wirefold", rev = "353009ee424e80a88ca12c6e5f6ad03321d13906", default-features = false, features = ["content-addressing"] }
+tokio = { version = "1", features = ["rt", "macros", "net", "time"] }
+serde = {version="1",features=["derive"]}
+serde_json = "1"
+anyhow = "1"
+tempfile = "3"
