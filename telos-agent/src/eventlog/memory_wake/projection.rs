@@ -77,7 +77,8 @@ impl MemoryDependencies {
             .filter(|(_, l)| !l.active || l.removed || l.next.is_some() || !l.evidence.is_empty())
             .collect();
         let routes = self.subscriptions.snapshot(&ids)?;
-        let json = serde_json::to_vec(&(ids, special, routes)).map_err(|_| invalid())?;
+        let json = serde_json::to_vec(&(ids, special, routes, self.subscriptions.revision))
+            .map_err(|_| invalid())?;
         let block = codec(
             wirefold,
             &self.workspace,
@@ -120,12 +121,17 @@ impl MemoryDependencies {
             Some(root),
             block,
         )?;
-        let (ids, special, routes): (Vec<String>, Vec<(usize, Link)>, Vec<subscriptions::Route>) =
-            serde_json::from_slice(&json).map_err(|_| invalid())?;
+        let (ids, special, routes, revision): (
+            Vec<String>,
+            Vec<(usize, Link)>,
+            Vec<subscriptions::Route>,
+            u64,
+        ) = serde_json::from_slice(&json).map_err(|_| invalid())?;
         if ids.len() as u64 != cursor || ids.windows(2).any(|pair| pair[0] >= pair[1]) {
             return Err(invalid());
         }
         index.subscriptions = subscriptions::Routing::restore(&ids, routes)?;
+        index.subscriptions.revision = revision;
         let mut overrides = special.into_iter().peekable();
         for (i, id) in ids.into_iter().enumerate() {
             let link = if overrides.peek().is_some_and(|x| x.0 == i) {
