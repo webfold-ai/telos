@@ -20,6 +20,7 @@ pub struct MemoryDependencies {
     workspace: String,
     session: String,
     links: BTreeMap<String, Link>,
+    subscriptions: subscriptions::Routing,
 }
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -42,6 +43,7 @@ impl MemoryDependencies {
             workspace: workspace.into(),
             session: session.into(),
             links: BTreeMap::new(),
+            subscriptions: Default::default(),
         })
     }
     pub fn append(&mut self, row: &MemoryRecord) -> Result<(), AgentError> {
@@ -55,6 +57,7 @@ impl MemoryDependencies {
         let removed = row.status == MemoryStatus::Retracted;
         if let Some(previous) = row.supersedes.as_deref() {
             let link = self.links.get_mut(previous).ok_or_else(invalid)?;
+            self.subscriptions.invalidate(previous);
             if removed {
                 link.removed = true;
             } else {
@@ -75,6 +78,13 @@ impl MemoryDependencies {
     /// Resolve only named roots and their current transitive evidence.
     /// An incomplete authorized history is an error, never an inferred deletion.
     pub fn changes(&self, ids: &[String]) -> Result<MemoryChanges, AgentError> {
+        self.resolve(ids, |_| {})
+    }
+    fn resolve(
+        &self,
+        ids: &[String],
+        mut visit: impl FnMut(&str),
+    ) -> Result<MemoryChanges, AgentError> {
         if ids.len() > 4096 {
             return Err(invalid());
         }
@@ -93,6 +103,7 @@ impl MemoryDependencies {
                 if steps > 65536 {
                     return Err(invalid());
                 }
+                visit(at);
                 let link = self.links.get(at).ok_or_else(invalid)?;
                 if link.removed {
                     result.insert(id.clone(), None);
@@ -179,3 +190,4 @@ impl EventLog {
     }
 }
 mod projection;
+mod subscriptions;
