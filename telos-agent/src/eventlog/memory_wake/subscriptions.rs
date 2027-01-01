@@ -10,6 +10,7 @@ pub(super) struct Routing {
     readers: BTreeMap<String, BTreeSet<u64>>,
     dirty: BTreeSet<u64>,
     edges: usize,
+    pub(super) revision: u64,
 }
 impl Routing {
     pub(super) fn snapshot(&self, ids: &[&String]) -> Result<Vec<Route>, AgentError> {
