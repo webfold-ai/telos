@@ -15,8 +15,10 @@
 //! pairings, `verify_seq`) is `eventlog_record`, re-exported below so every
 //! call site keeps naming `eventlog::...` and no API path changes.
 
+mod dependencies;
+pub use dependencies::Observation;
 mod memory_wake;
-pub use memory_wake::{MemoryChanges, MemoryDependencies};
+pub use memory_wake::{MemoryChanges, MemoryDependencies, ProjectionCodec};
 
 use std::collections::HashSet;
 use std::fs::OpenOptions;
@@ -85,6 +87,7 @@ pub struct EventLog {
     path: PathBuf,
     next_seq: u64,
     events: Vec<Event>,
+    dependencies: dependencies::Dependencies,
     /// Running digest head for the sidecar written after each append.
     head: String,
     /// Claim ids already written by this writer. Rebuilt from the log on
@@ -144,6 +147,7 @@ impl EventLog {
             path: path.to_path_buf(),
             next_seq: 0,
             events: Vec::new(),
+            dependencies: Default::default(),
             head,
             claimed: HashSet::new(),
             clock: Box::new(OsClock::new()),
@@ -214,6 +218,7 @@ impl EventLog {
         )?;
         self.head = head;
         self.next_seq += 1;
+        self.dependencies.observe(&event);
         self.events.push(event.clone());
         Ok(event)
     }
@@ -258,6 +263,7 @@ impl EventLog {
         let mut log = Self {
             path: path.to_path_buf(),
             next_seq: replayed.events.len() as u64,
+            dependencies: dependencies::Dependencies::replay(&replayed.events),
             events: replayed.events,
             head: replayed.head,
             claimed,
