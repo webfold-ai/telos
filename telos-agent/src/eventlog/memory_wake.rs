@@ -190,6 +190,7 @@ impl EventLog {
     }
 }
 mod projection;
+pub use projection::ProjectionCodec;
 mod subscriptions;
 
 mod live;
