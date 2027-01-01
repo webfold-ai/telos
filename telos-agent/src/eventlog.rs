@@ -16,7 +16,7 @@
 //! call site keeps naming `eventlog::...` and no API path changes.
 
 mod memory_wake;
-pub use memory_wake::MemoryChanges;
+pub use memory_wake::{MemoryChanges, MemoryDependencies};
 
 use std::collections::HashSet;
 use std::fs::OpenOptions;
