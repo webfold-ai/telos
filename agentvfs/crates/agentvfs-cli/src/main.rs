@@ -442,6 +442,10 @@ fn build_resource(spec: &str) -> Result<Arc<dyn agentvfs::Resource>> {
         )),
         #[cfg(feature = "disk")]
         Some(("disk", root)) => Ok(Arc::new(agentvfs::resources::DiskResource::new(root))),
+        #[cfg(all(feature = "disk", target_os = "linux"))]
+        Some(("erofs", root)) => Ok(Arc::new(agentvfs::erofs::ErofsResource::open(
+            std::path::Path::new(root),
+        )?)),
         #[cfg(feature = "s3")]
         Some(("s3", config)) => {
             Ok(Arc::new(parse_s3(config).with_context(|| {

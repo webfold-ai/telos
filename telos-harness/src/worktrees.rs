@@ -142,18 +142,28 @@ impl Worktrunk {
     }
 
     fn run(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
+        self.run_program(&self.bin, dir, args, Stdio::null())
+    }
+
+    fn run_program(
+        &self,
+        bin: &Path,
+        dir: &Path,
+        args: &[&str],
+        stdin: Stdio,
+    ) -> Result<String, String> {
         // Draining pipes after waiting deadlocks on a large list or diagnostic.
         let mut stdout = tempfile::tempfile().map_err(|e| e.to_string())?;
         let mut stderr = tempfile::tempfile().map_err(|e| e.to_string())?;
-        let mut child = Command::new(&self.bin)
+        let mut child = Command::new(bin)
             .arg("-C")
             .arg(dir)
             .args(args)
-            .stdin(Stdio::null())
+            .stdin(stdin)
             .stdout(stdout.try_clone().map_err(|e| e.to_string())?)
             .stderr(stderr.try_clone().map_err(|e| e.to_string())?)
             .spawn()
-            .map_err(|e| format!("cannot run {}: {e}", self.bin.display()))?;
+            .map_err(|e| format!("cannot run {}: {e}", bin.display()))?;
         let start = Instant::now();
         let status = loop {
             match child.try_wait().map_err(|e| e.to_string())? {
@@ -161,7 +171,10 @@ impl Worktrunk {
                 None if start.elapsed() > self.timeout => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(format!("wt timed out after {}s", self.timeout.as_secs()));
+                    return Err(format!(
+                        "worktree command timed out after {}s",
+                        self.timeout.as_secs()
+                    ));
                 }
                 None => std::thread::sleep(Duration::from_millis(20)),
             }
@@ -178,7 +191,7 @@ impl Worktrunk {
         if status.success() {
             Ok(output.into_owned())
         } else {
-            Err(format!("wt failed: {}", output.trim()))
+            Err(format!("worktree command failed: {}", output.trim()))
         }
     }
 
@@ -190,6 +203,83 @@ impl Worktrunk {
     }
 
     pub fn create(&self, repo: &str, branch: &str) -> Result<Value, String> {
+        self.create_with_scope(repo, branch, None)
+    }
+
+    /// Only a trusted host supplies a complete closure and its Git commit.
+    /// Unknown dependencies retain full checkout. Worktrunk creates the
+    /// checkout first. Failure leaves it for explicit inspection and cleanup.
+    #[cfg(feature = "plan-graph")]
+    pub fn create_for_task(
+        &self,
+        repo: &str,
+        branch: &str,
+        task: &crate::workspace::plan_graph::TaskSpec,
+        closure: Option<(&str, &[String])>,
+    ) -> Result<Value, String> {
+        let Some((commit, deps)) = closure else {
+            return self.create(repo, branch);
+        };
+        let Some(cones) = task.checkout_cones(Some(deps)).map_err(|e| e.to_string())? else {
+            return self.create(repo, branch);
+        };
+        if !matches!(commit.len(), 40 | 64) || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("invalid dependency commit".into());
+        }
+        self.create_with_scope(repo, branch, Some((commit, cones)))
+    }
+
+    fn sparse_checkout(
+        &self,
+        target: &Path,
+        branch: &str,
+        commit: &str,
+        cones: &[String],
+    ) -> Result<(), String> {
+        use std::io::Write;
+        let git = Path::new("git");
+        let check = || -> Result<(), String> {
+            let head = self.run_program(
+                git,
+                target,
+                &["rev-parse", "--verify", "HEAD"],
+                Stdio::null(),
+            )?;
+            let name = self.run_program(git, target, &["symbolic-ref", "HEAD"], Stdio::null())?;
+            if head.trim() != commit || name.trim() != format!("refs/heads/{branch}") {
+                return Err("stale dependency closure or wrong branch".into());
+            }
+            Ok(())
+        };
+        check()?;
+        let mut input = tempfile::tempfile().map_err(|e| e.to_string())?;
+        for dir in cones {
+            writeln!(input, "{dir}").map_err(|e| e.to_string())?;
+        }
+        input.rewind().map_err(|e| e.to_string())?;
+        self.run_program(
+            git,
+            target,
+            &[
+                "-c",
+                "core.hooksPath=/dev/null",
+                "sparse-checkout",
+                "set",
+                "--cone",
+                "--sparse-index",
+                "--stdin",
+            ],
+            input.into(),
+        )?;
+        check()
+    }
+
+    fn create_with_scope(
+        &self,
+        repo: &str,
+        branch: &str,
+        scope: Option<(&str, Vec<String>)>,
+    ) -> Result<Value, String> {
         if !valid_name(branch) {
             return Err("invalid branch name".into());
         }
@@ -200,6 +290,9 @@ impl Worktrunk {
             .expected_worktree_path(&repository, branch)
             .map_err(|e| e.to_string())?;
         let target = self.authorize_target(&key, &expected)?;
+        if scope.is_some() && target.try_exists().map_err(|e| e.to_string())? {
+            return Err("sparse target must be new".into());
+        }
         self.run(
             &dir,
             &[
@@ -213,6 +306,17 @@ impl Worktrunk {
                 "--no-hooks",
             ],
         )?;
+        if let Some((commit, cones)) = scope {
+            let (_, top, common) =
+                self.checkout(target.to_str().ok_or("invalid worktree path")?)?;
+            if top != target
+                || common != self.checkout(repo)?.2
+                || self.authorize_target(&key, &top)? != target
+            {
+                return Err("worktree target changed".into());
+            }
+            self.sparse_checkout(&target, branch, commit, &cones)?;
+        }
         self.list(repo)
     }
 

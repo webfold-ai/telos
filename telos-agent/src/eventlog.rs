@@ -15,6 +15,11 @@
 //! pairings, `verify_seq`) is `eventlog_record`, re-exported below so every
 //! call site keeps naming `eventlog::...` and no API path changes.
 
+mod dependencies;
+pub use dependencies::Observation;
+mod memory_wake;
+pub use memory_wake::{MemoryChanges, MemoryDependencies, ProjectionCodec};
+
 use std::collections::HashSet;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -82,6 +87,7 @@ pub struct EventLog {
     path: PathBuf,
     next_seq: u64,
     events: Vec<Event>,
+    dependencies: dependencies::Dependencies,
     /// Running digest head for the sidecar written after each append.
     head: String,
     /// Claim ids already written by this writer. Rebuilt from the log on
@@ -141,6 +147,7 @@ impl EventLog {
             path: path.to_path_buf(),
             next_seq: 0,
             events: Vec::new(),
+            dependencies: Default::default(),
             head,
             claimed: HashSet::new(),
             clock: Box::new(OsClock::new()),
@@ -211,6 +218,7 @@ impl EventLog {
         )?;
         self.head = head;
         self.next_seq += 1;
+        self.dependencies.observe(&event);
         self.events.push(event.clone());
         Ok(event)
     }
@@ -255,6 +263,7 @@ impl EventLog {
         let mut log = Self {
             path: path.to_path_buf(),
             next_seq: replayed.events.len() as u64,
+            dependencies: dependencies::Dependencies::replay(&replayed.events),
             events: replayed.events,
             head: replayed.head,
             claimed,
@@ -621,6 +630,84 @@ mod tests {
             "{:?}",
             replayed.chain
         );
+    }
+
+    #[test]
+    fn watch_only_recalled_memory_and_reuse_pending_claim_after_reopen() {
+        use telos_core::memory::{LabeledWall, MemoryStore, NewMemory, Scope, WritePath};
+        let (dir, _g) = dir();
+        let path = dir.join("events.jsonl");
+        let store = MemoryStore::project(&dir);
+        let writer = WritePath::agent("s", "rcpt");
+        let first = store
+            .add(
+                &writer,
+                NewMemory::fact(Scope::Global, "one"),
+                LabeledWall::from_system(1),
+            )
+            .unwrap();
+        let mut log = EventLog::create(&path).unwrap();
+        log.append(started()).unwrap();
+        let seq = log
+            .append(EventKind::MemoryUse(Box::new(
+                crate::memory::MemoryUseEvent {
+                    session: "s".into(),
+                    query: "q".into(),
+                    memory_ids: vec![first.memory_id.clone()],
+                    tokens: None,
+                    block_id: None,
+                    price: None,
+                },
+            )))
+            .unwrap()
+            .seq;
+        store
+            .add(
+                &writer,
+                NewMemory::fact(Scope::Global, "unrelated"),
+                LabeledWall::from_system(2),
+            )
+            .unwrap();
+        assert!(log
+            .claim_memory_update("w", "s", seq, &store.load().unwrap())
+            .unwrap()
+            .is_none());
+        let next = store
+            .supersede(&first, &writer, "two", vec![], LabeledWall::from_system(3))
+            .unwrap();
+        let records = store.load().unwrap();
+        assert!(log
+            .claim_memory_update("w", "other", seq, &records)
+            .is_err());
+        let mut index = MemoryDependencies::new("w", "s").unwrap();
+        let authorized = std::collections::BTreeSet::from([seq]);
+        assert!(index
+            .dispatch_affected(&mut log, 0, &records[..2], &authorized)
+            .unwrap()
+            .is_empty());
+        let (delta, claim) = index
+            .dispatch_affected(&mut log, 2, &records[2..], &authorized)
+            .unwrap()
+            .remove(&seq)
+            .unwrap();
+        assert!(index
+            .dispatch_affected(&mut log, 3, &[], &authorized)
+            .unwrap()
+            .is_empty());
+        assert!(index.dispatch_affected(&mut log, 2, &[], &authorized).is_err());
+        assert_eq!(delta[&first.memory_id], Some(next.memory_id));
+        assert!(matches!(claim, ClaimOutcome::Claimed(_)));
+        let count = log.len();
+        drop(log);
+        let mut log = EventLog::open(&path).unwrap();
+        assert!(matches!(
+            log.claim_memory_update("w", "s", seq, &records)
+                .unwrap()
+                .unwrap()
+                .1,
+            ClaimOutcome::AlreadyClaimed { .. }
+        ));
+        assert_eq!(log.len(), count);
     }
 
     #[test]

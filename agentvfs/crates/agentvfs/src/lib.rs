@@ -23,6 +23,10 @@
 
 #[cfg(feature = "config")]
 pub mod config;
+#[cfg(all(feature = "disk", target_os = "linux"))]
+pub mod erofs;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod remote;
 pub mod history;
 pub mod resources;
 pub mod shell;
