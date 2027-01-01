@@ -108,7 +108,7 @@ pub async fn run(
                 at.as_str() != MOUNT && !at.as_str().starts_with(&format!("{MOUNT}/")),
                 "reserved result mount"
             );
-            if let Some(disk) = spec.strip_prefix("disk:") {
+            if let Some(disk) = spec.strip_prefix("disk:").or_else(|| spec.strip_prefix("erofs:")) {
                 let disk = std::fs::canonicalize(disk)?;
                 anyhow::ensure!(
                     !root.starts_with(&disk) && !disk.starts_with(&root),
@@ -204,6 +204,9 @@ async fn execute(
             return Err((StatusCode::FORBIDDEN, "mounts are fixed by the host".into()));
         }
         Some(fixed) => fixed.as_ref(),
+        None if req.mounts.values().any(|spec| spec.starts_with("erofs:")) => {
+            return Err((StatusCode::FORBIDDEN, "EROFS requires a host mount".into()));
+        }
         None => &req.mounts,
     };
     let mut ws = build_workspace(mounts).map_err(|_| {
