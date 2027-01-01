@@ -9,7 +9,7 @@ use std::{
 
 const LIMIT: usize = 4_000_000;
 fn codec(
-    path: &Path,
+    path: &(impl ProjectionCodec + ?Sized),
     workspace: &str,
     session: &str,
     source: &str,
@@ -17,11 +17,7 @@ fn codec(
     root: Option<&str>,
     bytes: &[u8],
 ) -> Result<Vec<u8>, AgentError> {
-    if !path.is_absolute()
-        || bytes.len() > LIMIT
-        || source.len() != 64
-        || root.is_some_and(|x| x.len() != 59)
-    {
+    if bytes.len() > LIMIT || source.len() != 64 || root.is_some_and(|x| x.len() != 59) {
         return Err(invalid());
     }
     let scope = sha256_hex(
@@ -41,31 +37,77 @@ fn codec(
         )
         .as_bytes(),
     );
-    let mut cmd = Command::new(path);
-    cmd.env_clear()
-        .arg(if root.is_some() { "open" } else { "pack" })
-        .args([&scope, source, &recipe, &count.to_string()]);
-    if let Some(r) = root {
-        cmd.arg(r);
-    }
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .map_err(|_| invalid())?;
-    let written = child.stdin.take().ok_or_else(invalid)?.write_all(bytes);
-    let result = child.wait_with_output().map_err(|_| invalid())?;
-    if written.is_err() || !result.status.success() || result.stdout.len() > LIMIT + 60 {
+    let out = path
+        .transform(&scope, source, &recipe, count, root, bytes)
+        .ok_or_else(invalid)?;
+    if out.len() > LIMIT + if root.is_some() { 0 } else { 60 } {
         return Err(invalid());
     }
-    Ok(result.stdout)
+    Ok(out)
+}
+pub trait ProjectionCodec {
+    fn transform(
+        &self,
+        scope: &str,
+        source: &str,
+        recipe: &str,
+        count: u64,
+        root: Option<&str>,
+        bytes: &[u8],
+    ) -> Option<Vec<u8>>;
+}
+impl ProjectionCodec for std::path::PathBuf {
+    fn transform(
+        &self,
+        s: &str,
+        p: &str,
+        r: &str,
+        c: u64,
+        id: Option<&str>,
+        b: &[u8],
+    ) -> Option<Vec<u8>> {
+        self.as_path().transform(s, p, r, c, id, b)
+    }
+}
+impl ProjectionCodec for Path {
+    fn transform(
+        &self,
+        scope: &str,
+        source: &str,
+        recipe: &str,
+        count: u64,
+        root: Option<&str>,
+        bytes: &[u8],
+    ) -> Option<Vec<u8>> {
+        if !self.is_absolute() {
+            return None;
+        }
+        let mut cmd = Command::new(self);
+        cmd.env_clear()
+            .arg(if root.is_some() { "open" } else { "pack" })
+            .args([scope, source, recipe, &count.to_string()]);
+        if let Some(r) = root {
+            cmd.arg(r);
+        }
+        let mut child = cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .ok()?;
+        let written = child.stdin.take()?.write_all(bytes);
+        let result = child.wait_with_output().ok()?;
+        if written.is_err() || !result.status.success() || result.stdout.len() > LIMIT + 60 {
+            return None;
+        }
+        Some(result.stdout)
+    }
 }
 impl MemoryDependencies {
     /// Persist the returned block by CID. Commit the pin with the authorized
     /// prefix digest and cursor only after all corresponding claims are durable.
     pub fn checkpoint(
         &self,
-        wirefold: &Path,
+        wirefold: &(impl ProjectionCodec + ?Sized),
         prefix_sha256: &str,
     ) -> Result<(String, Vec<u8>), AgentError> {
         // Common active leaves only cost one ID. Other rows keep their full links.
@@ -103,7 +145,7 @@ impl MemoryDependencies {
     /// Reauthorize scope, cursor and both hashes before invoking. On failure
     /// discard this block and replay from the authoritative log.
     pub fn restore_checkpoint(
-        wirefold: &Path,
+        wirefold: &(impl ProjectionCodec + ?Sized),
         workspace: &str,
         session: &str,
         prefix_sha256: &str,
