@@ -60,6 +60,10 @@ async fn receive(
 }
 
 impl MemoryDependencies {
+    /// Resume from the last event paired with the restored DRISL state.
+    pub fn delivery_revision(&self) -> u64 {
+        self.subscriptions.revision
+    }
     /// Publish a zero-based row offset as data and the memory ID as event ID.
     /// The host resolves the committed row under the session's current ACL.
     pub fn memory_stream(&self) -> String {
@@ -80,6 +84,9 @@ impl MemoryDependencies {
         resolve: impl FnOnce(&str, &str, u64, &str) -> Result<MemoryRecord, AgentError>,
         authorize: impl FnOnce(&str, &str, &EventLog) -> Result<BTreeSet<u64>, AgentError>,
     ) -> Result<Option<(u64, BTreeMap<u64, (MemoryChanges, ClaimOutcome)>)>, AgentError> {
+        if self.delivery_revision() != since {
+            return Err(invalid());
+        }
         let Some(event) = receive(address, &self.memory_stream(), since)
             .await
             .map_err(AgentError::Log)?
@@ -98,6 +105,42 @@ impl MemoryDependencies {
         let rows = std::slice::from_ref(&row);
         index.apply_suffix(start, rows).map_err(|_| invalid())?;
         let claims = self.dispatch_affected(log, start, rows, &authorized)?;
+        self.subscriptions.revision = event.rev;
         Ok(Some((event.rev, claims)))
+    }
+}
+
+impl MemoryDependencies {
+    /// Run on a dedicated worker with exclusive ownership of the event log.
+    /// Persist the v2 checkpoint (including delivery_revision) and trusted
+    /// source digest in commit, and return only after durable publication.
+    /// Stop on any failure and recover from the previous durable checkpoint.
+    pub async fn watch_iotadb(
+        &mut self,
+        address: std::net::SocketAddr,
+        log: &mut EventLog,
+        index: &MemoryIndex,
+        mut resolve: impl FnMut(&str, &str, u64, &str) -> Result<MemoryRecord, AgentError>,
+        mut authorize: impl FnMut(&str, &str, &EventLog) -> Result<BTreeSet<u64>, AgentError>,
+        mut commit: impl FnMut(&MemoryDependencies, &EventLog) -> Result<(), AgentError>,
+        mut running: impl FnMut() -> bool,
+    ) -> Result<(), AgentError> {
+        while running() {
+            if self
+                .poll_iotadb(
+                    address,
+                    self.delivery_revision(),
+                    log,
+                    index,
+                    &mut resolve,
+                    &mut authorize,
+                )
+                .await?
+                .is_some()
+            {
+                commit(self, log)?;
+            }
+        }
+        Ok(())
     }
 }
