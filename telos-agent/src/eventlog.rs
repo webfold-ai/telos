@@ -673,10 +673,22 @@ mod tests {
         assert!(log
             .claim_memory_update("w", "other", seq, &records)
             .is_err());
-        let (delta, claim) = log
-            .claim_memory_update("w", "s", seq, &records)
+        let mut index = MemoryDependencies::new("w", "s").unwrap();
+        let authorized = std::collections::BTreeSet::from([seq]);
+        assert!(index
+            .dispatch_affected(&mut log, 0, &records[..2], &authorized)
             .unwrap()
+            .is_empty());
+        let (delta, claim) = index
+            .dispatch_affected(&mut log, 2, &records[2..], &authorized)
+            .unwrap()
+            .remove(&seq)
             .unwrap();
+        assert!(index
+            .dispatch_affected(&mut log, 3, &[], &authorized)
+            .unwrap()
+            .is_empty());
+        assert!(index.dispatch_affected(&mut log, 2, &[], &authorized).is_err());
         assert_eq!(delta[&first.memory_id], Some(next.memory_id));
         assert!(matches!(claim, ClaimOutcome::Claimed(_)));
         let count = log.len();
