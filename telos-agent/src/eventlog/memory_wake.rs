@@ -21,6 +21,8 @@ pub struct MemoryDependencies {
     session: String,
     links: BTreeMap<String, Link>,
 }
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Link {
     next: Option<String>,
     removed: bool,
@@ -176,3 +178,4 @@ impl EventLog {
         Ok(Some((delta, claim)))
     }
 }
+mod projection;
