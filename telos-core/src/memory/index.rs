@@ -139,6 +139,94 @@ impl MemoryIndex {
         })
     }
 
+    /// Apply one contiguous batch from the same authenticated source as rebuild.
+    /// A single synced iotadb-log record contains all affected rows. On a
+    /// failed write reopen before retry. Rotation requires a fresh rebuild.
+    pub fn apply_suffix(
+        &self,
+        start: u64,
+        records: &[super::record::MemoryRecord],
+    ) -> Result<(), MemoryIndexError> {
+        let mut state = self.guard();
+        let error = || MemoryIndexError::Db("invalid memory index suffix".into());
+        let end = start.checked_add(records.len() as u64).ok_or_else(error)?;
+        let count = state.rows.len() as u64;
+        if start != count && end != count {
+            return Err(error());
+        }
+        let mut edits = BTreeMap::new();
+        for record in records {
+            record.validate().map_err(MemoryIndexError::Db)?;
+            let status = if record.status == MemoryStatus::Retracted {
+                "retracted"
+            } else {
+                "active"
+            }
+            .to_string();
+            let row = IndexRow {
+                memory_id: record.memory_id.clone(),
+                kind: record.kind.as_str().to_string(),
+                scope: record.scope.as_wire().to_string(),
+                class: record.class.as_str().to_string(),
+                author: record.author.clone(),
+                session: record.origin.session.clone(),
+                body: record.body.clone(),
+                body_hash: record.body_hash.clone(),
+                status,
+                created_wall_ms: record.created_wall.wall_unix_ms,
+                supersedes: record.supersedes.clone(),
+                promoted_by: record.promoted_by.clone(),
+                receipt_id: record.receipt_id.clone(),
+                file_path: record.file_path.clone(),
+                content_hash: record.content_hash.clone(),
+                live: record.status == MemoryStatus::Active,
+            };
+            if edits.contains_key(&row.memory_id)
+                || (start == count && state.rows.contains_key(&row.memory_id))
+            {
+                return Err(error());
+            }
+            if let Some(old) = &row.supersedes {
+                if old == &row.memory_id {
+                    return Err(error());
+                }
+                let mut previous: IndexRow = edits
+                    .get(old)
+                    .or_else(|| state.rows.get(old))
+                    .cloned()
+                    .ok_or_else(error)?;
+                if previous.status != "retracted" {
+                    previous.status = if record.status == MemoryStatus::Retracted {
+                        "retracted"
+                    } else {
+                        "superseded"
+                    }
+                    .to_string();
+                }
+                previous.live = false;
+                edits.insert(old.clone(), previous);
+            }
+            edits.insert(row.memory_id.clone(), row);
+        }
+        if start != count {
+            return if edits.iter().all(|(k, v)| state.rows.get(k) == Some(v)) {
+                Ok(())
+            } else {
+                Err(error())
+            };
+        }
+        if edits.is_empty() {
+            return Ok(());
+        }
+        let bytes = serde_json::to_vec(&edits.values().collect::<Vec<_>>()).map_err(|_| error())?;
+        if bytes.len() > CHUNK_BYTES {
+            return Err(error());
+        }
+        state.log.append(&bytes)?;
+        state.rows.extend(edits);
+        Ok(())
+    }
+
     /// Drop and rebuild the index from the authoritative store. Idempotent and
     /// deterministic.
     pub fn rebuild(&self, store: &MemoryStore) -> Result<IndexReport, MemoryIndexError> {
@@ -186,9 +274,10 @@ impl MemoryIndex {
             size += row.body.len() + 256;
             batch.push(row);
             if size >= CHUNK_BYTES {
-                chunks.push(serde_json::to_vec(&batch).map_err(|e| {
-                    MemoryIndexError::Db(format!("encode index rows: {e}"))
-                })?);
+                chunks.push(
+                    serde_json::to_vec(&batch)
+                        .map_err(|e| MemoryIndexError::Db(format!("encode index rows: {e}")))?,
+                );
                 batch.clear();
                 size = 0;
             }
@@ -351,6 +440,19 @@ mod tests {
         let db = d.join("memory.db");
         let index = MemoryIndex::open(&db).expect("open");
         let report = index.rebuild(&store).expect("rebuild");
+        let incremental = d.join("incremental.log");
+        let rows = store.load().expect("rows");
+        let inc = MemoryIndex::open(&incremental).expect("open incremental");
+        inc.apply_suffix(0, &rows[..2]).expect("initial");
+        assert!(inc.apply_suffix(4, &rows[2..]).is_err());
+        inc.apply_suffix(2, &rows[2..]).expect("suffix");
+        drop(inc);
+        let inc = MemoryIndex::open(&incremental).expect("reopen");
+        inc.apply_suffix(2, &rows[2..]).expect("retry");
+        assert_eq!(
+            inc.canonical_dump().unwrap(),
+            index.canonical_dump().unwrap()
+        );
         assert_eq!(report.records, 3);
         assert_eq!(report.live, 2);
         assert_eq!(report.superseded, 1);
