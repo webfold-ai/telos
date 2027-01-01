@@ -69,6 +69,145 @@ pub fn tree_hash(entries: &[Entry]) -> String {
     sha256_hex(blobs.join("\n").as_bytes())
 }
 
+/// Digest-only descriptor for a regular file in the existing snapshot tree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileDescriptor {
+    pub path: String,
+    pub mode: u32,
+    pub size: usize,
+    pub sha256: String,
+}
+
+/// Snapshot transfer receipt. No durable store or network service is created here.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RestoreReceipt {
+    pub objects_fetched: usize,
+    pub bytes_fetched: usize,
+    pub files_written: usize,
+    pub bytes_written: usize,
+}
+
+impl Snapshot {
+    /// Export digest-only metadata without introducing a second tree identity.
+    pub fn descriptors(&self) -> Vec<FileDescriptor> {
+        self.entries
+            .iter()
+            .map(|entry| FileDescriptor {
+                path: entry.path.clone(),
+                mode: entry.mode,
+                size: entry.bytes.len(),
+                sha256: sha256_hex(&entry.bytes),
+            })
+            .collect()
+    }
+}
+
+/// Restore an approved digest-pinned snapshot into a new private workspace.
+/// Fetch each distinct object once and write independent mutable files (never
+/// hardlink a writable agent workspace to a shared cache). The caller owns
+/// transport authorization/response limits and must control the destination
+/// parent exclusively. Failure removes the created workspace; no existing
+/// directory is overwritten. The memory bound is one object plus metadata.
+#[cfg(unix)]
+pub fn restore_verified<F>(
+    dir: &Path,
+    descriptors: &[FileDescriptor],
+    expected_tree_hash: &str,
+    max_object: usize,
+    max_output: usize,
+    mut fetch: F,
+) -> Result<RestoreReceipt, SnapshotError>
+where
+    F: FnMut(&str, usize) -> Result<Vec<u8>, SnapshotError>,
+{
+    use std::collections::BTreeSet;
+    use std::io::Write;
+    let refuse = |message: &str| SnapshotError::Io(message.to_owned());
+    let mut paths = BTreeSet::new();
+    let mut tuples = Vec::with_capacity(descriptors.len());
+    let mut groups: BTreeMap<&str, Vec<&FileDescriptor>> = BTreeMap::new();
+    let mut total = 0usize;
+    for entry in descriptors {
+        if entry.path.is_empty()
+            || entry.path.len() > 4096
+            || entry.path.contains('\\')
+            || entry.path.chars().any(char::is_control)
+            || entry
+                .path
+                .split('/')
+                .any(|part| part.is_empty() || part == "." || part == "..")
+            || entry.mode > 0o777
+            || entry.sha256.len() != 64
+            || !entry
+                .sha256
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            || !paths.insert(entry.path.as_str())
+        {
+            return Err(refuse("invalid snapshot descriptor"));
+        }
+        if entry.size > max_object {
+            return Err(refuse("snapshot object too large"));
+        }
+        total = total
+            .checked_add(entry.size)
+            .filter(|n| *n <= max_output)
+            .ok_or_else(|| refuse("snapshot output budget exceeded"))?;
+        tuples.push(format!(
+            "{}\0{:o}\0{}",
+            entry.path, entry.mode, entry.sha256
+        ));
+        let group = groups.entry(&entry.sha256).or_default();
+        if group.first().is_some_and(|first| first.size != entry.size) {
+            return Err(refuse("contradictory snapshot object sizes"));
+        }
+        group.push(entry);
+    }
+    for path in &paths {
+        for (position, _) in path.match_indices('/') {
+            if paths.contains(&path[..position]) {
+                return Err(refuse("snapshot file/directory collision"));
+            }
+        }
+    }
+    tuples.sort();
+    if sha256_hex(tuples.join("\n").as_bytes()) != expected_tree_hash {
+        return Err(refuse("snapshot root mismatch"));
+    }
+    use std::os::unix::fs::DirBuilderExt;
+    io(std::fs::DirBuilder::new().mode(0o700).create(dir))?;
+    let result = (|| {
+        let mut receipt = RestoreReceipt::default();
+        for (digest, entries) in groups {
+            let bytes = fetch(digest, entries[0].size)?;
+            if bytes.len() != entries[0].size || sha256_hex(&bytes) != digest {
+                return Err(refuse("snapshot content mismatch"));
+            }
+            receipt.objects_fetched += 1;
+            receipt.bytes_fetched += bytes.len();
+            for entry in entries {
+                let dest = dir.join(&entry.path);
+                if let Some(parent) = dest.parent() {
+                    io(std::fs::create_dir_all(parent))?;
+                }
+                let mut file = io(std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&dest))?;
+                io(file.write_all(&bytes))?;
+                set_mode(&dest, entry.mode)?;
+                receipt.files_written += 1;
+                receipt.bytes_written += bytes.len();
+            }
+        }
+        Ok(receipt)
+    })();
+    if result.is_err() {
+        io(std::fs::remove_dir_all(dir))?;
+    }
+    result
+}
+
 /// Capture the exact tree under `dir`.
 pub fn capture(dir: &Path) -> Result<Snapshot, SnapshotError> {
     if !dir.is_dir() {
@@ -280,5 +419,77 @@ mod tests {
                 bytes: b"x".to_vec(),
             }])
         );
+    }
+    #[cfg(unix)]
+    #[test]
+    fn transfer_restores_exact_tree_with_one_fetch_per_digest() {
+        let source = tmp("transfer-source");
+        for i in 0..64 {
+            write(&source, &format!("p/{i}"), b"shared bytes");
+        }
+        let snapshot = capture(&source).unwrap();
+        let parent = tmp("transfer-target");
+        let target = parent.join("new");
+        let mut calls = 0;
+        let receipt = restore_verified(
+            &target,
+            &snapshot.descriptors(),
+            &snapshot.hash,
+            64,
+            4096,
+            |_, _| {
+                calls += 1;
+                Ok(b"shared bytes".to_vec())
+            },
+        )
+        .unwrap();
+        assert_eq!(calls, 1);
+        assert_eq!(receipt.files_written, 64);
+        assert_eq!(receipt.objects_fetched, 1);
+        assert_eq!(receipt.bytes_fetched, 12);
+        assert_eq!(capture(&target).unwrap().hash, snapshot.hash);
+        write(&target, "p/0", b"changed");
+        assert_eq!(std::fs::read(target.join("p/1")).unwrap(), b"shared bytes");
+        assert!(restore_verified(
+            &target,
+            &snapshot.descriptors(),
+            &snapshot.hash,
+            64,
+            4096,
+            |_, _| unreachable!()
+        )
+        .is_err());
+        std::fs::remove_dir_all(source).unwrap();
+        std::fs::remove_dir_all(parent).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn transfer_rejects_wrong_root_bytes_path_and_budget() {
+        let source = tmp("transfer-bad-source");
+        write(&source, "a", b"abc");
+        let snapshot = capture(&source).unwrap();
+        let parent = tmp("transfer-bad-target");
+        let dest = parent.join("new");
+        let desc = snapshot.descriptors();
+        assert!(restore_verified(&dest, &desc, "bad-root", 3, 3, |_, _| unreachable!()).is_err());
+        assert!(
+            restore_verified(&dest, &desc, &snapshot.hash, 2, 3, |_, _| unreachable!()).is_err()
+        );
+        assert!(
+            restore_verified(&dest, &desc, &snapshot.hash, 3, 3, |_, _| Ok(
+                b"xyz".to_vec()
+            ))
+            .is_err()
+        );
+        assert!(!dest.exists());
+        let mut bad = desc;
+        bad[0].path = "../escape".into();
+        assert!(
+            restore_verified(&dest, &bad, &snapshot.hash, 3, 3, |_, _| unreachable!()).is_err()
+        );
+        assert!(!dest.exists());
+        std::fs::remove_dir_all(source).unwrap();
+        std::fs::remove_dir_all(parent).unwrap();
     }
 }

@@ -3445,21 +3445,20 @@ async fn main() {
         }
     }
 
+    #[derive(serde::Deserialize)]
+    struct ArtifactRawQuery {
+        path: Option<String>,
+    }
+
     async fn artifact_raw(req: Request) -> Result<Response, (StatusCode, Json<Value>)> {
         let state = http::state(&req);
         let id = http::param(&req, "id")?;
-        let headers = req.headers;
-        if !authorized(&headers, &state.service_token) {
+        if !authorized(&req.headers, &state.service_token) {
             return Err(error(StatusCode::UNAUTHORIZED, "unauthorized"));
         }
-        let body = json!({"artifactId": id});
-        match conduit::artifact::artifact_open_json(&body.to_string()) {
-            Ok(s) => {
-                let v: Value = serde_json::from_str(&s).unwrap_or_default();
-                let content = v.get("content").and_then(Value::as_str).unwrap_or("");
-                Ok(Response::ok(content.as_bytes().to_vec())
-                    .with_header("content-type", "application/octet-stream"))
-            }
+        let query: ArtifactRawQuery = http::query(&req)?;
+        match conduit::artifact::content_for(&id, None, query.path.as_deref()) {
+            Ok((bytes, _)) => Ok(Response::ok(bytes).with_header("content-type", "application/octet-stream")),
             Err(e) => Err(error(StatusCode::NOT_FOUND, e)),
         }
     }
@@ -3482,18 +3481,12 @@ async fn main() {
         let state = http::state(&req);
         let id = http::param(&req, "id")?;
         let v = http::param(&req, "v")?;
-        let headers = req.headers;
-        if !authorized(&headers, &state.service_token) {
+        if !authorized(&req.headers, &state.service_token) {
             return Err(error(StatusCode::UNAUTHORIZED, "unauthorized"));
         }
-        let body = json!({"artifactId": id, "versionId": v});
-        match conduit::artifact::artifact_open_json(&body.to_string()) {
-            Ok(s) => {
-                let v: Value = serde_json::from_str(&s).unwrap_or_default();
-                let content = v.get("content").and_then(Value::as_str).unwrap_or("");
-                Ok(Response::ok(content.as_bytes().to_vec())
-                    .with_header("content-type", "application/octet-stream"))
-            }
+        let query: ArtifactRawQuery = http::query(&req)?;
+        match conduit::artifact::content_for(&id, Some(&v), query.path.as_deref()) {
+            Ok((bytes, _)) => Ok(Response::ok(bytes).with_header("content-type", "application/octet-stream")),
             Err(e) => Err(error(StatusCode::NOT_FOUND, e)),
         }
     }
