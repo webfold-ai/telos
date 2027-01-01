@@ -1,7 +1,8 @@
 //! Session-local reverse dependencies. Authorization is refreshed from
-//! the host on every batch. Never serialize subscriptions into a checkpoint.
+//! the host on every batch. A checkpoint caches edges only, never authority.
 use super::*;
 
+pub(super) type Route = (u64, Vec<usize>, Vec<usize>);
 #[derive(Default)]
 pub(super) struct Routing {
     roots: BTreeMap<u64, Vec<String>>,
@@ -11,6 +12,47 @@ pub(super) struct Routing {
     edges: usize,
 }
 impl Routing {
+    pub(super) fn snapshot(&self, ids: &[&String]) -> Result<Vec<Route>, AgentError> {
+        // Dirty edges must be resolved on recovery, never persisted as clean.
+        let ordinal = |id: &String| ids.binary_search(&id).map_err(|_| invalid());
+        self.roots
+            .iter()
+            .filter(|(seq, _)| !self.dirty.contains(seq))
+            .map(|(&seq, roots)| {
+                let inputs = self.inputs.get(&seq).ok_or_else(invalid)?;
+                let extra = inputs
+                    .iter()
+                    .filter(|id| !roots.contains(id))
+                    .map(ordinal)
+                    .collect::<Result<_, _>>()?;
+                Ok((
+                    seq,
+                    roots.iter().map(ordinal).collect::<Result<_, _>>()?,
+                    extra,
+                ))
+            })
+            .collect()
+    }
+    pub(super) fn restore(ids: &[String], routes: Vec<Route>) -> Result<Self, AgentError> {
+        let mut result = Self::default();
+        if routes.len() > 4096 {
+            return Err(invalid());
+        }
+        let get = |i: usize| ids.get(i).cloned().ok_or_else(invalid);
+        for (seq, roots, extra) in routes {
+            if roots.len() > 4096 || result.roots.contains_key(&seq) {
+                return Err(invalid());
+            }
+            let roots = roots.into_iter().map(get).collect::<Result<Vec<_>, _>>()?;
+            let mut inputs = extra
+                .into_iter()
+                .map(get)
+                .collect::<Result<BTreeSet<_>, _>>()?;
+            inputs.extend(roots.iter().cloned());
+            result.bind(seq, &roots, inputs)?;
+        }
+        Ok(result)
+    }
     pub(super) fn invalidate(&mut self, id: &str) {
         if let Some(readers) = self.readers.get(id) {
             self.dirty.extend(readers);
