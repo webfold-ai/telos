@@ -23,6 +23,8 @@
 
 #[cfg(feature = "config")]
 pub mod config;
+#[cfg(all(feature = "disk", target_os = "linux"))]
+pub mod erofs;
 pub mod history;
 pub mod resources;
 pub mod shell;
