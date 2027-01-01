@@ -330,6 +330,7 @@ struct Change {
 
 mod adaptations;
 pub mod context;
+pub mod sparse;
 pub mod events;
 mod review;
 mod templates;
