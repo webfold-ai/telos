@@ -34,7 +34,8 @@ fn codec(
     );
     let recipe = sha256_hex(
         concat!(
-            "telos.memory.links.v1:",
+            "telos.memory.links.v2:",
+            include_str!("subscriptions.rs"),
             include_str!("../memory_wake.rs"),
             include_str!("projection.rs")
         )
@@ -67,7 +68,16 @@ impl MemoryDependencies {
         wirefold: &Path,
         prefix_sha256: &str,
     ) -> Result<(String, Vec<u8>), AgentError> {
-        let json = serde_json::to_vec(&self.links).map_err(|_| invalid())?;
+        // Common active leaves only cost one ID. Other rows keep their full links.
+        let ids: Vec<_> = self.links.keys().collect();
+        let special: Vec<_> = self
+            .links
+            .values()
+            .enumerate()
+            .filter(|(_, l)| !l.active || l.removed || l.next.is_some() || !l.evidence.is_empty())
+            .collect();
+        let routes = self.subscriptions.snapshot(&ids)?;
+        let json = serde_json::to_vec(&(ids, special, routes)).map_err(|_| invalid())?;
         let block = codec(
             wirefold,
             &self.workspace,
@@ -110,7 +120,29 @@ impl MemoryDependencies {
             Some(root),
             block,
         )?;
-        index.links = serde_json::from_slice(&json).map_err(|_| invalid())?;
+        let (ids, special, routes): (Vec<String>, Vec<(usize, Link)>, Vec<subscriptions::Route>) =
+            serde_json::from_slice(&json).map_err(|_| invalid())?;
+        if ids.len() as u64 != cursor || ids.windows(2).any(|pair| pair[0] >= pair[1]) {
+            return Err(invalid());
+        }
+        index.subscriptions = subscriptions::Routing::restore(&ids, routes)?;
+        let mut overrides = special.into_iter().peekable();
+        for (i, id) in ids.into_iter().enumerate() {
+            let link = if overrides.peek().is_some_and(|x| x.0 == i) {
+                overrides.next().ok_or_else(invalid)?.1
+            } else {
+                Link {
+                    active: true,
+                    removed: false,
+                    next: None,
+                    evidence: Vec::new(),
+                }
+            };
+            index.links.insert(id, link);
+        }
+        if overrides.next().is_some() {
+            return Err(invalid());
+        }
         if index.cursor() != cursor
             || index.links.iter().any(|(id, l)| {
                 id.is_empty()
