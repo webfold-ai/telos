@@ -30,7 +30,7 @@ impl Scratch {
 
     fn worktree(&self) -> std::path::PathBuf {
         let path = self.dir.path().join("work");
-        std::fs::create_dir_all(&path).unwrap();
+        std::fs::create_dir_all(path.join(".git")).unwrap();
         path
     }
 
@@ -214,7 +214,7 @@ fn the_lane_rule_and_the_commit_rule() {
     assert_eq!(scratch.last_rule().as_deref(), Some("task-binding"));
     let (code, out) = bash(
         &scratch,
-        &format!("git commit -m 'the work\\n\\nOperately: {TASK}'"),
+        &format!("git commit -S -m 'the work\\n\\nOperately: {TASK}'"),
     );
     assert_eq!(code, 0, "{out}");
 }

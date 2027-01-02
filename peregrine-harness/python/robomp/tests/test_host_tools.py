@@ -2453,8 +2453,8 @@ def test_gh_push_branch_rejects_wrong_identity(db: Database, tmp_path: Path) -> 
             tool.execute({}, _ctx())
         msg = str(exc.value)
         assert "identity mismatch" in msg
-        assert "wrong <wrong@nope>" in msg
-        assert "robomp-bot <robomp-bot@example.invalid>" in msg
+        assert "wrong <wrong@nope>" not in msg
+        assert "robomp-bot <robomp-bot@example.invalid>" not in msg
         # Branch must NOT have been pushed.
         refs = subprocess.run(
             ["git", "-C", str(bare), "for-each-ref", "--format=%(refname)"],
@@ -2966,12 +2966,10 @@ def test_gh_push_branch_rejects_dirty_worktree(db: Database, tmp_path: Path) -> 
         _stop_loop(loop, thread)
 
 
-def test_gh_push_branch_runs_fix_and_check_before_pushing(
+def test_gh_push_branch_leaves_formatter_diff_for_review(
     db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """gh_push_branch must run `bun run fix` then `bun check` (when defined)
-    before the push reaches the remote. Same gate as `gh_open_pr` so a
-    follow-up commit can't break CI."""
+    """Preserve the signed head if formatting changes the worktree."""
     import os
     import subprocess
 
@@ -3099,50 +3097,20 @@ def test_gh_push_branch_runs_fix_and_check_before_pushing(
         )
         db.set_issue_classification(bindings.issue_key, "bug")
         tool = next(x for x in build(bindings) if x.name == "gh_push_branch")
-        result = tool.execute({}, _ctx())
+        before = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ws.repo_dir)
+        with pytest.raises(RpcCommandError, match="Formatter changed files"):
+            tool.execute({}, _ctx())
     finally:
         _stop_loop(loop, thread)
-
-    # Both gates ran, and fix preceded check (both have one call recorded).
     assert fix_calls.read_text() == "called"
-    assert check_calls.read_text() == "called"
-    # The formatter's diff was amended into the agent's HEAD commit — no
-    # standalone `style:` commit; subject and author are retained.
-    log = subprocess.run(
-        ["git", "-C", str(ws.repo_dir), "log", "--format=%an <%ae> %s", "-n", "2"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    lines = log.stdout.strip().splitlines()
-    assert lines[0] == "robomp-bot <robomp-bot@example.invalid> feat: follow-up", lines
-    assert lines[1] == "robomp-bot <robomp-bot@example.invalid> init", lines
-    assert (ws.repo_dir / "src.txt").read_text() == "formatted\n"
-    # HEAD's tree contains the formatter output (not just the worktree).
-    show = subprocess.run(
-        ["git", "-C", str(ws.repo_dir), "show", "HEAD:src.txt"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert show.stdout == "formatted\n"
-    # And the branch ended up on the remote at the new head.
-    assert result.startswith(f"pushed {ws.branch} ")
-    refs = subprocess.run(
-        ["git", "-C", str(bare), "for-each-ref", "--format=%(refname)"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert f"refs/heads/{ws.branch}" in refs.stdout.splitlines()
+    assert not check_calls.exists()
+    assert before == subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ws.repo_dir)
+    assert subprocess.check_output(["git", "status", "--porcelain"], cwd=ws.repo_dir)
+    assert not subprocess.check_output(["git", "branch", "--list", ws.branch], cwd=bare)
 
 
-def test_gh_push_branch_force_with_lease_recovers_after_amend(db: Database, tmp_path: Path) -> None:
-    """A divergent local history (amended commit) must push successfully.
-
-    Plain `git push` rejects this as non-fast-forward, leaving the agent stuck.
-    `--force-with-lease` accepts the rewrite because origin still matches the
-    ref we last fetched."""
+def test_gh_push_branch_preserves_existing_remote(db: Database, tmp_path: Path) -> None:
+    """An unmanaged destination cannot receive a replacement head."""
     import os
     import subprocess
 
@@ -3244,58 +3212,13 @@ def test_gh_push_branch_force_with_lease_recovers_after_amend(db: Database, tmp_
         )
         db.set_issue_classification(bindings.issue_key, "bug")
         tool = next(x for x in build(bindings) if x.name == "gh_push_branch")
-        tool.execute({}, _ctx())
-
-        # Confirm origin received the original commit.
-        first_remote = subprocess.run(
-            ["git", "-C", str(bare), "rev-parse", f"refs/heads/{ws.branch}"],
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.strip()
-
-        # Now amend the commit (simulates an agent reset-author rebase, or a
-        # code change applied via `git commit --amend`).
-        (ws.repo_dir / "feature.txt").write_text("amended\n")
-        subprocess.run(["git", "-C", str(ws.repo_dir), "add", "feature.txt"], check=True, capture_output=True)
-        subprocess.run(
-            [
-                "git",
-                "-C",
-                str(ws.repo_dir),
-                "-c",
-                "user.email=robomp-bot@example.invalid",
-                "-c",
-                "user.name=robomp-bot",
-                "commit",
-                "--amend",
-                "--no-edit",
-            ],
-            check=True,
-            capture_output=True,
-            env=env,
-        )
-        new_local = subprocess.run(
-            ["git", "-C", str(ws.repo_dir), "rev-parse", "HEAD"],
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.strip()
-        assert new_local != first_remote, "amend must rewrite the SHA"
-
-        # Second push — divergent. Plain `git push` would reject; we expect success.
-        result = tool.execute({}, _ctx())
+        initial = subprocess.check_output(["git", "rev-parse", "main"], cwd=bare)
+        with pytest.raises(RpcCommandError, match="Unapproved publication transport"):
+            tool.execute({}, _ctx())
+        assert subprocess.check_output(["git", "rev-parse", "main"], cwd=bare) == initial
+        assert not subprocess.check_output(["git", "branch", "--list", ws.branch], cwd=bare)
     finally:
         _stop_loop(loop, thread)
-
-    assert result.startswith(f"pushed {ws.branch} ")
-    final_remote = subprocess.run(
-        ["git", "-C", str(bare), "rev-parse", f"refs/heads/{ws.branch}"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-    assert final_remote == new_local, (final_remote, new_local)
 
 
 def test_gh_push_branch_aborts_on_failed_bun_check(
@@ -3451,13 +3374,7 @@ def test_gh_push_branch_aborts_on_failed_bun_check(
 def test_gh_push_branch_skip_checks_bypasses_failing_bun_check(
     db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`skip_checks=true` bypasses a failing `bun check` and pushes anyway.
-
-    Models the scenario where `main` itself is broken (e.g. an unrelated
-    formatter/typecheck failure) and the agent has verified that the
-    failure is pre-existing — re-running the gate forever would never
-    succeed.
-    """
+    """Skipping Bun checks never authorises publication."""
     import os
     import subprocess
 
@@ -3579,22 +3496,21 @@ def test_gh_push_branch_skip_checks_bypasses_failing_bun_check(
         )
         db.set_issue_classification(bindings.issue_key, "bug")
         tool = next(x for x in build(bindings) if x.name == "gh_push_branch")
-        result = tool.execute({"skip_checks": True}, _ctx())
+        with pytest.raises(RpcCommandError, match="Unapproved publication transport"):
+            tool.execute({"skip_checks": True}, _ctx())
     finally:
         _stop_loop(loop, thread)
 
-    assert "pushed" in result
-    assert "pre-push checks skipped" in result
     # Bun was never invoked — both `fix` and `check` were short-circuited.
     assert not bun_invocations.exists(), bun_invocations.read_text()
-    # The branch DID reach the remote.
+    # The transport gate remains mandatory.
     refs = subprocess.run(
         ["git", "-C", str(bare), "for-each-ref", "--format=%(refname)"],
         capture_output=True,
         text=True,
         check=True,
     )
-    assert any(r.startswith("refs/heads/farm/") for r in refs.stdout.splitlines()), refs.stdout
+    assert not any(r.startswith("refs/heads/farm/") for r in refs.stdout.splitlines()), refs.stdout
     # Audit row records the skip.
     rows = db._conn.execute(
         "SELECT tool, result_json FROM tool_calls WHERE tool='gh_push_branch' ORDER BY id"
@@ -3734,10 +3650,10 @@ def test_gh_push_branch_skip_checks_still_refuses_dirty_worktree(
     assert not any(r.startswith("refs/heads/farm/") for r in refs.stdout.splitlines()), refs.stdout
 
 
-def test_gh_open_pr_runs_fix_then_check_and_amends_formatter_diff(
+def test_gh_open_pr_stops_on_formatter_diff(
     db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """gh_open_pr runs `bun run fix`, amends any diff into HEAD, then runs `bun check`."""
+    """Preserve the signed head if formatting changes the worktree."""
     import os
     import subprocess
 
@@ -3885,59 +3801,22 @@ def test_gh_open_pr_runs_fix_then_check_and_amends_formatter_diff(
         db.set_issue_classification(bindings.issue_key, "bug")
         tool = next(x for x in build(bindings) if x.name == "gh_open_pr")
         body = "## Repro\nrepro\n\n## Cause\ncause\n\n## Fix\nfix\n\n## Verification\nran tests\n\nFixes #42\n"
-        result = tool.execute({"title": "fix: x", "body": body}, _ctx())
+        before = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ws.repo_dir)
+        with pytest.raises(RpcCommandError, match="Formatter changed files"):
+            tool.execute({"title": "fix: x", "body": body}, _ctx())
     finally:
         _stop_loop(loop, thread)
-
-    # Both bun stages ran, and fix preceded check.
     assert fix_calls.read_text() == "called"
-    assert check_calls.read_text() == "called"
-    # The formatter diff was amended into HEAD — subject and author retained,
-    # no standalone "style:" commit, and HEAD's tree holds the formatted file.
-    log = subprocess.run(
-        ["git", "-C", str(ws.repo_dir), "log", "--format=%an|%ae|%s", "-2"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    lines = log.stdout.strip().splitlines()
-    assert lines[0] == "robomp-bot|robomp-bot@example.invalid|feat: initial change"
-    assert lines[1].endswith("|init")
-    show = subprocess.run(
-        ["git", "-C", str(ws.repo_dir), "show", "HEAD:src.txt"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert show.stdout == "formatted\n"
-    # Worktree is clean again (gate before push would have rejected otherwise).
-    status = subprocess.run(
-        ["git", "-C", str(ws.repo_dir), "status", "--porcelain"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert status.stdout == ""
-    # The PR actually opened.
-    assert "opened #7" in result
-    assert opened_pr["url"].endswith("/repos/octo/widget/pulls")
-    refs = subprocess.run(
-        ["git", "-C", str(bare), "for-each-ref", "--format=%(refname)"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert f"refs/heads/{ws.branch}" in refs.stdout.splitlines()
+    assert not check_calls.exists()
+    assert before == subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ws.repo_dir)
+    assert subprocess.check_output(["git", "status", "--porcelain"], cwd=ws.repo_dir)
+    assert not subprocess.check_output(["git", "branch", "--list", ws.branch], cwd=bare)
 
 
 def test_gh_open_pr_skip_checks_bypasses_failing_bun_run_test(
     db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`skip_checks=true` bypasses the suite alongside fix/check.
-
-    Models pre-existing breakage on `main`: every bun stage would fail, yet the
-    PR opens and each skipped gate is recorded in the audit trail.
-    """
+    """Skipping Bun checks never authorises publication."""
     import os
     import subprocess
 
@@ -4066,11 +3945,12 @@ def test_gh_open_pr_skip_checks_bypasses_failing_bun_run_test(
         db.set_issue_classification(bindings.issue_key, "bug")
         tool = next(x for x in build(bindings) if x.name == "gh_open_pr")
         body = "## Repro\nrepro\n\n## Cause\ncause\n\n## Fix\nfix\n\n## Verification\n`bun run test` red on main\n\nFixes #42\n"
-        result = tool.execute({"title": "fix: x", "body": body, "skip_checks": True}, _ctx())
+        with pytest.raises(RpcCommandError, match="Unapproved publication transport"):
+            tool.execute({"title": "fix: x", "body": body, "skip_checks": True}, _ctx())
     finally:
         _stop_loop(loop, thread)
 
-    assert "opened #7" in result
+    assert not subprocess.check_output(["git","branch","--list",ws.branch], cwd=bare)
     # No bun stage ran at all — fix, check and test were all short-circuited.
     assert not bun_invocations.exists(), bun_invocations.read_text()
     rows = db._conn.execute("SELECT result_json FROM tool_calls WHERE tool='gh_open_pr' ORDER BY id").fetchall()
@@ -4345,6 +4225,13 @@ def test_gh_open_pr_skips_fix_when_no_script(db: Database, tmp_path: Path, monke
         check=True,
         capture_output=True,
         env=env,
+    )
+
+    # This test exercises PR creation after the transport has confirmed the head.
+    from robomp.git_ops import PushResult
+    monkeypatch.setattr(
+        LocalGitTransport, "push_branch",
+        lambda self, **kwargs: PushResult(head=kwargs["expected_head"], branch=kwargs["branch"]),
     )
 
     def handler(_request: httpx.Request) -> httpx.Response:
@@ -4741,87 +4628,23 @@ def _release_bindings(
     return bindings, loop, thread, transport, expected_sha, bare
 
 
-def test_release_retag_refuses_dirty_tree(db: Database, tmp_path: Path, settings: Settings) -> None:
-    bindings, loop, thread, transport, _, _ = _release_bindings(db, tmp_path, settings, dirty=True)
+@pytest.mark.parametrize("overrides", [
+    {}, {"dirty": True}, {"author_name": "other"}, {"remote_tag_sha": "changed"},
+    {"subject": "fix(ci): repair release"},
+])
+def test_release_retag_always_preserves_history(
+    db: Database, tmp_path: Path, settings: Settings, overrides: dict[str, Any]
+) -> None:
+    bindings, loop, thread, transport, _, bare = _release_bindings(db, tmp_path, settings, **overrides)
+    before = _release_git("--git-dir", str(bare), "show-ref", cwd=tmp_path)
     try:
         tool = next(item for item in build(bindings) if item.name == "release_retag")
-        with pytest.raises(RpcCommandError, match="working tree is dirty"):
+        with pytest.raises(RpcCommandError, match="Release retagging is disabled"):
             tool.execute({"summary": "fixed release"}, _ctx())
     finally:
         _stop_loop(loop, thread)
     assert transport.calls == []
-
-
-def test_release_retag_requires_release_subject_prefix(db: Database, tmp_path: Path, settings: Settings) -> None:
-    bindings, loop, thread, transport, _, _ = _release_bindings(
-        db,
-        tmp_path,
-        settings,
-        subject="fix(ci): repair release",
-    )
-    try:
-        tool = next(item for item in build(bindings) if item.name == "release_retag")
-        with pytest.raises(RpcCommandError) as exc:
-            tool.execute({"summary": "fixed release"}, _ctx())
-    finally:
-        _stop_loop(loop, thread)
-    assert str(exc.value).startswith("refusing to retag: HEAD subject must start with 'chore: bump version to '")
-    assert "#2564" in str(exc.value)
-    assert transport.calls == []
-
-
-def test_release_retag_refuses_wrong_author(db: Database, tmp_path: Path, settings: Settings) -> None:
-    bindings, loop, thread, transport, _, _ = _release_bindings(
-        db,
-        tmp_path,
-        settings,
-        author_name="wrong",
-        author_email="wrong@example.invalid",
-    )
-    try:
-        tool = next(item for item in build(bindings) if item.name == "release_retag")
-        with pytest.raises(RpcCommandError, match="commit author identity mismatch"):
-            tool.execute({"summary": "fixed release"}, _ctx())
-    finally:
-        _stop_loop(loop, thread)
-    assert transport.calls == []
-
-
-def test_release_retag_refuses_remote_tag_drift(db: Database, tmp_path: Path, settings: Settings) -> None:
-    bindings, loop, thread, transport, _, _ = _release_bindings(
-        db,
-        tmp_path,
-        settings,
-        remote_tag_sha="human-retagged-sha",
-    )
-    try:
-        tool = next(item for item in build(bindings) if item.name == "release_retag")
-        with pytest.raises(RpcCommandError, match="tag moved remotely"):
-            tool.execute({"summary": "fixed release"}, _ctx())
-    finally:
-        _stop_loop(loop, thread)
-    assert transport.calls == []
-
-
-def test_release_retag_atomically_publishes_and_awaits_ci(db: Database, tmp_path: Path, settings: Settings) -> None:
-    bindings, loop, thread, transport, expected_sha, bare = _release_bindings(db, tmp_path, settings)
-    new_head = _release_git("rev-parse", "HEAD", cwd=bindings.workspace.repo_dir)
-    assert new_head != expected_sha
-    try:
-        tool = next(item for item in build(bindings) if item.name == "release_retag")
-        result = tool.execute({"summary": "fixed the failing check"}, _ctx())
-    finally:
-        _stop_loop(loop, thread)
-
-    assert result == {"pushed": new_head, "tag": "v1.2.3", "round": 1}
-    assert len(transport.calls) == 1
-    assert transport.calls[0]["workspace_key"] == "octo__widget__release"
-    row = db.get_release("octo/widget#v1.2.3")
-    assert row is not None
-    assert row.state == "awaiting_ci"
-    assert row.current_sha == new_head
-    assert _release_git("--git-dir", str(bare), "rev-parse", "refs/heads/main") == new_head
-    assert _release_git("--git-dir", str(bare), "rev-parse", "refs/tags/v1.2.3") == new_head
+    assert before == _release_git("--git-dir", str(bare), "show-ref", cwd=tmp_path)
 
 
 def test_abort_task_marks_release_failed(db: Database, tmp_path: Path, settings: Settings) -> None:

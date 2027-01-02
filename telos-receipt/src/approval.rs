@@ -229,3 +229,97 @@ mod approval_tests {
         assert_eq!(parsed.hash(), r.canonical_hash);
     }
 }
+
+impl ApprovalReceipt {
+    /// Called on a receipt read from the trusted operator log, never on an agent claim.
+    /// A matching digest establishes integrity only. Nexus supplies the authenticated
+    /// reviewer and current workspace authority separately.
+    pub fn publication_hash(&self, subject: &str, challenge: &str) -> Option<&str> {
+        let digest = |s: &str| {
+            s.len() == 64
+                && s.bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                && s.bytes().any(|b| b != b'0')
+        };
+        (digest(subject)
+            && digest(challenge)
+            && self.call_id == format!("git-publication-v1-{subject}-{challenge}")
+            && self.rule == "caretaker.git-publication.v1"
+            && self.approver.is_human()
+            && matches!(
+                self.approver.surface,
+                ApprovalSurface::OperatorChannel | ApprovalSurface::AnswerSource
+            )
+            && matches!(
+                self.decision,
+                ApprovalDecision::Allow | ApprovalDecision::AllowWithoutStandingWindow
+            )
+            && self.hash() == self.canonical_hash)
+            .then_some(self.canonical_hash.as_str())
+    }
+}
+
+#[test]
+fn publication_is_one_exact_human_call() {
+    let subject = "a".repeat(64);
+    let nonce = "b".repeat(64);
+    let receipt = ApprovalReceipt::new(
+        format!("git-publication-v1-{subject}-{nonce}"),
+        1,
+        "caretaker.git-publication.v1",
+        ApprovalDecision::AllowWithoutStandingWindow,
+        ApproverView::new(ApproverKind::Human, ApprovalSurface::OperatorChannel),
+    )
+    .sealed();
+    assert_eq!(
+        receipt.publication_hash(&subject, &nonce),
+        Some(receipt.canonical_hash.as_str())
+    );
+    assert_eq!(receipt.publication_hash(&nonce, &subject), None);
+    let mut bad = receipt.clone();
+    bad.turn += 1;
+    assert_eq!(bad.publication_hash(&subject, &nonce), None);
+    for approver in [
+        ApproverView::new(ApproverKind::Human, ApprovalSurface::Scripted),
+        ApproverView::new(ApproverKind::Agent, ApprovalSurface::OperatorChannel),
+        ApproverView::new(ApproverKind::Human, ApprovalSurface::Absent),
+    ] {
+        let r = ApprovalReceipt {
+            approver,
+            ..receipt.clone()
+        }
+        .sealed();
+        assert_eq!(r.publication_hash(&subject, &nonce), None);
+    }
+    for decision in [ApprovalDecision::Deny, ApprovalDecision::Grant] {
+        let r = ApprovalReceipt {
+            decision,
+            ..receipt.clone()
+        }
+        .sealed();
+        assert_eq!(r.publication_hash(&subject, &nonce), None);
+    }
+}
+
+/// A trusted controller attaches the identity of the answering Nexus session.
+/// This record is an input to the issuer, never a bearer credential.
+#[derive(Serialize)]
+pub struct PublicationReview<'a> {
+    pub reviewer: &'a str,
+    pub workspace: &'a str,
+    pub subject: &'a str,
+    pub challenge: &'a str,
+    pub receipt_hash: &'a str,
+}
+
+impl ApprovalReceipt {
+    pub fn publication_review<'a>(
+        &'a self, reviewer: &'a str, workspace: &'a str, subject: &'a str, challenge: &'a str,
+    ) -> Option<PublicationReview<'a>> {
+        if reviewer.trim().is_empty() || workspace.trim().is_empty() { return None; }
+        Some(PublicationReview {
+            reviewer, workspace, subject, challenge,
+            receipt_hash: self.publication_hash(subject, challenge)?,
+        })
+    }
+}

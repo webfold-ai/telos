@@ -776,28 +776,7 @@ def push(
     slot_uid: int | None = None,
     safe_directory: Path | None = None,
 ) -> PushResult:
-    """Push `HEAD` with a lease, optionally to an explicit remote URL.
-
-    The lease is pinned to whatever SHA the local `refs/remotes/origin/<branch>`
-    currently records — i.e. what the workspace last fetched. The push only
-    succeeds if origin's `<branch>` still matches that SHA, so a parallel
-    writer to the same ref (between our last fetch and this push) is detected
-    and refused even when the push is a fast-forward of HEAD. For a brand-new
-    branch the local remote-tracking ref is absent, so the lease expects "no
-    ref on origin" (empty expected value).
-
-    `--force-with-lease` (vs plain `--force`) lets us recover from local
-    history rewrites (e.g. the agent doing `git commit --amend --reset-author
-    --no-edit` to fix author identity) while still refusing the push if origin
-    has moved since our last fetch — i.e. it never clobbers work the bot
-    didn't see.
-
-    When `expected_head` is supplied, this verifies the *local* HEAD matches
-    before pushing — anything else means an unexpected commit raced in inside
-    our own worktree between the orchestrator's preflight and this call, and
-    the push is aborted with `HeadDriftError`. This is a separate concern from
-    `--force-with-lease`, which compares against the remote ref.
-    """
+    """Verify the immutable source before push and confirm the remote result."""
     slot_kwargs = _slot_subprocess_kwargs(slot_uid)
     git_safe_directory = safe_directory
     if git_safe_directory is None and slot_kwargs:
@@ -811,9 +790,7 @@ def push(
             "",
             f"HEAD changed since preflight ({expected_head[:12]} → {head[:12]}); aborting push.",
         )
-    # Probe the local remote-tracking ref. Missing → first push; we pin the
-    # lease to the empty value so the push only succeeds if origin still has
-    # no `<branch>`. Present → pin to that SHA.
+    # Pin the tracked state and re-read the destination before the write.
     probe = _run_git(
         ["rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}"],
         cwd=repo_dir,
@@ -833,21 +810,46 @@ def push(
                 push_extra_env = {}
                 _append_safe_directory(push_extra_env, local_remote)
         destination = "origin"
-        refspec = branch
-        set_upstream = True
     else:
         push_extra_env = _explicit_remote_env(remote_url, cwd=repo_dir)
         destination = remote_url
-        refspec = f"HEAD:refs/heads/{branch}"
-        set_upstream = False
-    lease = f"--force-with-lease=refs/heads/{branch}:{expected_remote}"
-    args = ["push"]
+    if probe.returncode not in (0, 1):
+        raise GitCommandError(["git", "push"], 1, "", "Cannot identify remote state")
+    if remote_url is None:
+        if origin.returncode != 0:
+            raise GitCommandError(["git", "push"], 1, "", "Missing origin")
+        destination = origin.stdout.strip()
+    if not re.fullmatch(r"https://github[.]com/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", destination):
+        raise GitCommandError(["git", "push"], 1, "", "Unapproved publication transport")
+    reference = f"refs/heads/{branch}"
+    old = expected_remote or ("0" * 40)
+
+    def guard(mode: str) -> None:
+        try:
+            subprocess.run(
+                ["/usr/local/bin/fleet-commit-guard", mode, reference, old, head, destination],
+                cwd=repo_dir, env={"PATH": "/usr/bin:/bin"}, check=True, timeout=120,
+                stdin=subprocess.DEVNULL, **slot_kwargs,
+            )
+        except (OSError, subprocess.SubprocessError) as failure:
+            reason = "Commit policy denied" if mode == "range" else "Ref may exist. Verification pending"
+            raise GitCommandError(["git", "push"], 1, "", reason) from failure
+
+    if token and auth_url is not None and auth_url != destination:
+        raise GitCommandError(["git", "push"], 1, "", "Publication credential scope mismatch")
+    auth_url = destination
+    guard("range")
+    remote = _run_git(
+        ["ls-remote", "--refs", "--", destination, reference], cwd=repo_dir, token=token,
+        auth_url=auth_url, extra_env=push_extra_env, safe_directory=git_safe_directory, **slot_kwargs,
+    )
+    expected = f"{expected_remote}\t{reference}" if expected_remote else ""
+    if remote.returncode or remote.stdout.rstrip("\n") != expected:
+        raise GitCommandError(["git", "push"], 1, "", "Remote changed since approval")
+    args = ["push", "--no-follow-tags", "--no-recurse-submodules"]
     if token:
         args.append("--no-verify")
-    args.append(lease)
-    if set_upstream:
-        args.append("--set-upstream")
-    args.extend([destination, refspec])
+    args.extend(["--", destination, f"{head}:{reference}"])
     _check(
         _run_git(
             args,
@@ -860,6 +862,7 @@ def push(
         ),
         ["git", *args],
     )
+    guard("github")
     if remote_url is not None:
         update = _run_git(
             ["update-ref", f"refs/remotes/origin/{branch}", head],
@@ -888,60 +891,8 @@ def push_release(
     slot_uid: int | None = None,
     safe_directory: Path | None = None,
 ) -> PushResult:
-    """Atomically push a release branch and force its tag to the same commit."""
-    slot_kwargs = _slot_subprocess_kwargs(slot_uid)
-    git_safe_directory = safe_directory
-    if git_safe_directory is None and slot_kwargs:
-        git_safe_directory = repo_dir
-    head = rev_parse_head(repo_dir, safe_directory=git_safe_directory, **slot_kwargs)
-    if head != expected_head:
-        raise HeadDriftError(
-            ["git", "push"],
-            128,
-            "",
-            f"HEAD changed since preflight ({expected_head[:12]} → {head[:12]}); aborting push.",
-        )
-    if remote_url is None:
-        push_extra_env: dict[str, str] | None = None
-        origin = _run_git(
-            ["remote", "get-url", "origin"],
-            cwd=repo_dir,
-            token=None,
-            safe_directory=git_safe_directory,
-            **slot_kwargs,
-        )
-        if origin.returncode == 0:
-            local_remote = _local_remote_safe_directory(origin.stdout, cwd=repo_dir)
-            if local_remote is not None:
-                push_extra_env = {}
-                _append_safe_directory(push_extra_env, local_remote)
-        destination = "origin"
-    else:
-        push_extra_env = _explicit_remote_env(remote_url, cwd=repo_dir)
-        destination = remote_url
-    args = ["push", "--atomic"]
-    if token:
-        args.append("--no-verify")
-    args.extend(
-        [
-            destination,
-            f"refs/heads/{branch}:refs/heads/{branch}",
-            f"+{expected_head}:refs/tags/{tag}",
-        ]
-    )
-    _check(
-        _run_git(
-            args,
-            cwd=repo_dir,
-            token=token,
-            auth_url=auth_url,
-            extra_env=push_extra_env,
-            safe_directory=git_safe_directory,
-            **slot_kwargs,
-        ),
-        ["git", *args],
-    )
-    return PushResult(head=head, branch=branch)
+    """Only the human release path may publish a hardware-signed release."""
+    raise GitCommandError(["git", "push"], 1, "", "Automatic release retagging is prohibited")
 
 
 __all__ = [

@@ -824,10 +824,10 @@ async def test_git_fetch_github_origin_uses_explicit_scoped_remote(
     assert captured["auth_url"] == "https://github.com/octo/widget.git"
 
 
-async def test_git_push_happy_path(proxy_settings: Settings, upstream_repo: Path) -> None:
+async def test_git_push_rejects_local_transport(proxy_settings: Settings, upstream_repo: Path) -> None:
     branch = "farm/abc/feature"
     _, head = _stage_workspace(proxy_settings, upstream_repo, "octo/widget", 1, branch)
-    # Rewire origin to the bare upstream so the proxy's push lands there.
+    # A local bare repository is not an enrolled GitHub destination.
     app = _build_app(proxy_settings)
     body = (
         b'{"repo":"octo/widget","workspace_key":"octo__widget__1","branch":"'
@@ -842,9 +842,9 @@ async def test_git_push_happy_path(proxy_settings: Settings, upstream_repo: Path
             content=body,
             headers={**_signed("POST", "/gh/v1/git/push", body), "Content-Type": "application/json"},
         )
-    assert resp.status_code == 200, resp.text
-    assert resp.json() == {"head": head, "branch": branch}
-    assert _bare_has_branch(upstream_repo, branch)
+    assert resp.status_code == 502, resp.text
+    assert "Unapproved publication transport" in resp.text
+    assert not _bare_has_branch(upstream_repo, branch)
 
 
 async def test_git_push_passes_slot_uid_to_git_push(
