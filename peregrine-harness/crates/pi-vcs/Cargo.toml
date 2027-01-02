@@ -15,7 +15,7 @@ gix-utils = { version = "0.3.6", default-features = false }
 jj-lib = "0.12"
 pi-iso = { path = "../pi-iso" }
 thiserror = "2"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "process", "time", "io-util"] }
 tokio-util = { version = "0.7", features = ["codec"] }
 
 [target.'cfg(unix)'.dependencies]

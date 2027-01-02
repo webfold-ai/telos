@@ -521,7 +521,7 @@ fn wrapper_value_words(wrapper: &str, opt: &str) -> usize {
 
 /// The command word of a segment, past env assignments, transparent wrappers and group openers (`(`, `{`, `!`); plus the
 /// words after it. `command -v|-V x` only looks `x` up, so it has no command word.
-fn command_of(words: &[String]) -> Option<(&str, &[String])> {
+pub fn command_of(words: &[String]) -> Option<(&str, &[String])> {
     command_of_with(words, None)
 }
 

@@ -78,29 +78,83 @@ pub fn lane_refusal(command: &str) -> Option<String> {
 // Commits name the task
 // ---------------------------------------------------------------------------
 
-static GIT_COMMIT_RE: OnceLock<Regex> = OnceLock::new();
-static AMEND_RE: OnceLock<Regex> = OnceLock::new();
-static MESSAGE_RE: OnceLock<Regex> = OnceLock::new();
-
-/// A `git commit` whose message names no Operately task id is refused
-/// (`rules.ts` `denyCommitWithoutTask`). An `--amend` that carries no `-m` reuses the
-/// earlier message, which already passed this check, so it is exempt.
+/// Early guidance only. Host verification still covers each actual Git object.
 pub fn commit_refusal(command: &str, bound_task: Option<&str>) -> Option<String> {
-    if !compiled(&GIT_COMMIT_RE, r"\bgit\s+commit\b").is_match(command) {
-        return None;
+    use telos_harness::owner_floor::{command_of, segments};
+    for words in segments(command) {
+        let Some(("git", mut args)) = command_of(&words) else {
+            if words.iter().any(|w| {
+                w.split_whitespace().zip(w.split_whitespace().skip(1))
+                    .any(|(a, b)| a == "git" && b == "commit")
+            }) {
+                return Some("Run git commit directly so its signing options can be checked.".into());
+            }
+            continue;
+        };
+        let mut override_config = false;
+        while let Some(global) = args.first().filter(|s| s.starts_with('-')) {
+            let take = match global.as_str() {
+                "-C" | "--git-dir" | "--work-tree" | "--namespace" => 2,
+                "-c" | "--config-env" => {
+                    override_config = true;
+                    2
+                }
+                opt => {
+                    override_config |= opt.starts_with("-c") || opt.starts_with("--config-env=");
+                    1
+                }
+            };
+            args = args.get(take..).unwrap_or_default();
+        }
+        if args.first().map(String::as_str) != Some("commit") {
+            continue;
+        }
+        if override_config {
+            return Some("Use the enrolled Git configuration without command-line overrides.".into());
+        }
+        if let Some(reason) = check_commit_args(&args[1..], bound_task) {
+            return Some(reason);
+        }
     }
-    if compiled(&AMEND_RE, r"--amend\b").is_match(command)
-        && !compiled(&MESSAGE_RE, r"-m\b").is_match(command)
-    {
-        return None;
+    None
+}
+
+fn check_commit_args(args: &[String], bound_task: Option<&str>) -> Option<String> {
+    let mut signed = false;
+    let mut messages = Vec::new();
+    let mut options = args.iter().map(String::as_str);
+    while let Some(arg) = options.next() {
+        match arg {
+            "--" => break,
+            "-S" | "--gpg-sign" => signed = true,
+            "-m" | "--message" => match options.next() {
+                Some(message) => messages.push(message),
+                None => return Some("Missing commit message.".into()),
+            },
+            "-a" | "--all" | "-q" | "--quiet" | "-v" | "--verbose" | "--allow-empty" => {}
+            _ if arg.starts_with("--message=") => messages.push(&arg["--message=".len()..]),
+            _ if arg.starts_with("-m") => messages.push(&arg[2..]),
+            _ if arg.starts_with('-') => return Some(
+                "Unsupported commit option. Use the enrolled signer with -S and an explicit -m message. Agents cannot override identity, amend, certify DCO or disable checks.".into(),
+            ),
+            _ => {}
+        }
     }
-    if task_id_in(command).is_some() {
-        return None;
+    if !signed {
+        return Some("Use the enrolled agent signer with git commit -S or leave changes for human review.".into());
+    }
+    let message = messages.join("\n");
+    if message.lines().any(|line| {
+        line.split_once(':').is_some_and(|(name, _)| name.trim().eq_ignore_ascii_case("Signed-off-by"))
+    }) {
+        return Some("DCO certification is human-only.".into());
     }
     if let Some(bound) = bound_task.filter(|b| !b.is_empty()) {
-        if command.contains(bound) {
+        if message.contains(bound) {
             return None;
         }
+    } else if task_id_in(&message).is_some() {
+        return None;
     }
     let hint = bound_task
         .filter(|b| !b.is_empty())
@@ -443,17 +497,56 @@ mod tests {
 
     #[test]
     fn a_commit_names_its_task() {
-        assert!(commit_refusal("git commit -m 'feat: x'", None).is_some());
+        assert!(commit_refusal("git commit -S -m 'feat: x'", None).is_some());
         assert!(commit_refusal(
-            &format!("git commit -m 'feat: x\\n\\nOperately: {TASK}'"),
+            &format!("git commit -S -m 'feat: x\\n\\nOperately: {TASK}'"),
             None
         )
         .is_none());
         // the bound task may be named without the full id shape in the message
-        assert!(commit_refusal(&format!("git commit -m 'fix {TASK}'"), Some(TASK)).is_none());
-        assert!(commit_refusal("git commit --amend --no-edit", None).is_none());
+        assert!(commit_refusal(&format!("git commit -S -m 'fix {TASK}'"), Some(TASK)).is_none());
+        assert!(commit_refusal("git commit --amend --no-edit", None).is_some());
         assert!(commit_refusal("git commit --amend -m 'x'", None).is_some());
+        for option in [
+            "--signoff",
+            "-s",
+            "--amend",
+            "--no-gpg-sign",
+            "--author=someone",
+        ] {
+            assert!(
+                commit_refusal(&format!("git commit -S {option} -m '{TASK}'"), Some(TASK))
+                    .is_some()
+            );
+        }
         assert!(commit_refusal("git status", None).is_none());
+    }
+
+    #[test]
+    fn signing_and_task_evidence_belong_to_that_commit() {
+        for cmd in [
+            "git commit -m 'TASK -S in text'",
+            "git commit -m TASK # -S",
+            "git commit -m TASK -- -S",
+            "git commit -m TASK && echo -S",
+            "git commit -S -m TASK && git commit -m TASK",
+            "git commit -S -m wrong && echo TASK",
+            "git -C /tmp commit -m TASK",
+            "git -c user.name=x commit -S -m TASK",
+            "git commit -S -m TASK -m 'Signed-off-by: fixture'",
+            "git commit -S -m TASK '--signoff'",
+            "git commit -S -m TASK -n",
+            "git commit -S -m TASK --gpg-sign=override",
+        ] {
+            assert!(commit_refusal(cmd, Some("TASK")).is_some(), "{cmd}");
+        }
+        for cmd in [
+            "git -C work commit --gpg-sign --message=TASK",
+            "git commit -m 'TASK mention -s as text' -S",
+            "git add f && git commit -S -m TASK",
+        ] {
+            assert!(commit_refusal(cmd, Some("TASK")).is_none(), "{cmd}");
+        }
     }
 
     #[test]

@@ -11,7 +11,7 @@ pub mod receipt;
 pub mod store;
 
 pub use approval::{
-    ApprovalDecision, ApprovalReceipt, ApprovalSurface, ApproverKind, ApproverView,
+    ApprovalDecision, ApprovalReceipt, ApprovalSurface, ApproverKind, ApproverView, PublicationReview,
 };
 pub use authorization::{
     AuthorizationCommand, AuthorizationPrincipalView, AuthorizationReceipt,

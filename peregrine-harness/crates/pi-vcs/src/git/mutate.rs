@@ -24,10 +24,8 @@ use crate::{
 	},
 };
 
-const INDEX_WRITE: gix::index::write::Options = gix::index::write::Options {
-	extensions: gix::index::write::Extensions::None,
-	skip_hash:  false,
-};
+const INDEX_WRITE: gix::index::write::Options =
+	gix::index::write::Options { extensions: gix::index::write::Extensions::None, skip_hash: false };
 /// Apply a ref update, synthesizing a committer for the reflog entry when no
 /// identity is configured. Reflog lines require a signature, but git never
 /// fails branch/reset/stash ref updates over missing identity — only
@@ -148,6 +146,37 @@ impl GitRepo {
 
 	/// Create a commit and return its object id.
 	pub fn commit_create(&self, message: &str, options: &CommitOptions) -> Result<String> {
+		// Preserve native, offline Git operation in an unenrolled scratch repo only.
+		// Configuration/read errors require the managed path. Push always uses the guard.
+		let offline = matches!(Path::new("/etc/fleetsec").try_exists(), Ok(false))
+			&& Command::new("git")
+				.current_dir(self.root())
+				.arg("remote")
+				.output()
+				.is_ok_and(|out| out.status.success() && out.stdout.is_empty());
+		if !offline {
+			if options.amend
+				|| options.author.is_some()
+				|| message.lines().any(|line| {
+					line
+						.trim_start()
+						.to_ascii_lowercase()
+						.starts_with("signed-off-by:")
+				}) {
+				return Err(Error::backend(
+					"git commit",
+					"agent amendment, author override and DCO are prohibited",
+				));
+			}
+			if !Command::new("/usr/local/bin/fleet-commit-guard")
+				.current_dir(self.root())
+				.arg("preflight")
+				.status()?
+				.success()
+			{
+				return Err(Error::backend("git commit", "prepare-only: no authorised agent signer"));
+			}
+		}
 		let repo = self.gix()?;
 		run_commit_hook(self, &repo, "pre-commit", &[])?;
 		let mut head = repo
@@ -173,68 +202,114 @@ impl GitRepo {
 			copy_index_paths(&mut partial, &index, &options.files);
 			write_index_tree(&repo, &partial)?
 		};
-		let (parents, inherited_author) = if options.amend {
-			let id = old_commit
-				.ok_or_else(|| Error::backend("git commit", "cannot amend an unborn HEAD"))?;
-			let commit = repo
-				.find_commit(id)
-				.map_err(|err| Error::backend("git commit", err))?;
-			let parents: Vec<gix::hash::ObjectId> =
-				commit.parent_ids().map(|id| id.detach()).collect();
-			let author = commit
-				.author()
-				.map_err(|err| Error::backend("git commit", err))?
-				.to_owned()
-				.map_err(|err| Error::backend("git commit", err))?;
-			(parents, Some(author))
-		} else {
-			(old_commit.into_iter().collect(), None)
-		};
-		if !options.allow_empty {
-			if let Some(parent) = parents.first() {
-				if commit_tree(&repo, parent)? == tree {
+		let id = if offline {
+			let (parents, inherited_author) = if options.amend {
+				let id = old_commit
+					.ok_or_else(|| Error::backend("git commit", "cannot amend an unborn HEAD"))?;
+				let commit = repo
+					.find_commit(id)
+					.map_err(|err| Error::backend("git commit", err))?;
+				let parents: Vec<gix::hash::ObjectId> =
+					commit.parent_ids().map(|id| id.detach()).collect();
+				let author = commit
+					.author()
+					.map_err(|err| Error::backend("git commit", err))?
+					.to_owned()
+					.map_err(|err| Error::backend("git commit", err))?;
+				(parents, Some(author))
+			} else {
+				(old_commit.into_iter().collect(), None)
+			};
+			if !options.allow_empty {
+				if let Some(parent) = parents.first() {
+					if commit_tree(&repo, parent)? == tree {
+						return Err(Error::backend(
+							"git commit",
+							"nothing to commit, working tree clean",
+						));
+					}
+				} else if tree == repo.empty_tree().id {
 					return Err(Error::backend("git commit", "nothing to commit, working tree clean"));
 				}
-			} else if tree == repo.empty_tree().id {
+			}
+			let committer = repo
+				.committer()
+				.ok_or_else(|| Error::backend("git commit", "committer identity is not configured"))?
+				.map_err(|err| Error::backend("git commit", err))?;
+			let override_author;
+			let mut author_time = gix::date::parse::TimeBuf::default();
+			let author = if let Some(author) = &options.author {
+				let time = match &author.date {
+					Some(date) => {
+						gix::date::parse(date, None).map_err(|err| Error::backend("git commit", err))?
+					},
+					None => gix::date::Time::now_local_or_utc(),
+				};
+				override_author = gix::actor::Signature {
+					name: author.name.clone().into(),
+					email: author.email.clone().into(),
+					time,
+				};
+				override_author.to_ref(&mut author_time)
+			} else if let Some(author) = inherited_author.as_ref() {
+				author.to_ref(&mut author_time)
+			} else {
+				repo
+					.author()
+					.ok_or_else(|| Error::backend("git commit", "author identity is not configured"))?
+					.map_err(|err| Error::backend("git commit", err))?
+			};
+			let message_path = self.info().git_dir.join("COMMIT_EDITMSG");
+			fs::write(&message_path, message)?;
+			run_commit_hook(self, &repo, "commit-msg", &[message_path.as_os_str()])?;
+			let message = fs::read_to_string(&message_path)
+				.map_err(|err| Error::backend("git commit read commit-msg result", err))?;
+			let commit = repo
+				.new_commit_as(committer, author, message, tree, parents)
+				.map_err(|err| Error::backend("git commit", err))?;
+			commit.id
+		} else {
+			let parent =
+				old_commit.ok_or_else(|| Error::backend("git commit", "approved base required"))?;
+			if !options.allow_empty && commit_tree(&repo, parent)? == tree {
 				return Err(Error::backend("git commit", "nothing to commit, working tree clean"));
 			}
-		}
-		let committer = repo
-			.committer()
-			.ok_or_else(|| Error::backend("git commit", "committer identity is not configured"))?
-			.map_err(|err| Error::backend("git commit", err))?;
-		let override_author;
-		let mut author_time = gix::date::parse::TimeBuf::default();
-		let author = if let Some(author) = &options.author {
-			let time = match &author.date {
-				Some(date) => {
-					gix::date::parse(date, None).map_err(|err| Error::backend("git commit", err))?
-				},
-				None => gix::date::Time::now_local_or_utc(),
-			};
-			override_author = gix::actor::Signature {
-				name: author.name.clone().into(),
-				email: author.email.clone().into(),
-				time,
-			};
-			override_author.to_ref(&mut author_time)
-		} else if let Some(author) = inherited_author.as_ref() {
-			author.to_ref(&mut author_time)
-		} else {
-			repo
-				.author()
-				.ok_or_else(|| Error::backend("git commit", "author identity is not configured"))?
-				.map_err(|err| Error::backend("git commit", err))?
+			let message_path = self.info().git_dir.join("COMMIT_EDITMSG");
+			fs::write(&message_path, message)?;
+			run_commit_hook(self, &repo, "commit-msg", &[message_path.as_os_str()])?;
+			let message = fs::read_to_string(&message_path)
+				.map_err(|err| Error::backend("git commit read commit-msg result", err))?;
+			// Sign the exact partial-index tree and verify it before the existing CAS.
+			use std::io::Write;
+			let mut child = Command::new("git")
+				.current_dir(self.root())
+				.args(["commit-tree", "-S", &tree.to_string(), "-p", &parent.to_string(), "-F", "-"])
+				.stdin(Stdio::piped())
+				.stdout(Stdio::piped())
+				.spawn()?;
+			let write = child
+				.stdin
+				.take()
+				.ok_or_else(|| Error::backend("git commit", "missing signer pipe"))?
+				.write_all(message.as_bytes());
+			let output = child.wait_with_output()?;
+			write?;
+			if !output.status.success() {
+				return Err(Error::backend("git commit", "signing failed"));
+			}
+			let hex = String::from_utf8_lossy(&output.stdout);
+			let id = gix::hash::ObjectId::from_hex(hex.trim().as_bytes())
+				.map_err(|e| Error::backend("git commit", e))?;
+			if !Command::new("/usr/local/bin/fleet-commit-guard")
+				.current_dir(self.root())
+				.args(["check", hex.trim()])
+				.status()?
+				.success()
+			{
+				return Err(Error::backend("git commit", "commit policy denied"));
+			}
+			id
 		};
-		let message_path = self.info().git_dir.join("COMMIT_EDITMSG");
-		fs::write(&message_path, message)?;
-		run_commit_hook(self, &repo, "commit-msg", &[message_path.as_os_str()])?;
-		let message = fs::read_to_string(&message_path)
-			.map_err(|err| Error::backend("git commit read commit-msg result", err))?;
-		let commit = repo
-			.new_commit_as(committer, author, message, tree, parents)
-			.map_err(|err| Error::backend("git commit", err))?;
-		let id = commit.id;
 		let expected = old_commit
 			.map_or(gix::refs::transaction::PreviousValue::MustNotExist, |old| {
 				gix::refs::transaction::PreviousValue::MustExistAndMatch(old.into())
@@ -243,9 +318,9 @@ impl GitRepo {
 			.edit_reference(gix::refs::transaction::RefEdit {
 				change: gix::refs::transaction::Change::Update {
 					log: gix::refs::transaction::LogChange {
-						mode:                gix::refs::transaction::RefLog::AndReference,
+						mode: gix::refs::transaction::RefLog::AndReference,
 						force_create_reflog: false,
-						message:             if options.amend {
+						message: if options.amend {
 							"commit (amend)"
 						} else {
 							"commit"
@@ -255,10 +330,10 @@ impl GitRepo {
 					expected,
 					new: gix::refs::Target::Object(id),
 				},
-				name:   "HEAD"
+				name: "HEAD"
 					.try_into()
 					.map_err(|err| Error::backend("git commit", err))?,
-				deref:  true,
+				deref: true,
 			})
 			.map_err(|err| Error::backend("git commit", err))?;
 		let _ = run_commit_hook(self, &repo, "post-commit", &[]);
@@ -335,12 +410,12 @@ impl GitRepo {
 		let edit = gix::refs::transaction::RefEdit {
 			change: gix::refs::transaction::Change::Delete {
 				expected: gix::refs::transaction::PreviousValue::MustExistAndMatch(id.into()),
-				log:      gix::refs::transaction::RefLog::AndReference,
+				log: gix::refs::transaction::RefLog::AndReference,
 			},
-			name:   full
+			name: full
 				.try_into()
 				.map_err(|err| Error::backend("git branch", err))?,
-			deref:  false,
+			deref: false,
 		};
 		Ok(repo.edit_reference(edit).is_ok())
 	}
@@ -865,19 +940,19 @@ fn run_commit_hook(
 		.stdin(Stdio::null())
 		.output()
 		.map_err(|err| Error::Cli {
-			command:   format!("git commit ({name} hook)"),
+			command: format!("git commit ({name} hook)"),
 			exit_code: 1,
-			stdout:    String::new(),
-			stderr:    err.to_string(),
+			stdout: String::new(),
+			stderr: err.to_string(),
 		})?;
 	if output.status.success() {
 		return Ok(());
 	}
 	Err(Error::Cli {
-		command:   format!("git commit ({name} hook)"),
+		command: format!("git commit ({name} hook)"),
 		exit_code: output.status.code().unwrap_or(1),
-		stdout:    String::from_utf8_lossy(&output.stdout).into_owned(),
-		stderr:    String::from_utf8_lossy(&output.stderr).into_owned(),
+		stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+		stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
 	})
 }
 
@@ -1268,7 +1343,7 @@ fn copy_index_paths(dest: &mut gix::index::File, source: &gix::index::File, file
 #[derive(Default)]
 struct TreeNode {
 	files: Vec<(BString, gix::index::entry::Mode, gix::hash::ObjectId)>,
-	dirs:  BTreeMap<BString, Self>,
+	dirs: BTreeMap<BString, Self>,
 }
 
 fn write_index_tree(
@@ -1304,9 +1379,9 @@ fn write_tree_node(repo: &gix::Repository, node: TreeNode) -> Result<gix::hash::
 	}
 	for (name, child) in node.dirs {
 		entries.push(gix::objs::tree::Entry {
-			mode:     gix::objs::tree::EntryKind::Tree.into(),
+			mode: gix::objs::tree::EntryKind::Tree.into(),
 			filename: name,
-			oid:      write_tree_node(repo, child)?,
+			oid: write_tree_node(repo, child)?,
 		});
 	}
 	entries.sort();
@@ -1443,10 +1518,13 @@ fn worktree_id(
 }
 
 fn write_head(path: &Path, symbolic: Option<&str>, id: gix::hash::ObjectId) -> Result<()> {
-	fs::write(path, match symbolic {
-		Some(name) => format!("ref: {name}\n"),
-		None => format!("{}\n", id.to_hex()),
-	})?;
+	fs::write(
+		path,
+		match symbolic {
+			Some(name) => format!("ref: {name}\n"),
+			None => format!("{}\n", id.to_hex()),
+		},
+	)?;
 	Ok(())
 }
 
@@ -1808,14 +1886,17 @@ mod tests {
 		repo.stage_files(&["a".into()]).unwrap();
 		assert_eq!(git(temp.path(), &["status", "--porcelain"]), "M  a\n?? new");
 		let first = repo
-			.commit_create("change", &CommitOptions {
-				author: Some(CommitAuthor {
-					name:  "Other".into(),
-					email: "other@example.com".into(),
-					date:  Some("2020-01-02T03:04:05Z".into()),
-				}),
-				..Default::default()
-			})
+			.commit_create(
+				"change",
+				&CommitOptions {
+					author: Some(CommitAuthor {
+						name: "Other".into(),
+						email: "other@example.com".into(),
+						date: Some("2020-01-02T03:04:05Z".into()),
+					}),
+					..Default::default()
+				},
+			)
 			.unwrap();
 		assert_eq!(git(temp.path(), &["rev-parse", "HEAD"]), first);
 		assert_eq!(
@@ -2113,10 +2194,10 @@ mod tests {
 			.unwrap();
 		fs::remove_file(&pre_commit).unwrap();
 		repo
-			.commit_create("subject\n\nbody\n\n", &CommitOptions {
-				allow_empty: true,
-				..CommitOptions::default()
-			})
+			.commit_create(
+				"subject\n\nbody\n\n",
+				&CommitOptions { allow_empty: true, ..CommitOptions::default() },
+			)
 			.unwrap();
 		assert_eq!(repo.commit_details("HEAD").unwrap().message, "subject\n\nbody\n");
 	}
@@ -2206,15 +2287,18 @@ mod tests {
 		git(&sub, &["add", "."]);
 		git(&sub, &["commit", "-qm", "sub init"]);
 
-		git(temp.path(), &[
-			"-c",
-			"protocol.file.allow=always",
-			"submodule",
-			"-q",
-			"add",
-			sub.to_str().unwrap(),
-			"my-submodule",
-		]);
+		git(
+			temp.path(),
+			&[
+				"-c",
+				"protocol.file.allow=always",
+				"submodule",
+				"-q",
+				"add",
+				sub.to_str().unwrap(),
+				"my-submodule",
+			],
+		);
 		git(temp.path(), &["commit", "-qm", "add submodule"]);
 
 		let checked_out_sub = temp.path().join("my-submodule");
@@ -2389,11 +2473,11 @@ mod tests {
 		let linked = temp.path().join("../linked-unreadable-index");
 		let _ = fs::remove_dir_all(&linked);
 		repo
-			.worktree_add(&linked, "main", WorktreeAddOptions {
-				detach:       true,
-				clone:        WorktreeClone::Off,
-				keep_changes: false,
-			})
+			.worktree_add(
+				&linked,
+				"main",
+				WorktreeAddOptions { detach: true, clone: WorktreeClone::Off, keep_changes: false },
+			)
 			.unwrap();
 		let common = fs::canonicalize(repo.info().common_dir.clone()).unwrap();
 		let linked_repo = GitRepo::require(&linked).unwrap();
@@ -2419,11 +2503,11 @@ mod tests {
 		let linked_dir = tempfile::tempdir().unwrap();
 		let linked = linked_dir.path().to_path_buf();
 		repo
-			.worktree_add(&linked, "main", WorktreeAddOptions {
-				detach:       true,
-				clone:        WorktreeClone::Off,
-				keep_changes: false,
-			})
+			.worktree_add(
+				&linked,
+				"main",
+				WorktreeAddOptions { detach: true, clone: WorktreeClone::Off, keep_changes: false },
+			)
 			.unwrap();
 
 		let admin = registered_admin(&linked.join(".git")).unwrap().unwrap();
@@ -2463,11 +2547,11 @@ mod tests {
 		let linked = temp.path().join("../linked-clone-first");
 		let _ = fs::remove_dir_all(&linked);
 		let result = repo
-			.worktree_add(&linked, "target", WorktreeAddOptions {
-				detach:       false,
-				clone:        WorktreeClone::Auto,
-				keep_changes: false,
-			})
+			.worktree_add(
+				&linked,
+				"target",
+				WorktreeAddOptions { detach: false, clone: WorktreeClone::Auto, keep_changes: false },
+			)
 			.unwrap();
 
 		assert_eq!(fs::read_to_string(linked.join("a")).unwrap(), "target\n");
@@ -2532,11 +2616,11 @@ mod tests {
 		let _ = fs::remove_dir_all(&linked);
 		let clone_works = clone_works_on(temp.path());
 		let result = repo
-			.worktree_add(&linked, "same-as-head", WorktreeAddOptions {
-				detach:       false,
-				clone:        WorktreeClone::Auto,
-				keep_changes: false,
-			})
+			.worktree_add(
+				&linked,
+				"same-as-head",
+				WorktreeAddOptions { detach: false, clone: WorktreeClone::Auto, keep_changes: false },
+			)
 			.unwrap();
 		if clone_works {
 			assert!(
@@ -2575,11 +2659,11 @@ mod tests {
 			let linked = temp.path().join(format!("../linked-keep-{clone:?}"));
 			let _ = fs::remove_dir_all(&linked);
 			let result = repo
-				.worktree_add(&linked, "kept", WorktreeAddOptions {
-					detach: false,
-					clone,
-					keep_changes: true,
-				})
+				.worktree_add(
+					&linked,
+					"kept",
+					WorktreeAddOptions { detach: false, clone, keep_changes: true },
+				)
 				.unwrap();
 			if clone == WorktreeClone::Off {
 				assert!(result.cloned_with.is_none());
@@ -2619,11 +2703,11 @@ mod tests {
 		let linked = temp.path().join("../linked-mut");
 		let _ = fs::remove_dir_all(&linked);
 		repo
-			.worktree_add(&linked, "main", WorktreeAddOptions {
-				detach:       true,
-				clone:        WorktreeClone::Off,
-				keep_changes: false,
-			})
+			.worktree_add(
+				&linked,
+				"main",
+				WorktreeAddOptions { detach: true, clone: WorktreeClone::Off, keep_changes: false },
+			)
 			.unwrap();
 		assert!(
 			git(temp.path(), &["worktree", "list", "--porcelain"])
@@ -2634,11 +2718,11 @@ mod tests {
 		let linked = temp.path().join("../linked-detach");
 		let _ = fs::remove_dir_all(&linked);
 		repo
-			.worktree_add(&linked, "main", WorktreeAddOptions {
-				detach:       true,
-				clone:        WorktreeClone::Off,
-				keep_changes: false,
-			})
+			.worktree_add(
+				&linked,
+				"main",
+				WorktreeAddOptions { detach: true, clone: WorktreeClone::Off, keep_changes: false },
+			)
 			.unwrap();
 		let common = fs::canonicalize(repo.info().common_dir.clone()).unwrap();
 		let source_head = git(temp.path(), &["rev-parse", "HEAD"]);

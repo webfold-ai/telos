@@ -388,45 +388,16 @@ def _run_pre_publish_bun_fix(
     stage: str,
     skip_checks: bool = False,
 ) -> None:
-    """Run `bun run fix` then amend any working-tree diff into HEAD.
-
-    Silently no-ops when the repository does not define a `scripts.fix`
-    entry. Anything the formatter touches gets amended into the agent's HEAD
-    commit so the downstream cleanliness gate sees a pristine worktree
-    without littering PR history with standalone `style:` commits. Amending
-    an already-pushed HEAD is safe: the push transport uses
-    `--force-with-lease`, which exists precisely to recover from local
-    history rewrites. When there is no commit that may safely absorb the
-    diff — HEAD sits on `origin/<base>` (pre-existing formatter drift) or is
-    foreign-authored — the tool refuses with instructions instead of
-    guessing.
-
-    `tool_name` is the host tool calling this (audit attribution).
-    `stage` is the human-readable verb used in error wording — "open PR"
-    when called from `gh_open_pr`, "push" when called from `gh_push_branch`.
-
-    `skip_checks` is the agent-supplied escape hatch: when True, the
-    formatter is NOT invoked and any post-fix commit is skipped, so a
-    broken-formatter situation on `main` (unrelated to the agent's diff)
-    doesn't strand the push forever. The dirty-tree gate still runs — we
-    never let uncommitted changes leak into a remote ref.
-    """
+    """Run the formatter before publication. Leave changes for a new signed commit."""
     if not _has_bun_script(bindings.workspace.repo_dir, "fix"):
         return
-    # Dirty-tree gate BEFORE the formatter so any pre-existing uncommitted
-    # edit isn't silently swept into the formatter amend by the
-    # `git add -A` below. The agent owns the worktree end-to-end; any diff
-    # not already in a commit is a workflow bug it must resolve before we
-    # mutate the tree further.
     pre_status = _run_repo_command(bindings, ["git", "status", "--porcelain", "--untracked-files=normal"])
-    if pre_status.stdout.strip():
+    if pre_status.returncode != 0 or pre_status.stdout.strip():
         dirty = "\n  ".join(pre_status.stdout.strip().splitlines())
         msg = (
             f"refusing to {stage}: dirty worktree before `bun run fix`.\n  "
             f"{dirty}\n"
-            "Commit (or `git stash`) every change before invoking the formatter — "
-            "anything left uncommitted would be amended into your HEAD commit "
-            "and silently land in the PR."
+            "Resolve changes before invoking the formatter."
         )
         _audit(bindings, tool_name, args, error=msg)
         _raise_command(msg)
@@ -466,53 +437,12 @@ def _run_pre_publish_bun_fix(
         _raise_command(msg)
 
     status = _run_repo_command(bindings, ["git", "status", "--porcelain", "--untracked-files=normal"])
-    if not status.stdout.strip():
+    if status.returncode == 0 and not status.stdout.strip():
         return
 
-    # The formatter produced a diff. Fold it into the agent's HEAD commit —
-    # but only when HEAD is a bot-authored commit not already on the base
-    # branch. Amending a commit `origin/<base>` contains would rewrite
-    # shared history; amending a foreign-authored commit would bury our
-    # diff in someone else's work.
-    base = bindings.repo.default_branch
-    ahead = _run_repo_command(bindings, ["git", "rev-list", "-n", "1", f"origin/{base}..HEAD"])
-    if ahead.returncode != 0 or not ahead.stdout.strip():
-        msg = (
-            f"refusing to {stage}: `bun run fix` changed files, but there is no commit of "
-            f"yours to fold them into — the checkout matches `origin/{base}`, so the "
-            f"formatter drift pre-exists on `{base}`. Inspect with `git status` / `git diff`; "
-            "either commit the formatter output yourself or discard it "
-            "(`git checkout -- . && git clean -fd`) and retry with `skip_checks=true`, "
-            "documenting the bypass."
-        )
-        _audit(bindings, tool_name, args, error=msg)
-        _raise_command(msg)
-    head_identity = _run_repo_command(bindings, ["git", "log", "-1", "--format=%an%x1f%ae", "HEAD"])
-    if head_identity.returncode != 0 or head_identity.stdout.strip("\n").split("\x1f") != [
-        bindings.author_name,
-        bindings.author_email,
-    ]:
-        author = head_identity.stdout.strip("\n").replace("\x1f", " <") + ">"
-        msg = (
-            f"refusing to {stage}: `bun run fix` changed files, but HEAD is authored by "
-            f"{author} — refusing to fold the formatter diff into a foreign commit. "
-            "Fix the identity first (`git commit --amend --reset-author --no-edit`) and retry."
-        )
-        _audit(bindings, tool_name, args, error=msg)
-        _raise_command(msg)
-
-    add = _run_repo_command(bindings, ["git", "add", "-A"])
-    if add.returncode != 0:
-        err = (add.stderr or add.stdout).strip()
-        msg = f"refusing to {stage}: `git add -A` failed after `bun run fix`: {err}"
-        _audit(bindings, tool_name, args, error=msg)
-        _raise_command(msg)
-    commit = _run_repo_command(bindings, ["git", "commit", "--amend", "--no-edit"])
-    if commit.returncode != 0:
-        err = (commit.stderr or commit.stdout).strip()
-        msg = f"refusing to {stage}: failed to amend `bun run fix` changes into HEAD: {err}"
-        _audit(bindings, tool_name, args, error=msg)
-        _raise_command(msg)
+    msg = "Formatter changed files. Review the diff and create a new authorised signed commit."
+    _audit(bindings, tool_name, args, error=msg)
+    _raise_command(msg)
 
 
 def _run_pre_publish_bun_check(
@@ -753,104 +683,20 @@ def _repair_message_escapes(message: str) -> str | None:
     return "`".join(parts) if changed else None
 
 
-def _repair_commit_message_escapes(bindings: ToolBindings, args: Mapping[str, Any], *, tool_name: str) -> None:
-    """Rewrite unpushed commits whose messages carry literal ``\\n`` escapes.
-
-    Rebuilds ``origin/<base>..HEAD`` with ``git commit-tree``, preserving
-    every tree, parent topology, identity, and date — only messages change.
-    Safe against already-pushed commits: the push transport uses
-    ``--force-with-lease``. Once a broken message is detected the repair is
-    mandatory — a git failure mid-rewrite refuses the push (the branch ref
-    itself only ever moves via the compare-and-swap ``update-ref`` at the
-    very end, so a refusal never leaves partial state).
-    """
-
-    def fail(step: str, proc: subprocess.CompletedProcess[str]) -> NoReturn:
-        err = (proc.stderr or proc.stdout).strip() or f"exit {proc.returncode}"
-        msg = (
-            f"refusing to push: commit messages contain literal `\\n` escapes and the "
-            f"automatic repair failed at `{step}`: {err}\n"
-            "Reword the affected commits yourself (`git rebase -i origin/"
-            + bindings.repo.default_branch
-            + "`, real newlines via `git commit -F <file>` or multiple `-m` flags) and retry."
-        )
+def _check_commit_messages(bindings: ToolBindings, args: Mapping[str, Any], *, tool_name: str) -> None:
+    """No post-signing cosmetic mutations. Stop even on inspection failure."""
+    base = bindings.repo.default_branch
+    revs = _run_repo_command(bindings, ["git", "rev-list", f"origin/{base}..HEAD"])
+    if revs.returncode:
+        msg = f"refusing to push: could not inspect commit authors or messages for origin/{base}..HEAD"
         _audit(bindings, tool_name, args, error=msg)
         _raise_command(msg)
-
-    base = bindings.repo.default_branch
-    rev_list = _run_repo_command(bindings, ["git", "rev-list", "--reverse", f"origin/{base}..HEAD"])
-    if rev_list.returncode != 0:
-        return
-    shas = rev_list.stdout.split()
-    if not shas:
-        return
-    messages: dict[str, str] = {}
-    repaired: list[str] = []
-    for sha in shas:
-        show = _run_repo_command(bindings, ["git", "log", "-1", "--format=%B", sha])
-        if show.returncode != 0:
-            if repaired:
-                fail("git log", show)
-            return
-        message = show.stdout
-        fixed = _repair_message_escapes(message)
-        if fixed is not None:
-            message = fixed
-            repaired.append(sha)
-        messages[sha] = message
-    if not repaired:
-        return
-
-    needs_fix = set(repaired)
-    rewritten: dict[str, str] = {}
-    for sha in shas:
-        meta = _run_repo_command(
-            bindings,
-            ["git", "log", "-1", "--format=%T%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%cn%x1f%ce%x1f%cI", sha],
-        )
-        if meta.returncode != 0:
-            fail("git log", meta)
-        fields = meta.stdout.strip("\n").split("\x1f")
-        if len(fields) != 8:
-            fail("git log", meta)
-        tree, parents_raw, a_name, a_email, a_date, c_name, c_email, c_date = fields
-        parents_old = parents_raw.split()
-        parents_new = [rewritten.get(p, p) for p in parents_old]
-        if sha not in needs_fix and parents_new == parents_old:
-            rewritten[sha] = sha
-            continue
-        cmd = ["git", "commit-tree", tree]
-        for parent in parents_new:
-            cmd += ["-p", parent]
-        cmd += ["-m", messages[sha].rstrip("\n")]
-        made = _run_repo_command(
-            bindings,
-            cmd,
-            extra_env={
-                "GIT_AUTHOR_NAME": a_name,
-                "GIT_AUTHOR_EMAIL": a_email,
-                "GIT_AUTHOR_DATE": a_date,
-                "GIT_COMMITTER_NAME": c_name,
-                "GIT_COMMITTER_EMAIL": c_email,
-                "GIT_COMMITTER_DATE": c_date,
-            },
-        )
-        if made.returncode != 0 or not made.stdout.strip():
-            fail("git commit-tree", made)
-        rewritten[sha] = made.stdout.strip()
-
-    old_head, new_head = shas[-1], rewritten[shas[-1]]
-    update = _run_repo_command(
-        bindings,
-        ["git", "update-ref", "-m", "robomp: repaired commit message escapes", "HEAD", new_head, old_head],
-    )
-    if update.returncode != 0:
-        fail("git update-ref", update)
-    _audit(bindings, tool_name, args, result={"repaired_commit_messages": [sha[:12] for sha in repaired]})
-    log.info(
-        "repaired commit message escapes",
-        extra={"issue": bindings.issue_key, "commits": [sha[:12] for sha in repaired]},
-    )
+    for oid in revs.stdout.split():
+        show = _run_repo_command(bindings, ["git", "log", "-1", "--format=%B", oid])
+        if show.returncode or _repair_message_escapes(show.stdout) is not None:
+            msg = "Commit message requires review. History preserved. Publication refused."
+            _audit(bindings, tool_name, args, error=msg)
+            _raise_command(msg)
 
 
 def _guarded_push_branch(bindings: ToolBindings, args: Mapping[str, Any], tool_name: str, branch: str) -> str:
@@ -862,12 +708,7 @@ def _guarded_push_branch(bindings: ToolBindings, args: Mapping[str, Any], tool_n
         _raise_command(
             f"refusing to push: branch={branch!r} does not match workspace branch {bindings.workspace.branch!r}."
         )
-    # Re-pin the configured identity right before push (cheap; idempotent).
-    _run_repo_command(bindings, ["git", "config", "user.email", bindings.author_email])
-    _run_repo_command(bindings, ["git", "config", "user.name", bindings.author_name])
-    # Cosmetic repair BEFORE the head snapshot: commits whose messages carry
-    # shell-literal `\n` escapes are rewritten in place (message-only).
-    _repair_commit_message_escapes(bindings, args, tool_name=tool_name)
+    _check_commit_messages(bindings, args, tool_name=tool_name)
     repo_dir_path = bindings.workspace.repo_dir
     head_proc = _run_repo_command(bindings, ["git", "rev-parse", "HEAD"])
     if head_proc.returncode != 0:
@@ -876,9 +717,7 @@ def _guarded_push_branch(bindings: ToolBindings, args: Mapping[str, Any], tool_n
         _raise_command(f"git rev-parse failed: {err}")
     head_sha = head_proc.stdout.strip()
 
-    # Identity gate: every commit between the base branch and HEAD must
-    # carry the configured author. Refuse to push otherwise so the agent
-    # fixes it (`git commit --amend --reset-author --no-edit`).
+    # This preliminary check is followed by object verification in the transport.
     base = bindings.repo.default_branch
     identities = _run_repo_command(
         bindings,
@@ -893,19 +732,16 @@ def _guarded_push_branch(bindings: ToolBindings, args: Mapping[str, Any], tool_n
     for line in (identities.stdout or "").strip().splitlines():
         parts = line.split("\t")
         if len(parts) < 3:
-            continue
+            _raise_command("Cannot inspect commit authors")
         sha, email, name = parts[0], parts[1], parts[2]
         if email != bindings.author_email or name != bindings.author_name:
-            offending.append(f"{sha[:12]} {name} <{email}>")
+            offending.append(sha[:12])
     if offending:
         details = "\n  ".join(offending)
         msg = (
             "refusing to push: commit author identity mismatch. "
-            f"Expected `{bindings.author_name} <{bindings.author_email}>`. "
             f"Offending commits:\n  {details}\n"
-            "Amend each commit with `git commit --amend --reset-author --no-edit` "
-            "(or rebase with `git rebase -i origin/" + base + " --exec "
-            "'git commit --amend --reset-author --no-edit'`) and try again."
+            "Leave the branch intact and request contributor review."
         )
         _audit(bindings, tool_name, args, error=msg)
         _raise_command(msg)
@@ -915,7 +751,7 @@ def _guarded_push_branch(bindings: ToolBindings, args: Mapping[str, Any], tool_n
     # would silently land in the PR review delta but not in the commit history.
     # Reject so the agent either commits or stashes them.
     status = _run_repo_command(bindings, ["git", "status", "--porcelain", "--untracked-files=normal"])
-    if status.stdout.strip():
+    if status.returncode or status.stdout.strip():
         dirty = "\n  ".join(status.stdout.strip().splitlines())
         msg = (
             "refusing to push: working tree is dirty.\n  "
@@ -1067,142 +903,7 @@ def _build_release_retag(bindings: ToolBindings) -> HostTool[Any, Any]:
         _raise_command(message)
 
     def execute(args: dict[str, Any], _ctx: HostToolContext[Any]) -> dict[str, Any]:
-        release = _require_release(bindings)
-        summary = args.get("summary")
-        if not isinstance(summary, str) or not summary.strip():
-            _raise_command("release_retag requires a non-empty 'summary'.")
-        summary = summary.strip()
-        if bindings.workspace.branch != release.default_branch:
-            refuse(
-                args,
-                "refusing to retag: workspace branch "
-                f"{bindings.workspace.branch!r} does not match release branch {release.default_branch!r}.",
-            )
-
-        skip_checks = bool(args.get("skip_checks", False))
-        _run_pre_publish_bun_fix(
-            bindings,
-            args,
-            tool_name="release_retag",
-            stage="retag",
-            skip_checks=skip_checks,
-        )
-        _run_pre_publish_bun_check(
-            bindings,
-            args,
-            tool_name="release_retag",
-            stage="retag",
-            skip_checks=skip_checks,
-        )
-
-        status = _run_repo_command(bindings, ["git", "status", "--porcelain", "--untracked-files=normal"])
-        if status.returncode != 0:
-            err = (status.stderr or status.stdout).strip() or f"exit {status.returncode}"
-            refuse(args, f"refusing to retag: could not inspect working tree: {err}")
-        if status.stdout.strip():
-            dirty = "\n  ".join(status.stdout.strip().splitlines())
-            refuse(
-                args,
-                "refusing to retag: working tree is dirty.\n  "
-                f"{dirty}\n"
-                "Commit (or `git stash`) every change before retagging.",
-            )
-
-        identities = _run_repo_command(
-            bindings,
-            ["git", "log", "--format=%H%x09%ae%x09%an", f"origin/{release.default_branch}..HEAD"],
-        )
-        if identities.returncode != 0:
-            err = (identities.stderr or identities.stdout).strip() or f"exit {identities.returncode}"
-            refuse(
-                args,
-                f"refusing to retag: could not inspect commit authors for origin/{release.default_branch}..HEAD: {err}",
-            )
-        offending: list[str] = []
-        for line in identities.stdout.strip().splitlines():
-            parts = line.split("\t")
-            if len(parts) < 3:
-                continue
-            sha, email, name = parts[0], parts[1], parts[2]
-            if email != bindings.author_email or name != bindings.author_name:
-                offending.append(f"{sha[:12]} {name} <{email}>")
-        if offending:
-            details = "\n  ".join(offending)
-            refuse(
-                args,
-                "refusing to retag: commit author identity mismatch. "
-                f"Expected `{bindings.author_name} <{bindings.author_email}>`. "
-                f"Offending commits:\n  {details}\n"
-                "Amend each commit with `git commit --amend --reset-author --no-edit` "
-                f"(or rebase with `git rebase -i origin/{release.default_branch} --exec "
-                "'git commit --amend --reset-author --no-edit'`) and try again.",
-            )
-
-        subject_proc = _run_repo_command(bindings, ["git", "log", "-1", "--format=%s"])
-        if subject_proc.returncode != 0:
-            err = (subject_proc.stderr or subject_proc.stdout).strip() or f"exit {subject_proc.returncode}"
-            refuse(args, f"refusing to retag: could not inspect HEAD subject: {err}")
-        prefix = bindings.settings.release_commit_prefix if bindings.settings is not None else "chore: bump version to "
-        if not subject_proc.stdout.strip().startswith(prefix):
-            refuse(
-                args,
-                f"refusing to retag: HEAD subject must start with {prefix!r} — "
-                "CI's release concurrency group keys on it (#2564); reword the body, not the subject.",
-            )
-
-        head_proc = _run_repo_command(bindings, ["git", "rev-parse", "HEAD"])
-        if head_proc.returncode != 0:
-            err = (head_proc.stderr or head_proc.stdout).strip() or f"exit {head_proc.returncode}"
-            refuse(args, f"refusing to retag: git rev-parse failed: {err}")
-        new_head = head_proc.stdout.strip()
-        if new_head == release.expected_sha:
-            refuse(args, "refusing to retag: HEAD still points at the failing release sha; commit the fix first.")
-
-        try:
-            remote_tag_sha = _run_coro(
-                bindings.loop,
-                bindings.github.get_tag_sha(release.repo, release.tag),
-            )
-        except GitHubError as exc:
-            refuse(args, f"GitHub tag lookup failed: {exc.status} {exc.message}")
-        if remote_tag_sha != release.expected_sha:
-            refuse(args, "refusing to retag: tag moved remotely — a human intervened; aborting.")
-
-        try:
-            pushed = bindings.git_transport.push_release(
-                repo=release.repo,
-                workspace_key=workspace_key(release.repo, "release"),
-                repo_dir=bindings.workspace.repo_dir,
-                branch=release.default_branch,
-                tag=release.tag,
-                expected_head=new_head,
-                slot_uid=bindings.slot_uid,
-            )
-        except HeadDriftError:
-            refuse(
-                args,
-                "refusing to retag: HEAD changed between preflight and push "
-                "(another commit landed; rerun the gate by re-issuing release_retag).",
-            )
-        except GitCommandError as exc:
-            err = (exc.stderr or exc.stdout).strip() or f"exit {exc.returncode}"
-            refuse(args, f"git push failed: {err}")
-        except GitHubError as exc:
-            refuse(args, f"gh-proxy rejected push: {exc.status} {exc.message}")
-
-        _share_git_metadata_with_slots(bindings.workspace.repo_dir, bindings.slot_uid)
-        row = bindings.db.get_release(release.key)
-        if row is None:
-            refuse(args, f"release state missing for {release.key}")
-        bindings.db.set_release_sha(release.key, pushed.head)
-        bindings.db.set_release_state(release.key, "awaiting_ci")
-        result: dict[str, Any] = {
-            "pushed": pushed.head,
-            "tag": release.tag,
-            "round": row.rounds,
-        }
-        _audit(bindings, "release_retag", args, result={**result, "summary": summary})
-        return result
+        refuse(args, "Release retagging is disabled. Preserve the existing tag and request human review.")
 
     return host_tool(
         name="release_retag",
@@ -1237,8 +938,7 @@ def _build_push_branch(bindings: ToolBindings) -> HostTool[Any, Any]:
         branch = str(args.get("branch") or bindings.workspace.branch)
         skip = bool(args.get("skip_checks", False))
         # Same gate as gh_open_pr — formatter + check before bytes leave the
-        # workstation, so CI doesn't blow up on a follow-up commit. The fix
-        # pass auto-commits any formatter diff so the push includes it.
+        # workstation. A formatter diff requires another signed commit.
         # `skip_checks=true` bypasses the formatter/check (e.g. when `main`
         # itself is broken); dirty-tree gate still runs unconditionally.
         # The suite itself is gated at `gh_open_pr`, not here: a push is not
@@ -1305,7 +1005,7 @@ def _build_open_pr(bindings: ToolBindings) -> HostTool[Any, Any]:
         _run_pre_publish_bun_fix(bindings, args, tool_name="gh_open_pr", stage="open PR", skip_checks=skip)
         _run_pre_publish_bun_check(bindings, args, tool_name="gh_open_pr", stage="open PR", skip_checks=skip)
         # Last and slowest: the suite runs against the tree that is actually
-        # published, after the formatter amend, so a red PR cannot be created.
+        # published. A formatter diff has already stopped this attempt.
         _run_pre_publish_bun_test(bindings, args, tool_name="gh_open_pr", stage="open PR", skip_checks=skip)
         # Make sure the branch is pushed (idempotent) using the same preflight as gh_push_branch.
         _guarded_push_branch(bindings, args, "gh_open_pr", bindings.workspace.branch)
@@ -1320,7 +1020,7 @@ def _build_open_pr(bindings: ToolBindings) -> HostTool[Any, Any]:
                     base=str(base),
                     title=title,
                     body=body,
-                    draft=bool(args.get("draft", False)),
+                    draft=True,
                 ),
             )
         except GitHubError as exc:
@@ -2418,7 +2118,7 @@ def _build_classify_issue(bindings: ToolBindings) -> HostTool[Any, Any]:
             )
             if existing is not None and existing.classification:
                 note += f" as {existing.classification!r}"
-            note += ". Proceed with the requested change (amend the branch and push, or post a comment)."
+            note += ". Proceed with the requested change (create another signed commit, or post a comment)."
             _audit(bindings, "classify_issue", args, result={"skipped": "pr_thread"})
             return note
         if existing is not None and existing.classification:

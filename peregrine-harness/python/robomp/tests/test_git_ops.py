@@ -157,21 +157,17 @@ def _commit(work: Path, name: str, content: str) -> str:
     return _git(work, "rev-parse", "HEAD")
 
 
-def test_push_release_lands_branch_and_tag_atomically(tmp_path: Path) -> None:
-    origin, work, _ = _release_repos(tmp_path)
-    head = _commit(work, "fix.txt", "1.2.3\n")
-    result = push_release(work, branch="main", tag="v1.2.3", expected_head=head, token=None)
-    assert result.head == head
-    assert _git(tmp_path, "--git-dir", str(origin), "rev-parse", "refs/heads/main") == head
-    assert _git(tmp_path, "--git-dir", str(origin), "rev-parse", "refs/tags/v1.2.3") == head
-
-
-def test_push_release_forces_existing_tag_to_new_head(tmp_path: Path) -> None:
+def test_push_release_never_publishes_or_replaces_a_tag(tmp_path: Path) -> None:
     origin, work, old_head = _release_repos(tmp_path)
-    _git(work, "push", "origin", f"{old_head}:refs/tags/v1.2.3")
     head = _commit(work, "fix.txt", "1.2.3\n")
-    push_release(work, branch="main", tag="v1.2.3", expected_head=head, token=None)
-    assert _git(tmp_path, "--git-dir", str(origin), "rev-parse", "refs/tags/v1.2.3") == head
+    with pytest.raises(GitCommandError):
+        push_release(work, branch="main", tag="v1.2.3", expected_head=head, token=None)
+    assert _git(tmp_path, "--git-dir", str(origin), "rev-parse", "refs/heads/main") == old_head
+    assert not _git(tmp_path, "--git-dir", str(origin), "tag", "--list")
+    _git(work, "push", "origin", f"{old_head}:refs/tags/v1.2.3")
+    with pytest.raises(GitCommandError):
+        push_release(work, branch="main", tag="v1.2.3", expected_head=head, token=None)
+    assert _git(tmp_path, "--git-dir", str(origin), "rev-parse", "refs/tags/v1.2.3") == old_head
 
 
 def test_push_release_rejects_non_fast_forward_without_moving_tag(tmp_path: Path) -> None:

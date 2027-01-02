@@ -1287,14 +1287,16 @@ def test_redact_credentials_strips_userinfo() -> None:
     assert redact_credentials(None) == ""
 
 
-def test_git_command_error_redacts_url_in_args_and_stderr(tmp_path: Path) -> None:
+def test_git_command_error_redacts_url_in_args_and_stderr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """An ENOENT-style git failure on a credentialed clone URL must not echo the token."""
     import pytest as _pytest
 
     from robomp.sandbox import _run
 
     cred_url = "https://bot:ghp_abc123secret@example.invalid/o/r.git"
-    with _pytest.raises(Exception) as exc:
+    # Fail inside Git without a DNS lookup or transmission of the fixture URL.
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+    with _pytest.raises(GitCommandError) as exc:
         _run(["git", "clone", cred_url, str(tmp_path / "out")])
     text = str(exc.value)
     assert "ghp_abc123secret" not in text
@@ -1343,89 +1345,71 @@ def test_ensure_workspace_rewrites_credentialed_origin(tmp_path: Path, upstream_
     assert url == str(upstream_repo)
 
 
-def test_push_force_with_lease_succeeds_after_local_amend(tmp_path: Path, upstream_repo: Path) -> None:
-    """An agent amending an already-pushed commit (e.g. `--reset-author`) must
-    still be able to push: `--force-with-lease` allows the local rewrite as
-    long as origin still matches what we last fetched."""
-    from robomp.git_ops import push as git_push
+@pytest.mark.parametrize("scenario", ["fast-forward", "divergent", "stale"])
+def test_push_preserves_published_history(
+    tmp_path: Path, upstream_repo: Path, monkeypatch: pytest.MonkeyPatch, scenario: str
+) -> None:
+    """Route the transport to a disposable bare repo. Keep real Git ref checks."""
+    from robomp import git_ops
 
-    # Clone, make a commit, push, then amend and push again.
+    branch = "farm/abc/topic"
+    url = "https://github.com/octo/widget.git"
     work = tmp_path / "work"
     _git(["clone", str(upstream_repo), str(work)], cwd=tmp_path)
-    _git(["-C", str(work), "config", "user.email", "t@t"], cwd=tmp_path)
-    _git(["-C", str(work), "config", "user.name", "t"], cwd=tmp_path)
-    _git(["-C", str(work), "checkout", "-b", "farm/abc/topic"], cwd=tmp_path)
-    (work / "x.txt").write_text("a\n")
-    _git(["-C", str(work), "add", "x.txt"], cwd=tmp_path)
-    _git(["-C", str(work), "commit", "-m", "initial"], cwd=tmp_path)
-    git_push(work, branch="farm/abc/topic", expected_head=None, token=None)
+    _git(["checkout", "-b", branch], cwd=work)
+    _git(["config", "user.email", "test@example.invalid"], cwd=work)
+    _git(["config", "user.name", "fixture"], cwd=work)
 
-    # Amend (rewrites the SHA at origin/farm/abc/topic).
-    (work / "x.txt").write_text("a-amended\n")
-    _git(["-C", str(work), "add", "x.txt"], cwd=tmp_path)
-    _git(["-C", str(work), "commit", "--amend", "--no-edit"], cwd=tmp_path)
-    amended = subprocess.run(
-        ["git", "-C", str(work), "rev-parse", "HEAD"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-    result = git_push(work, branch="farm/abc/topic", expected_head=None, token=None)
-    assert result.head == amended
+    def oid(repo: Path, ref: str) -> str:
+        return subprocess.check_output(["git", "rev-parse", ref], cwd=repo, text=True).strip()
 
-    # Origin's branch ref now matches the amended SHA.
-    on_origin = subprocess.run(
-        ["git", "-C", str(upstream_repo), "rev-parse", "refs/heads/farm/abc/topic"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-    assert on_origin == amended
+    run = subprocess.run
+    calls: list[str] = []
 
+    def local_run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+        if args[0] == "/usr/local/bin/fleet-commit-guard":
+            assert args[2] == f"refs/heads/{branch}" and args[-1] == url
+            calls.append(args[1])
+            return subprocess.CompletedProcess(args, 0)
+        if url in args:
+            assert "push" in args or "ls-remote" in args
+            assert not any(a.startswith(("--force", "+")) for a in args)
+            calls.append("push" if "push" in args else "ls-remote")
+            args = [str(upstream_repo) if a == url else a for a in args]
+        return run(args, **kwargs)
 
-def test_push_force_with_lease_refuses_when_origin_moved(tmp_path: Path, upstream_repo: Path) -> None:
-    """If origin's branch ref has been moved by some other writer between our
-    last fetch and this push, the lease MUST refuse — even though we're
-    force-pushing."""
-    from robomp.git_ops import GitCommandError
-    from robomp.git_ops import push as git_push
+    monkeypatch.setattr(git_ops.subprocess, "run", local_run)
 
-    work = tmp_path / "work"
-    _git(["clone", str(upstream_repo), str(work)], cwd=tmp_path)
-    _git(["-C", str(work), "config", "user.email", "t@t"], cwd=tmp_path)
-    _git(["-C", str(work), "config", "user.name", "t"], cwd=tmp_path)
-    _git(["-C", str(work), "checkout", "-b", "farm/abc/topic"], cwd=tmp_path)
-    (work / "x.txt").write_text("a\n")
-    _git(["-C", str(work), "add", "x.txt"], cwd=tmp_path)
-    _git(["-C", str(work), "commit", "-m", "initial"], cwd=tmp_path)
-    git_push(work, branch="farm/abc/topic", expected_head=None, token=None)
+    def publish() -> git_ops.PushResult:
+        return git_ops.push(work, branch=branch, expected_head=oid(work, "HEAD"), token=None, remote_url=url)
 
-    # A "sneaky" second writer publishes a different SHA to the same ref on
-    # origin — pushed from an independent worktree, NOT seen by `work`'s
-    # remote-tracking ref.
-    intruder = tmp_path / "intruder"
-    _git(["clone", str(upstream_repo), str(intruder)], cwd=tmp_path)
-    _git(["-C", str(intruder), "config", "user.email", "i@i"], cwd=tmp_path)
-    _git(["-C", str(intruder), "config", "user.name", "i"], cwd=tmp_path)
-    _git(["-C", str(intruder), "checkout", "-b", "farm/abc/topic", "origin/farm/abc/topic"], cwd=tmp_path)
-    (intruder / "x.txt").write_text("from-intruder\n")
-    _git(["-C", str(intruder), "add", "x.txt"], cwd=tmp_path)
-    _git(["-C", str(intruder), "commit", "--amend", "--no-edit"], cwd=tmp_path)
-    _git(["-C", str(intruder), "push", "--force", "origin", "farm/abc/topic"], cwd=tmp_path)
-
-    # Now `work` tries to push another amended commit. The lease pins the
-    # expected origin SHA to whatever `work`'s remote-tracking ref still
-    # records — which is now stale — so origin's actual SHA differs and the
-    # push must be refused.
-    (work / "x.txt").write_text("from-us\n")
-    _git(["-C", str(work), "add", "x.txt"], cwd=tmp_path)
-    _git(["-C", str(work), "commit", "--amend", "--no-edit"], cwd=tmp_path)
-    with pytest.raises(GitCommandError) as exc:
-        git_push(work, branch="farm/abc/topic", expected_head=None, token=None)
-    assert (
-        "stale info" in (exc.value.stderr + exc.value.stdout).lower()
-        or "rejected" in (exc.value.stderr + exc.value.stdout).lower()
-    )
+    _git(["commit", "--allow-empty", "-m", "first"], cwd=work)
+    first = publish().head
+    assert calls == ["range", "ls-remote", "push", "github"]
+    assert oid(upstream_repo, branch) == first
+    calls.clear()
+    if scenario == "divergent":
+        # A separate line of development from the common parent.
+        _git(["checkout", "-b", "other", "HEAD^"], cwd=work)
+    elif scenario == "stale":
+        # Another writer advances the destination without updating our tracking ref.
+        writer = tmp_path / "writer"
+        _git(["clone", "-b", branch, str(upstream_repo), str(writer)], cwd=tmp_path)
+        _git(["config", "user.email", "other@example.invalid"], cwd=writer)
+        _git(["config", "user.name", "other fixture"], cwd=writer)
+        _git(["commit", "--allow-empty", "-m", "concurrent"], cwd=writer)
+        _git(["push", "origin", branch], cwd=writer)
+        assert oid(work, f"origin/{branch}") == first
+    before = oid(upstream_repo, branch)
+    _git(["commit", "--allow-empty", "-m", "second"], cwd=work)
+    if scenario == "fast-forward":
+        assert publish().head == oid(upstream_repo, branch) == oid(work, "HEAD")
+        assert calls == ["range", "ls-remote", "push", "github"]
+    else:
+        with pytest.raises(GitCommandError, match="Remote changed" if scenario == "stale" else "rejected"):
+            publish()
+        assert oid(upstream_repo, branch) == before
+        assert calls == ["range", "ls-remote"] + ([] if scenario == "stale" else ["push"])
 
 
 def test_run_git_injects_safe_directory_and_subprocess_identity(

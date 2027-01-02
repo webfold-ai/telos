@@ -15,7 +15,7 @@ import pytest
 from pydantic import SecretStr
 
 from robomp.config import Settings
-from robomp.git_ops import HeadDriftError
+from robomp.git_ops import GitCommandError, HeadDriftError
 from robomp.github_client import (
     CommentInfo,
     GitHubClient,
@@ -666,7 +666,7 @@ async def test_error_decode_github_422() -> None:
 # ============================================================================
 
 
-def test_proxy_git_transport_push_happy(proxy_settings: Settings, upstream_repo: Path) -> None:
+def test_proxy_git_transport_rejects_unenrolled_local_origin(proxy_settings: Settings, upstream_repo: Path) -> None:
     branch = "farm/abc/feat"
     _, head = _stage_workspace(proxy_settings, upstream_repo, "octo/widget", 1, branch)
     app = create_proxy_app(proxy_settings)
@@ -678,16 +678,15 @@ def test_proxy_git_transport_push_happy(proxy_settings: Settings, upstream_repo:
         hmac_key=_HMAC,
         transport=_SyncASGIBridge(app),
     )
-    result = transport.push_branch(
-        repo="octo/widget",
-        workspace_key=workspace_key("octo/widget", 1),
-        repo_dir=Path(proxy_settings.workspace_root) / workspace_key("octo/widget", 1) / "repo",
-        branch=branch,
-        expected_head=head,
-    )
-    assert result.head == head
-    assert result.branch == branch
-    assert _bare_has_branch(upstream_repo, branch)
+    with pytest.raises(GitCommandError, match="Unapproved publication transport"):
+        transport.push_branch(
+            repo="octo/widget",
+            workspace_key=workspace_key("octo/widget", 1),
+            repo_dir=Path(proxy_settings.workspace_root) / workspace_key("octo/widget", 1) / "repo",
+            branch=branch,
+            expected_head=head,
+        )
+    assert not _bare_has_branch(upstream_repo, branch)
 
 
 def test_proxy_git_transport_push_head_drift(proxy_settings: Settings, upstream_repo: Path) -> None:
