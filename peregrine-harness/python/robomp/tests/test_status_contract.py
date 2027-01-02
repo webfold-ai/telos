@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from robomp.config import Settings, reset_settings_cache
 from robomp.db import get_database
+from robomp.queue import WorkerPool
 from robomp.server import create_app
 
 # Runtime/timestamp fields vary every run; normalize them so the live payload
@@ -244,6 +245,16 @@ def _enable_replay(monkeypatch: pytest.MonkeyPatch) -> str:
     return token
 
 
+@pytest.fixture
+def manual_claims(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep queue ownership with the test while exercising the real HTTP and DB transitions."""
+    async def leave_queued(self: WorkerPool) -> None:
+        return None
+
+    monkeypatch.setattr(WorkerPool, "_claim_next_unique", leave_queued)
+
+
+@pytest.mark.usefixtures("manual_claims")
 def test_cancel_happy_path(env, monkeypatch: pytest.MonkeyPatch) -> None:
     token = _enable_replay(monkeypatch)
     cfg = Settings()
@@ -277,6 +288,7 @@ def test_cancel_happy_path(env, monkeypatch: pytest.MonkeyPatch) -> None:
         }
 
 
+@pytest.mark.usefixtures("manual_claims")
 def test_cancel_errors_and_gating(env, monkeypatch: pytest.MonkeyPatch) -> None:
     token = _enable_replay(monkeypatch)
     cfg = Settings()
@@ -342,6 +354,7 @@ def test_cancel_errors_and_gating(env, monkeypatch: pytest.MonkeyPatch) -> None:
         assert resp.status_code == 404
 
 
+@pytest.mark.usefixtures("manual_claims")
 def test_retry_state_transition(env, monkeypatch: pytest.MonkeyPatch) -> None:
     token = _enable_replay(monkeypatch)
     cfg = Settings()

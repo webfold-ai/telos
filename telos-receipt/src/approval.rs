@@ -276,6 +276,10 @@ fn publication_is_one_exact_human_call() {
         Some(receipt.canonical_hash.as_str())
     );
     assert_eq!(receipt.publication_hash(&nonce, &subject), None);
+    for invalid in ["", " user", "user ", "operator\nother", "a b", "u#fragment"] {
+        assert!(receipt.publication_review(invalid, "ws", &subject, &nonce).is_none());
+        assert!(receipt.publication_review("user", invalid, &subject, &nonce).is_none());
+    }
     let mut bad = receipt.clone();
     bad.turn += 1;
     assert_eq!(bad.publication_hash(&subject, &nonce), None);
@@ -316,7 +320,14 @@ impl ApprovalReceipt {
     pub fn publication_review<'a>(
         &'a self, reviewer: &'a str, workspace: &'a str, subject: &'a str, challenge: &'a str,
     ) -> Option<PublicationReview<'a>> {
-        if reviewer.trim().is_empty() || workspace.trim().is_empty() { return None; }
+        // Enforce the same stable identifiers as the Caretaker evidence verifier.
+        let identifier = |s: &str| {
+            (1..=256).contains(&s.len())
+                && s.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.:/@".contains(&c))
+        };
+        if !identifier(reviewer) || !identifier(workspace) {
+            return None;
+        }
         Some(PublicationReview {
             reviewer, workspace, subject, challenge,
             receipt_hash: self.publication_hash(subject, challenge)?,
